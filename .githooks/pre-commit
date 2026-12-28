@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [[ -z "$STAGED_FILES" ]]; then
+    exit 0
+fi
+
+# 1. Block forbidden generated/local/secret files
+FORBIDDEN_FILES=()
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    case "$file" in
+        *.jks|*.keystore|local.properties|*/local.properties|*/jniLibs/*.so|jniLibs/*.so|app/src/main/jniLibs/*|uniffi/*|*/uniffi/*)
+            FORBIDDEN_FILES+=("$file")
+            ;;
+    esac
+done <<< "$STAGED_FILES"
+
+if [[ ${#FORBIDDEN_FILES[@]} -gt 0 ]]; then
+    echo "ERROR: Commit blocked — forbidden local, secret, or generated files are staged:" >&2
+    for f in "${FORBIDDEN_FILES[@]}"; do
+        echo "  - $f" >&2
+    done
+    echo "" >&2
+    echo "Unstage them before committing, e.g.:" >&2
+    echo "  git reset HEAD -- ${FORBIDDEN_FILES[*]}" >&2
+    exit 1
+fi
+
+# 2. Check Kotlin formatting with Spotless when Kotlin files (outside generated uniffi/) are staged
+HAS_KOTLIN=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == *.kt && "$file" != app/src/main/java/uniffi/* ]]; then
+        HAS_KOTLIN=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_KOTLIN" -eq 1 ]]; then
+    echo "==> Checking Kotlin formatting with Spotless..."
+    if ! ./gradlew :app:spotlessCheck --daemon --console=plain; then
+        echo "" >&2
+        echo "ERROR: Kotlin formatting check failed." >&2
+        echo "Run './gradlew :app:spotlessApply' to auto-format, then re-stage your changes." >&2
+        exit 1
+    fi
+fi
+
+# 3. Check Rust formatting with cargo fmt when Rust files are staged
+HAS_RUST=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == rust/*.rs || "$file" == rust/*/*.rs ]]; then
+        HAS_RUST=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_RUST" -eq 1 ]]; then
+    echo "==> Checking Rust formatting with cargo fmt..."
+    if ! cargo fmt --manifest-path rust/Cargo.toml --all -- --check; then
+        echo "" >&2
+        echo "ERROR: Rust formatting check failed." >&2
+        echo "Run 'cargo fmt --manifest-path rust/Cargo.toml --all' to auto-format, then re-stage your changes." >&2
+        exit 1
+    fi
+fi

@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cut the card and text out of the paper so launcher tinting preserves them. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M40.2,32H60.134A1,1 0,0 0,60 32.5V40C60,42.21 61.79,44 64,44H71.5A1,1 0,0 0,72 43.866V71.8C72,74.12 70.12,76 67.8,76H40.2C37.88,76 36,74.12 36,71.8V36.2C36,33.88 37.88,32 40.2,32Z
+            M62,33V40C62,41.105 62.895,42 64,42H71Z
+            M41.5,39.3H54.5A1.2,1.2 0,0 1,54.5 41.7H41.5A1.2,1.2 0,0 1,41.5 39.3Z
+            M44.9,47H63.1A3.4,3.4 0,0 1,66.5 50.4V59.8A3.4,3.4 0,0 1,63.1 63.2H44.9A3.4,3.4 0,0 1,41.5 59.8V50.4A3.4,3.4 0,0 1,44.9 47Z
+            M41.5,66.6H66.5A1,1 0,0 1,66.5 68.6H41.5A1,1 0,0 1,41.5 66.6Z
+            M41.5,70.4H57.5A1,1 0,0 1,57.5 72.4H41.5A1,1 0,0 1,41.5 70.4Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M45.8,59.2L47.8,52.2C48.2,50.8 49.6,50.6 50.4,51.9L52.3,55.3C52.9,56.5 53.5,56.8 54,56.8C54.5,56.8 55.1,56.5 55.7,55.3L57.6,51.9C58.4,50.6 59.8,50.8 60.2,52.2L62.2,59.2" />
+</vector>

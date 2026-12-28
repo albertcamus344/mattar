@@ -1,0 +1,5 @@
+<resources>
+    <!-- Matches MattarTheme's default light canvas (`surfaceContainer`) so the system splash
+         transitions into Compose with no visible background flash. -->
+    <color name="mattar_splash_background">#E8EEF5</color>
+</resources>

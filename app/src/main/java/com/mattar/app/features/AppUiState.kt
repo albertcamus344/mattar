@@ -1,0 +1,132 @@
+package com.mattar.app.features
+
+import android.graphics.RectF
+import android.net.Uri
+import com.mattar.app.model.AcroFormFieldInfo
+import com.mattar.app.model.AnnotateTool
+import com.mattar.app.model.DocumentMetadata
+import com.mattar.app.model.EditTool
+import com.mattar.app.model.EditorMode
+import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.PdfImageBlock
+import com.mattar.app.model.PdfInkAnnotation
+import com.mattar.app.model.PdfNoteAnnotation
+import com.mattar.app.model.PdfOutlineItem
+import com.mattar.app.model.PdfShapeAnnotation
+import com.mattar.app.model.PdfStampAnnotation
+import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfVectorBlock
+import com.mattar.app.model.SavedSignature
+import com.mattar.app.model.ShapeType
+import com.mattar.app.model.SignTool
+import com.mattar.app.pdf.PdfDocumentSession
+import java.io.File
+
+data class EditorUiState(
+    val doc: PdfDocument? = null,
+    val workingFile: File? = null,
+    val workingFileOwned: Boolean = false,
+    val isEditorHydrated: Boolean = false,
+    val session: PdfDocumentSession? = null,
+    val pageCount: Int = 0,
+    val textBlocks: List<PdfTextBlock> = emptyList(),
+    val imageBlocks: List<PdfImageBlock> = emptyList(),
+    val inkAnnotations: List<PdfInkAnnotation> = emptyList(),
+    val shapeAnnotations: List<PdfShapeAnnotation> = emptyList(),
+    val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
+    val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
+    val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val formFields: List<AcroFormFieldInfo> = emptyList(),
+    val vectorBlocks: List<PdfVectorBlock> = emptyList(),
+    val outlineItems: List<PdfOutlineItem> = emptyList(),
+    val isOutlineLoading: Boolean = false,
+    val documentMetadata: DocumentMetadata? = null,
+    val savedSignatures: List<SavedSignature> = emptyList(),
+    val mode: EditorMode = EditorMode.Edit,
+    val editTool: EditTool = EditTool.Select,
+    val annotateTool: AnnotateTool = AnnotateTool.Highlighter,
+    val penColor: Int = 0xFF1D4ED8.toInt(),
+    val penStrokeWidth: Float = 3.0f,
+    val penOpacity: Float = 1.0f,
+    val highlighterColor: Int = 0xFFFFEB3B.toInt(),
+    val highlighterStrokeWidth: Float = 14.0f,
+    val highlighterOpacity: Float = 0.38f,
+    val underlineColor: Int = 0xFF1D4ED8.toInt(),
+    val strikeoutColor: Int = 0xFFDC2626.toInt(),
+    val shapeColor: Int = 0xFF1D4ED8.toInt(),
+    val shapeStrokeWidth: Float = 2.5f,
+    val shapeType: ShapeType = ShapeType.Rectangle,
+    val signTool: SignTool = SignTool.Signature,
+    val signDateFormat: String = "MMM dd, yyyy",
+    val signMarkColor: Int = 0xFF1A1A1E.toInt(),
+    val dirty: Boolean = false,
+    val version: Int = 0,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val requiresPassword: Boolean = false,
+    val passwordError: String? = null,
+    val isUnlocking: Boolean = false,
+    val initialPage: Int = 0,
+)
+
+data class PendingPasswordPrompt(
+    val doc: PdfDocument,
+    val actionLabel: String,
+    val error: String? = null,
+    val isVerifying: Boolean = false,
+)
+
+data class SearchHit(
+    val pageIndex: Int,
+    val snippet: String,
+    val matchStart: Int,
+    val matchBounds: List<RectF> = emptyList(),
+)
+
+data class SearchPage(
+    val hits: List<SearchHit> = emptyList(),
+    val hasMore: Boolean = false,
+)
+
+data class AppSnackbarEvent(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+)
+
+data class PendingExternalShare(
+    val uris: List<Uri>,
+    val items: List<com.mattar.app.data.SharedPdfPreview>,
+    val isLoadingPreviews: Boolean = false,
+)
+
+data class PendingCrashRecovery(
+    val documentId: String?,
+    val documentName: String,
+    val workingPdfPath: String,
+    val editCount: Int,
+    val summary: String,
+)
+
+data class SaveEditorResult(
+    val savedLocally: Boolean,
+    val savedExternally: Boolean = false,
+    val needsSaveAsFallback: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class PendingSystemSaveRequest(
+    val documents: List<PdfDocument>,
+    val openAfterSave: PdfDocument? = null,
+    val modeAfterSave: EditorMode? = null,
+)
+
+data class PendingDuplicateImport(
+    val uri: Uri,
+    val sourceWritable: Boolean,
+    val existingDocument: PdfDocument,
+    val stagedFile: java.io.File? = null,
+)

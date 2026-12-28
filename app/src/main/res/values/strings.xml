@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">Mattar</string>
+
+    <!-- Shared sheet & navigation accessibility descriptions -->
+    <string name="close_sheet_cd">Close %1$s</string>
+    <string name="open_search_cd">Search</string>
+    <string name="open_settings_cd">Settings</string>
+    <string name="sort_options_click_label">Change sort order</string>
+
+    <string name="redaction_document_warning">Redaction also removes hidden file details, bookmarks, page numbers, internal links, and screen-reader tags throughout the PDF. It may also remove attachments.</string>
+
+    <!-- Viewer page & zoom accessibility labels -->
+    <string name="page_and_zoom_controls_cd">Page and zoom controls</string>
+    <string name="page_indicator_cd">Page %1$d of %2$d</string>
+    <string name="previous_page_cd">Previous page</string>
+    <string name="next_page_cd">Next page</string>
+    <string name="zoom_in_cd">Zoom in</string>
+    <string name="zoom_out_cd">Zoom out</string>
+    <string name="reset_zoom_cd">Reset zoom to 100%%</string>
+    <string name="reset_zoom_from_cd">Reset zoom from %1$d%% to 100%%</string>
+    <string name="page_slider_cd">Page slider, page %1$d of %2$d</string>
+
+    <!-- Object manipulation custom actions -->
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
+    <string name="action_move_left">Move left</string>
+    <string name="action_move_right">Move right</string>
+    <string name="action_grow">Grow</string>
+    <string name="action_shrink">Shrink</string>
+    <string name="action_rotate_90">Rotate 90 degrees</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_place_signature">Place signature</string>
+    <string name="action_cancel_signature">Cancel signature</string>
+    <string name="staged_signature_cd">Staged signature</string>
+    <string name="markup_target_cd">%1$s on page %2$d</string>
+    <string name="markup_target_with_note_cd">%1$s on page %2$d: %3$s</string>
+
+    <!-- Text paragraph markup & redaction custom actions -->
+    <string name="action_highlight_paragraph">Highlight paragraph</string>
+    <string name="action_underline_paragraph">Underline paragraph</string>
+    <string name="action_strikeout_paragraph">Strike out paragraph</string>
+    <string name="action_redact_paragraph">Redact paragraph</string>
+
+    <!-- Shape types & color swatches -->
+    <string name="shape_rectangle">Rectangle</string>
+    <string name="shape_circle">Circle</string>
+    <string name="shape_arrow">Arrow</string>
+    <string name="shape_line">Line</string>
+    <string name="color_swatch_cd">%1$s color</string>
+    <string name="checkbox_default_label">Checkbox</string>
+    <string name="selected_state">Selected</string>
+    <string name="not_selected_state">Not selected</string>
+
+    <!-- Form field types & checkbox states -->
+    <string name="form_field_kind_text">Text</string>
+    <string name="form_field_kind_date">Date</string>
+    <string name="form_field_kind_checkbox">Checkbox</string>
+    <string name="form_field_kind_radio">Radio group</string>
+    <string name="form_field_kind_dropdown">Dropdown</string>
+    <string name="form_field_kind_list">List</string>
+    <string name="form_field_kind_signature">Signature</string>
+    <string name="form_field_kind_button">Button</string>
+    <string name="form_field_kind_generic">Field</string>
+    <string name="form_field_checkbox_checked">Checked</string>
+    <string name="form_field_checkbox_unchecked">Unchecked</string>
+</resources>

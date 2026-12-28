@@ -1,0 +1,25 @@
+[package]
+name = "mattar-ffi-uniffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "UniFFI bindings for Mattar Core (Android Kotlin, iOS/macOS Swift, Desktop)"
+
+[lib]
+name = "mattar_ffi"
+crate-type = ["cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/uniffi_bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+mattar-core = { path = "../mattar-core" }
+memmap2 = "0.9"
+uniffi = { version = "0.28" }
+thiserror.workspace = true

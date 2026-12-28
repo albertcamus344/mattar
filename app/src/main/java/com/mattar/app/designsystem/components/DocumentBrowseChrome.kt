@@ -1,0 +1,203 @@
+package com.mattar.app.designsystem.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+@Stable
+class DocumentPagerScrollElevationState(
+    private val pagerState: PagerState,
+) {
+    private val pageScrolledMap = mutableStateMapOf<Int, Boolean>()
+
+    val isCurrentPageScrolled: Boolean by derivedStateOf {
+        pageScrolledMap[pagerState.currentPage] == true
+    }
+
+    fun setPageScrolled(pageIndex: Int, isScrolled: Boolean) {
+        pageScrolledMap[pageIndex] = isScrolled
+    }
+}
+
+@Composable
+fun rememberDocumentPagerScrollElevationState(
+    pagerState: PagerState,
+): DocumentPagerScrollElevationState = remember(pagerState) {
+    DocumentPagerScrollElevationState(pagerState)
+}
+
+@Composable
+fun TrackDocumentGridScrollElevation(
+    pageIndex: Int,
+    gridState: LazyGridState,
+    scrollElevationState: DocumentPagerScrollElevationState,
+) {
+    val scrolled by remember(gridState) {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 8
+        }
+    }
+    LaunchedEffect(pageIndex, scrolled, scrollElevationState) {
+        scrollElevationState.setPageScrolled(pageIndex, scrolled)
+    }
+}
+
+@Composable
+fun DocumentBrowseTabBar(
+    tabItems: List<Pair<String, String>>,
+    selectedTabKey: String,
+    pagerState: PagerState,
+    tabTestTagPrefix: String,
+    onSelectTab: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    animationLabelPrefix: String = tabTestTagPrefix,
+) {
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+    val tabScrollState = rememberScrollState()
+    val tabBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+
+    LaunchedEffect(pagerState.currentPage, tabItems) {
+        val bounds = tabBounds[pagerState.currentPage]
+        if (bounds != null) {
+            val targetScroll = (bounds.first - 64f).coerceAtLeast(0f).toInt()
+            runCatching { tabScrollState.animateScrollTo(targetScroll) }
+        }
+    }
+
+    val selectedTabIndex = tabItems.indexOfFirst { it.first == selectedTabKey }.coerceAtLeast(0)
+    val activeTabBounds = tabBounds[selectedTabIndex]
+    val tabIndicatorOffset by animateDpAsState(
+        targetValue = with(density) { ((activeTabBounds?.first ?: 0f) + 14.dp.toPx()).toDp() },
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "${animationLabelPrefix}_indicator_offset",
+    )
+    val tabIndicatorWidth by animateDpAsState(
+        targetValue = with(density) { ((activeTabBounds?.second ?: 0f) - 28.dp.toPx()).coerceAtLeast(0f).toDp() },
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "${animationLabelPrefix}_indicator_width",
+    )
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(tabScrollState)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Row(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabItems.forEachIndexed { index, (key, label) ->
+                    val isSelected = selectedTabKey == key
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "${animationLabelPrefix}_color_$label",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 64.dp)
+                            .onGloballyPositioned { coords ->
+                                tabBounds[index] = coords.positionInParent().x to coords.size.width.toFloat()
+                            }
+                            .testTag("${tabTestTagPrefix}_${label.lowercase()}")
+                            .clip(MaterialTheme.shapes.small)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = {
+                                    val nextKey = if (isSelected && key.startsWith("Folder: ")) "All" else key
+                                    val nextIdx = if (nextKey == "All") 0 else index
+                                    onSelectTab(nextKey)
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            page = nextIdx,
+                                            animationSpec = pagerScrollSpec,
+                                        )
+                                        if (pagerState.currentPageOffsetFraction != 0f) {
+                                            pagerState.scrollToPage(nextIdx)
+                                        }
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = textColor,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            if (activeTabBounds != null && tabIndicatorWidth > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(tabIndicatorOffset.roundToPx(), 0) }
+                        .width(tabIndicatorWidth)
+                        .height(3.5.dp)
+                        .clip(
+                            MaterialTheme.shapes.extraSmall.copy(
+                                bottomStart = CornerSize(0.dp),
+                                bottomEnd = CornerSize(0.dp),
+                            ),
+                        )
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}

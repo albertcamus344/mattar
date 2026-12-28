@@ -1,0 +1,6 @@
+<resources>
+    <!-- Matches the default OCEAN_BLUE palette's dark canvas (`surfaceContainer`, neutral tone 13
+         tinted 4.5% toward the seed) so the system splash transitions into Compose without a
+         visible background flash. Dynamic-color devices adapt after the first frame. -->
+    <color name="mattar_splash_background">#1D2633</color>
+</resources>

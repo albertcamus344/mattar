@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Exclude generated UniFFI bindings from Android Lint analysis -->
+    <issue id="all">
+        <ignore path="**/uniffi/**" />
+    </issue>
+
+    <!-- Ignore third-party BouncyCastle TrustAllX509TrustManager check portably across machines -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp=".*bcpkix-jdk15to18.*\.jar" />
+    </issue>
+
+    <!-- Treat correctness and security checks as errors -->
+    <issue id="HardcodedDebugMode" severity="fatal" />
+    <issue id="StopShip" severity="error" />
+    <issue id="NewApi" severity="error" />
+    <issue id="MissingPermission" severity="error" />
+    <issue id="InlinedApi" severity="error" />
+    <issue id="ProtectedPermissions" severity="error" />
+    <issue id="ModifierParameter" severity="error" />
+
+    <!-- Enforce Android accessibility checks as errors -->
+    <issue id="ContentDescription" severity="error" />
+    <issue id="ClickableViewAccessibility" severity="error" />
+    <issue id="KeyboardInaccessibleWidget" severity="error" />
+    <issue id="LabelFor" severity="error" />
+    <issue id="SmallSp" severity="error" />
+
+    <!--
+        Keep external-registry dependency version checks informational so
+        upstream Maven/Gradle releases do not randomly break CI under
+        warningsAsErrors = true.
+    -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <!--
+        Keep OldTargetApi informational while targetSdk stays intentionally pinned
+        to 36; Android SDK 37 installed on newer developer/CI images otherwise
+        breaks warningsAsErrors = true until the planned targetSdk 37 migration.
+    -->
+    <issue id="OldTargetApi" severity="informational" />
+</lint>

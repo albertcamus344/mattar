@@ -1,0 +1,14 @@
+Mattar Scanner On-Device ML Models — Third-Party Licenses & Notices
+
+1. DocAligner FastViT-T8 BiFPN (`docaligner_fastvit_t8.tflite`)
+   - Upstream: DocsaidLab/DocAligner (https://github.com/DocsaidLab/DocAligner)
+   - Source Release: v1.1.1 (`fastvit_t8_h_e_bifpn_256_fp32.onnx`)
+   - License: Apache License 2.0
+   - Conversion: Constant-folded BiFPN weighted sums + pure native TFLite XNNPACK ops (FP32, 0.000175 max parity error vs ONNX).
+
+2. UVDoc Neural Grid Unwarper (`uvdoc_grid_fp16.tflite`)
+   - Upstream: tanguymagne/UVDoc (https://github.com/tanguymagne/UVDoc)
+   - Paper: "UVDoc: Neural Grid-based Document Unwarping", Floor Verhoeven, Tanguy Magne, Olga Sorkine-Hornung (ETH Zurich, SIGGRAPH Asia 2023)
+   - ONNX Export: fredcallagan/uvdoc-grid-onnx (https://huggingface.co/fredcallagan/uvdoc-grid-onnx)
+   - License: Apache License 2.0
+   - Conversion: FP16 LiteRT XNNPACK (`[1, 720, 496, 3]` RGB -> `[1, 45, 31, 2]` backward sampling grid, 0.000167 max parity error vs ONNX).

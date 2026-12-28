@@ -1,0 +1,714 @@
+package com.mattar.app.features.viewer.viewport
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
+import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
+import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.pdf.PdfDocumentSession
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Continuous document viewing canvas hosting multi-page vertical rendering,
+ * pinch-to-zoom/pan physics, pluggable overlay layers, floating zoom reset chip,
+ * and the fast-scroll scrubber.
+ */
+@Composable
+fun PdfViewportCanvas(
+    session: PdfDocumentSession,
+    pageCount: Int,
+    version: Int,
+    controller: PdfViewportController,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(top = 12.dp, bottom = 115.dp),
+    pageSpacing: Dp = 14.dp,
+    showScrubber: Boolean = true,
+    scrubberBottomInset: Dp = 92.dp,
+    zoomResetTopInset: Dp = 12.dp,
+    showPageZoomPopover: Boolean? = null,
+    onShowPageZoomPopoverChange: ((Boolean) -> Unit)? = null,
+    onPageIndicatorClick: (() -> Unit)? = null,
+    layoutMode: PdfViewLayoutMode = PdfViewLayoutMode.CONTINUOUS_VERTICAL,
+    fitToWidthLocked: Boolean = false,
+    onPageTap: ((Int) -> Unit)? = null,
+    onDoubleTap: ((Int) -> Unit)? = null,
+    pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
+) {
+    val zoom by controller.zoomState.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val controllerImpl = controller as? PdfViewportControllerImpl
+
+    var internalShowPopover by remember { mutableStateOf(false) }
+    val popoverVisible = showPageZoomPopover ?: internalShowPopover
+    val setPopoverVisible: (Boolean) -> Unit = { visible ->
+        if (onShowPageZoomPopoverChange != null) {
+            onShowPageZoomPopoverChange(visible)
+        } else {
+            internalShowPopover = visible
+        }
+    }
+
+    val zoomInAction: () -> Unit = {
+        controller.animateZoom((controller.zoomState.value + 0.25f).coerceAtMost(com.mattar.app.pdf.TiledPageLayout.MAX_ZOOM_RESTING))
+    }
+    val zoomOutAction: () -> Unit = {
+        controller.animateZoom((controller.zoomState.value - 0.25f).coerceAtLeast(1.0f))
+    }
+    val resetZoomAction: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        controller.resetZoom()
+    }
+
+    val zoomInLabel = stringResource(R.string.zoom_in_cd)
+    val zoomOutLabel = stringResource(R.string.zoom_out_cd)
+    val resetZoomLabel = stringResource(R.string.reset_zoom_cd)
+    val nextPageLabel = stringResource(R.string.next_page_cd)
+    val prevPageLabel = stringResource(R.string.previous_page_cd)
+    val pageZoomControlsLabel = stringResource(R.string.page_and_zoom_controls_cd)
+
+    val isHorizontal = layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+    val pagerState = rememberPagerState(
+        initialPage = initialPagerPage(controller, pageCount),
+        pageCount = { pageCount.coerceAtLeast(1) },
+    )
+
+    SideEffect {
+        controllerImpl?.fitToWidthLocked = fitToWidthLocked
+        controllerImpl?.horizontalPagerActive = isHorizontal
+    }
+
+    LaunchedEffect(isHorizontal, pageCount) {
+        if (isHorizontal && pageCount > 0) {
+            val target = controller.currentPageState.value.coerceIn(0, pageCount - 1)
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
+            }
+        }
+    }
+
+    LaunchedEffect(isHorizontal, pagerState) {
+        if (!isHorizontal) return@LaunchedEffect
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            controllerImpl?.updateCurrentPageFromPager(page)
+        }
+    }
+
+    DisposableEffect(isHorizontal, controllerImpl, pagerState) {
+        if (isHorizontal) {
+            controllerImpl?.pagerJumpHandler = { target, animated ->
+                scope.launch {
+                    val safe = target.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                    if (animated) {
+                        pagerState.animateScrollToPage(safe)
+                    } else {
+                        pagerState.scrollToPage(safe)
+                    }
+                }
+            }
+        } else {
+            controllerImpl?.pagerJumpHandler = null
+        }
+        onDispose {
+            if (isHorizontal) {
+                controllerImpl?.pagerJumpHandler = null
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .semantics {
+                val activeZoom = controller.zoomState.value
+                val activePage = controller.currentPageState.value
+                customActions = buildList {
+                    if (activeZoom < 7.95f) {
+                        add(
+                            CustomAccessibilityAction(zoomInLabel) {
+                                zoomInAction()
+                                true
+                            },
+                        )
+                    }
+                    if (activeZoom > 1.05f) {
+                        add(
+                            CustomAccessibilityAction(zoomOutLabel) {
+                                zoomOutAction()
+                                true
+                            },
+                        )
+                    }
+                    if (abs(activeZoom - 1f) > 0.05f) {
+                        add(
+                            CustomAccessibilityAction(resetZoomLabel) {
+                                resetZoomAction()
+                                true
+                            },
+                        )
+                    }
+                    if (activePage < pageCount - 1) {
+                        add(
+                            CustomAccessibilityAction(nextPageLabel) {
+                                val next = (controller.currentPageState.value + 1).coerceAtMost(pageCount - 1)
+                                controller.animateScrollToPage(next)
+                                true
+                            },
+                        )
+                    }
+                    if (activePage > 0) {
+                        add(
+                            CustomAccessibilityAction(prevPageLabel) {
+                                val prev = (controller.currentPageState.value - 1).coerceAtLeast(0)
+                                controller.animateScrollToPage(prev)
+                                true
+                            },
+                        )
+                    }
+                    add(
+                        CustomAccessibilityAction(pageZoomControlsLabel) {
+                            setPopoverVisible(!popoverVisible)
+                            true
+                        },
+                    )
+                }
+            }
+            .then(
+                if (controllerImpl != null) {
+                    Modifier.pdfViewportPinchGesture(controllerImpl)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        val viewportWidthDp = maxWidth
+        val viewportHeightDp = maxHeight
+        val horizontalMarginDp = 14.dp
+        val availableWidth = (maxWidth - horizontalMarginDp * 2).coerceAtLeast(120.dp)
+        val pageWidth = availableWidth * zoom
+        val totalRowWidth = pageWidth + horizontalMarginDp * 2
+
+        val viewportWidthPx = with(density) { viewportWidthDp.toPx() }
+        val totalRowWidthPx = with(density) { totalRowWidth.toPx() }
+        val horizontalMarginPx = with(density) { horizontalMarginDp.toPx() }
+        SideEffect {
+            controllerImpl?.updateViewportMetrics(
+                viewportWidthPx = viewportWidthPx,
+                horizontalMarginPx = horizontalMarginPx,
+            )
+        }
+
+        val pageInfoVersion by session.pageInfoVersion.collectAsStateWithLifecycle()
+        val latestViewportWidthPx = rememberUpdatedState(viewportWidthPx)
+        val latestTotalRowWidthPx = rememberUpdatedState(totalRowWidthPx)
+        val latestHorizontalMarginPx = rememberUpdatedState(horizontalMarginPx)
+        val latestOnPageTap = rememberUpdatedState(onPageTap)
+        val latestOnDoubleTap = rememberUpdatedState(onDoubleTap)
+
+        if (isHorizontal) {
+            HorizontalPager(
+                state = pagerState,
+                // Always keep pager scroll enabled: at 1x zoom inner horizontal scroll is disabled
+                // so swipes turn pages with zero resistance; when zoomed in (>1x), inner horizontal
+                // scroll consumes pan within the page and hands off unconsumed edge delta to the pager.
+                userScrollEnabled = true,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("pdf_horizontal_pager"),
+                beyondViewportPageCount = 1,
+            ) { pageIndex ->
+                if (pageIndex !in 0 until pageCount) return@HorizontalPager
+                val info = remember(session, pageIndex, version, pageInfoVersion) { session.pageInfo(pageIndex) }
+                val pageHeightDp = pageWidth * (info.heightPt / info.widthPt)
+                val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
+                val scaleFactor = exactWidthPx / info.widthPt
+
+                val geometry = remember(pageIndex, info) {
+                    PageGeometry(
+                        pageIndex = pageIndex,
+                        widthPt = info.widthPt,
+                        heightPt = info.heightPt,
+                    )
+                }
+                val pageVerticalScroll = rememberScrollState()
+                val pageHorizontalScroll = rememberScrollState()
+                val isZoomedIn = zoom > 1.01f
+                LaunchedEffect(isZoomedIn) {
+                    if (!isZoomedIn && pageHorizontalScroll.value != 0) {
+                        pageHorizontalScroll.scrollTo(0)
+                    }
+                }
+                DisposableEffect(pageIndex, pagerState.currentPage, controllerImpl, pageVerticalScroll, pageHorizontalScroll) {
+                    if (pageIndex == pagerState.currentPage) {
+                        controllerImpl?.activePagerScrollStates = pageVerticalScroll to pageHorizontalScroll
+                    }
+                    onDispose {
+                        if (controllerImpl?.activePagerScrollStates?.first === pageVerticalScroll) {
+                            controllerImpl.activePagerScrollStates = null
+                        }
+                    }
+                }
+                val visibleBoundsState = remember(
+                    pageWidth,
+                    pageHeightDp,
+                    viewportWidthDp,
+                    viewportHeightDp,
+                    contentPadding,
+                    pageVerticalScroll,
+                    pageHorizontalScroll,
+                    density,
+                ) {
+                    derivedStateOf {
+                        val safePageW = pageWidth.value.coerceAtLeast(1f)
+                        val safePageH = pageHeightDp.value.coerceAtLeast(1f)
+                        val topClearanceDp = contentPadding.calculateTopPadding().value
+                        val bottomClearanceDp = contentPadding.calculateBottomPadding().value
+                        val scrollXDp = with(density) { pageHorizontalScroll.value.toDp().value }
+                        val scrollYDp = with(density) { pageVerticalScroll.value.toDp().value }
+                        val visLeft = scrollXDp.coerceIn(0f, safePageW)
+                        val visRight = (scrollXDp + viewportWidthDp.value).coerceIn(visLeft, safePageW)
+                        val visTop = (scrollYDp + topClearanceDp).coerceIn(0f, safePageH)
+                        val minBot = (visTop + 48f).coerceAtMost(safePageH)
+                        val visBottom = (scrollYDp + viewportHeightDp.value - bottomClearanceDp).coerceIn(minBot, safePageH)
+                        Rect(visLeft, visTop, visRight, visBottom)
+                    }
+                }
+                val latestVisibleBoundsState = rememberUpdatedState(visibleBoundsState)
+                val hostScope = remember(pageIndex, pageWidth, pageHeightDp, scaleFactor, zoom, density, geometry) {
+                    PageOverlayHostScopeImpl(
+                        pageIndex = pageIndex,
+                        pageWidthDp = pageWidth,
+                        pageHeightDp = pageHeightDp,
+                        scaleFactor = scaleFactor,
+                        zoom = zoom,
+                        density = density,
+                        geometry = geometry,
+                        visiblePageBoundsDpProvider = { latestVisibleBoundsState.value.value },
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(pageVerticalScroll)
+                        .horizontalScroll(
+                            state = pageHorizontalScroll,
+                            enabled = isZoomedIn,
+                        )
+                        .padding(contentPadding)
+                        .padding(horizontal = horizontalMarginDp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .pointerInput(pageIndex, controller) {
+                                detectTapGestures(
+                                    onTap = { latestOnPageTap.value?.invoke(pageIndex) },
+                                    onDoubleTap = { tapOffset ->
+                                        val customDoubleTap = latestOnDoubleTap.value
+                                        if (customDoubleTap != null) {
+                                            customDoubleTap(pageIndex)
+                                        } else {
+                                            controller.toggleZoom(tapOffset)
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                        pageItemContent(pageIndex, pageWidth, hostScope)
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(
+                        state = controller.horizontalScrollState,
+                        enabled = !fitToWidthLocked || zoom > 1.01f,
+                    ),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                LazyColumn(
+                    state = controller.listState,
+                    modifier = Modifier
+                        .width(totalRowWidth)
+                        .fillMaxHeight()
+                        .alwaysVerticalStretchOverscroll {
+                            controller.listState.canScrollForward || controller.listState.canScrollBackward
+                        },
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(pageSpacing),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    items(
+                        count = pageCount,
+                        key = { pageIndex -> pageIndex },
+                        contentType = { "pdf_page" },
+                    ) { pageIndex ->
+                        val info = remember(session, pageIndex, version, pageInfoVersion) { session.pageInfo(pageIndex) }
+                        val pageHeightDp = pageWidth * (info.heightPt / info.widthPt)
+                        val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
+                        val scaleFactor = exactWidthPx / info.widthPt
+
+                        val geometry = remember(pageIndex, info) {
+                            PageGeometry(
+                                pageIndex = pageIndex,
+                                widthPt = info.widthPt,
+                                heightPt = info.heightPt,
+                            )
+                        }
+
+                        val visibleBoundsState = remember(
+                            pageIndex,
+                            pageWidth,
+                            pageHeightDp,
+                            viewportWidthDp,
+                            viewportHeightDp,
+                            contentPadding,
+                            totalRowWidth,
+                            density,
+                            controller,
+                        ) {
+                            derivedStateOf {
+                                val layoutInfo = controller.listState.layoutInfo
+                                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == pageIndex }
+                                val scrollXDp = with(density) { controller.horizontalScrollState.value.toDp().value }
+                                val rowLeftPaddingDp = ((viewportWidthDp.value - totalRowWidth.value) / 2f).coerceAtLeast(0f) + 14f
+                                computeVisiblePageBoundsDp(
+                                    pageWidthDp = pageWidth.value,
+                                    pageHeightDp = pageHeightDp.value,
+                                    viewportWidthDp = viewportWidthDp.value,
+                                    viewportHeightDp = viewportHeightDp.value,
+                                    scrollXDp = scrollXDp,
+                                    rowLeftPaddingDp = rowLeftPaddingDp,
+                                    viewportStartPx = layoutInfo.viewportStartOffset,
+                                    viewportEndPx = layoutInfo.viewportEndOffset,
+                                    itemOffsetPx = itemInfo?.offset,
+                                    itemSizePx = itemInfo?.size,
+                                    densityScale = density.density,
+                                    topBarClearanceDp = contentPadding.calculateTopPadding().value,
+                                    bottomToolbarClearanceDp = contentPadding.calculateBottomPadding().value.coerceAtLeast(82f),
+                                )
+                            }
+                        }
+
+                        val latestVisibleBoundsState = rememberUpdatedState(visibleBoundsState)
+                        val hostScope = remember(pageIndex, pageWidth, pageHeightDp, scaleFactor, zoom, density, geometry) {
+                            PageOverlayHostScopeImpl(
+                                pageIndex = pageIndex,
+                                pageWidthDp = pageWidth,
+                                pageHeightDp = pageHeightDp,
+                                scaleFactor = scaleFactor,
+                                zoom = zoom,
+                                density = density,
+                                geometry = geometry,
+                                visiblePageBoundsDpProvider = { latestVisibleBoundsState.value.value },
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .pointerInput(pageIndex, controller) {
+                                    detectTapGestures(
+                                        onTap = { latestOnPageTap.value?.invoke(pageIndex) },
+                                        onDoubleTap = { tapOffset ->
+                                            val customDoubleTap = latestOnDoubleTap.value
+                                            if (customDoubleTap != null) {
+                                                customDoubleTap(pageIndex)
+                                            } else {
+                                                val rowLeftOffsetPx = (
+                                                    (latestViewportWidthPx.value - latestTotalRowWidthPx.value) / 2f
+                                                ).coerceAtLeast(0f)
+                                                val viewportX = rowLeftOffsetPx +
+                                                    latestHorizontalMarginPx.value -
+                                                    controller.horizontalScrollState.value +
+                                                    tapOffset.x
+                                                val layoutInfo = controller.listState.layoutInfo
+                                                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == pageIndex }
+                                                val itemTopInViewport = if (itemInfo != null) {
+                                                    (itemInfo.offset - layoutInfo.viewportStartOffset).toFloat()
+                                                } else {
+                                                    0f
+                                                }
+                                                val viewportY = itemTopInViewport + tapOffset.y
+                                                controller.toggleZoom(Offset(viewportX, viewportY))
+                                            }
+                                        },
+                                    )
+                                },
+                        ) {
+                            pageItemContent(pageIndex, pageWidth, hostScope)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Material 3 zoom reset pill at top-start whenever zoomed away from 100%
+        // so it never overlaps bottom toolbars, style popovers, banners, or format bars.
+        ZoomResetPillOverlay(
+            controller = controller,
+            zoomResetTopInset = zoomResetTopInset,
+            onResetZoom = resetZoomAction,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
+
+        // Dismiss the page/zoom popover when tapping anywhere on the PDF canvas.
+        if (showScrubber && popoverVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { setPopoverVisible(false) }
+                    }
+                    .testTag("page_zoom_popover_scrim"),
+            )
+        }
+
+        // Fast scroll scrubber attached to the right edge with physical drag tracking & accessible popover
+        if (showScrubber) {
+            FastScrollScrubberOverlay(
+                controller = controller,
+                pageCount = pageCount,
+                isHorizontal = isHorizontal,
+                scrubberBottomInset = scrubberBottomInset,
+                onZoomIn = zoomInAction,
+                onZoomOut = zoomOutAction,
+                onResetZoom = resetZoomAction,
+                showPageZoomPopover = popoverVisible,
+                onTogglePageZoomPopover = setPopoverVisible,
+                onPageIndicatorClick = onPageIndicatorClick,
+                modifier = Modifier.align(
+                    if (isHorizontal) Alignment.BottomCenter else Alignment.CenterEnd,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZoomResetPillOverlay(
+    controller: PdfViewportController,
+    zoomResetTopInset: Dp,
+    onResetZoom: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val zoom by controller.zoomState.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = zoom < 0.95f || zoom > 1.05f,
+        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        modifier = modifier.padding(start = 16.dp, top = zoomResetTopInset),
+    ) {
+        ZoomResetPill(
+            zoom = zoom,
+            onResetZoom = onResetZoom,
+        )
+    }
+}
+
+@Composable
+private fun FastScrollScrubberOverlay(
+    controller: PdfViewportController,
+    pageCount: Int,
+    isHorizontal: Boolean,
+    scrubberBottomInset: Dp,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onResetZoom: () -> Unit,
+    showPageZoomPopover: Boolean,
+    onTogglePageZoomPopover: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    onPageIndicatorClick: (() -> Unit)? = null,
+) {
+    val currentPage by controller.currentPageState.collectAsStateWithLifecycle()
+    val zoom by controller.zoomState.collectAsStateWithLifecycle()
+    val horizontalProgress = if (isHorizontal && pageCount > 1) {
+        currentPage.toFloat().coerceIn(0f, (pageCount - 1).toFloat()) / (pageCount - 1).toFloat()
+    } else {
+        null
+    }
+    FastScrollScrubber(
+        pageCount = pageCount,
+        currentPage = currentPage,
+        listState = controller.listState,
+        onScrubToPage = { targetPage ->
+            controller.scrollToPage(targetPage)
+        },
+        bottomInset = scrubberBottomInset,
+        zoom = zoom,
+        onZoomIn = onZoomIn,
+        onZoomOut = onZoomOut,
+        onResetZoom = onResetZoom,
+        showPageZoomPopover = showPageZoomPopover,
+        onTogglePageZoomPopover = onTogglePageZoomPopover,
+        onPageIndicatorClick = onPageIndicatorClick,
+        progressOverride = horizontalProgress,
+        isHorizontal = isHorizontal,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ZoomResetPill(
+    zoom: Float,
+    onResetZoom: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val zoomPercent = (zoom * 100f).roundToInt().coerceAtLeast(1)
+    val resetDesc = stringResource(R.string.reset_zoom_from_cd, zoomPercent)
+
+    Surface(
+        onClick = onResetZoom,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("zoom_reset_pill")
+            .semantics(mergeDescendants = true) {
+                isTraversalGroup = true
+                traversalIndex = 6f
+                contentDescription = resetDesc
+                role = Role.Button
+            },
+        shape = CircleShape,
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
+        contentColor = scheme.onSurface,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.FitScreen,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "$zoomPercent%",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = "Fit",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+internal fun computeVisiblePageBoundsDp(
+    pageWidthDp: Float,
+    pageHeightDp: Float,
+    viewportWidthDp: Float,
+    viewportHeightDp: Float,
+    scrollXDp: Float,
+    rowLeftPaddingDp: Float,
+    viewportStartPx: Int,
+    viewportEndPx: Int,
+    itemOffsetPx: Int?,
+    itemSizePx: Int?,
+    densityScale: Float,
+    topBarClearanceDp: Float = 0f,
+    bottomToolbarClearanceDp: Float = 82f,
+): Rect {
+    val safePageW = pageWidthDp.coerceAtLeast(1f)
+    val safePageH = pageHeightDp.coerceAtLeast(1f)
+    val safeDensity = densityScale.coerceAtLeast(0.5f)
+    val visLeft = (scrollXDp - rowLeftPaddingDp).coerceIn(0f, safePageW)
+    val visRight = (scrollXDp - rowLeftPaddingDp + viewportWidthDp).coerceIn(visLeft, safePageW)
+    val (visTop, visBottom) = if (itemOffsetPx != null && itemSizePx != null) {
+        val topDp = (viewportStartPx - itemOffsetPx).coerceAtLeast(0) / safeDensity + topBarClearanceDp
+        val botDp = (viewportEndPx - itemOffsetPx).coerceAtMost(itemSizePx) / safeDensity
+        val safeTop = topDp.coerceIn(0f, safePageH)
+        val minBot = (safeTop + 48f).coerceAtMost(safePageH)
+        val safeBot = (botDp - bottomToolbarClearanceDp).coerceIn(minBot, safePageH)
+        safeTop to safeBot
+    } else {
+        topBarClearanceDp.coerceIn(0f, safePageH) to
+            (viewportHeightDp - bottomToolbarClearanceDp).coerceAtLeast(48f).coerceAtMost(safePageH)
+    }
+    return Rect(visLeft, visTop, visRight, visBottom)
+}
+
+private fun initialPagerPage(
+    controller: PdfViewportController,
+    pageCount: Int,
+): Int = controller.currentPageState.value.coerceIn(0, (pageCount - 1).coerceAtLeast(0))

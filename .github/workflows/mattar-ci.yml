@@ -1,0 +1,481 @@
+name: Mattar CI
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  rust-lint:
+    name: Rust Format & Clippy Lint
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify GitHub Actions are pinned to full commit SHAs
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          unpinned=0
+          for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
+            line_no=0
+            while IFS= read -r line || [ -n "$line" ]; do
+              line_no=$((line_no + 1))
+              if [[ "$line" =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.+)$ ]]; then
+                ref="${BASH_REMATCH[2]}"
+                ref="${ref%%#*}"
+                ref="$(printf '%s' "$ref" | sed -E "s/^[[:space:]'\"]+//; s/[[:space:]'\"]+$//")"
+                if [[ "$ref" == ./* ]]; then
+                  continue
+                fi
+                if [[ ! "$ref" =~ ^[^@[:space:]]+@[0-9a-f]{40}$ ]]; then
+                  echo "::error file=${wf},line=${line_no}::Unpinned GitHub Action reference: ${ref} (must use a 40-character commit SHA)" >&2
+                  unpinned=1
+                fi
+              fi
+            done < "$wf"
+          done
+          if [ "$unpinned" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Ensure rustfmt and clippy components
+        run: |
+          rustc --version && cargo --version
+          installed="$(rustup component list --installed)"
+          echo "$installed" | grep -q '^rustfmt' || rustup component add rustfmt
+          echo "$installed" | grep -q '^clippy' || rustup component add clippy
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - name: Run Clippy across workspace (all targets)
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
+
+  kotlin-format-check:
+    name: Kotlin Spotless Format Check
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Cache Gradle packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Check Kotlin formatting with Spotless
+        run: |
+          java -version
+          chmod +x gradlew
+          bash gradlew :app:spotlessCheck --no-daemon --console=plain
+
+  rust-visual-rendering:
+    name: Rust mattar-core Unit, Round-Trip & Visual Rendering
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Keep aligned with pdfium-render's pinned pdfium_7543 API bindings in rust/mattar-core/Cargo.toml
+      PDFIUM_URL: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-linux-x64.tgz
+      PDFIUM_SHA256: 9329a3c4b19b3c8d0a93af5440f44be84e4bd879a204e47b1a7a160e96809da4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure Rust toolchain
+        run: rustc --version && cargo --version
+      - name: Run Clippy lint
+        run: |
+          cargo clippy --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --no-deps --locked -- -D warnings
+          cargo clippy --manifest-path rust/Cargo.toml -p mattar-core --no-deps --locked -- \
+            -D clippy::manual_rem_euclid \
+            -D clippy::manual_div_ceil \
+            -D clippy::manual_is_multiple_of \
+            -D clippy::manual_range_contains \
+            -D clippy::unnecessary_map_or \
+            -D clippy::unnecessary_unwrap \
+            -D clippy::excessive_precision \
+            -D clippy::chunks_exact_to_as_chunks
+      - name: Cache prebuilt Linux libpdfium.so
+        id: pdfium-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pdfium
+          key: pdfium-${{ runner.os }}-chromium-7543-${{ env.PDFIUM_SHA256 }}
+      - name: Download prebuilt Linux libpdfium.so
+        if: steps.pdfium-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p pdfium
+          archive="$(mktemp --suffix=.tgz)"
+          trap 'rm -f "$archive"' EXIT
+          curl -fsSL "$PDFIUM_URL" -o "$archive"
+          printf '%s  %s\n' "$PDFIUM_SHA256" "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C pdfium
+          test -f pdfium/lib/libpdfium.so
+      - name: Run mattar-core unit, corpus, and visual rendering tests
+        env:
+          MATTAR_PDFIUM_LIB: ${{ github.workspace }}/pdfium/lib/libpdfium.so
+          MATTAR_VISUAL_ENFORCE: "1"
+          MATTAR_SAVE_DIFFS: "1"
+        run: bash rust/scripts/test_editing_engine.sh
+      - name: Publish visual rendering summary
+        if: always()
+        run: |
+          if [ -f rust/target/visual-diffs/visual_report.md ]; then
+            cat rust/target/visual-diffs/visual_report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f rust/target/visual-diffs/benchmark_trend.json ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Performance and overlay benchmark summary" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat rust/target/visual-diffs/benchmark_trend.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload visual diff artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-diffs
+          path: rust/target/visual-diffs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  corpus-benchmark:
+    name: Curated 1,000-PDF Corpus Benchmark
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      BENCH_OUT_DIR: rust/target/corpus-bench
+      # Keep aligned with pdfium-render's pinned pdfium_7543 API bindings in rust/mattar-core/Cargo.toml
+      PDFIUM_URL: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-linux-x64.tgz
+      PDFIUM_SHA256: 9329a3c4b19b3c8d0a93af5440f44be84e4bd879a204e47b1a7a160e96809da4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache curated 1,000-PDF corpus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: corpus-local/curated
+          key: curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}
+          restore-keys: curated-corpus-
+      - name: Fetch and verify curated 1,000-PDF corpus
+        env:
+          CORPUS_URL: ${{ vars.MATTAR_CORPUS_URL }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CORPUS_URL" ] && [ ! -f corpus-local/curated/manifest.jsonl ]; then
+            mkdir -p corpus-local
+            archive="$(mktemp --suffix=.tar.gz)"
+            trap 'rm -f "$archive"' EXIT
+            curl -fsSL "$CORPUS_URL" -o "$archive"
+            tar -xzf "$archive" -C corpus-local
+          fi
+          python3 rust/scripts/fetch_corpus.py --out-dir corpus-local/curated --jobs 8
+          wc -l corpus-local/curated/manifest.jsonl
+      - name: Cache prebuilt Linux libpdfium.so
+        id: pdfium-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pdfium
+          key: pdfium-${{ runner.os }}-chromium-7543-${{ env.PDFIUM_SHA256 }}
+      - name: Download prebuilt Linux libpdfium.so
+        if: steps.pdfium-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p pdfium
+          archive="$(mktemp --suffix=.tgz)"
+          trap 'rm -f "$archive"' EXIT
+          curl -fsSL "$PDFIUM_URL" -o "$archive"
+          printf '%s  %s\n' "$PDFIUM_SHA256" "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C pdfium
+          test -f pdfium/lib/libpdfium.so
+      - name: Build corpus_bench worker
+        run: cargo build --manifest-path rust/Cargo.toml -p mattar-core --example corpus_bench --release --locked
+      - name: Run 1,000-PDF corpus benchmark
+        run: |
+          python3 rust/scripts/run_corpus_benchmark.py \
+            --corpus corpus-local/curated \
+            --worker rust/target/release/examples/corpus_bench \
+            --no-build \
+            --pdfium-lib "$GITHUB_WORKSPACE/pdfium/lib/libpdfium.so" \
+            --expected-docs 1000 \
+            --out-dir "$BENCH_OUT_DIR"
+      - name: Publish Corpus Benchmark Summary
+        if: always()
+        run: |
+          if [ -f "$BENCH_OUT_DIR/REPORT.md" ]; then
+            head -n 60 "$BENCH_OUT_DIR/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload Corpus Benchmark Artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-bench
+          path: rust/target/corpus-bench
+          if-no-files-found: ignore
+          retention-days: 7
+
+  wasm-compile-check:
+    name: Rust WASM (wasm32-unknown-unknown) Package & Check
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure wasm32 target
+        run: rustup target list --installed | grep -q '^wasm32-unknown-unknown$' || rustup target add wasm32-unknown-unknown
+      - name: Ensure wasm-pack
+        run: |
+          if ! command -v wasm-pack >/dev/null 2>&1; then
+            cargo install --locked wasm-pack
+          fi
+          wasm-pack --version
+      - name: Build release WebAssembly bundle and TypeScript bindings
+        run: bash rust/scripts/build_wasm.sh
+      - name: Verify rust/pkg/web outputs
+        run: |
+          ls -la rust/pkg/web
+          find rust/pkg/web -maxdepth 1 -name '*.wasm' | grep -q .
+          find rust/pkg/web -maxdepth 1 -name '*.js' | grep -q .
+          find rust/pkg/web -maxdepth 1 -name '*.d.ts' | grep -q .
+
+  android-ndk-and-unit-tests:
+    name: Android NDK 16KB .so + UniFFI Kotlin + Debug APK
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android Rust targets & cargo-ndk
+        run: |
+          java -version
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          command -v cargo-ndk >/dev/null 2>&1 || cargo install --locked cargo-ndk
+          cargo ndk --version
+      - name: Cache Gradle packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Cross-compile libmattar_ffi.so (16KB aligned) and generate UniFFI Kotlin
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$ANDROID_HOME" ] || [ ! -d "$ANDROID_HOME" ]; then
+            echo "::error::ANDROID_HOME/ANDROID_SDK_ROOT is not set to a valid directory." >&2
+            exit 1
+          fi
+          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
+            export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
+            echo "::error::Could not locate an installed Android NDK under $ANDROID_HOME/ndk." >&2
+            exit 1
+          fi
+          echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          cat "$ANDROID_NDK_HOME/source.properties" || true
+          bash rust/scripts/build_android.sh
+          ls -la app/src/main/jniLibs/*/libmattar_ffi.so
+      - name: Run Android Robolectric Unit Tests, Lint & Build Debug/Release APKs
+        env:
+          MATTAR_REQUIRE_NATIVE_E2E: "1"
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon --console=plain --stacktrace
+      - name: Upload Unit Test & Lint Reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unit-test-and-lint-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify packaged native library alignment
+        run: |
+          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+          bash rust/scripts/check_android_apk_alignment.sh app/build/outputs/apk/debug/app-debug.apk
+          bash rust/scripts/check_android_apk_alignment.sh app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Stage debug APKs for instrumentation tests
+        run: |
+          mkdir -p ci-apks
+          cp -f app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
+          cp -f app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
+      - name: Upload debug APKs for instrumentation tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-debug-apks
+          path: ci-apks/
+          retention-days: 7
+
+  android-editor-tests:
+    name: Android editor instrumentation (API ${{ matrix.api }})
+    needs: android-ndk-and-unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            target: default
+            page-size: 4096
+          - api: 35
+            target: google_apis_ps16k
+            page-size: 16384
+    steps:
+      - name: Download debug APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-debug-apks
+          path: apks
+      - name: Enable KVM group permissions
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          nproc
+          free -h
+          df -h
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          MATTAR_PAGE_SIZE: ${{ matrix.page-size }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash -euo pipefail -c 'capture_logs() { adb logcat -d -v threadtime > logcat-full.txt 2>&1 || true; adb logcat -d -s MattarEditorTiming:I > editor-timing.txt 2>&1 || true; }; trap capture_logs EXIT; echo "ro.build.version.sdk=$(adb shell getprop ro.build.version.sdk | tr -d "\r")"; echo "kernel_page_size=$(adb shell getconf PAGE_SIZE | tr -d "\r")"; adb install -t apks/app-debug.apk; adb install -t apks/app-debug-androidTest.apk; adb logcat -c || true; adb shell am instrument -w -e mattarPageSize "$MATTAR_PAGE_SIZE" com.mattar.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrumentation.txt; capture_logs; grep -Eq "^OK \([1-9][0-9]* tests?\)" instrumentation.txt; grep -F "p95_ms typing_to_bitmap=" editor-timing.txt'
+      - name: Upload Instrumentation Test Logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: editor-api-${{ matrix.api }}
+          path: |
+            instrumentation.txt
+            editor-timing.txt
+            logcat-full.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  apple-xcframework-check:
+    name: Apple iOS / macOS Target Compile Check & Swift Bindings
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure Apple Rust targets
+        run: |
+          rustup target add \
+            aarch64-apple-ios \
+            aarch64-apple-ios-sim \
+            x86_64-apple-ios \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin
+      - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target aarch64-apple-ios --locked
+      - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target aarch64-apple-ios-sim --locked
+      - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target x86_64-apple-ios --locked
+      - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target aarch64-apple-darwin --locked
+      - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target x86_64-apple-darwin --locked
+      - name: Generate and verify Swift UniFFI bindings
+        run: |
+          cargo build --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --locked
+          SWIFT_TMP="$(mktemp -d)"
+          trap 'rm -rf "$SWIFT_TMP"' EXIT
+          (
+            cd rust
+            cargo run --manifest-path mattar-ffi-uniffi/Cargo.toml \
+              --locked \
+              --features cli \
+              --bin uniffi-bindgen -- generate \
+              --library target/debug/libmattar_ffi.so \
+              --language swift \
+              --out-dir "$SWIFT_TMP"
+          )
+          ls -la "$SWIFT_TMP"
+          find "$SWIFT_TMP" -maxdepth 1 -name '*.swift' | grep -q .
+          find "$SWIFT_TMP" -maxdepth 1 -name '*.h' | grep -q .
+          find "$SWIFT_TMP" -maxdepth 1 -name '*.modulemap' | grep -q .
+
+  apple-xcframework-package:
+    name: Apple XCFramework Package (macOS)
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure Apple Rust targets
+        run: |
+          rustup target add \
+            aarch64-apple-ios \
+            aarch64-apple-ios-sim \
+            x86_64-apple-ios \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin
+      - name: Build MattarCore.xcframework and Swift bindings
+        run: bash rust/scripts/build_apple_xcframework.sh
+      - name: Verify XCFramework and Swift bindings
+        run: |
+          test -d rust/dist/MattarCore.xcframework
+          test -d rust/dist/swift
+          find rust/dist/swift -maxdepth 1 -name '*.swift' | grep -q .
+          find rust/dist/swift -maxdepth 1 -name '*.h' | grep -q .
+          find rust/dist/swift -maxdepth 1 -name '*.modulemap' | grep -q .
+          ls -la rust/dist/MattarCore.xcframework rust/dist/swift

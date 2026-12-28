@@ -1,0 +1,362 @@
+package com.mattar.app.features.tools
+
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.mattar.app.features.AppViewModel
+import com.mattar.app.features.rememberConvertedFilesSaver
+import com.mattar.app.features.viewer.ProtectDocumentSheet
+import com.mattar.app.model.EditorMode
+import com.mattar.app.model.PdfDocument
+
+sealed interface ActiveToolboxSheet {
+    data class Merge(val initialDocs: List<PdfDocument>) : ActiveToolboxSheet
+
+    data class Split(val doc: PdfDocument, val startWithPagePicker: Boolean) : ActiveToolboxSheet
+
+    data class Compress(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Ocr(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Convert(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Protect(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Sign(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class ImagePdf(val initialUris: List<Uri> = emptyList()) : ActiveToolboxSheet
+}
+
+@Stable
+class ToolboxSheetHostState(
+    initialSheet: ActiveToolboxSheet? = null,
+) {
+    var activeSheet: ActiveToolboxSheet? by mutableStateOf(initialSheet)
+        private set
+
+    fun openMerge(docs: List<PdfDocument>) {
+        activeSheet = ActiveToolboxSheet.Merge(docs)
+    }
+
+    fun openSplit(doc: PdfDocument, startWithPagePicker: Boolean = false) {
+        activeSheet = ActiveToolboxSheet.Split(doc, startWithPagePicker)
+    }
+
+    fun openCompress(doc: PdfDocument) {
+        activeSheet = ActiveToolboxSheet.Compress(doc)
+    }
+
+    fun openOcr(doc: PdfDocument) {
+        activeSheet = ActiveToolboxSheet.Ocr(doc)
+    }
+
+    fun openConvert(doc: PdfDocument) {
+        activeSheet = ActiveToolboxSheet.Convert(doc)
+    }
+
+    fun openProtect(doc: PdfDocument) {
+        activeSheet = ActiveToolboxSheet.Protect(doc)
+    }
+
+    fun openSign(doc: PdfDocument) {
+        activeSheet = ActiveToolboxSheet.Sign(doc)
+    }
+
+    fun openImagePdf(initialUris: List<Uri> = emptyList()) {
+        activeSheet = ActiveToolboxSheet.ImagePdf(initialUris)
+    }
+
+    fun dismiss() {
+        activeSheet = null
+    }
+}
+
+@Composable
+fun rememberToolboxSheetHostState(): ToolboxSheetHostState = remember { ToolboxSheetHostState() }
+
+@Composable
+fun ToolboxSheetHost(
+    state: ToolboxSheetHostState,
+    vm: AppViewModel?,
+    documents: List<PdfDocument> = emptyList(),
+    onOpenDocument: (PdfDocument) -> Unit = {},
+    onOpenDocumentWithMode: (PdfDocument, EditorMode) -> Unit = { doc, _ -> onOpenDocument(doc) },
+    onMergeCompleted: (PdfDocument) -> Unit = onOpenDocument,
+    onCompressCompleted: ((PdfDocument) -> Unit)? = null,
+    onProtectCompleted: ((PdfDocument) -> Unit)? = null,
+) {
+    val saveConvertedFiles = rememberConvertedFilesSaver(
+        onSaved = { count ->
+            vm?.notify(if (count == 1) "Saved converted file" else "Saved $count files to folder")
+        },
+        onError = { msg -> vm?.notify(msg) },
+    )
+    val sheet = state.activeSheet ?: return
+    if (vm == null) return
+
+    var isSubmitting by remember(sheet) { mutableStateOf(false) }
+    var errorMessage by remember(sheet) { mutableStateOf<String?>(null) }
+
+    when (sheet) {
+        is ActiveToolboxSheet.Merge -> {
+            MergeOrderToolboxSheet(
+                initialDocs = sheet.initialDocs,
+                allLibraryDocs = documents,
+                onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris, cb) },
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onConfirmMerge = { ordered, title ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.mergeDocumentsConfigured(ordered, title) { mergedDoc ->
+                        isSubmitting = false
+                        if (mergedDoc != null) {
+                            state.dismiss()
+                        } else {
+                            errorMessage = "Could not merge the selected documents. Please try again."
+                        }
+                    }
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Split -> {
+            SplitExtractToolboxSheet(
+                doc = sheet.doc,
+                startWithPagePicker = sheet.startWithPagePicker,
+                password = vm.getCachedPassword(sheet.doc.id),
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onSplitRanges = { ranges, single ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.splitDocumentByRanges(sheet.doc, ranges, single) { created ->
+                        isSubmitting = false
+                        val firstCreated = created.firstOrNull()
+                        if (firstCreated != null) {
+                            state.dismiss()
+                        } else {
+                            errorMessage = "Could not save the selected pages. Please try again."
+                        }
+                    }
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Compress -> {
+            CompressToolboxSheet(
+                doc = sheet.doc,
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onCompress = { config, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.compressDocumentWithConfig(
+                        doc = sheet.doc,
+                        config = config,
+                        saveAsCopy = saveAsCopy,
+                        onComplete = { updated ->
+                            isSubmitting = false
+                            if (updated != null) {
+                                state.dismiss()
+                                onCompressCompleted?.invoke(updated)
+                            } else {
+                                errorMessage = "Compression failed. Check available storage and try again."
+                            }
+                        },
+                    )
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Ocr -> {
+            var ocrSubmittingAction by remember(sheet) { mutableStateOf(OcrSubmitAction.NONE) }
+            OcrToolboxSheet(
+                doc = sheet.doc,
+                ocrPipeline = vm.ocrPipeline,
+                password = vm.getCachedPassword(sheet.doc.id),
+                onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE) state.dismiss() },
+                submittingAction = ocrSubmittingAction,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onEmbedSearchablePdfWithCopy = { res, saveAsCopy ->
+                    ocrSubmittingAction = OcrSubmitAction.EMBED_PDF
+                    errorMessage = null
+                    vm.embedOcrLayerAsync(sheet.doc, res, saveAsCopy = saveAsCopy) { updated ->
+                        ocrSubmittingAction = OcrSubmitAction.NONE
+                        if (updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Could not make this PDF searchable. Please try again."
+                        }
+                    }
+                },
+                onExportDocxResultWithSaveOption = { res, _ ->
+                    ocrSubmittingAction = OcrSubmitAction.EXPORT_DOCX
+                    errorMessage = null
+                    vm.exportOcrResultAsync(
+                        doc = sheet.doc,
+                        ocrResult = res,
+                        formatKey = "docx",
+                        onExportReady = { files, mime ->
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            state.dismiss()
+                            saveConvertedFiles(files, mime)
+                        },
+                        onError = { err ->
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            errorMessage = err
+                        },
+                    )
+                },
+                onExportTxtResultWithSaveOption = { res, _ ->
+                    ocrSubmittingAction = OcrSubmitAction.EXPORT_TXT
+                    errorMessage = null
+                    vm.exportOcrResultAsync(
+                        doc = sheet.doc,
+                        ocrResult = res,
+                        formatKey = "txt",
+                        onExportReady = { files, mime ->
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            state.dismiss()
+                            saveConvertedFiles(files, mime)
+                        },
+                        onError = { err ->
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            errorMessage = err
+                        },
+                    )
+                },
+                onNotify = vm::notify,
+            )
+        }
+
+        is ActiveToolboxSheet.Convert -> {
+            ConvertToolboxSheet(
+                doc = sheet.doc,
+                password = vm.getCachedPassword(sheet.doc.id),
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.convertDocumentAsync(
+                        doc = sheet.doc,
+                        formatKey = formatKey,
+                        dpi = dpi,
+                        saveAsCopy = saveAsCopy,
+                        pageIndices = pageIndices,
+                        onExportReady = { files, mime ->
+                            isSubmitting = false
+                            state.dismiss()
+                            saveConvertedFiles(files, mime)
+                        },
+                        onFlattenComplete = { updated ->
+                            isSubmitting = false
+                            if (updated != null) {
+                                state.dismiss()
+                                onOpenDocumentWithMode(updated, EditorMode.Read)
+                            } else {
+                                errorMessage = "Could not lock edits on this document. Please try again."
+                            }
+                        },
+                        onError = { err ->
+                            isSubmitting = false
+                            errorMessage = err
+                        },
+                    )
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Protect -> {
+            ProtectDocumentSheet(
+                docName = sheet.doc.name,
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onProtect = { config, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.protectDocumentAsync(
+                        doc = sheet.doc,
+                        config = config,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
+                        onComplete = { updated ->
+                            isSubmitting = false
+                            if (updated != null) {
+                                state.dismiss()
+                                onProtectCompleted?.invoke(updated)
+                            } else {
+                                errorMessage = "Could not lock this document. Please try again."
+                            }
+                        },
+                    )
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Sign -> {
+            DigitalSignToolboxSheet(
+                doc = sheet.doc,
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onCertifyDocumentWithCopy = { certConfig, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.signDocumentWithCertAsync(sheet.doc, certConfig, saveAsCopy = saveAsCopy) { updated ->
+                        isSubmitting = false
+                        if (updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Digital signing failed. Verify your certificate and try again."
+                        }
+                    }
+                },
+                onOpenInteractiveSign = {
+                    onOpenDocumentWithMode(sheet.doc, EditorMode.Sign)
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.ImagePdf -> {
+            ImagePdfToolboxSheet(
+                initialUris = sheet.initialUris,
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onCreatePdfFromImages = { uris, title, preset, marginPt ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.createPdfFromImagesConfigured(uris, title, preset.rectangle, marginPt) { newDoc ->
+                        isSubmitting = false
+                        if (newDoc != null) {
+                            state.dismiss()
+                        } else {
+                            errorMessage = "Could not create a PDF from the selected images."
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

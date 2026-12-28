@@ -1,0 +1,4 @@
+<resources>
+    <!-- Material 3 dynamic surfaceContainer token on Android 14+ matching MattarTheme light canvas. -->
+    <color name="mattar_splash_background">@android:color/system_surface_container_light</color>
+</resources>

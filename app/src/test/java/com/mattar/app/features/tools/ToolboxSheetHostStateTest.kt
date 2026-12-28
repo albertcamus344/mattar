@@ -1,0 +1,123 @@
+package com.mattar.app.features.tools
+
+import android.net.Uri
+import com.mattar.app.model.PdfDocument
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ToolboxSheetHostStateTest {
+    private fun sampleDoc(id: String): PdfDocument = PdfDocument(
+        id = id,
+        name = "$id.pdf",
+        filePath = "/tmp/$id.pdf",
+        sizeBytes = 1024L,
+        pageCount = 2,
+        addedAt = 1000L,
+        modifiedAt = 2000L,
+    )
+
+    @Test
+    fun initialState_defaultsToNull_andRespectsExplicitInitialSheet() {
+        val defaultState = ToolboxSheetHostState()
+        assertNull(defaultState.activeSheet)
+
+        val doc = sampleDoc("doc-init")
+        val initial = ActiveToolboxSheet.Convert(doc)
+        val seededState = ToolboxSheetHostState(initialSheet = initial)
+        assertEquals(initial, seededState.activeSheet)
+    }
+
+    @Test
+    fun openAndDismiss_allSheetTypes() {
+        val state = ToolboxSheetHostState()
+        val docA = sampleDoc("a")
+        val docB = sampleDoc("b")
+        val mergeDocs = listOf(docA, docB)
+
+        state.openMerge(mergeDocs)
+        assertEquals(ActiveToolboxSheet.Merge(mergeDocs), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openSplit(docA)
+        assertEquals(ActiveToolboxSheet.Split(docA, startWithPagePicker = false), state.activeSheet)
+        state.openSplit(docB, startWithPagePicker = true)
+        assertEquals(ActiveToolboxSheet.Split(docB, startWithPagePicker = true), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openCompress(docA)
+        assertEquals(ActiveToolboxSheet.Compress(docA), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openOcr(docA)
+        assertEquals(ActiveToolboxSheet.Ocr(docA), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openConvert(docA)
+        assertEquals(ActiveToolboxSheet.Convert(docA), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openProtect(docA)
+        assertEquals(ActiveToolboxSheet.Protect(docA), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openSign(docA)
+        assertEquals(ActiveToolboxSheet.Sign(docA), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+
+        state.openImagePdf()
+        assertEquals(ActiveToolboxSheet.ImagePdf(emptyList()), state.activeSheet)
+        val initialUris = listOf(Uri.parse("content://media/photo/1"), Uri.parse("content://media/photo/2"))
+        state.openImagePdf(initialUris)
+        assertEquals(ActiveToolboxSheet.ImagePdf(initialUris), state.activeSheet)
+        state.dismiss()
+        assertNull(state.activeSheet)
+    }
+
+    @Test
+    fun open_replacesCurrentlyActiveSheet_keepingSingleActiveSheet() {
+        val state = ToolboxSheetHostState()
+        val doc1 = sampleDoc("one")
+        val doc2 = sampleDoc("two")
+
+        state.openMerge(listOf(doc1, doc2))
+        assertEquals(ActiveToolboxSheet.Merge(listOf(doc1, doc2)), state.activeSheet)
+
+        state.openCompress(doc1)
+        assertEquals(ActiveToolboxSheet.Compress(doc1), state.activeSheet)
+
+        state.openOcr(doc2)
+        assertEquals(ActiveToolboxSheet.Ocr(doc2), state.activeSheet)
+
+        state.openConvert(doc1)
+        assertEquals(ActiveToolboxSheet.Convert(doc1), state.activeSheet)
+
+        state.openProtect(doc2)
+        assertEquals(ActiveToolboxSheet.Protect(doc2), state.activeSheet)
+
+        state.openSign(doc1)
+        assertEquals(ActiveToolboxSheet.Sign(doc1), state.activeSheet)
+
+        state.dismiss()
+        assertNull(state.activeSheet)
+    }
+
+    @Test
+    fun dismiss_whenAlreadyNull_remainsNull() {
+        val state = ToolboxSheetHostState()
+        state.dismiss()
+        assertNull(state.activeSheet)
+    }
+}

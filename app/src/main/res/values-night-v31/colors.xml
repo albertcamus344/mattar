@@ -1,0 +1,4 @@
+<resources>
+    <!-- Material You dynamic dark neutral background on Android 12–13 matching MattarTheme dark surface. -->
+    <color name="mattar_splash_background">@android:color/system_neutral1_900</color>
+</resources>

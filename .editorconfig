@@ -1,0 +1,39 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+indent_size = 4
+continuation_indent_size = 4
+ktlint_code_style = ktlint_official
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# Allow long lines for readability in Compose UI, SVG path data, and test fixtures.
+max_line_length = off
+ktlint_standard_max-line-length = disabled
+# Allow wildcard imports commonly used in Jetpack Compose and Material 3.
+ktlint_standard_no-wildcard-imports = disabled
+# Reject unused explicit imports across tracked Kotlin sources.
+ktlint_standard_no-unused-imports = enabled
+# Allow package-level / multi-component files matching Compose screen organization.
+ktlint_standard_filename = disabled
+# Allow standard Kotlin/Compose expression formatting without overly rigid wrapping.
+ktlint_standard_function-expression-body = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-signature = disabled
+ktlint_standard_multiline-expression-wrapping = disabled
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_parameter-list-wrapping = disabled
+ktlint_standard_property-naming = disabled
+ktlint_standard_chain-method-continuation = disabled
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.{xml,json}]
+indent_size = 4

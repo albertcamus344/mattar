@@ -1,0 +1,26 @@
+[package]
+name = "mattar-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Portable retained PDF Scene Graph, incremental text shaper, and MTRD display list engine"
+
+[dependencies]
+flate2.workspace = true
+rustybuzz.workspace = true
+skrifa.workspace = true
+unicode-linebreak.workspace = true
+similar = { version = "2.7", default-features = false }
+pdfrum-common = "0.5.3"
+pdfrum-cmap = "0.5.3"
+pdfrum-type1 = "0.5.3"
+read-fonts.workspace = true
+thiserror.workspace = true
+subsetter = { version = "0.2", default-features = false }
+ouroboros = "0.18"
+zune-jpeg = "0.5.15"
+
+[dev-dependencies]
+pdfium-render = { version = "0.8.25", default-features = false, features = ["pdfium_7543", "thread_safe", "image"] }
+tiny-skia = "0.11"

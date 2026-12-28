@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.Mattar.Base" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/mattar_splash_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <style name="Theme.Mattar" parent="Theme.Mattar.Base" />
+    <style name="Theme.Mattar.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/mattar_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_mattar_splash</item>
+        <item name="windowSplashScreenAnimationDuration">450</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mattar</item>
+    </style>
+</resources>

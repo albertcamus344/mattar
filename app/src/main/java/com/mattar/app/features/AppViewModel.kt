@@ -1,0 +1,5596 @@
+package com.mattar.app.features
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.net.Uri
+import android.util.LruCache
+import androidx.core.net.toUri
+import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mattar.app.data.BoundedBitmapDecoder
+import com.mattar.app.data.DocumentStore
+import com.mattar.app.data.ImportUriValidator
+import com.mattar.app.data.PdfImportResult
+import com.mattar.app.data.RestoreMode
+import com.mattar.app.data.SafeFilePaths
+import com.mattar.app.data.ScanExportOptions
+import com.mattar.app.data.SharedPdfPreview
+import com.mattar.app.data.SignatureStore
+import com.mattar.app.data.StorageBreakdown
+import com.mattar.app.data.WorkspaceBackupCoordinator
+import com.mattar.app.document.notifications.PdfNotificationHelper
+import com.mattar.app.document.session.CommandUndoRedoJournal
+import com.mattar.app.document.session.IncrementalPdfEditCommand
+import com.mattar.app.document.session.SnapshotEditCommand
+import com.mattar.app.document.session.linkOrCopyPdfSnapshot
+import com.mattar.app.document.session.movePdfRevision
+import com.mattar.app.model.AcroFormFieldInfo
+import com.mattar.app.model.AnnotateTool
+import com.mattar.app.model.DocumentMetadata
+import com.mattar.app.model.EditTool
+import com.mattar.app.model.EditorMode
+import com.mattar.app.model.EncryptionConfig
+import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.PdfHighlightAnnotation
+import com.mattar.app.model.PdfImageBlock
+import com.mattar.app.model.PdfInkAnnotation
+import com.mattar.app.model.PdfLinkAnnotation
+import com.mattar.app.model.PdfNoteAnnotation
+import com.mattar.app.model.PdfOutlineItem
+import com.mattar.app.model.PdfShapeAnnotation
+import com.mattar.app.model.PdfStampAnnotation
+import com.mattar.app.model.PdfStrikeoutAnnotation
+import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfUnderlineAnnotation
+import com.mattar.app.model.PdfVectorBlock
+import com.mattar.app.model.SavedSignature
+import com.mattar.app.model.ShapeType
+import com.mattar.app.model.SignTool
+import com.mattar.app.model.WatermarkConfig
+import com.mattar.app.model.formatBytes
+import com.mattar.app.model.resolvedBold
+import com.mattar.app.model.resolvedItalic
+import com.mattar.app.pdf.AddTextRequest
+import com.mattar.app.pdf.BatesNumberingConfig
+import com.mattar.app.pdf.DigitalCertConfig
+import com.mattar.app.pdf.EditorMetadataLoader
+import com.mattar.app.pdf.EditorMetadataSnapshot
+import com.mattar.app.pdf.EditorRefreshDomain
+import com.mattar.app.pdf.InlineStyleOp
+import com.mattar.app.pdf.PdfBoxContentEngine
+import com.mattar.app.pdf.PdfDecryptResult
+import com.mattar.app.pdf.PdfDocumentOperations
+import com.mattar.app.pdf.PdfDocumentSession
+import com.mattar.app.pdf.PdfPasswordHelper
+import com.mattar.app.pdf.PreparedPrintDocument
+import com.mattar.app.pdf.splicePageItems
+import com.mattar.app.pipelines.CompressionConfig
+import com.mattar.app.pipelines.CompressionPipeline
+import com.mattar.app.pipelines.ExportImageFormat
+import com.mattar.app.pipelines.FormatConverter
+import com.mattar.app.pipelines.OcrDocumentResult
+import com.mattar.app.pipelines.OcrPipeline
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+class AppViewModel internal constructor(
+    application: Application,
+    bootstrapDispatcher: CoroutineDispatcher,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, Dispatchers.IO)
+
+    private val app = application
+    val prefsStore = com.mattar.app.data.UserPreferencesStore(application, deferInitialization = true)
+
+    @Volatile
+    internal var rustBackendOverride: com.mattar.app.pdf.scene.RustPdfEditingBackend? = null
+    private val rustBackendDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.mattar.app.pdf.scene.RustPdfEditingBackend.tryCreate()
+    }
+    val rustBackend: com.mattar.app.pdf.scene.RustPdfEditingBackend?
+        get() = rustBackendOverride ?: rustBackendDelegate.value
+    val store = DocumentStore.createWithLazyBackend(application) { rustBackend }
+    val sigStore = SignatureStore(application)
+    val backupCoordinator = WorkspaceBackupCoordinator(application, store, prefsStore, sigStore)
+    private val engine: PdfBoxContentEngine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PdfBoxContentEngine(application)
+    }
+    val pdfOps: PdfDocumentOperations by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PdfDocumentOperations(application, rustBackend)
+    }
+    private val defaultMetadataLoader: EditorMetadataLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        EditorMetadataLoader(engine, pdfOps)
+    }
+
+    @Volatile
+    private var metadataLoaderOverride: EditorMetadataLoader? = null
+    internal var metadataLoader: EditorMetadataLoader
+        get() = metadataLoaderOverride ?: defaultMetadataLoader
+        set(value) {
+            metadataLoaderOverride = value
+        }
+    val compressionPipeline: CompressionPipeline by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CompressionPipeline(application)
+    }
+    val formatConverter: FormatConverter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        FormatConverter(application, rustBackend)
+    }
+    val ocrPipeline: OcrPipeline by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OcrPipeline(application, rustBackend)
+    }
+
+    private val _documents = MutableStateFlow<List<PdfDocument>>(emptyList())
+    val documents: StateFlow<List<PdfDocument>> = _documents.asStateFlow()
+
+    private val _thumbnailPaths = MutableStateFlow<Map<String, String>>(emptyMap())
+    val thumbnailPaths: StateFlow<Map<String, String>> = _thumbnailPaths.asStateFlow()
+
+    val userProfile = prefsStore.profile
+    val recentTools = prefsStore.recentTools
+    val lastBackup = prefsStore.lastBackup
+
+    private val _storageBreakdown = MutableStateFlow(StorageBreakdown())
+    val storageBreakdown: StateFlow<StorageBreakdown> = _storageBreakdown.asStateFlow()
+    private val storageBreakdownLock = Any()
+    private var storageBreakdownJob: kotlinx.coroutines.Job? = null
+    private var storageBreakdownRerunRequested = false
+    private val scanExportLock = Any()
+    private val importMutex = Mutex()
+    private var activeScanExportJob: Job? = null
+    internal var storageBreakdownProvider: () -> StorageBreakdown = {
+        prefsStore.computeStorageBreakdown()
+    }
+    internal val activeStorageBreakdownJob: kotlinx.coroutines.Job?
+        get() = synchronized(storageBreakdownLock) { storageBreakdownJob }
+
+    private val inFlightThumbnails = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailQueue = Channel<PdfDocument>(Channel.UNLIMITED)
+    internal val pendingThumbnailPaths = ConcurrentHashMap<String, String>()
+    private val thumbnailFlushLock = Any()
+    internal var thumbnailFlushJob: kotlinx.coroutines.Job? = null
+    internal var thumbnailIdleFlushDelayMs: Long = THUMBNAIL_IDLE_FLUSH_DELAY_MS
+    internal var thumbnailDrainFlushDelayMs: Long = THUMBNAIL_DRAIN_FLUSH_DELAY_MS
+    internal var thumbnailRendererOverride: ((PdfDocument) -> File?)? = null
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _busyStatus = MutableStateFlow("Processing PDF…")
+    val busyStatus: StateFlow<String> = _busyStatus.asStateFlow()
+
+    private val _libraryLoaded = MutableStateFlow(false)
+    val libraryLoaded: StateFlow<Boolean> = _libraryLoaded.asStateFlow()
+
+    private val _editor = MutableStateFlow(EditorUiState())
+    val editor: StateFlow<EditorUiState> = _editor.asStateFlow()
+
+    private val _passwordPrompt = MutableStateFlow<PendingPasswordPrompt?>(null)
+    val passwordPrompt: StateFlow<PendingPasswordPrompt?> = _passwordPrompt.asStateFlow()
+
+    // Session-only in-memory password & encryption policy caches (never persisted or logged)
+    private val sessionPasswords = ConcurrentHashMap<String, String>()
+    private val sessionEncryptionPolicies = ConcurrentHashMap<String, EncryptionConfig>()
+    private var pendingPasswordDocs: List<PdfDocument> = emptyList()
+    private var pendingPasswordActionLabel: String = ""
+    private var pendingPasswordContinuation: (() -> Unit)? = null
+    private var pendingPasswordCancellation: (() -> Unit)? = null
+
+    private var editorSessionFactoryOverridden = false
+    internal var editorSessionFactory: (File) -> PdfDocumentSession = { file ->
+        PdfDocumentSession(app, file)
+    }
+        set(value) {
+            editorSessionFactoryOverridden = true
+            field = value
+        }
+    internal var editorSessionWithPreloadFactory: ((File, Set<Int>?) -> PdfDocumentSession)? = null
+
+    private fun createEditorSession(file: File, preloadPages: Set<Int>? = null): PdfDocumentSession {
+        editorSessionWithPreloadFactory?.let { return it(file, preloadPages) }
+        return if (editorSessionFactoryOverridden) {
+            editorSessionFactory(file)
+        } else {
+            PdfDocumentSession(app, file, preloadPages = preloadPages, textBackend = rustBackend)
+        }
+    }
+
+    private fun computePreloadWindow(targetPage: Int, estimatedPageCount: Int): Set<Int> {
+        return if (estimatedPageCount > 0) {
+            PdfDocumentSession.defaultPreloadWindow(targetPage = targetPage, pageCount = estimatedPageCount)
+        } else {
+            val clamped = targetPage.coerceAtLeast(0)
+            if (clamped <= 0) setOf(0, 1, 2) else setOf(clamped - 1, clamped, clamped + 1)
+        }
+    }
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages = _messages.asSharedFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<AppSnackbarEvent>(extraBufferCapacity = 8)
+    val snackbarEvents = _snackbarEvents.asSharedFlow()
+
+    private val _openDocumentEvents = Channel<PdfDocument>(Channel.BUFFERED)
+    val openDocumentEvents: Flow<PdfDocument> = _openDocumentEvents.receiveAsFlow()
+
+    private val _systemSaveEvents = Channel<PendingSystemSaveRequest>(Channel.BUFFERED)
+    val systemSaveEvents: Flow<PendingSystemSaveRequest> = _systemSaveEvents.receiveAsFlow()
+
+    fun requestSystemSave(
+        docs: List<PdfDocument>,
+        openAfterSave: PdfDocument? = null,
+        modeAfterSave: EditorMode? = null,
+    ) {
+        val valid = docs.filter { it.file.exists() }
+        if (valid.isEmpty()) return
+        _systemSaveEvents.trySend(
+            PendingSystemSaveRequest(
+                documents = valid,
+                openAfterSave = openAfterSave,
+                modeAfterSave = modeAfterSave,
+            ),
+        )
+    }
+
+    fun saveDocumentToUri(
+        doc: PdfDocument,
+        uri: Uri,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val writable = com.mattar.app.MainActivity.takePersistableUriPermissionAndCheckWritable(app, uri)
+            val wrote = writeExportedFileToUri(app, uri, doc.file)
+            if (!wrote) {
+                notify("Couldn't save ${doc.name} to selected location")
+                withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                return@launch
+            }
+            val label = store.inferSourceLabelFromUri(uri) ?: "Files"
+            val linked = store.updateSourceLink(
+                docId = doc.id,
+                sourceUri = uri.toString(),
+                sourceWritable = writable,
+                sourceDisplayLabel = label,
+                sourceContentSha256 = doc.sourceContentSha256,
+            ) ?: doc.copy(
+                sourceUri = uri.toString(),
+                sourceWritable = writable,
+                sourceDisplayLabel = label,
+            )
+            synchronized(lock) {
+                if (_editor.value.doc?.id == linked.id) {
+                    _editor.value = _editor.value.copy(doc = linked)
+                }
+            }
+            refresh()
+            notify("Saved ${linked.name} to $label")
+            withContext(Dispatchers.Main) { onComplete?.invoke(linked) }
+        }
+    }
+
+    fun saveDocumentsToTreeUri(
+        docs: List<PdfDocument>,
+        treeUri: Uri,
+        onComplete: ((Int) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                app.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val resolver = app.contentResolver
+            val parentDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            val label = store.inferSourceLabelFromUri(treeUri) ?: "Files"
+            var savedCount = 0
+            for (doc in docs) {
+                if (!doc.file.exists()) continue
+                val fileName = if (doc.name.endsWith(".pdf", ignoreCase = true)) doc.name else "${doc.name}.pdf"
+                val createdUri = runCatching {
+                    android.provider.DocumentsContract.createDocument(
+                        resolver,
+                        parentDocUri,
+                        "application/pdf",
+                        fileName,
+                    )
+                }.getOrNull() ?: continue
+                if (writeExportedFileToUri(app, createdUri, doc.file)) {
+                    store.updateSourceLink(
+                        docId = doc.id,
+                        sourceUri = createdUri.toString(),
+                        sourceWritable = true,
+                        sourceDisplayLabel = label,
+                        sourceContentSha256 = doc.sourceContentSha256,
+                    )
+                    savedCount++
+                }
+            }
+            refresh()
+            notify(
+                if (savedCount > 0) {
+                    "Saved $savedCount of ${docs.size} PDFs to $label"
+                } else {
+                    "Couldn't save PDFs to selected folder"
+                },
+            )
+            withContext(Dispatchers.Main) { onComplete?.invoke(savedCount) }
+        }
+    }
+
+    private val _pendingExternalShare = MutableStateFlow<PendingExternalShare?>(null)
+    val pendingExternalShare: StateFlow<PendingExternalShare?> = _pendingExternalShare.asStateFlow()
+
+    private val _pendingDuplicateImport = MutableStateFlow<PendingDuplicateImport?>(null)
+    val pendingDuplicateImport: StateFlow<PendingDuplicateImport?> = _pendingDuplicateImport.asStateFlow()
+
+    private val _pendingCrashRecovery = MutableStateFlow<PendingCrashRecovery?>(null)
+    val pendingCrashRecovery: StateFlow<PendingCrashRecovery?> = _pendingCrashRecovery.asStateFlow()
+
+    private var startupRecoveryChecked = false
+    private var autoSaveJob: kotlinx.coroutines.Job? = null
+    internal var autoSaveDebounceMs: Long = 2000L
+
+    private val workSessionId = "$processWorkPrefix${UUID.randomUUID()}"
+    private val workDirDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        File(File(app.cacheDir, "working"), workSessionId).apply { mkdirs() }
+    }
+    private val workDir: File by workDirDelegate
+    private val snapshotDir: File by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        File(app.cacheDir, "snapshots").apply { mkdirs() }
+    }
+    private val undoJournal: CommandUndoRedoJournal by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CommandUndoRedoJournal(
+            sessionDir = snapshotDir,
+            maxSteps = 25,
+            maxSnapshotBytes = 96L * 1024L * 1024L,
+        )
+    }
+    private val lock = Any()
+    private val undoRedoMutex = Mutex()
+    private val pageTextCache = object : LruCache<CachedPageTextKey, CachedPageText>(SEARCH_CACHE_BYTES) {
+        override fun sizeOf(key: CachedPageTextKey, value: CachedPageText): Int = value.weight
+    }
+    private val pageTextCacheLock = Any()
+    private val pageTextCacheEpoch = AtomicLong(0L)
+    internal var searchPageTextExtractor: ((work: File?, session: PdfDocumentSession?, pageIndex: Int) -> String)? = null
+
+    @Volatile
+    internal var hydrationJob: kotlinx.coroutines.Job? = null
+        private set
+
+    @Volatile
+    internal var deferredMaintenanceJob: kotlinx.coroutines.Job? = null
+        private set
+
+    init {
+        viewModelScope.launch(bootstrapDispatcher) {
+            val maintenanceJob = viewModelScope.launch(
+                context = Dispatchers.IO,
+                start = kotlinx.coroutines.CoroutineStart.LAZY,
+            ) {
+                runCatching { PdfNotificationHelper.ensureChannel(application) }
+                checkCrashRecoveryOnStartup()
+                sweepWorkDirIfExists()
+                sigStore.bootstrap()
+                val maintenanceChanged = runCatching { store.runDeferredMaintenance() }.getOrDefault(false)
+                if (maintenanceChanged) {
+                    _documents.value = store.documentsFlow.value
+                }
+            }
+            deferredMaintenanceJob = maintenanceJob
+            try {
+                prefsStore.initialize()
+                val initialSnapshot = store.bootstrapIndex()
+                _documents.value = initialSnapshot.documents
+                if (initialSnapshot.documents.isEmpty()) {
+                    store.ensureSampleDocument()
+                    _documents.value = store.documentsFlow.value
+                }
+            } finally {
+                _libraryLoaded.value = true
+                maintenanceJob.start()
+            }
+        }
+
+        repeat(THUMBNAIL_WORKER_COUNT) {
+            viewModelScope.launch(Dispatchers.IO) {
+                for (doc in thumbnailQueue) {
+                    try {
+                        val thumbFile = thumbnailRendererOverride?.invoke(doc) ?: store.renderThumbnailFile(doc)
+                        if (thumbFile != null) {
+                            val path = thumbFile.absolutePath
+                            applyThumbnailPathInMemory(doc.id, path)
+                            pendingThumbnailPaths[doc.id] = path
+                        }
+                    } finally {
+                        inFlightThumbnails.remove(doc.id)
+                        if (pendingThumbnailPaths.isNotEmpty()) {
+                            scheduleThumbnailMetadataFlush()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun checkCrashRecoveryOnStartup() {
+        synchronized(lock) {
+            if (startupRecoveryChecked) return
+            startupRecoveryChecked = true
+            runCatching {
+                val info = undoJournal.readRecoveryInfo() ?: return
+                val workPath = info.workingPdfPath ?: return
+                val workFile = File(workPath)
+                if (workFile.parentFile?.name?.startsWith(processWorkPrefix) == true) return
+                if (!workFile.exists() || workFile.length() <= 0L) {
+                    undoJournal.clear()
+                    return
+                }
+                val matchedDoc = info.documentId?.let { id ->
+                    _documents.value.firstOrNull { it.id == id } ?: store.getDocument(id)
+                }
+                if (matchedDoc == null) {
+                    runCatching { workFile.delete() }
+                    undoJournal.clear()
+                    return
+                }
+                val count = info.editCount.coerceAtLeast(1)
+                val summary = info.summary.takeIf { it.isNotBlank() }?.let {
+                    "$count unsaved edit${if (count == 1) "" else "s"} · last: $it"
+                } ?: "$count unsaved edit${if (count == 1) "" else "s"}"
+                _pendingCrashRecovery.value = PendingCrashRecovery(
+                    documentId = matchedDoc.id,
+                    documentName = matchedDoc.name,
+                    workingPdfPath = workFile.absolutePath,
+                    editCount = count,
+                    summary = summary,
+                )
+            }
+        }
+    }
+
+    fun restoreCrashRecovery() {
+        val recovery = _pendingCrashRecovery.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val sourceWork = File(recovery.workingPdfPath)
+            val doc = recovery.documentId?.let { store.getDocument(it) }
+            if (doc == null || !sourceWork.exists() || sourceWork.length() <= 0L) {
+                discardCrashRecovery()
+                notify("Recovered file is no longer available")
+                return@launch
+            }
+            synchronized(lock) {
+                if (_pendingCrashRecovery.value != recovery) return@launch
+                val restoredWork = File(workDir, "${doc.id}_recovered_${UUID.randomUUID()}.pdf")
+                val copied = runCatching {
+                    sourceWork.copyTo(restoredWork, overwrite = true)
+                    restoredWork.exists() && restoredWork.length() > 0L
+                }.getOrDefault(false)
+                if (!copied) {
+                    runCatching { restoredWork.delete() }
+                    notify("Couldn't restore unsaved edits")
+                    return@launch
+                }
+                _pendingCrashRecovery.value = null
+                closeEditorInternal()
+                val oldParent = sourceWork.parentFile
+                runCatching { sourceWork.delete() }
+                if (oldParent != null && oldParent.name != workSessionId && oldParent.listFiles()?.isEmpty() == true) {
+                    runCatching { oldParent.delete() }
+                }
+                openUnlockedWorkingFileLocked(
+                    doc = doc,
+                    mode = prefsStore.profile.value.defaultEditorMode,
+                    work = restoredWork,
+                    markDirty = true,
+                )
+            }
+            _openDocumentEvents.trySend(doc)
+            notify("Restored unsaved edits for ${doc.name}")
+        }
+    }
+
+    fun discardCrashRecovery() {
+        val recovery = _pendingCrashRecovery.value ?: return
+        if (!_pendingCrashRecovery.compareAndSet(recovery, null)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val staleFile = File(recovery.workingPdfPath)
+            val staleParent = staleFile.parentFile
+            runCatching { staleFile.delete() }
+            if (staleParent != null && staleParent.name != workSessionId && staleParent.listFiles()?.isEmpty() == true) {
+                runCatching { staleParent.delete() }
+            }
+            synchronized(lock) {
+                if (undoJournal.readRecoveryInfo()?.workingPdfPath == recovery.workingPdfPath) undoJournal.clear()
+            }
+        }
+    }
+
+    private fun scheduleAutoSaveIfEnabled() {
+        autoSaveJob?.cancel()
+        if (!prefsStore.profile.value.autoSaveEnabled) return
+        autoSaveJob = viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(autoSaveDebounceMs)
+            if (_editor.value.dirty && prefsStore.profile.value.autoSaveEnabled) {
+                saveEditorAwait(silent = true)
+            }
+        }
+    }
+
+    fun flushAutoSaveIfDirty() {
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        if (!prefsStore.profile.value.autoSaveEnabled) return
+        if (!_editor.value.dirty) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (_editor.value.dirty) {
+                saveEditorAwait(silent = true)
+            }
+        }
+    }
+
+    private fun sweepWorkDirIfExists() {
+        runCatching {
+            val workingRoot = File(app.cacheDir, "working")
+            if (!workingRoot.exists()) return
+            val protectedPath = _pendingCrashRecovery.value?.workingPdfPath?.let { File(it).parent }
+            workingRoot.listFiles()?.forEach { file ->
+                if (!file.name.startsWith(processWorkPrefix) && file.absolutePath != protectedPath) {
+                    runCatching {
+                        if (file.isDirectory) file.deleteRecursively() else file.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sweepWorkDir() {
+        runCatching {
+            File(app.cacheDir, "shared").deleteRecursively()
+        }
+        if (!workDirDelegate.isInitialized()) return
+        runCatching {
+            workDir.deleteRecursively()
+        }
+    }
+
+    private fun resolveEncryptionConfig(doc: PdfDocument): EncryptionConfig? {
+        val isProtected = doc.isEncrypted ||
+            sessionEncryptionPolicies.containsKey(doc.id) ||
+            sessionPasswords.containsKey(doc.id)
+        if (!isProtected) return null
+        return sessionEncryptionPolicies[doc.id]
+            ?: sessionPasswords[doc.id]?.let { EncryptionConfig(userPassword = it) }
+    }
+
+    private fun resolveMergedEncryptionConfig(docs: List<PdfDocument>): EncryptionConfig? {
+        for (doc in docs) {
+            resolveEncryptionConfig(doc)?.let { return it }
+        }
+        return null
+    }
+
+    private fun writeProtectedOutput(
+        doc: PdfDocument,
+        plainSource: File,
+        targetFile: File,
+    ): Boolean {
+        val encConfig = resolveEncryptionConfig(doc)
+        if (doc.isEncrypted && encConfig == null) {
+            return false
+        }
+        return if (encConfig != null) {
+            PdfPasswordHelper.encryptFile(
+                source = plainSource,
+                destination = targetFile,
+                config = encConfig,
+            ) && targetFile.exists()
+        } else {
+            runCatching {
+                plainSource.copyTo(targetFile, overwrite = true)
+                targetFile.exists()
+            }.getOrDefault(false)
+        }
+    }
+
+    fun getCachedPassword(docId: String): String? = sessionPasswords[docId]
+
+    fun requireUnlockedForTool(
+        docs: List<PdfDocument>,
+        actionLabel: String,
+        onCancelled: (() -> Unit)? = null,
+        onAllUnlocked: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val nextLocked = nextLockedDocument(docs)
+            if (nextLocked == null) {
+                onAllUnlocked()
+            } else {
+                pendingPasswordDocs = docs
+                pendingPasswordActionLabel = actionLabel
+                pendingPasswordContinuation = onAllUnlocked
+                pendingPasswordCancellation = onCancelled
+                _passwordPrompt.value = PendingPasswordPrompt(
+                    doc = nextLocked,
+                    actionLabel = actionLabel,
+                )
+            }
+        }
+    }
+
+    private suspend fun nextLockedDocument(docs: List<PdfDocument>): PdfDocument? = withContext(Dispatchers.IO) {
+        docs.firstOrNull { doc ->
+            !sessionPasswords.containsKey(doc.id) &&
+                (doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file))
+        }
+    }
+
+    fun submitToolPassword(password: String) {
+        val prompt = _passwordPrompt.value ?: return
+        if (prompt.isVerifying) return
+        if (password.isEmpty()) {
+            _passwordPrompt.value = prompt.copy(error = "Please enter the document password.")
+            return
+        }
+        val verifying = prompt.copy(isVerifying = true, error = null)
+        _passwordPrompt.value = verifying
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { PdfPasswordHelper.verifyPassword(prompt.doc.file, password) }
+            if (_passwordPrompt.value !== verifying) return@launch
+            when (res) {
+                is PdfDecryptResult.Success -> {
+                    sessionPasswords[prompt.doc.id] = password
+                    sessionEncryptionPolicies[prompt.doc.id] = res.encryptionConfig
+                    if (prompt.doc.pageCount <= 0 || !prompt.doc.isEncrypted) {
+                        withContext(Dispatchers.IO) {
+                            store.updateDocumentSecurityMetadata(
+                                id = prompt.doc.id,
+                                pageCount = res.pageCount,
+                                isEncrypted = true,
+                            )
+                        }
+                        refresh()
+                    }
+                    val nextLocked = nextLockedDocument(pendingPasswordDocs)
+                    if (_passwordPrompt.value !== verifying) return@launch
+                    if (nextLocked != null) {
+                        _passwordPrompt.value = PendingPasswordPrompt(
+                            doc = nextLocked,
+                            actionLabel = pendingPasswordActionLabel,
+                        )
+                    } else {
+                        val continuation = pendingPasswordContinuation
+                        clearToolPasswordPrompt()
+                        continuation?.invoke()
+                    }
+                }
+                PdfDecryptResult.WrongPassword -> {
+                    _passwordPrompt.value = prompt.copy(
+                        isVerifying = false,
+                        error = "Incorrect password. Please try again.",
+                    )
+                }
+                is PdfDecryptResult.Error -> {
+                    _passwordPrompt.value = prompt.copy(
+                        isVerifying = false,
+                        error = PlainLanguageErrorMapper.mapDecryptError(res.message),
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissToolPasswordPrompt() {
+        val onCancelled = pendingPasswordCancellation
+        clearToolPasswordPrompt()
+        onCancelled?.invoke()
+    }
+
+    private fun clearToolPasswordPrompt() {
+        _passwordPrompt.value = null
+        pendingPasswordDocs = emptyList()
+        pendingPasswordActionLabel = ""
+        pendingPasswordContinuation = null
+        pendingPasswordCancellation = null
+    }
+
+    fun refresh() {
+        val docs = store.listDocuments()
+        _documents.value = docs
+        reconcileThumbnailPathsWithStore(docs)
+    }
+
+    fun refreshIfStoreChanged() {
+        if (!store.isMetadataStale()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (store.reloadIfChangedExternally()) {
+                val docs = store.documentsFlow.value
+                _documents.value = docs
+                reconcileThumbnailPathsWithStore(docs)
+            }
+        }
+    }
+
+    private fun reconcileThumbnailPathsWithStore(
+        docs: List<PdfDocument>,
+    ) {
+        if (_thumbnailPaths.value.isEmpty()) return
+        val storeThumbById = HashMap<String, String?>(docs.size)
+        for (doc in docs) storeThumbById[doc.id] = doc.thumbnailPath
+        _thumbnailPaths.update { current ->
+            if (current.isEmpty()) return@update current
+            var changed = false
+            val next = HashMap<String, String>(current.size)
+            for ((docId, path) in current) {
+                val keep = pendingThumbnailPaths.containsKey(docId) ||
+                    (storeThumbById.containsKey(docId) && storeThumbById[docId] == null)
+                if (keep) {
+                    next[docId] = path
+                } else {
+                    changed = true
+                }
+            }
+            if (changed) next else current
+        }
+    }
+
+    fun refreshStorageBreakdown() {
+        synchronized(storageBreakdownLock) {
+            if (storageBreakdownJob?.isActive == true) {
+                storageBreakdownRerunRequested = true
+                return
+            }
+            storageBreakdownRerunRequested = false
+            storageBreakdownJob = viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    while (true) {
+                        _storageBreakdown.value = storageBreakdownProvider()
+                        val shouldRerun = synchronized(storageBreakdownLock) {
+                            if (storageBreakdownRerunRequested) {
+                                storageBreakdownRerunRequested = false
+                                true
+                            } else {
+                                storageBreakdownJob = null
+                                false
+                            }
+                        }
+                        if (!shouldRerun) break
+                    }
+                } finally {
+                    synchronized(storageBreakdownLock) {
+                        if (storageBreakdownJob == coroutineContext[kotlinx.coroutines.Job]) {
+                            storageBreakdownJob = null
+                            storageBreakdownRerunRequested = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestThumbnailIfMissing(doc: PdfDocument) {
+        if (!inFlightThumbnails.add(doc.id)) return
+        thumbnailQueue.trySend(doc)
+    }
+
+    private fun applyThumbnailPathInMemory(docId: String, thumbPath: String) {
+        _thumbnailPaths.update { current ->
+            if (current[docId] == thumbPath) current else current + (docId to thumbPath)
+        }
+    }
+
+    internal fun scheduleThumbnailMetadataFlush() {
+        val delayMs = if (inFlightThumbnails.isEmpty()) {
+            thumbnailDrainFlushDelayMs
+        } else {
+            thumbnailIdleFlushDelayMs
+        }
+        synchronized(thumbnailFlushLock) {
+            thumbnailFlushJob?.cancel()
+            thumbnailFlushJob = viewModelScope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(delayMs)
+                flushPendingThumbnailPathsNow()
+            }
+        }
+    }
+
+    internal fun flushPendingThumbnailPathsNow() {
+        val batch = HashMap<String, String>()
+        val iterator = pendingThumbnailPaths.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            batch[entry.key] = entry.value
+            iterator.remove()
+        }
+        if (batch.isNotEmpty()) {
+            store.updateThumbnailPaths(batch)
+        }
+    }
+
+    private fun resetThumbnailPipeline() {
+        synchronized(thumbnailFlushLock) {
+            thumbnailFlushJob?.cancel()
+            thumbnailFlushJob = null
+        }
+        while (thumbnailQueue.tryReceive().isSuccess) {
+            // Drain queued thumbnail requests
+        }
+        pendingThumbnailPaths.clear()
+        inFlightThumbnails.clear()
+        _thumbnailPaths.value = emptyMap()
+    }
+
+    fun notify(
+        message: String,
+        actionLabel: String? = null,
+        postSystemNotificationTitle: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        _messages.tryEmit(message)
+        _snackbarEvents.tryEmit(AppSnackbarEvent(message, actionLabel, onAction))
+        if (postSystemNotificationTitle != null) {
+            PdfNotificationHelper.postTaskCompleted(app, postSystemNotificationTitle, message)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // External intent ingestion
+    // ---------------------------------------------------------------------------------------------
+
+    fun handleIncomingExternalUris(
+        uris: List<Uri>,
+        writableByUri: Map<Uri, Boolean> = emptyMap(),
+    ) {
+        val distinct = uris
+            .filter { uri -> ImportUriValidator.isAllowedExternalUri(app, uri) }
+            .distinct()
+        when {
+            distinct.isEmpty() -> return
+            distinct.size == 1 -> {
+                val uri = distinct.first()
+                importExternalSingleAndOpen(uri, sourceWritable = writableByUri[uri] == true)
+            }
+            else -> presentExternalMultiShare(distinct)
+        }
+    }
+
+    private fun importExternalSingleAndOpen(
+        uri: Uri,
+        sourceWritable: Boolean = false,
+        bypassDuplicateCheck: Boolean = false,
+        preStagedFile: File? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            importMutex.withLock {
+                _busyStatus.value = "Importing PDF…"
+                _busy.value = true
+                val staged = preStagedFile ?: if (!bypassDuplicateCheck) store.stageUriToTempFile(uri) else null
+                var keepStagedForDialog = false
+                try {
+                    if (!bypassDuplicateCheck) {
+                        val match = if (staged != null) {
+                            store.findMatchingExternalDocumentForFile(staged, uri)
+                        } else {
+                            store.findMatchingExternalDocument(uri)
+                        }
+                        if (match != null) {
+                            if (!match.hasLocalEdits) {
+                                _openDocumentEvents.trySend(match.existingDocument)
+                                return@withLock
+                            } else {
+                                keepStagedForDialog = true
+                                _pendingDuplicateImport.value = PendingDuplicateImport(
+                                    uri = uri,
+                                    sourceWritable = sourceWritable,
+                                    existingDocument = match.existingDocument,
+                                    stagedFile = staged,
+                                )
+                                return@withLock
+                            }
+                        }
+                    }
+                    when (
+                        val result = store.importFromUriDetailed(
+                            uri = uri,
+                            sourceWritable = sourceWritable,
+                            preStagedFile = staged,
+                            recordSourceIdentity = !bypassDuplicateCheck,
+                        )
+                    ) {
+                        is PdfImportResult.Success -> {
+                            refresh()
+                            if (result.document.isEncrypted) {
+                                notify("This PDF is password-protected. Enter its password to unlock.")
+                            }
+                            _openDocumentEvents.trySend(result.document)
+                        }
+                        is PdfImportResult.Failure -> {
+                            refresh()
+                            notify(result.userMessage())
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    notify("Couldn't open that file. It may be corrupted or not a valid PDF.")
+                } finally {
+                    if (!keepStagedForDialog && staged != null && staged.exists()) {
+                        runCatching { staged.delete() }
+                    }
+                    _busy.value = false
+                    _busyStatus.value = "Processing PDF…"
+                }
+            }
+        }
+    }
+
+    private fun presentExternalMultiShare(uris: List<Uri>) {
+        val initialItems = uris.map { uri ->
+            SharedPdfPreview(
+                uri = uri,
+                displayName = store.previewDisplayName(uri),
+            )
+        }
+        _pendingExternalShare.value = PendingExternalShare(
+            uris = uris,
+            items = initialItems,
+            isLoadingPreviews = true,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val inspected = uris.map { uri -> store.inspectSharedUriPreview(uri) }
+            val current = _pendingExternalShare.value
+            if (current != null && current.uris == uris) {
+                _pendingExternalShare.value = current.copy(
+                    items = inspected,
+                    isLoadingPreviews = false,
+                )
+            }
+        }
+    }
+
+    fun dismissPendingDuplicateImport() {
+        val pending = _pendingDuplicateImport.value
+        _pendingDuplicateImport.value = null
+        pending?.stagedFile?.let { f -> if (f.exists()) runCatching { f.delete() } }
+    }
+
+    fun confirmOpenExistingDuplicate() {
+        val pending = _pendingDuplicateImport.value ?: return
+        _pendingDuplicateImport.value = null
+        pending.stagedFile?.let { f -> if (f.exists()) runCatching { f.delete() } }
+        _openDocumentEvents.trySend(pending.existingDocument)
+    }
+
+    fun confirmImportFreshDuplicate() {
+        val pending = _pendingDuplicateImport.value ?: return
+        _pendingDuplicateImport.value = null
+        importExternalSingleAndOpen(
+            uri = pending.uri,
+            sourceWritable = pending.sourceWritable,
+            bypassDuplicateCheck = true,
+            preStagedFile = pending.stagedFile,
+        )
+    }
+
+    fun updateReadingPosition(
+        docId: String,
+        pageIndex: Int,
+        scrollOffset: Int,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.updateReadingPosition(docId, pageIndex, scrollOffset) ?: return@launch
+            _documents.update { list ->
+                list.map { if (it.id == docId) updated else it }
+            }
+            _editor.update { state ->
+                if (state.doc?.id == docId) state.copy(doc = updated) else state
+            }
+        }
+    }
+
+    fun setKeepScreenOnWhileReading(enabled: Boolean) {
+        prefsStore.updateProfile { it.copy(keepScreenOnWhileReading = enabled) }
+    }
+
+    fun dismissPendingExternalShare() {
+        _pendingExternalShare.value = null
+    }
+
+    fun confirmExternalShareImportSeparately() {
+        val uris = _pendingExternalShare.value?.uris ?: return
+        _pendingExternalShare.value = null
+        importExternalUris(uris) { }
+    }
+
+    fun confirmExternalShareMerge() {
+        val uris = _pendingExternalShare.value?.uris ?: return
+        _pendingExternalShare.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val merged = importMultipleAndMerge(uris)
+            if (merged != null) {
+                _openDocumentEvents.trySend(merged)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Library operations
+    // ---------------------------------------------------------------------------------------------
+
+    suspend fun importAndOpen(
+        uri: Uri,
+        sourceWritable: Boolean = false,
+    ): PdfDocument? = withContext(Dispatchers.IO) {
+        importMutex.withLock {
+            _busyStatus.value = "Importing PDF…"
+            _busy.value = true
+            val staged = store.stageUriToTempFile(uri)
+            var keepStagedForDialog = false
+            try {
+                val match = if (staged != null) {
+                    store.findMatchingExternalDocumentForFile(staged, uri)
+                } else {
+                    store.findMatchingExternalDocument(uri)
+                }
+                if (match != null) {
+                    if (!match.hasLocalEdits) {
+                        return@withLock match.existingDocument
+                    } else {
+                        keepStagedForDialog = true
+                        _pendingDuplicateImport.value = PendingDuplicateImport(
+                            uri = uri,
+                            sourceWritable = sourceWritable,
+                            existingDocument = match.existingDocument,
+                            stagedFile = staged,
+                        )
+                        return@withLock null
+                    }
+                }
+                when (val result = store.importFromUriDetailed(uri, sourceWritable = sourceWritable, preStagedFile = staged)) {
+                    is PdfImportResult.Success -> {
+                        refresh()
+                        if (result.document.isEncrypted) {
+                            notify("This PDF is password-protected. Enter its password to unlock.")
+                        }
+                        result.document
+                    }
+                    is PdfImportResult.Failure -> {
+                        refresh()
+                        notify(result.userMessage())
+                        null
+                    }
+                }
+            } finally {
+                if (!keepStagedForDialog && staged != null && staged.exists()) {
+                    runCatching { staged.delete() }
+                }
+                _busy.value = false
+                _busyStatus.value = "Processing PDF…"
+            }
+        }
+    }
+
+    suspend fun createBlankNow(): PdfDocument? = createTemplateNow(com.mattar.app.model.PageTemplate.BLANK)
+
+    suspend fun createTemplateNow(
+        template: com.mattar.app.model.PageTemplate,
+        pageCount: Int = 1,
+        pageSize: String = prefsStore.profile.value.defaultPageSize,
+        isLandscape: Boolean = false,
+        customTitle: String? = null,
+    ): PdfDocument? =
+        withContext(Dispatchers.IO) {
+            _busy.value = true
+            val trimmedTitle = customTitle?.trim().orEmpty()
+            val title = when {
+                trimmedTitle.isNotEmpty() -> if (trimmedTitle.endsWith(".pdf", ignoreCase = true)) {
+                    trimmedTitle
+                } else {
+                    "$trimmedTitle.pdf"
+                }
+                template == com.mattar.app.model.PageTemplate.BLANK -> "Untitled.pdf"
+                else -> "${template.label} note.pdf"
+            }
+            val baseRect = if (pageSize.equals("US Letter", ignoreCase = true)) {
+                PDRectangle.LETTER
+            } else {
+                PDRectangle.A4
+            }
+            val effectiveRect = if (isLandscape) {
+                PDRectangle(baseRect.height, baseRect.width)
+            } else {
+                baseRect
+            }
+            val safePages = pageCount.coerceIn(1, 100)
+            val doc = store.createTemplateDocument(title, template, safePages, effectiveRect)
+            refresh()
+            _busy.value = false
+            doc
+        }
+
+    fun cancelScannedDocumentExport() {
+        val job = synchronized(scanExportLock) { activeScanExportJob }
+        job?.cancel()
+    }
+
+    fun createScannedDocument(
+        source: com.mattar.app.data.ScannedPageSource,
+        title: String,
+        exportOptions: ScanExportOptions = ScanExportOptions(),
+        suppressFailureNotification: Boolean = false,
+        onProgress: (com.mattar.app.data.ScanExportProgress) -> Unit = {},
+        onComplete: (PdfDocument?) -> Unit,
+    ) {
+        if (source.pageCount <= 0) {
+            runCatching { source.close() }
+            onComplete(null)
+            return
+        }
+        synchronized(scanExportLock) {
+            if (activeScanExportJob?.isActive == true) {
+                runCatching { source.close() }
+                onComplete(null)
+                return
+            }
+            lateinit var launchedJob: Job
+            launchedJob = viewModelScope.launch(Dispatchers.IO) {
+                val exportContext = coroutineContext
+                _busyStatus.value = if (exportOptions.embedOcrText) {
+                    "Building searchable scanned PDF (${source.pageCount} pages)…"
+                } else {
+                    "Building scanned PDF (${source.pageCount} pages)…"
+                }
+                _busy.value = true
+                var wasCancelled = false
+                val result = try {
+                    store.exportScannedPages(
+                        source = source,
+                        title = title,
+                        exportOptions = exportOptions,
+                        onProgress = { progress ->
+                            _busyStatus.value = progress.statusMessage()
+                            onProgress(progress)
+                        },
+                        checkCancelled = { exportContext.ensureActive() },
+                    )
+                } catch (e: CancellationException) {
+                    wasCancelled = true
+                    throw e
+                } catch (_: Throwable) {
+                    // exportScannedPages already closes the source and cleans up temp files;
+                    // report the failure through onComplete so the caller can keep the sheet open.
+                    null
+                } finally {
+                    withContext(NonCancellable) {
+                        refresh()
+                        _busy.value = false
+                        _busyStatus.value = "Processing PDF…"
+                        synchronized(scanExportLock) {
+                            if (activeScanExportJob === launchedJob) {
+                                activeScanExportJob = null
+                            }
+                        }
+                        if (wasCancelled) {
+                            withContext(Dispatchers.Main) { onComplete(null) }
+                        }
+                    }
+                }
+                if (result != null) {
+                    val doc = result.document
+                    refresh()
+                    val message = when (result.imageOnlyPages) {
+                        0 -> "Created scanned PDF ${doc.name} (${doc.pageCount} pages)"
+                        doc.pageCount -> "Created ${doc.name} as an image PDF. No searchable text was found."
+                        else -> "Created ${doc.name}. No searchable text was found on ${result.imageOnlyPages} of ${doc.pageCount} pages."
+                    }
+                    notify(message = message, postSystemNotificationTitle = "Scan saved to PDF")
+                    requestSystemSave(listOf(doc), openAfterSave = doc)
+                    withContext(Dispatchers.Main) { onComplete(doc) }
+                } else {
+                    if (!suppressFailureNotification) {
+                        notify("Couldn't save scanned PDF")
+                    }
+                    withContext(Dispatchers.Main) { onComplete(null) }
+                }
+            }
+            activeScanExportJob = launchedJob
+        }
+    }
+
+    private fun importSingleUriWithDedup(uri: Uri): PdfImportResult {
+        val staged = store.stageUriToTempFile(uri)
+        return try {
+            val match = if (staged != null) {
+                store.findMatchingExternalDocumentForFile(staged, uri)
+            } else {
+                store.findMatchingExternalDocument(uri)
+            }
+            if (match != null) {
+                PdfImportResult.Success(match.existingDocument)
+            } else {
+                store.importFromUriDetailed(uri, preStagedFile = staged)
+            }
+        } finally {
+            if (staged != null && staged.exists()) {
+                runCatching { staged.delete() }
+            }
+        }
+    }
+
+    fun importExternalUris(
+        uris: List<Uri>,
+        onImported: (List<PdfDocument>) -> Unit,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            importMutex.withLock {
+                _busyStatus.value = "Importing ${uris.size} PDFs…"
+                _busy.value = true
+                val imported = mutableListOf<PdfDocument>()
+                val seenIds = mutableSetOf<String>()
+                var firstFailure: PdfImportResult.Failure? = null
+                var failureCount = 0
+                try {
+                    for (uri in uris) {
+                        when (val res = importSingleUriWithDedup(uri)) {
+                            is PdfImportResult.Success -> if (seenIds.add(res.document.id)) imported.add(res.document)
+                            is PdfImportResult.Failure -> {
+                                failureCount++
+                                if (firstFailure == null) firstFailure = res
+                            }
+                        }
+                    }
+                    refresh()
+                } finally {
+                    _busy.value = false
+                    _busyStatus.value = "Processing PDF…"
+                }
+                when {
+                    imported.isNotEmpty() && failureCount > 0 -> {
+                        val unit = if (imported.size == 1) "PDF" else "PDFs"
+                        notify("Imported ${imported.size} $unit ($failureCount couldn't be read)")
+                    }
+                    imported.isNotEmpty() -> {
+                        val unit = if (imported.size == 1) "PDF" else "PDFs"
+                        notify("Imported ${imported.size} $unit")
+                    }
+                    firstFailure != null -> notify(firstFailure.userMessage())
+                    else -> notify("Couldn't import selected PDF(s)")
+                }
+                withContext(Dispatchers.Main) { onImported(imported) }
+            }
+        }
+    }
+
+    suspend fun importMultipleAndMerge(uris: List<Uri>): PdfDocument? = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext null
+        importMutex.withLock {
+            _busyStatus.value = "Merging ${uris.size} PDFs…"
+            _busy.value = true
+            try {
+                val imported = mutableListOf<PdfDocument>()
+                val seenIds = mutableSetOf<String>()
+                var firstFailure: PdfImportResult.Failure? = null
+                for (uri in uris) {
+                    when (val res = importSingleUriWithDedup(uri)) {
+                        is PdfImportResult.Success -> if (seenIds.add(res.document.id)) imported.add(res.document)
+                        is PdfImportResult.Failure -> if (firstFailure == null) firstFailure = res
+                    }
+                }
+                val result = when {
+                    imported.isEmpty() -> {
+                        notify(firstFailure?.userMessage() ?: "Couldn't import selected PDF(s)")
+                        null
+                    }
+                    imported.size == 1 -> imported.first()
+                    else -> {
+                        val merged = store.mergeDocuments(imported, "Merged Import.pdf")
+                        if (merged == null) {
+                            if (imported.any { it.isEncrypted }) {
+                                notify("Couldn't merge password-protected PDFs. Imported separately to your library.")
+                            } else {
+                                notify("Couldn't merge those PDFs.")
+                            }
+                            null
+                        } else {
+                            requestSystemSave(listOf(merged))
+                            merged
+                        }
+                    }
+                }
+                refresh()
+                result
+            } finally {
+                _busy.value = false
+                _busyStatus.value = "Processing PDF…"
+            }
+        }
+    }
+
+    fun mergeDocuments(docs: List<PdfDocument>) {
+        if (docs.isEmpty()) return
+        requireUnlockedForTool(docs, "Merge") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
+                val outputEncConfig = resolveMergedEncryptionConfig(docs)
+                val merged = store.mergeDocuments(
+                    docs = docs,
+                    customTitle = null,
+                    passwords = passwords,
+                    outputEncryptionConfig = outputEncConfig,
+                )?.also { created ->
+                    if (created.isEncrypted && outputEncConfig != null) {
+                        sessionPasswords[created.id] = outputEncConfig.userPassword
+                        sessionEncryptionPolicies[created.id] = outputEncConfig
+                    }
+                }
+                refresh()
+                _busy.value = false
+                if (merged != null) {
+                    requestSystemSave(listOf(merged))
+                    notify("Merged ${docs.size} documents into ${merged.name}")
+                } else {
+                    notify("Couldn't merge those documents")
+                }
+            }
+        }
+    }
+
+    suspend fun mergeNow(docs: List<PdfDocument>): PdfDocument? = withContext(Dispatchers.IO) {
+        if (docs.isEmpty()) return@withContext null
+        _busy.value = true
+        val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
+        val outputEncConfig = resolveMergedEncryptionConfig(docs)
+        val merged = store.mergeDocuments(
+            docs = docs,
+            customTitle = null,
+            passwords = passwords,
+            outputEncryptionConfig = outputEncConfig,
+        )?.also { created ->
+            if (created.isEncrypted && outputEncConfig != null) {
+                sessionPasswords[created.id] = outputEncConfig.userPassword
+                sessionEncryptionPolicies[created.id] = outputEncConfig
+            }
+        }
+        refresh()
+        _busy.value = false
+        if (merged != null) {
+            requestSystemSave(listOf(merged), openAfterSave = merged)
+        }
+        merged
+    }
+
+    fun deleteDocument(doc: PdfDocument) {
+        permanentlyDeleteDocument(doc)
+    }
+
+    fun permanentlyDeleteDocument(doc: PdfDocument) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = store.permanentlyDeleteDocument(doc.id)
+            sessionPasswords.remove(doc.id)
+            sessionEncryptionPolicies.remove(doc.id)
+            refresh()
+            if (deleted) refreshStorageBreakdown()
+            notify(if (deleted) "Removed ${doc.name}" else "Couldn't remove ${doc.name}")
+        }
+    }
+
+    fun permanentlyDeleteBatch(docs: List<PdfDocument>) {
+        if (docs.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val ids = docs.map { it.id }.toSet()
+            val count = store.permanentlyDeleteDocuments(ids)
+            ids.forEach { id ->
+                sessionPasswords.remove(id)
+                sessionEncryptionPolicies.remove(id)
+            }
+            refresh()
+            if (count > 0) refreshStorageBreakdown()
+            notify(
+                if (count > 0) {
+                    "Removed $count ${if (count == 1) "file" else "files"}"
+                } else {
+                    "Couldn't remove selected files"
+                },
+            )
+        }
+    }
+
+    fun renameDocument(doc: PdfDocument, newName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.renameDocument(doc.id, newName)
+            refresh()
+            notify(if (updated != null) "Renamed to ${updated.name}" else "Couldn't rename document")
+        }
+    }
+
+    fun exportWorkspaceBackupZip(targetUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _busyStatus.value = "Creating workspace backup archive…"
+            _busy.value = true
+            val res = backupCoordinator.exportWorkspaceBackupZip(targetUri)
+            refresh()
+            _busy.value = false
+            val summary = res.getOrNull()
+            if (summary != null) {
+                notify(
+                    message = "Exported workspace backup (${summary.documentCount} PDFs, ${summary.folderCount} folders, ${summary.signatureCount} signatures)",
+                    postSystemNotificationTitle = "Workspace backup ready",
+                )
+            } else {
+                notify("Backup failed")
+            }
+        }
+    }
+
+    fun importWorkspaceBackupZip(sourceUri: Uri, mode: RestoreMode = RestoreMode.MERGE) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _busyStatus.value = if (mode == RestoreMode.REPLACE) {
+                "Replacing workspace from backup…"
+            } else {
+                "Restoring workspace backup…"
+            }
+            _busy.value = true
+            val res = backupCoordinator.restoreWorkspaceBackupZip(sourceUri, mode)
+            resetThumbnailPipeline()
+            refresh()
+            refreshStorageBreakdown()
+            _busy.value = false
+            val summary = res.getOrNull()
+            if (summary != null) {
+                val skipNote = if (summary.skippedDuplicates > 0) {
+                    " (${summary.skippedDuplicates} duplicates skipped)"
+                } else {
+                    ""
+                }
+                notify("Restored ${summary.restoredDocuments} PDF(s)$skipNote")
+            } else {
+                notify("Couldn't restore backup archive")
+            }
+        }
+    }
+
+    fun clearRenderCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = prefsStore.clearTemporaryCache()
+            resetThumbnailPipeline()
+            store.clearThumbnailPaths()
+            _documents.value = store.listDocuments()
+            refreshStorageBreakdown()
+            notify("Cleared temporary preview files (${formatBytes(freed)} freed)")
+        }
+    }
+
+    suspend fun duplicateDocumentNow(
+        doc: PdfDocument,
+        openAfterSave: Boolean = false,
+    ): PdfDocument? = withContext(Dispatchers.IO) {
+        val copy = store.duplicateDocument(doc)
+        refresh()
+        if (copy != null && !openAfterSave) {
+            requestSystemSave(docs = listOf(copy))
+        }
+        copy
+    }
+
+    fun duplicateDocument(doc: PdfDocument) {
+        viewModelScope.launch {
+            val copy = duplicateDocumentNow(doc)
+            notify(if (copy != null) "Duplicated ${doc.name}" else "Couldn't duplicate the document")
+        }
+    }
+
+    fun toggleFavorite(doc: PdfDocument) {
+        viewModelScope.launch(Dispatchers.IO) {
+            store.toggleFavorite(doc)
+            refresh()
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Editor lifecycle
+    // ---------------------------------------------------------------------------------------------
+
+    private fun extractTextBlocksUnified(work: File): List<PdfTextBlock> {
+        val rb = rustBackend
+        if (rb == null) {
+            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            return emptyList()
+        }
+        return runCatching { rb.extractTextBlocksForActiveSession(work) }
+            .onFailure { err ->
+                runCatching { android.util.Log.e("AppViewModel", "extractTextBlocks failed for ${work.name}", err) }
+            }
+            .getOrDefault(emptyList())
+    }
+
+    private fun extractTextBlocksForPageUnified(
+        work: File,
+        pageIndex: Int,
+        readingOrder: Boolean = false,
+    ): List<PdfTextBlock> {
+        val rb = rustBackend
+        if (rb == null) {
+            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            return emptyList()
+        }
+        return runCatching { rb.extractTextBlocksForPage(work, pageIndex, readingOrder = readingOrder) }
+            .onFailure { err ->
+                runCatching { android.util.Log.e("AppViewModel", "extractTextBlocksForPage($pageIndex) failed for ${work.name}", err) }
+            }
+            .getOrDefault(emptyList())
+    }
+
+    fun openEditor(doc: PdfDocument, mode: EditorMode = EditorMode.Edit, initialPage: Int = 0) {
+        val requestedPage = initialPage.coerceAtLeast(0)
+        _editor.value = _editor.value.copy(
+            doc = doc,
+            mode = mode,
+            isLoading = true,
+            requiresPassword = false,
+            passwordError = null,
+            error = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            store.markDocumentOpened(doc.id)?.let {
+                _documents.value = store.documentsFlow.value
+            }
+            synchronized(lock) {
+                closeEditorInternal()
+                _editor.value = EditorUiState(
+                    doc = doc,
+                    mode = mode,
+                    isLoading = true,
+                    initialPage = requestedPage,
+                )
+                val isProtected = doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+                if (isProtected) {
+                    val cachedPassword = sessionPasswords[doc.id]
+                    if (cachedPassword != null) {
+                        val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+                        when (val decryptResult = PdfPasswordHelper.decryptToFile(doc.file, work, cachedPassword)) {
+                            is PdfDecryptResult.Success -> {
+                                sessionEncryptionPolicies[doc.id] = decryptResult.encryptionConfig
+                                val effectiveDoc = if (doc.pageCount != decryptResult.pageCount || !doc.isEncrypted) {
+                                    store.updateDocumentSecurityMetadata(
+                                        id = doc.id,
+                                        pageCount = decryptResult.pageCount,
+                                        isEncrypted = true,
+                                    )?.also { refresh() } ?: doc.copy(
+                                        pageCount = decryptResult.pageCount,
+                                        isEncrypted = true,
+                                    )
+                                } else {
+                                    doc
+                                }
+                                openUnlockedWorkingFileLocked(
+                                    doc = effectiveDoc,
+                                    mode = mode,
+                                    work = work,
+                                    initialPage = requestedPage,
+                                    workingFileOwned = true,
+                                )
+                                return@synchronized
+                            }
+                            else -> {
+                                runCatching { work.delete() }
+                                sessionPasswords.remove(doc.id)
+                                sessionEncryptionPolicies.remove(doc.id)
+                            }
+                        }
+                    }
+                    _editor.value = EditorUiState(
+                        doc = doc.copy(isEncrypted = true),
+                        mode = mode,
+                        isLoading = false,
+                        requiresPassword = true,
+                        passwordError = null,
+                        initialPage = requestedPage,
+                    )
+                    return@synchronized
+                }
+
+                if (mode == EditorMode.Read) {
+                    openUnlockedWorkingFileLocked(
+                        doc = doc,
+                        mode = mode,
+                        work = doc.file,
+                        initialPage = requestedPage,
+                        workingFileOwned = false,
+                    )
+                    return@synchronized
+                }
+
+                val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+                runCatching {
+                    doc.file.copyTo(work, overwrite = true)
+                }.onFailure { error ->
+                    runCatching { work.delete() }
+                    runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${doc.id}", error) }
+                    _editor.value = EditorUiState(
+                        doc = doc,
+                        mode = mode,
+                        isLoading = false,
+                        error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
+                            error,
+                            com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
+                        ).message,
+                    )
+                    return@synchronized
+                }
+                openUnlockedWorkingFileLocked(
+                    doc = doc,
+                    mode = mode,
+                    work = work,
+                    initialPage = requestedPage,
+                    workingFileOwned = true,
+                )
+            }
+        }
+    }
+
+    fun unlockEditorDocument(password: String) {
+        val current = _editor.value
+        val doc = current.doc ?: return
+        if (password.isEmpty()) {
+            _editor.value = current.copy(passwordError = "Please enter the document password.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.markDocumentOpened(doc.id)?.let {
+                _documents.value = store.documentsFlow.value
+            }
+            synchronized(lock) {
+                val active = _editor.value
+                val activeDoc = active.doc ?: return@synchronized
+                if (activeDoc.id != doc.id) return@synchronized
+                _editor.value = active.copy(isUnlocking = true, passwordError = null)
+                val work = File(workDir, "${activeDoc.id}_${UUID.randomUUID()}.pdf")
+                when (val decryptResult = PdfPasswordHelper.decryptToFile(activeDoc.file, work, password)) {
+                    is PdfDecryptResult.Success -> {
+                        sessionPasswords[activeDoc.id] = password
+                        sessionEncryptionPolicies[activeDoc.id] = decryptResult.encryptionConfig
+                        val effectiveDoc = if (activeDoc.pageCount != decryptResult.pageCount || !activeDoc.isEncrypted) {
+                            store.updateDocumentSecurityMetadata(
+                                id = activeDoc.id,
+                                pageCount = decryptResult.pageCount,
+                                isEncrypted = true,
+                            )?.also { refresh() } ?: activeDoc.copy(
+                                pageCount = decryptResult.pageCount,
+                                isEncrypted = true,
+                            )
+                        } else {
+                            activeDoc
+                        }
+                        openUnlockedWorkingFileLocked(
+                            doc = effectiveDoc,
+                            mode = active.mode,
+                            work = work,
+                            initialPage = active.initialPage,
+                            workingFileOwned = true,
+                        )
+                    }
+                    PdfDecryptResult.WrongPassword -> {
+                        runCatching { work.delete() }
+                        _editor.value = active.copy(
+                            isUnlocking = false,
+                            requiresPassword = true,
+                            passwordError = "Incorrect password. Please try again.",
+                        )
+                    }
+                    is PdfDecryptResult.Error -> {
+                        runCatching { work.delete() }
+                        _editor.value = active.copy(
+                            isUnlocking = false,
+                            requiresPassword = true,
+                            passwordError = PlainLanguageErrorMapper.mapDecryptError(decryptResult.message),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun linkDocumentSourceUri(docId: String, uri: Uri, writable: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val label = store.inferSourceLabelFromUri(uri)
+            val updated = store.updateSourceLink(
+                docId = docId,
+                sourceUri = uri.toString(),
+                sourceWritable = writable,
+                sourceDisplayLabel = label,
+            )
+            if (updated != null) {
+                synchronized(lock) {
+                    if (_editor.value.doc?.id == docId) {
+                        _editor.value = _editor.value.copy(doc = updated)
+                    }
+                }
+                refresh()
+                notify("Linked to ${label ?: "selected location"}")
+            }
+        }
+    }
+
+    private fun openUnlockedWorkingFileLocked(
+        doc: PdfDocument,
+        mode: EditorMode,
+        work: File,
+        initialPage: Int = 0,
+        markDirty: Boolean = false,
+        initialVersion: Int = 0,
+        workingFileOwned: Boolean = true,
+    ) {
+        clearPageTextCache()
+        runCatching {
+            val preloadWindow = computePreloadWindow(initialPage, doc.pageCount)
+            if (mode == EditorMode.Read) {
+                undoJournal.clear()
+                val session = createEditorSession(work, preloadWindow)
+                val clampedInitialPage = if (session.pageCount > 0) {
+                    initialPage.coerceIn(0, session.pageCount - 1)
+                } else {
+                    0
+                }
+                _editor.value = EditorUiState(
+                    doc = doc,
+                    workingFile = work,
+                    workingFileOwned = workingFileOwned,
+                    isEditorHydrated = false,
+                    session = session,
+                    pageCount = session.pageCount,
+                    mode = mode,
+                    dirty = markDirty,
+                    version = initialVersion,
+                    isLoading = false,
+                    requiresPassword = false,
+                    passwordError = null,
+                    isUnlocking = false,
+                    initialPage = clampedInitialPage,
+                )
+                hydrationJob?.cancel()
+                hydrationJob = viewModelScope.launch(Dispatchers.IO) {
+                    if (session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD) {
+                        runCatching {
+                            session.hydratePageDimensions(shouldContinue = { isActive })
+                        }.onFailure { error ->
+                            if (error is CancellationException) throw error
+                        }
+                    }
+                }
+                return
+            }
+
+            rustBackend?.let { rb ->
+                runCatching { rb.ensureSession(work) }.onFailure { error ->
+                    if (error.javaClass.simpleName == "Unsupported") {
+                        notify(PlainLanguageErrorMapper.mapEditorUnsupportedError(error))
+                    }
+                }
+            }
+            undoJournal.clear()
+            undoJournal.setSessionContext(doc.id, work.absolutePath)
+            snapshotDir.listFiles()?.forEach { it.delete() }
+            val session = createEditorSession(work, preloadWindow)
+            val clampedInitialPage = if (session.pageCount > 0) {
+                initialPage.coerceIn(0, session.pageCount - 1)
+            } else {
+                0
+            }
+            val sigs = sigStore.listSignatures()
+            if (session.pageCount <= 3) {
+                val (textBlocks, metadata, vectorBlocks) = loadSmallDocumentEditorDataLocked(work, session.pageCount)
+                _editor.value = EditorUiState(
+                    doc = doc,
+                    workingFile = work,
+                    workingFileOwned = workingFileOwned,
+                    isEditorHydrated = true,
+                    session = session,
+                    pageCount = session.pageCount,
+                    textBlocks = textBlocks,
+                    imageBlocks = metadata.imageBlocks,
+                    inkAnnotations = metadata.inkAnnotations,
+                    shapeAnnotations = metadata.shapeAnnotations,
+                    stampAnnotations = metadata.stampAnnotations,
+                    noteAnnotations = metadata.noteAnnotations,
+                    markupAnnotations = metadata.markupAnnotations,
+                    formFields = metadata.formFields,
+                    vectorBlocks = vectorBlocks,
+                    outlineItems = metadata.outlineItems,
+                    documentMetadata = metadata.documentMetadata,
+                    savedSignatures = sigs,
+                    mode = mode,
+                    dirty = markDirty,
+                    version = initialVersion,
+                    isLoading = false,
+                    requiresPassword = false,
+                    passwordError = null,
+                    isUnlocking = false,
+                    initialPage = clampedInitialPage,
+                )
+            } else {
+                // Progressive instant open: parse the target initial page immediately so the viewer
+                // renders without stalling on 50–200 page PDFs, then hydrate remaining pages in IO.
+                val targetPageText = extractTextBlocksForPageUnified(work, clampedInitialPage)
+                val targetPageVectors = rustBackend?.listVectorNodes(work, clampedInitialPage) ?: emptyList()
+                _editor.value = EditorUiState(
+                    doc = doc,
+                    workingFile = work,
+                    workingFileOwned = workingFileOwned,
+                    isEditorHydrated = false,
+                    session = session,
+                    pageCount = session.pageCount,
+                    textBlocks = targetPageText,
+                    vectorBlocks = targetPageVectors,
+                    savedSignatures = sigs,
+                    mode = mode,
+                    dirty = markDirty,
+                    version = initialVersion,
+                    isLoading = false,
+                    requiresPassword = false,
+                    passwordError = null,
+                    isUnlocking = false,
+                    initialPage = clampedInitialPage,
+                )
+                launchBackgroundEditorHydrationLocked(
+                    docId = doc.id,
+                    work = work,
+                    session = session,
+                    expectedVersion = initialVersion,
+                    initialPage = clampedInitialPage,
+                    initialPageVectors = targetPageVectors,
+                )
+            }
+        }.onFailure { error ->
+            if (workingFileOwned && work != doc.file) {
+                runCatching { work.delete() }
+            }
+            runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${doc.id}", error) }
+            _editor.value = EditorUiState(
+                doc = doc,
+                mode = mode,
+                isLoading = false,
+                error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
+                    error,
+                    com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
+                ).message,
+            )
+        }
+    }
+
+    private data class FullEditorHydrationData(
+        val textBlocks: List<PdfTextBlock>,
+        val metadata: EditorMetadataSnapshot,
+        val vectorBlocks: List<PdfVectorBlock>,
+    )
+
+    private fun loadSmallDocumentEditorDataLocked(
+        work: File,
+        pageCount: Int,
+    ): FullEditorHydrationData {
+        val vectorBlocks = (0 until pageCount).flatMap { pageIndex ->
+            rustBackend?.listVectorNodes(work, pageIndex) ?: emptyList()
+        }
+        val textBlocks = extractTextBlocksUnified(work)
+        val metadata = metadataLoader.load(work)
+        return FullEditorHydrationData(
+            textBlocks = textBlocks,
+            metadata = metadata,
+            vectorBlocks = vectorBlocks,
+        )
+    }
+
+    private fun launchBackgroundEditorHydrationLocked(
+        docId: String,
+        work: File,
+        session: PdfDocumentSession,
+        expectedVersion: Int,
+        initialPage: Int,
+        initialPageVectors: List<PdfVectorBlock>? = null,
+    ) {
+        hydrationJob?.cancel()
+        val job = viewModelScope.launch(
+            context = Dispatchers.IO,
+            start = kotlinx.coroutines.CoroutineStart.LAZY,
+        ) {
+            runCatching {
+                session.hydratePageDimensions(shouldContinue = { isActive })
+                ensureActive()
+                val allText = extractTextBlocksUnified(work)
+                val metadata = metadataLoader.load(work)
+                val allVectors = (0 until session.pageCount).flatMap { pageIndex ->
+                    ensureActive()
+                    if (pageIndex == initialPage && initialPageVectors != null) {
+                        initialPageVectors
+                    } else {
+                        rustBackend?.listVectorNodes(work, pageIndex) ?: emptyList()
+                    }
+                }
+                synchronized(lock) {
+                    val cur = _editor.value
+                    if (cur.doc?.id == docId && cur.workingFile == work && cur.version == expectedVersion) {
+                        _editor.value = cur.copy(
+                            isEditorHydrated = true,
+                            textBlocks = allText,
+                            imageBlocks = metadata.imageBlocks,
+                            inkAnnotations = metadata.inkAnnotations,
+                            shapeAnnotations = metadata.shapeAnnotations,
+                            stampAnnotations = metadata.stampAnnotations,
+                            noteAnnotations = metadata.noteAnnotations,
+                            markupAnnotations = metadata.markupAnnotations,
+                            formFields = metadata.formFields,
+                            vectorBlocks = allVectors,
+                            outlineItems = metadata.outlineItems,
+                            documentMetadata = metadata.documentMetadata,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+            }
+        }
+        hydrationJob = job
+        job.start()
+    }
+
+    /**
+     * Idempotent promotion helper that converts a Read-only session into an owned,
+     * editable working-file session with Rust backend initialization and progressive hydration.
+     * Must be called while holding [lock].
+     */
+    private fun ensureEditableSessionLocked(
+        currentPage: Int? = null,
+        launchHydration: Boolean = true,
+    ): File? {
+        val state = _editor.value
+        val doc = state.doc ?: return null
+        val session = state.session ?: return null
+
+        val work: File = if (!state.workingFileOwned || state.workingFile == null || state.workingFile == doc.file) {
+            val candidate = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+            val copied = runCatching {
+                doc.file.copyTo(candidate, overwrite = true)
+                true
+            }.getOrDefault(false)
+            if (!copied) {
+                runCatching { candidate.delete() }
+                return null
+            }
+            undoJournal.clear()
+            undoJournal.setSessionContext(doc.id, candidate.absolutePath)
+            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
+            _editor.value = _editor.value.copy(
+                workingFile = candidate,
+                workingFileOwned = true,
+            )
+            candidate
+        } else {
+            state.workingFile
+        }
+
+        val active = _editor.value
+        if (!active.isEditorHydrated) {
+            rustBackend?.let { rb ->
+                runCatching { rb.ensureSession(work) }.onFailure { error ->
+                    if (error.javaClass.simpleName == "Unsupported") {
+                        notify(PlainLanguageErrorMapper.mapEditorUnsupportedError(error))
+                    }
+                }
+            }
+            val sigs = sigStore.listSignatures()
+            if (launchHydration) {
+                val targetPage = if (session.pageCount > 0) {
+                    (currentPage ?: active.initialPage).coerceIn(0, session.pageCount - 1)
+                } else {
+                    0
+                }
+                if (session.pageCount <= 3) {
+                    val (textBlocks, metadata, vectorBlocks) = loadSmallDocumentEditorDataLocked(work, session.pageCount)
+                    _editor.value = _editor.value.copy(
+                        isEditorHydrated = true,
+                        textBlocks = textBlocks,
+                        imageBlocks = metadata.imageBlocks,
+                        inkAnnotations = metadata.inkAnnotations,
+                        shapeAnnotations = metadata.shapeAnnotations,
+                        stampAnnotations = metadata.stampAnnotations,
+                        noteAnnotations = metadata.noteAnnotations,
+                        markupAnnotations = metadata.markupAnnotations,
+                        formFields = metadata.formFields,
+                        vectorBlocks = vectorBlocks,
+                        outlineItems = metadata.outlineItems,
+                        documentMetadata = metadata.documentMetadata,
+                        savedSignatures = sigs,
+                    )
+                } else {
+                    val targetPageText = extractTextBlocksForPageUnified(work, targetPage)
+                    val targetPageVectors = rustBackend?.listVectorNodes(work, targetPage) ?: emptyList()
+                    val expectedVersion = _editor.value.version
+                    _editor.value = _editor.value.copy(
+                        textBlocks = targetPageText,
+                        vectorBlocks = targetPageVectors,
+                        savedSignatures = sigs,
+                    )
+                    launchBackgroundEditorHydrationLocked(
+                        docId = doc.id,
+                        work = work,
+                        session = session,
+                        expectedVersion = expectedVersion,
+                        initialPage = targetPage,
+                        initialPageVectors = targetPageVectors,
+                    )
+                }
+            } else {
+                _editor.value = _editor.value.copy(savedSignatures = sigs)
+            }
+        }
+        return work
+    }
+
+    /** Loads the PDF outline asynchronously without blocking document open or running full editor hydration. */
+    fun ensureOutlineLoaded() {
+        val snapshot = _editor.value
+        if (snapshot.isEditorHydrated || snapshot.outlineItems.isNotEmpty() || snapshot.isOutlineLoading) return
+        val docId = snapshot.doc?.id ?: return
+        val sourceFile = (snapshot.workingFile ?: snapshot.doc.file).takeIf { it.exists() } ?: return
+        _editor.update { cur ->
+            if (cur.doc?.id == docId) cur.copy(isOutlineLoading = true) else cur
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = runCatching { metadataLoader.loadOutline(sourceFile) }.getOrDefault(emptyList())
+            synchronized(lock) {
+                val cur = _editor.value
+                if (cur.doc?.id == docId) {
+                    _editor.value = cur.copy(
+                        outlineItems = if (cur.outlineItems.isEmpty()) items else cur.outlineItems,
+                        isOutlineLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Loads PDF document properties metadata on demand in Read mode without running full editor hydration. */
+    fun ensureDocumentMetadataLoaded() {
+        val snapshot = _editor.value
+        if (snapshot.isEditorHydrated || snapshot.documentMetadata != null) return
+        val docId = snapshot.doc?.id ?: return
+        val sourceFile = (snapshot.workingFile ?: snapshot.doc.file).takeIf { it.exists() } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val meta = metadataLoader.loadDocumentMetadata(sourceFile)
+            synchronized(lock) {
+                val cur = _editor.value
+                if (cur.doc?.id == docId && cur.documentMetadata == null) {
+                    _editor.value = cur.copy(documentMetadata = meta)
+                }
+            }
+        }
+    }
+
+    /** Loads text blocks for a single page on demand (e.g. Read-mode long-press text selection). */
+    suspend fun loadTextBlocksForPageIfNeeded(pageIndex: Int): List<PdfTextBlock> = withContext(Dispatchers.IO) {
+        val snapshot = _editor.value
+        val existing = snapshot.textBlocks.filter { it.pageIndex == pageIndex }
+        if (existing.isNotEmpty() || snapshot.isEditorHydrated) return@withContext existing
+        val docId = snapshot.doc?.id ?: return@withContext emptyList()
+        val expectedVersion = snapshot.version
+        val sourceFile = (snapshot.workingFile ?: snapshot.doc.file).takeIf { it.exists() } ?: return@withContext emptyList()
+        val loaded = extractTextBlocksForPageUnified(sourceFile, pageIndex)
+        if (loaded.isNotEmpty()) {
+            synchronized(lock) {
+                val cur = _editor.value
+                if (cur.doc?.id == docId && cur.version == expectedVersion && cur.textBlocks.none { it.pageIndex == pageIndex }) {
+                    _editor.value = cur.copy(
+                        textBlocks = splicePageItems(cur.textBlocks, loaded, setOf(pageIndex)) { it.pageIndex },
+                    )
+                }
+            }
+        }
+        loaded
+    }
+
+    fun closeEditor(flushAutoSave: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val closedDocId = synchronized(lock) {
+                val id = _editor.value.doc?.id
+                closeEditorInternal(flushAutoSave = flushAutoSave)
+                _editor.value = EditorUiState()
+                id
+            }
+            if (closedDocId != null && store.markDocumentOpened(closedDocId) != null) {
+                _documents.value = store.documentsFlow.value
+            }
+        }
+    }
+
+    /**
+     * Discards uncommitted working-file edits and reloads the document in [EditorMode.Read]
+     * without leaving the viewer.
+     */
+    suspend fun discardChangesToReadModeAwait(currentPage: Int = 0): Boolean = withContext(Dispatchers.IO) {
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        synchronized(lock) {
+            val current = _editor.value
+            val doc = current.doc ?: return@synchronized false
+            val targetPage = currentPage.coerceAtLeast(0)
+            val nextVersion = current.version + 1
+            val isProtected = doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+            if (isProtected) {
+                val cachedPassword = sessionPasswords[doc.id] ?: return@synchronized false
+                val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+                val effectiveDoc = when (val decryptResult = PdfPasswordHelper.decryptToFile(doc.file, work, cachedPassword)) {
+                    is PdfDecryptResult.Success -> {
+                        sessionEncryptionPolicies[doc.id] = decryptResult.encryptionConfig
+                        doc
+                    }
+                    else -> {
+                        runCatching { work.delete() }
+                        return@synchronized false
+                    }
+                }
+                closeEditorInternal()
+                openUnlockedWorkingFileLocked(
+                    doc = effectiveDoc,
+                    mode = EditorMode.Read,
+                    work = work,
+                    initialPage = targetPage,
+                    markDirty = false,
+                    initialVersion = nextVersion,
+                    workingFileOwned = true,
+                )
+            } else {
+                if (!doc.file.exists()) return@synchronized false
+                closeEditorInternal()
+                openUnlockedWorkingFileLocked(
+                    doc = doc,
+                    mode = EditorMode.Read,
+                    work = doc.file,
+                    initialPage = targetPage,
+                    markDirty = false,
+                    initialVersion = nextVersion,
+                    workingFileOwned = false,
+                )
+            }
+            true
+        }
+    }
+
+    private fun closeEditorInternal(flushAutoSave: Boolean = false) {
+        // Opening a document can beat deferred startup. Capture the previous session
+        // before this editor resets the shared journal, even if doc is already published.
+        checkCrashRecoveryOnStartup()
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        // Flush auto-saved edits synchronously before tearing down or deleting the working file.
+        val flushFailed = if (flushAutoSave && prefsStore.profile.value.autoSaveEnabled && _editor.value.dirty) {
+            !saveEditorDetailedLocked(silent = true).savedLocally
+        } else {
+            false
+        }
+        clearPageTextCache()
+        hydrationJob?.cancel()
+        hydrationJob = null
+        rustBackend?.resetSession()
+        val oldSession = _editor.value.session
+        val oldWork = _editor.value.workingFile
+        val currentDocFile = _editor.value.doc?.file
+        val shouldDeleteWork = !flushFailed && _editor.value.workingFileOwned && oldWork != null && oldWork != currentDocFile
+        if (!flushFailed) {
+            undoJournal.clear()
+            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
+        }
+        if (oldSession != null || shouldDeleteWork) {
+            viewModelScope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(500)
+                runCatching { oldSession?.close() }
+                if (shouldDeleteWork) {
+                    oldWork?.let { runCatching { it.delete() } }
+                }
+            }
+        }
+    }
+
+    fun setMode(mode: EditorMode, currentPage: Int? = null) {
+        _editor.value = _editor.value.copy(mode = mode)
+        if (mode != EditorMode.Read) {
+            viewModelScope.launch(Dispatchers.IO) {
+                synchronized(lock) {
+                    val cur = _editor.value
+                    if (cur.mode != EditorMode.Read && cur.doc != null && (!cur.workingFileOwned || !cur.isEditorHydrated)) {
+                        ensureEditableSessionLocked(currentPage = currentPage, launchHydration = true)
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Editing
+    // ---------------------------------------------------------------------------------------------
+
+    /** Moves a text box by a page-point offset, keeping its font and style. */
+    suspend fun moveTextBlockAwait(block: PdfTextBlock, dxPt: Float, dyPt: Float): Boolean = withContext(Dispatchers.IO) {
+        var outcome: com.mattar.app.pdf.TextEditOutcome? = null
+        mutate(
+            "Text moved",
+            editedPageIndex = block.pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            successMessage = { outcome?.userMessage ?: "" },
+            failureMessage = { outcome?.userMessage ?: "That text couldn't be moved" },
+        ) { work ->
+            val rb = rustBackend
+            if (rb == null) {
+                outcome = com.mattar.app.pdf.TextEditOutcome.Unsupported(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
+                    ).message,
+                )
+                false
+            } else if (rb.moveTextBlock(work, block, dxPt, dyPt)) {
+                outcome = com.mattar.app.pdf.TextEditOutcome.Applied()
+                true
+            } else {
+                outcome = com.mattar.app.pdf.TextEditOutcome.Failed("That text couldn't be moved")
+                false
+            }
+        }
+    }
+
+    /** Reflows a text box to a new width in page points. */
+    suspend fun resizeTextBlockWidthAwait(
+        block: PdfTextBlock,
+        newWidthPt: Float,
+        deltaXPt: Float = 0f,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val rb = rustBackend
+        if (rb == null) {
+            notify(
+                com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                    com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
+                ).message,
+            )
+            return@withContext false
+        }
+        var outcome: com.mattar.app.pdf.TextEditOutcome? = null
+        mutate(
+            "Text box resized",
+            editedPageIndex = block.pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            successMessage = { outcome?.userMessage ?: "" },
+            failureMessage = { outcome?.userMessage ?: "Couldn't resize text box without overlapping nearby content" },
+        ) { work ->
+            val result = rb.resizeTextBoxWidthOutcome(work, block, newWidthPt, deltaXPt)
+            outcome = result
+            result.applied
+        }
+    }
+
+    /** Rotates a text box by [deltaDegrees] counter-clockwise. */
+    suspend fun rotateTextBlockAwait(block: PdfTextBlock, deltaDegrees: Float): Boolean = withContext(Dispatchers.IO) {
+        val rb = rustBackend
+        if (rb == null) {
+            notify(
+                com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                    com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
+                ).message,
+            )
+            return@withContext false
+        }
+        var outcome: com.mattar.app.pdf.TextEditOutcome? = null
+        mutate(
+            "Text rotated",
+            editedPageIndex = block.pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            successMessage = { outcome?.userMessage ?: "Text rotated" },
+            failureMessage = { outcome?.userMessage ?: "Could not rotate text block" },
+        ) { work ->
+            val result = rb.rotateTextBlockOutcome(work, block, deltaDegrees)
+            outcome = result
+            result.applied
+        }
+    }
+
+    fun deleteTextBlock(block: PdfTextBlock) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate("Text deleted", editedPageIndex = block.pageIndex, isTextOnly = true, silentSuccess = true) { work ->
+                rustBackend?.deleteTextBlock(work, block) == true
+            }
+        }
+    }
+
+    /** Recolors a vector node's fill / stroke / stroke width and persists the mutation. */
+    fun recolorVector(block: PdfVectorBlock, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Vector recolored",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.VECTORS),
+                silentSuccess = true,
+            ) { work ->
+                rustBackend?.recolorVectorNode(work, block.pageIndex, block.id, fillArgb, strokeArgb, strokeWidthPt) == true
+            }
+        }
+    }
+
+    /** Moves a vector node by a page-point offset. */
+    fun moveVector(block: PdfVectorBlock, deltaXPt: Float, deltaYPt: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Vector moved",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.VECTORS),
+                silentSuccess = true,
+            ) { work ->
+                rustBackend?.moveVectorNode(work, block.pageIndex, block.id, deltaXPt, deltaYPt) == true
+            }
+        }
+    }
+
+    /** Deletes a vector node from the page. */
+    fun deleteVector(block: PdfVectorBlock) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Vector deleted",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.VECTORS),
+                silentSuccess = true,
+            ) { work ->
+                rustBackend?.deleteVectorNode(work, block.pageIndex, block.id) == true
+            }
+        }
+    }
+
+    /**
+     * Awaited variant used by the on-canvas editor. It carries every formatting attribute so
+     * the original font, size, alignment, weight and decoration survive the edit.
+     */
+    suspend fun applyTextEditAwait(
+        block: PdfTextBlock,
+        newText: String,
+        fontScale: Float,
+        color: Int,
+        alignment: com.mattar.app.model.TextAlignment,
+        bold: Boolean,
+        italic: Boolean,
+        underline: Boolean,
+        fontNameOverride: String?,
+        strikethrough: Boolean = false,
+        highlightColor: Int? = null,
+        letterSpacingPt: Float = 0f,
+        lineSpacingScale: Float = 1.25f,
+        selectionRange: IntRange? = null,
+        inlineStyleOps: List<InlineStyleOp> = emptyList(),
+    ): Boolean = withContext(Dispatchers.IO) {
+        var outcome: com.mattar.app.pdf.TextEditOutcome? = null
+        mutate(
+            "Text updated",
+            editedPageIndex = block.pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            // Only notify if the engine reports an important caveat (e.g. font substitution).
+            successMessage = { outcome?.userMessage ?: "" },
+            failureMessage = { outcome?.userMessage ?: "That edit couldn't be applied" },
+        ) { work ->
+            val request = com.mattar.app.pdf.TextEditRequest(
+                block = block,
+                text = newText,
+                fontScale = fontScale,
+                color = color,
+                alignment = alignment,
+                bold = bold,
+                italic = italic,
+                underline = underline,
+                fontName = fontNameOverride,
+                strikethrough = strikethrough,
+                highlightColor = highlightColor,
+                // The format bar sources its state from the block's own formatting, so a null
+                // highlight on a highlighted block means the user picked "None", not "unchanged".
+                clearHighlight = highlightColor == null && block.highlightColorArgb != null,
+                letterSpacingPt = letterSpacingPt,
+                lineSpacingScale = lineSpacingScale,
+                selectionRange = selectionRange,
+                inlineStyleOps = inlineStyleOps,
+            )
+            val rb = rustBackend
+            val result = rb?.commitTextEdit(work, request)
+                ?: com.mattar.app.pdf.TextEditOutcome.Unsupported(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
+                    ).message,
+                )
+            result.also { outcome = it }.applied
+        }
+    }
+
+    /** Persists the isolated Rust draft that produced the live bitmap. */
+    suspend fun applyCompiledTextEditAwait(
+        block: PdfTextBlock,
+        sourceFile: File,
+        payload: com.mattar.app.pdf.scene.CompiledSavePayload,
+        baseRevisionStamp: com.mattar.app.pdf.scene.BaseRevisionFileStamp,
+    ): Boolean = withContext(Dispatchers.IO) {
+        var failure: String? = null
+        mutate(
+            "Text updated",
+            editedPageIndex = block.pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            failureMessage = { failure ?: "Could not save the live text edit" },
+        ) { work ->
+            if (work != sourceFile) {
+                failure = "The document changed while editing. Reopen the text to try again."
+                return@mutate false
+            }
+            val outcome = rustBackend?.commitCompiledTextRevision(work, payload, baseRevisionStamp)
+            failure = outcome?.userMessage
+            outcome?.applied == true
+        }
+    }
+
+    private fun buildAddTextRequest(
+        pageIndex: Int,
+        text: String,
+        x: Float,
+        y: Float,
+        width: Float,
+        fontSize: Float,
+        color: Int,
+        fontName: String,
+        alignment: com.mattar.app.model.TextAlignment,
+        bold: Boolean,
+        italic: Boolean,
+        underline: Boolean,
+        strikethrough: Boolean,
+        highlightColor: Int?,
+        letterSpacingPt: Float,
+        lineSpacingScale: Float,
+    ) = com.mattar.app.pdf.AddTextRequest(
+        pageIndex = pageIndex,
+        text = text,
+        xPt = x,
+        yPt = y,
+        widthPt = width,
+        fontSizePt = fontSize,
+        colorArgb = color,
+        fontFamily = fontName,
+        alignment = alignment,
+        bold = bold,
+        italic = italic,
+        underline = underline,
+        strikethrough = strikethrough,
+        highlightColorArgb = highlightColor,
+        letterSpacingPt = letterSpacingPt,
+        lineSpacingScale = lineSpacingScale,
+    )
+
+    /** Awaited insert used by the live on-canvas text box so its success flag is truthful. */
+    suspend fun addTextAwait(
+        pageIndex: Int,
+        text: String,
+        x: Float,
+        y: Float,
+        width: Float,
+        fontSize: Float,
+        color: Int,
+        fontName: String = "Helvetica",
+        alignment: com.mattar.app.model.TextAlignment = com.mattar.app.model.TextAlignment.Left,
+        bold: Boolean = false,
+        italic: Boolean = false,
+        underline: Boolean = false,
+        strikethrough: Boolean = false,
+        highlightColor: Int? = null,
+        letterSpacingPt: Float = 0f,
+        lineSpacingScale: Float = 1.25f,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val req = buildAddTextRequest(
+            pageIndex, text, x, y, width, fontSize, color, fontName, alignment,
+            bold, italic, underline, strikethrough, highlightColor, letterSpacingPt, lineSpacingScale,
+        )
+        var outcome: com.mattar.app.pdf.TextEditOutcome? = null
+        mutate(
+            "Text added",
+            editedPageIndex = pageIndex,
+            isTextOnly = true,
+            silentSuccess = true,
+            failureMessage = { outcome?.userMessage ?: "Couldn't add the text" },
+        ) { work ->
+            outcome = rustBackend?.addTextOutcome(work, req)
+                ?: com.mattar.app.pdf.TextEditOutcome.Unsupported(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
+                    ).message,
+                )
+            outcome.applied
+        }
+    }
+
+    fun moveImage(block: PdfImageBlock, deltaXPt: Float, deltaYPt: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image moved",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work -> engine.moveImage(work, block, deltaXPt, deltaYPt) }
+        }
+    }
+
+    fun resizeImage(block: PdfImageBlock, newX: Float, newY: Float, newWidth: Float, newHeight: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image resized",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work ->
+                engine.resizeImage(work, block, newX, newY, newWidth, newHeight)
+            }
+        }
+    }
+
+    fun rotateImage(block: PdfImageBlock, deltaDegrees: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image rotated",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work ->
+                engine.rotateImage(work, block, deltaDegrees)
+            }
+        }
+    }
+
+    fun flipImage(block: PdfImageBlock, horizontal: Boolean, vertical: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image flipped",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work ->
+                engine.flipImage(work, block, horizontal, vertical)
+            }
+        }
+    }
+
+    fun cropImage(block: PdfImageBlock, cropX: Float, cropY: Float, cropWidth: Float, cropHeight: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image cropped",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work ->
+                engine.cropImage(work, block, cropX, cropY, cropWidth, cropHeight)
+            }
+        }
+    }
+
+    fun deleteImage(block: PdfImageBlock) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Image deleted",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work -> engine.deleteImage(work, block) }
+        }
+    }
+
+    fun replaceImage(block: PdfImageBlock, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bitmap = store.decodeBitmapFromUri(uri)
+            if (bitmap == null) {
+                notify("Couldn't read that image")
+                return@launch
+            }
+            mutate(
+                "Image replaced",
+                editedPageIndex = block.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work -> engine.replaceImage(work, block, bitmap) }
+            bitmap.recycle()
+        }
+    }
+
+    fun addImage(
+        pageIndex: Int,
+        uri: Uri,
+        centerX: Float,
+        centerY: Float,
+        maxWidth: Float,
+        onFailed: (() -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bitmap = store.decodeBitmapFromUri(uri)
+            if (bitmap == null) {
+                notify("Couldn't read that image")
+                withContext(Dispatchers.Main) { onFailed?.invoke() }
+                return@launch
+            }
+            val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+            val width = maxWidth.coerceAtLeast(24f)
+            val height = (width / aspect).coerceAtLeast(24f)
+            val x = centerX - width / 2f
+            val y = centerY - height / 2f
+            val ok = mutate(
+                "Image added",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+                silentSuccess = true,
+            ) { work -> engine.addImage(work, pageIndex, bitmap, x, y, width, height) }
+            bitmap.recycle()
+            if (!ok) {
+                withContext(Dispatchers.Main) { onFailed?.invoke() }
+            }
+        }
+    }
+
+    fun rotatePage(pageIndex: Int, deltaDegrees: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Page rotated",
+                editedPageIndex = pageIndex,
+                affectedDomains = EditorRefreshDomain.ALL,
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> engine.rotatePage(work, pageIndex, deltaDegrees) }
+        }
+    }
+
+    fun rotatePages(pageIndices: Set<Int>, deltaDegrees: Int) {
+        if (pageIndices.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Pages rotated",
+                editedPages = pageIndices,
+                affectedDomains = EditorRefreshDomain.ALL,
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> engine.rotatePages(work, pageIndices, deltaDegrees) }
+        }
+    }
+
+    fun deletePage(pageIndex: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Page deleted",
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> engine.deletePage(work, pageIndex) }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPagesDeleted(docId, setOf(pageIndex)) }
+            }
+        }
+    }
+
+    fun deletePages(pageIndices: Set<Int>) {
+        if (pageIndices.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Pages deleted",
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> engine.deletePages(work, pageIndices) }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPagesDeleted(docId, pageIndices) }
+            }
+        }
+    }
+
+    fun movePage(from: Int, to: Int) {
+        if (from == to) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Page moved",
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work ->
+                val count = _editor.value.pageCount
+                if (from !in 0 until count || to !in 0 until count) return@mutate false
+                val order = (0 until count).toMutableList()
+                val page = order.removeAt(from)
+                order.add(to, page)
+                engine.reorderPages(work, order)
+            }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPageMove(docId, from, to) }
+            }
+        }
+    }
+
+    private fun remapActiveDocBookmarks(remap: (String) -> PdfDocument?) {
+        val docId = _editor.value.doc?.id ?: return
+        val updated = remap(docId) ?: return
+        synchronized(lock) {
+            if (_editor.value.doc?.id == docId) {
+                _editor.value = _editor.value.copy(doc = updated)
+            }
+        }
+        _documents.value = store.documentsFlow.value
+    }
+
+    fun addBookmark(pageIndex: Int, title: String) {
+        val docId = _editor.value.doc?.id ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.addBookmark(docId, pageIndex, title) ?: return@launch
+            synchronized(lock) {
+                if (_editor.value.doc?.id == docId) {
+                    _editor.value = _editor.value.copy(doc = updated)
+                }
+            }
+            _documents.value = store.documentsFlow.value
+            notify("Bookmark added for page ${pageIndex + 1}")
+        }
+    }
+
+    fun renameBookmark(bookmarkId: String, title: String) {
+        val docId = _editor.value.doc?.id ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.renameBookmark(docId, bookmarkId, title) ?: return@launch
+            synchronized(lock) {
+                if (_editor.value.doc?.id == docId) {
+                    _editor.value = _editor.value.copy(doc = updated)
+                }
+            }
+            _documents.value = store.documentsFlow.value
+        }
+    }
+
+    fun deleteBookmark(bookmarkId: String) {
+        val docId = _editor.value.doc?.id ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.deleteBookmark(docId, bookmarkId) ?: return@launch
+            synchronized(lock) {
+                if (_editor.value.doc?.id == docId) {
+                    _editor.value = _editor.value.copy(doc = updated)
+                }
+            }
+            _documents.value = store.documentsFlow.value
+        }
+    }
+
+    private fun mutate(
+        label: String,
+        editedPageIndex: Int? = null,
+        editedPages: Set<Int>? = editedPageIndex?.let(::setOf),
+        isTextOnly: Boolean = false,
+        affectedDomains: Set<EditorRefreshDomain> = if (isTextOnly) {
+            setOf(EditorRefreshDomain.TEXT, EditorRefreshDomain.VECTORS)
+        } else {
+            EditorRefreshDomain.ALL
+        },
+        silentSuccess: Boolean = false,
+        promoteReadModeTo: EditorMode? = null,
+        appendMarkups: List<PdfTextMarkupAnnotation> = emptyList(),
+        // Read after [operation] runs, so an operation can explain its own result.
+        successMessage: () -> String = { label },
+        failureMessage: () -> String = { "That edit couldn't be applied" },
+        operation: (File) -> Boolean,
+    ): Boolean {
+        synchronized(lock) {
+            val targetPage = editedPages?.firstOrNull() ?: editedPageIndex
+            val work = ensureEditableSessionLocked(
+                currentPage = targetPage,
+                launchHydration = false,
+            ) ?: return false
+            val state = _editor.value
+            if (state.session == null) return false
+
+            val normalizedEditedPages = editedPages?.takeIf { it.isNotEmpty() }
+            val singleEditedPage = normalizedEditedPages?.singleOrNull()
+            val cmdId = UUID.randomUUID().toString()
+            val tempBefore = File(snapshotDir, "snapshot_before_$cmdId.pdf")
+            val revisionPage = singleEditedPage.takeIf { isTextOnly }
+            val backupReady = runCatching {
+                snapshotDir.mkdirs()
+                // Production mutators replace working.pdf atomically, so hardlinking preserves the
+                // pre-edit inode without copying and falls back to copying if hardlinks are blocked.
+                linkOrCopyPdfSnapshot(work, tempBefore)
+                true
+            }.getOrDefault(false)
+
+            val ok = if (revisionPage != null && !backupReady) false else runCatching { operation(work) }.getOrDefault(false)
+            val journaled = ok && runCatching {
+                if (revisionPage != null) {
+                    val baseLength = tempBefore.length()
+                    check(work.length() >= baseLength)
+                    if (work.length() > baseLength) {
+                        val revisionFile = File(snapshotDir, "revision_$cmdId.pdfdelta")
+                        try {
+                            java.io.FileInputStream(work).use { input ->
+                                input.channel.position(baseLength)
+                                revisionFile.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            undoJournal.pushCommand(
+                                IncrementalPdfEditCommand(label, revisionPage, cmdId, baseLength, revisionFile),
+                            )
+                        } catch (error: Exception) {
+                            revisionFile.delete()
+                            throw error
+                        }
+                    }
+                    tempBefore.delete()
+                } else if (backupReady) {
+                    undoJournal.pushCommand(
+                        SnapshotEditCommand(
+                            label = label,
+                            pageIndex = singleEditedPage,
+                            snapshotDir = snapshotDir,
+                            initialBeforeSnapshot = tempBefore,
+                            initialAfterSnapshot = null,
+                            isTextOnly = isTextOnly,
+                            editedPages = normalizedEditedPages,
+                            affectedDomains = affectedDomains,
+                            id = cmdId,
+                        ),
+                    )
+                }
+                Unit
+            }.isSuccess
+            if (!journaled) {
+                if (backupReady && tempBefore.exists()) {
+                    runCatching {
+                        movePdfRevision(tempBefore, work)
+                        tempBefore.delete()
+                    }
+                    rustBackend?.resetSession()
+                }
+                _editor.value = _editor.value.copy(
+                    canUndo = undoJournal.canUndo,
+                    canRedo = undoJournal.canRedo,
+                )
+                notify(failureMessage())
+                return false
+            }
+
+            if (!isTextOnly) {
+                // Non-text mutations rewrite via PDFBox outside rustBackend; explicitly invalidate
+                // the cached Rust session instead of relying solely on mtime:length.
+                rustBackend?.resetSession()
+            }
+            reloadEditorLocked(
+                editedPages = normalizedEditedPages,
+                affectedDomains = affectedDomains,
+                markDirty = true,
+                promoteReadModeTo = promoteReadModeTo,
+                appendMarkups = appendMarkups,
+            )
+            scheduleAutoSaveIfEnabled()
+            val msg = successMessage()
+            if (!silentSuccess && msg.isNotBlank()) {
+                notify(msg)
+            } else if (silentSuccess && msg.isNotBlank() && msg != label) {
+                // Important engine notice (e.g., font substitution warning) still surfaces.
+                notify(msg)
+            }
+            return true
+        }
+    }
+
+    private fun reloadEditorLocked(
+        editedPages: Set<Int>? = null,
+        affectedDomains: Set<EditorRefreshDomain> = EditorRefreshDomain.ALL,
+        markDirty: Boolean = false,
+        promoteReadModeTo: EditorMode? = null,
+        appendMarkups: List<PdfTextMarkupAnnotation> = emptyList(),
+    ) {
+        val state = _editor.value
+        val work = state.workingFile ?: return
+        val oldSession = state.session
+        runCatching {
+            val scopedPages = editedPages?.takeIf { it.isNotEmpty() }
+            val previousPageCount = oldSession?.pageCount ?: state.pageCount
+            val preloadTargetPage = scopedPages?.firstOrNull() ?: state.initialPage
+            val preloadWindow = computePreloadWindow(preloadTargetPage, previousPageCount)
+            val reused = scopedPages != null &&
+                oldSession != null &&
+                oldSession.reloadDocument(work, invalidatedPages = scopedPages, preloadPages = preloadWindow)
+            val session = if (reused) oldSession!! else createEditorSession(work, preloadWindow)
+            val canUseScopedRefresh = scopedPages != null &&
+                reused &&
+                session.pageCount == previousPageCount &&
+                (state.isEditorHydrated || session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD)
+            val validScopedPages = if (canUseScopedRefresh) {
+                scopedPages!!.filter { it in 0 until session.pageCount }.toSet()
+            } else {
+                emptySet()
+            }
+
+            val textBlocks = if (canUseScopedRefresh) {
+                if (EditorRefreshDomain.TEXT in affectedDomains) {
+                    invalidatePageTextCache(searchCacheDocumentKey(state), validScopedPages)
+                    val refreshedText = validScopedPages.sorted().flatMap { pageIdx ->
+                        extractTextBlocksForPageUnified(work, pageIdx)
+                    }
+                    splicePageItems(state.textBlocks, refreshedText, validScopedPages) { it.pageIndex }
+                } else {
+                    state.textBlocks
+                }
+            } else {
+                clearPageTextCache()
+                extractTextBlocksUnified(work)
+            }
+
+            val imageBlocks: List<PdfImageBlock>
+            val inkAnnotations: List<PdfInkAnnotation>
+            val shapeAnnotations: List<PdfShapeAnnotation>
+            val stampAnnotations: List<PdfStampAnnotation>
+            val noteAnnotations: List<PdfNoteAnnotation>
+            val markupAnnotations: List<PdfTextMarkupAnnotation>
+            val formFields: List<AcroFormFieldInfo>
+            val outlineItems: List<PdfOutlineItem>
+            val documentMetadata: DocumentMetadata?
+
+            if (canUseScopedRefresh) {
+                val pdfBoxDomains = affectedDomains.intersect(EditorRefreshDomain.PDFBOX_DOMAINS)
+                outlineItems = state.outlineItems
+                documentMetadata = state.documentMetadata
+                if (pdfBoxDomains.isEmpty() || validScopedPages.isEmpty()) {
+                    imageBlocks = state.imageBlocks
+                    inkAnnotations = state.inkAnnotations
+                    shapeAnnotations = state.shapeAnnotations
+                    stampAnnotations = state.stampAnnotations
+                    noteAnnotations = state.noteAnnotations
+                    markupAnnotations = state.markupAnnotations
+                    formFields = state.formFields
+                } else {
+                    val refreshed = metadataLoader.loadPages(work, validScopedPages, pdfBoxDomains)
+                    imageBlocks = if (EditorRefreshDomain.IMAGES in pdfBoxDomains) {
+                        splicePageItems(state.imageBlocks, refreshed.imageBlocks, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.imageBlocks
+                    }
+                    inkAnnotations = if (EditorRefreshDomain.INK in pdfBoxDomains) {
+                        splicePageItems(state.inkAnnotations, refreshed.inkAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.inkAnnotations
+                    }
+                    shapeAnnotations = if (EditorRefreshDomain.SHAPES in pdfBoxDomains) {
+                        splicePageItems(state.shapeAnnotations, refreshed.shapeAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.shapeAnnotations
+                    }
+                    stampAnnotations = if (EditorRefreshDomain.STAMPS in pdfBoxDomains) {
+                        splicePageItems(state.stampAnnotations, refreshed.stampAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.stampAnnotations
+                    }
+                    noteAnnotations = if (EditorRefreshDomain.NOTES in pdfBoxDomains) {
+                        splicePageItems(state.noteAnnotations, refreshed.noteAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.noteAnnotations
+                    }
+                    markupAnnotations = if (EditorRefreshDomain.MARKUPS in pdfBoxDomains) {
+                        splicePageItems(state.markupAnnotations, refreshed.markupAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.markupAnnotations
+                    }
+                    formFields = if (EditorRefreshDomain.FORMS in pdfBoxDomains) {
+                        splicePageItems(state.formFields, refreshed.formFields, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.formFields
+                    }
+                }
+            } else {
+                val metadata = metadataLoader.load(work)
+                imageBlocks = metadata.imageBlocks
+                inkAnnotations = metadata.inkAnnotations
+                shapeAnnotations = metadata.shapeAnnotations
+                stampAnnotations = metadata.stampAnnotations
+                noteAnnotations = metadata.noteAnnotations
+                markupAnnotations = metadata.markupAnnotations
+                formFields = metadata.formFields
+                outlineItems = metadata.outlineItems
+                documentMetadata = metadata.documentMetadata
+            }
+
+            val vectorBlocks = if (canUseScopedRefresh) {
+                if (EditorRefreshDomain.VECTORS in affectedDomains) {
+                    val refreshedVectors = validScopedPages.sorted().flatMap { pageIdx ->
+                        rustBackend?.listVectorNodes(work, pageIdx).orEmpty()
+                    }
+                    splicePageItems(state.vectorBlocks, refreshedVectors, validScopedPages) { it.pageIndex }
+                } else {
+                    state.vectorBlocks
+                }
+            } else {
+                (0 until session.pageCount).flatMap { pageIndex ->
+                    rustBackend?.listVectorNodes(work, pageIndex) ?: emptyList()
+                }
+            }
+
+            val nextVersion = state.version + 1
+            val nextDirty = state.dirty || markDirty
+            val nextMode = if (state.mode == EditorMode.Read && promoteReadModeTo != null) {
+                promoteReadModeTo
+            } else {
+                state.mode
+            }
+            val nextMarkups = if (appendMarkups.isNotEmpty() && canUseScopedRefresh && EditorRefreshDomain.MARKUPS !in affectedDomains) {
+                val existingIds = markupAnnotations.mapTo(HashSet()) { it.id }
+                markupAnnotations + appendMarkups.filterNot { it.id in existingIds }
+            } else {
+                markupAnnotations
+            }
+            _editor.value = state.copy(
+                isEditorHydrated = if (canUseScopedRefresh) state.isEditorHydrated else true,
+                session = session,
+                pageCount = session.pageCount,
+                textBlocks = textBlocks,
+                imageBlocks = imageBlocks,
+                inkAnnotations = inkAnnotations,
+                shapeAnnotations = shapeAnnotations,
+                stampAnnotations = stampAnnotations,
+                noteAnnotations = noteAnnotations,
+                markupAnnotations = nextMarkups,
+                formFields = formFields,
+                vectorBlocks = vectorBlocks,
+                outlineItems = outlineItems,
+                documentMetadata = documentMetadata,
+                version = nextVersion,
+                dirty = nextDirty,
+                mode = nextMode,
+                canUndo = undoJournal.canUndo,
+                canRedo = undoJournal.canRedo,
+                isLoading = false,
+            )
+            val docId = state.doc?.id
+            if (canUseScopedRefresh && !state.isEditorHydrated && docId != null) {
+                launchBackgroundEditorHydrationLocked(
+                    docId = docId,
+                    work = work,
+                    session = session,
+                    expectedVersion = nextVersion,
+                    initialPage = preloadTargetPage.coerceIn(0, (session.pageCount - 1).coerceAtLeast(0)),
+                )
+            } else if (!reused) {
+                hydrationJob?.cancel()
+                if (session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD) {
+                    val job = viewModelScope.launch(
+                        context = Dispatchers.IO,
+                        start = kotlinx.coroutines.CoroutineStart.LAZY,
+                    ) {
+                        runCatching {
+                            session.hydratePageDimensions(shouldContinue = { isActive })
+                        }.onFailure { error ->
+                            if (error is CancellationException) throw error
+                        }
+                    }
+                    hydrationJob = job
+                    job.start()
+                } else {
+                    hydrationJob = null
+                }
+            }
+            if (oldSession != null && oldSession !== session) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    kotlinx.coroutines.delay(750)
+                    runCatching { oldSession.close() }
+                }
+            }
+        }.onFailure { error ->
+            _editor.value = state.copy(
+                dirty = state.dirty || markDirty,
+                isLoading = false,
+                error = PlainLanguageErrorMapper.mapDocumentReloadError(error),
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Annotations & Tools
+    // ---------------------------------------------------------------------------------------------
+
+    fun setEditTool(tool: EditTool) {
+        _editor.value = _editor.value.copy(editTool = tool)
+    }
+
+    fun setPenColor(color: Int) {
+        _editor.value = _editor.value.copy(penColor = color)
+    }
+
+    fun setPenStrokeWidth(width: Float) {
+        _editor.value = _editor.value.copy(penStrokeWidth = width.coerceIn(1f, 20f))
+    }
+
+    fun setPenOpacity(opacity: Float) {
+        _editor.value = _editor.value.copy(penOpacity = opacity.coerceIn(0.15f, 1.0f))
+    }
+
+    fun setHighlighterColor(color: Int) {
+        _editor.value = _editor.value.copy(highlighterColor = color)
+    }
+
+    fun setHighlighterStrokeWidth(width: Float) {
+        _editor.value = _editor.value.copy(highlighterStrokeWidth = width.coerceIn(6f, 36f))
+    }
+
+    fun setHighlighterOpacity(opacity: Float) {
+        _editor.value = _editor.value.copy(highlighterOpacity = opacity.coerceIn(0.15f, 0.75f))
+    }
+
+    fun setUnderlineColor(color: Int) {
+        _editor.value = _editor.value.copy(underlineColor = color)
+    }
+
+    fun setStrikeoutColor(color: Int) {
+        _editor.value = _editor.value.copy(strikeoutColor = color)
+    }
+
+    fun setShapeColor(color: Int) {
+        _editor.value = _editor.value.copy(shapeColor = color)
+    }
+
+    fun setShapeStrokeWidth(width: Float) {
+        _editor.value = _editor.value.copy(shapeStrokeWidth = width.coerceIn(1f, 12f))
+    }
+
+    fun setShapeType(shapeType: ShapeType) {
+        _editor.value = _editor.value.copy(shapeType = shapeType, annotateTool = AnnotateTool.Shape)
+    }
+
+    fun setAnnotateTool(tool: AnnotateTool) {
+        _editor.value = _editor.value.copy(annotateTool = tool)
+    }
+
+    fun setSignTool(tool: SignTool) {
+        _editor.value = _editor.value.copy(signTool = tool)
+    }
+
+    fun setSignDateFormat(format: String) {
+        _editor.value = _editor.value.copy(signDateFormat = format)
+    }
+
+    fun setSignMarkColor(color: Int) {
+        _editor.value = _editor.value.copy(signMarkColor = color)
+    }
+
+    fun addHighlight(highlight: PdfHighlightAnnotation) = addHighlights(listOf(highlight))
+
+    fun addHighlights(highlights: List<PdfHighlightAnnotation>) {
+        if (highlights.isEmpty()) return
+        val pages = highlights.map { it.pageIndex }.toSet()
+        val added = highlights.map { h ->
+            PdfTextMarkupAnnotation(
+                id = h.id,
+                pageIndex = h.pageIndex,
+                type = com.mattar.app.model.TextMarkupType.HIGHLIGHT,
+                x = h.x,
+                y = h.y,
+                width = h.width,
+                height = h.height,
+                color = h.color,
+                opacity = h.opacity,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Highlight added",
+                editedPages = pages,
+                affectedDomains = emptySet(),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+                appendMarkups = added,
+            ) { work -> pdfOps.addHighlights(work, highlights) }
+        }
+    }
+
+    fun addUnderline(underline: PdfUnderlineAnnotation) = addUnderlines(listOf(underline))
+
+    fun addUnderlines(underlines: List<PdfUnderlineAnnotation>) {
+        if (underlines.isEmpty()) return
+        val pages = underlines.map { it.pageIndex }.toSet()
+        val added = underlines.map { u ->
+            PdfTextMarkupAnnotation(
+                id = u.id,
+                pageIndex = u.pageIndex,
+                type = com.mattar.app.model.TextMarkupType.UNDERLINE,
+                x = u.x,
+                y = u.y,
+                width = u.width,
+                height = u.height,
+                color = u.color,
+                opacity = 1f,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Underline added",
+                editedPages = pages,
+                affectedDomains = emptySet(),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+                appendMarkups = added,
+            ) { work -> pdfOps.addUnderlines(work, underlines) }
+        }
+    }
+
+    fun addStrikeout(strikeout: PdfStrikeoutAnnotation) = addStrikeouts(listOf(strikeout))
+
+    fun addStrikeouts(strikeouts: List<PdfStrikeoutAnnotation>) {
+        if (strikeouts.isEmpty()) return
+        val pages = strikeouts.map { it.pageIndex }.toSet()
+        val added = strikeouts.map { s ->
+            PdfTextMarkupAnnotation(
+                id = s.id,
+                pageIndex = s.pageIndex,
+                type = com.mattar.app.model.TextMarkupType.STRIKEOUT,
+                x = s.x,
+                y = s.y,
+                width = s.width,
+                height = s.height,
+                color = s.color,
+                opacity = 1f,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Strikethrough added",
+                editedPages = pages,
+                affectedDomains = emptySet(),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+                appendMarkups = added,
+            ) { work -> pdfOps.addStrikeouts(work, strikeouts) }
+        }
+    }
+
+    fun updateTextMarkupColor(pageIndex: Int, markupId: String, newColor: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Markup color updated",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.MARKUPS),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateTextMarkupColor(work, markupId, pageIndex, newColor) }
+        }
+    }
+
+    fun deleteTextMarkupAnnotation(pageIndex: Int, markupId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Markup deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.MARKUPS),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+            ) { work -> pdfOps.deleteTextMarkupAnnotation(work, markupId, pageIndex) }
+        }
+    }
+
+    fun addInkAnnotation(ink: PdfInkAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Drawing saved",
+                editedPageIndex = ink.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.INK),
+                silentSuccess = true,
+            ) { work -> pdfOps.addInkAnnotation(work, ink) }
+        }
+    }
+
+    fun updateInkAnnotation(ink: PdfInkAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Drawing updated",
+                editedPageIndex = ink.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.INK),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateInkAnnotation(work, ink) }
+        }
+    }
+
+    fun deleteInkAnnotation(pageIndex: Int, annotationId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Drawing deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.INK),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteInkAnnotation(work, pageIndex, annotationId) }
+        }
+    }
+
+    fun addShapeAnnotation(shape: PdfShapeAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "${shape.type.name} added",
+                editedPageIndex = shape.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.SHAPES),
+                silentSuccess = true,
+            ) { work -> pdfOps.addShapeAnnotation(work, shape) }
+        }
+    }
+
+    fun updateShapeAnnotation(shape: PdfShapeAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Shape updated",
+                editedPageIndex = shape.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.SHAPES),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateShapeAnnotation(work, shape) }
+        }
+    }
+
+    fun deleteShapeAnnotation(pageIndex: Int, annotationId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Shape deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.SHAPES),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteShapeAnnotation(work, pageIndex, annotationId) }
+        }
+    }
+
+    fun addNoteAnnotation(note: PdfNoteAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Note added",
+                editedPageIndex = note.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.NOTES),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+            ) { work -> pdfOps.addNoteAnnotation(work, note) }
+        }
+    }
+
+    fun updateNoteAnnotation(note: PdfNoteAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Note updated",
+                editedPageIndex = note.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.NOTES),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+            ) { work -> pdfOps.updateNoteAnnotation(work, note) }
+        }
+    }
+
+    fun deleteNoteAnnotation(pageIndex: Int, noteId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Note deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.NOTES),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+            ) { work ->
+                pdfOps.deleteNoteAnnotation(work, noteId, pageIndex)
+            }
+        }
+    }
+
+    fun addStampAnnotation(stamp: PdfStampAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Stamp added",
+                editedPageIndex = stamp.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.STAMPS),
+                silentSuccess = true,
+            ) { work -> pdfOps.addStampAnnotation(work, stamp) }
+        }
+    }
+
+    fun updateStampAnnotation(stamp: PdfStampAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Stamp updated",
+                editedPageIndex = stamp.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.STAMPS),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateStampAnnotation(work, stamp) }
+        }
+    }
+
+    fun deleteStampAnnotation(pageIndex: Int, annotationId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Stamp deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.STAMPS),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteStampAnnotation(work, pageIndex, annotationId) }
+        }
+    }
+
+    suspend fun addSignaturePlacementAwait(
+        pageIndex: Int,
+        bitmap: Bitmap,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+    ): String? = withContext(Dispatchers.IO) {
+        val existingIds = _editor.value.imageBlocks
+            .filter { it.pageIndex == pageIndex }
+            .map { it.id }
+            .toSet()
+        val ok = mutate(
+            "Signature placed",
+            editedPageIndex = pageIndex,
+            affectedDomains = setOf(EditorRefreshDomain.IMAGES),
+            silentSuccess = true,
+        ) { work ->
+            pdfOps.addSignaturePlacement(work, pageIndex, bitmap, x, y, width, height)
+        }
+        if (!ok) return@withContext null
+        val pageImages = _editor.value.imageBlocks.filter { it.pageIndex == pageIndex }
+        pageImages.firstOrNull { it.id !in existingIds }?.id ?: pageImages.lastOrNull()?.id
+    }
+
+    fun importSignatureFromUri(
+        uri: Uri,
+        isInitials: Boolean = false,
+        onResult: (Bitmap?) -> Unit = {},
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bmp = runCatching { store.decodeBitmapFromUri(uri) }.getOrNull()
+            if (bmp != null) {
+                val saved = sigStore.saveSignature(bmp, isInitials)
+                if (saved != null) {
+                    _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                    notify(if (isInitials) "Initials saved" else "Signature saved")
+                }
+            } else {
+                notify("Couldn't read that image")
+            }
+            withContext(Dispatchers.Main) { onResult(bmp) }
+        }
+    }
+
+    fun addFormMark(pageIndex: Int, markType: String, text: String, x: Float, y: Float, fontSize: Float = 14f, color: Int = 0x1A1A1E) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Mark placed",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.TEXT, EditorRefreshDomain.VECTORS),
+                silentSuccess = true,
+            ) { work ->
+                pdfOps.addFormMark(work, pageIndex, markType, text, x, y, fontSize, color)
+            }
+        }
+    }
+
+    fun fillAcroFormField(fieldName: String, value: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate("Field updated", silentSuccess = true) { work -> pdfOps.fillAcroFormField(work, fieldName, value) }
+        }
+    }
+
+    fun saveSignatureToLibrary(bitmap: Bitmap, isInitials: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sig = sigStore.saveSignature(bitmap, isInitials)
+            if (sig != null) {
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                notify(if (isInitials) "Initials saved" else "Signature saved")
+            }
+        }
+    }
+
+    fun deleteSignatureFromLibrary(sig: SavedSignature) {
+        viewModelScope.launch(Dispatchers.IO) {
+            sigStore.deleteSignature(sig)
+            _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+            notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
+        }
+    }
+
+    fun deleteSignatureFromLibrary(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sig = sigStore.listSignatures().firstOrNull { it.id == id }
+            if (sig != null) {
+                sigStore.deleteSignature(sig)
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
+            } else if (sigStore.deleteSignatureById(id)) {
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                notify("Signature deleted")
+            }
+        }
+    }
+
+    fun redactArea(pageIndex: Int, bounds: RectF) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Area redacted",
+                editedPageIndex = pageIndex,
+                affectedDomains = EditorRefreshDomain.ALL,
+                silentSuccess = true,
+            ) { work ->
+                rustBackend?.redactAreaTrue(
+                    file = work,
+                    pageIndex = pageIndex,
+                    rectPt = com.mattar.app.model.PdfRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                ) == true
+            }
+        }
+    }
+
+    fun addWatermark(config: WatermarkConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Watermark added",
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.addWatermark(work, config) }
+        }
+    }
+
+    fun insertBlankPage(atIndex: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Blank page inserted",
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.insertBlankPage(work, atIndex) }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPageInserted(docId, atIndex) }
+            }
+        }
+    }
+
+    suspend fun stageExternalPdfForInsert(uri: Uri): Pair<File, Int>? = withContext(Dispatchers.IO) {
+        val staged = store.stageUriToTempFile(uri) ?: return@withContext null
+        val pageCount = runCatching {
+            com.mattar.app.pdf.PdfBoxMemory.withDocument(staged, 0) { it.numberOfPages }
+        }.getOrDefault(0)
+        if (pageCount <= 0) {
+            runCatching { staged.delete() }
+            return@withContext null
+        }
+        staged to pageCount
+    }
+
+    fun insertPagesFromPdfFile(
+        sourceFile: File,
+        sourcePageIndices: List<Int>,
+        atIndex: Int,
+        sourcePassword: String? = null,
+        deleteSourceAfter: Boolean = false,
+    ) {
+        if (sourcePageIndices.isEmpty()) {
+            if (deleteSourceAfter && sourceFile.exists()) runCatching { sourceFile.delete() }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val ok = mutate(
+                    "Inserted ${sourcePageIndices.size} page(s)",
+                    silentSuccess = false,
+                    promoteReadModeTo = EditorMode.Edit,
+                ) { work ->
+                    pdfOps.insertPagesFromPdf(
+                        targetFile = work,
+                        sourceFile = sourceFile,
+                        sourcePageIndices = sourcePageIndices,
+                        atIndex = atIndex,
+                        sourcePassword = sourcePassword,
+                    )
+                }
+                if (ok) {
+                    remapActiveDocBookmarks { docId ->
+                        var updated: PdfDocument? = null
+                        repeat(sourcePageIndices.size) {
+                            updated = store.remapBookmarksOnPageInserted(docId, atIndex)
+                        }
+                        updated
+                    }
+                }
+            } finally {
+                if (deleteSourceAfter && sourceFile.exists()) {
+                    runCatching { sourceFile.delete() }
+                }
+            }
+        }
+    }
+
+    fun insertPagesFromPdf(
+        sourceDoc: PdfDocument,
+        sourcePageIndices: List<Int>,
+        atIndex: Int,
+    ) {
+        insertPagesFromPdfFile(
+            sourceFile = File(sourceDoc.filePath),
+            sourcePageIndices = sourcePageIndices,
+            atIndex = atIndex,
+            sourcePassword = sessionPasswords[sourceDoc.id],
+            deleteSourceAfter = false,
+        )
+    }
+
+    fun insertPagesFromImages(
+        uris: List<Uri>,
+        atIndex: Int,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val encodedList = uris.mapNotNull { uri ->
+                runCatching {
+                    val decoded = BoundedBitmapDecoder.decodeStream(
+                        openStream = { app.contentResolver.openInputStream(uri) },
+                        maxLongEdge = 2400,
+                        enforceRawBounds = false,
+                    ) ?: return@runCatching null
+                    val orientation = app.contentResolver.openInputStream(uri)?.use { stream ->
+                        BoundedBitmapDecoder.readExifOrientation(stream)
+                    } ?: ExifInterface.ORIENTATION_NORMAL
+                    val upright = BoundedBitmapDecoder.applyExifOrientation(decoded, orientation)
+                    try {
+                        val baos = ByteArrayOutputStream()
+                        val fmt = if (upright.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                        val quality = if (upright.hasAlpha()) 100 else 90
+                        upright.compress(fmt, quality, baos)
+                        baos.toByteArray().takeIf { it.isNotEmpty() }
+                    } finally {
+                        if (!upright.isRecycled) upright.recycle()
+                    }
+                }.getOrNull()
+            }
+            if (encodedList.isEmpty()) {
+                notify("Could not read selected images")
+                return@launch
+            }
+            var insertedCount = 0
+            val ok = mutate(
+                "Inserted photo page(s)",
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work ->
+                insertedCount = pdfOps.insertImagesAsPagesCount(
+                    targetFile = work,
+                    imageBytesList = encodedList,
+                    atIndex = atIndex,
+                )
+                insertedCount > 0
+            }
+            if (ok && insertedCount > 0) {
+                notify("Inserted $insertedCount photo page(s)")
+                remapActiveDocBookmarks { docId ->
+                    var updated: PdfDocument? = null
+                    repeat(insertedCount) {
+                        updated = store.remapBookmarksOnPageInserted(docId, atIndex)
+                    }
+                    updated
+                }
+            }
+        }
+    }
+
+    fun duplicatePage(pageIndex: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Page duplicated",
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.duplicatePage(work, pageIndex) }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPagesDuplicated(docId, setOf(pageIndex)) }
+            }
+        }
+    }
+
+    fun duplicatePages(pageIndices: Set<Int>) {
+        if (pageIndices.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mutate(
+                "Pages duplicated",
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.duplicatePages(work, pageIndices) }
+            if (ok) {
+                remapActiveDocBookmarks { docId -> store.remapBookmarksOnPagesDuplicated(docId, pageIndices) }
+            }
+        }
+    }
+
+    fun extractWorkingPagesToNewDocument(
+        pageIndices: List<Int>,
+        onComplete: (PdfDocument?) -> Unit,
+    ) {
+        if (pageIndices.isEmpty()) {
+            onComplete(null)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val state = _editor.value
+            val doc = state.doc
+            val work = (state.workingFile ?: doc?.file)?.takeIf { it.exists() }
+            if (doc == null || work == null) {
+                withContext(Dispatchers.Main) { onComplete(null) }
+                return@launch
+            }
+            _busy.value = true
+            val created = try {
+                val id = UUID.randomUUID().toString()
+                val name = SafeFilePaths.sanitizeDocumentName("Extracted pages - ${doc.name}", "Extracted pages.pdf")
+                val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Extracted.pdf")
+                val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                val ok = pdfOps.extractPages(work, pageIndices.distinct().sorted(), dest)
+                if (!ok) {
+                    runCatching { dest.delete() }
+                    null
+                } else {
+                    store.registerNewDocument(id, name, dest)
+                }
+            } finally {
+                _busy.value = false
+            }
+            refresh()
+            if (created != null) {
+                requestSystemSave(listOf(created))
+                notify("Extracted ${pageIndices.size} page${if (pageIndices.size == 1) "" else "s"} to ${created.name}")
+            } else {
+                notify("Couldn't extract selected pages")
+            }
+            withContext(Dispatchers.Main) { onComplete(created) }
+        }
+    }
+
+    fun updateMetadata(meta: DocumentMetadata) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Document properties updated",
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.updateMetadata(work, meta) }
+        }
+    }
+
+    fun getMetadata(): DocumentMetadata {
+        val state = _editor.value
+        val work = state.workingFile ?: state.doc?.file ?: return DocumentMetadata()
+        return pdfOps.getMetadata(work)
+    }
+
+    fun protectDocumentNow(
+        doc: PdfDocument,
+        config: EncryptionConfig,
+        saveAsCopy: Boolean = false,
+    ): PdfDocument? {
+        val protectedFile = File(workDir, "protected_${UUID.randomUUID()}_${doc.id}.pdf")
+        return try {
+            val activeEditor = _editor.value
+            val isOpenInEditor = activeEditor.doc?.id == doc.id && activeEditor.workingFile?.exists() == true
+            val sourceFile = if (isOpenInEditor) activeEditor.workingFile!! else doc.file
+            val sourcePassword = if (isOpenInEditor) null else sessionPasswords[doc.id]
+            val knownPages = if (isOpenInEditor) {
+                activeEditor.session?.pageCount?.takeIf { it > 0 } ?: doc.pageCount.takeIf { it > 0 }
+            } else {
+                doc.pageCount.takeIf { it > 0 }
+            }
+
+            val ok = pdfOps.protectDocument(
+                file = sourceFile,
+                outputFile = protectedFile,
+                config = config,
+                sourcePassword = sourcePassword,
+            )
+            if (!ok || !protectedFile.exists()) return null
+
+            val resultDoc = if (saveAsCopy) {
+                val id = UUID.randomUUID().toString()
+                val name = SafeFilePaths.sanitizeDocumentName("Protected - ${doc.name}", "Protected.pdf")
+                val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Protected.pdf")
+                val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                protectedFile.copyTo(dest, overwrite = true)
+                store.registerNewDocument(
+                    id = id,
+                    name = name,
+                    file = dest,
+                    knownPageCount = knownPages,
+                    isEncrypted = true,
+                )?.also { newDoc ->
+                    sessionPasswords[newDoc.id] = config.userPassword
+                    sessionEncryptionPolicies[newDoc.id] = config
+                    requestSystemSave(listOf(newDoc))
+                }
+            } else {
+                store.replaceFile(
+                    doc = doc,
+                    source = protectedFile,
+                    knownPageCount = knownPages,
+                    isEncrypted = true,
+                )?.also { updated ->
+                    sessionPasswords[updated.id] = config.userPassword
+                    sessionEncryptionPolicies[updated.id] = config
+                    synchronized(lock) {
+                        if (_editor.value.doc?.id == updated.id) {
+                            _editor.value = _editor.value.copy(doc = updated, dirty = false)
+                        }
+                    }
+                }
+            }
+            refresh()
+            resultDoc
+        } finally {
+            if (protectedFile.exists()) runCatching { protectedFile.delete() }
+        }
+    }
+
+    fun removePasswordFromCurrentDocument(onComplete: ((PdfDocument?) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = synchronized(lock) {
+                val state = _editor.value
+                val doc = state.doc ?: return@synchronized null
+                val work = state.workingFile?.takeIf { it.exists() } ?: return@synchronized null
+                _busy.value = true
+                val res = store.replaceFile(
+                    doc = doc,
+                    source = work,
+                    knownPageCount = state.session?.pageCount ?: doc.pageCount.takeIf { it > 0 },
+                    isEncrypted = false,
+                )
+                _busy.value = false
+                if (res != null) {
+                    sessionPasswords.remove(doc.id)
+                    sessionEncryptionPolicies.remove(doc.id)
+                    _editor.value = _editor.value.copy(doc = res, dirty = false)
+                    _documents.value = store.documentsFlow.value
+                    notify("Password removed from ${res.name}")
+                } else {
+                    notify("Couldn't remove password")
+                }
+                res
+            }
+            withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+        }
+    }
+
+    private fun prepareEditableWorkFile(doc: PdfDocument, tempPrefix: String): File? {
+        val temp = File(workDir, "${tempPrefix}_${UUID.randomUUID()}.pdf")
+        val password = sessionPasswords[doc.id]
+        val ready = if (password != null) {
+            PdfPasswordHelper.decryptToFile(doc.file, temp, password) is PdfDecryptResult.Success
+        } else {
+            runCatching { doc.file.copyTo(temp, overwrite = true) }.isSuccess
+        }
+        if (!ready) {
+            if (temp.exists()) runCatching { temp.delete() }
+            return null
+        }
+        return temp
+    }
+
+    private fun persistMutatedPdf(
+        doc: PdfDocument,
+        mutatedFile: File,
+        saveAsCopy: Boolean,
+        copyPrefix: String,
+    ): PdfDocument? {
+        val encPolicy = resolveEncryptionConfig(doc)
+        val password = sessionPasswords[doc.id]
+        var reencTemp: File? = null
+        val expectsEncrypted = doc.isEncrypted || encPolicy != null || !password.isNullOrEmpty()
+        val alreadyEncrypted = if (expectsEncrypted) {
+            PdfPasswordHelper.isPasswordProtected(mutatedFile)
+        } else {
+            false
+        }
+        val finalSource = if (encPolicy != null && !alreadyEncrypted) {
+            val reenc = File(workDir, "reenc_${UUID.randomUUID()}.pdf")
+            if (PdfPasswordHelper.encryptFile(mutatedFile, reenc, encPolicy)) {
+                reencTemp = reenc
+                reenc
+            } else {
+                if (reenc.exists()) runCatching { reenc.delete() }
+                null
+            }
+        } else {
+            mutatedFile
+        }
+        val finalEncrypted = finalSource != null &&
+            finalSource.exists() &&
+            (alreadyEncrypted || (encPolicy != null && PdfPasswordHelper.isPasswordProtected(finalSource)))
+        if (doc.isEncrypted && !finalEncrypted) {
+            reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+            return null
+        }
+        return try {
+            if (finalSource == null || !finalSource.exists()) {
+                null
+            } else if (saveAsCopy) {
+                val id = UUID.randomUUID().toString()
+                val name = SafeFilePaths.sanitizeDocumentName("$copyPrefix${doc.name}", "Document.pdf")
+                val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Document.pdf")
+                val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                finalSource.copyTo(dest, overwrite = true)
+                store.registerNewDocument(
+                    id = id,
+                    name = name,
+                    file = dest,
+                    knownPageCount = doc.pageCount.takeIf { it > 0 },
+                    isEncrypted = finalEncrypted,
+                ).also { registered ->
+                    if (registered == null && dest.exists()) {
+                        dest.delete()
+                    } else if (registered != null) {
+                        if (finalEncrypted && password != null) {
+                            sessionPasswords[registered.id] = password
+                            encPolicy?.let { sessionEncryptionPolicies[registered.id] = it }
+                        }
+                        requestSystemSave(listOf(registered))
+                    }
+                }
+            } else {
+                store.replaceFile(
+                    doc = doc,
+                    source = finalSource,
+                    knownPageCount = doc.pageCount.takeIf { it > 0 },
+                    isEncrypted = finalEncrypted,
+                )
+            }
+        } finally {
+            reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+        }
+    }
+
+    suspend fun extractRedactionTextBlocksForDocument(
+        doc: PdfDocument,
+    ): List<com.mattar.app.model.PdfTextBlock> = withContext(Dispatchers.IO) {
+        val password = sessionPasswords[doc.id]
+        runCatching {
+            PdfPasswordHelper.withDecryptedTempFile(doc.file, password, workDir) { readableFile ->
+                pdfOps.extractRedactionTextBlocks(readableFile)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addWatermarkToDocument(
+        doc: PdfDocument,
+        config: WatermarkConfig,
+        saveAsCopy: Boolean = true,
+    ): PdfDocument? {
+        val watermarkedFile = prepareEditableWorkFile(doc, "wm") ?: return null
+        return try {
+            val ok = pdfOps.addWatermark(watermarkedFile, config)
+            if (!ok) return null
+            val updated = persistMutatedPdf(
+                doc = doc,
+                mutatedFile = watermarkedFile,
+                saveAsCopy = saveAsCopy,
+                copyPrefix = "Watermarked - ",
+            )
+            refresh()
+            updated
+        } finally {
+            if (watermarkedFile.exists()) runCatching { watermarkedFile.delete() }
+        }
+    }
+
+    fun extractPagesToNewDocument(
+        doc: PdfDocument,
+        pageIndices: List<Int>,
+        promptSystemSave: Boolean = true,
+        openAfterSave: Boolean = false,
+    ): PdfDocument? {
+        val id = UUID.randomUUID().toString()
+        val name = SafeFilePaths.sanitizeDocumentName("Extracted pages - ${doc.name}", "Extracted pages.pdf")
+        val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+        val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Extracted.pdf")
+        val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+        val ok = pdfOps.extractPages(doc.file, pageIndices, dest)
+        if (!ok) return null
+        val newDoc = store.registerNewDocument(id, name, dest)
+        refresh()
+        if (newDoc != null && promptSystemSave) {
+            requestSystemSave(
+                docs = listOf(newDoc),
+                openAfterSave = if (openAfterSave) newDoc else null,
+            )
+        }
+        return newDoc
+    }
+
+    private suspend fun applyJournalStep(isUndo: Boolean): Boolean = withContext(Dispatchers.IO) {
+        undoRedoMutex.withLock {
+            val work = synchronized(lock) {
+                val state = _editor.value
+                if (!state.workingFileOwned) return@synchronized null
+                state.workingFile
+            } ?: return@withLock false
+            val step = if (isUndo) undoJournal.undo(work) else undoJournal.redo(work)
+            if (step == null) return@withLock false
+            synchronized(lock) {
+                val state = _editor.value
+                if (!state.workingFileOwned || state.workingFile !== work) return@synchronized false
+                rustBackend?.resetSession()
+                reloadEditorLocked(
+                    editedPages = step.editedPages,
+                    affectedDomains = step.affectedDomains,
+                    markDirty = true,
+                )
+                scheduleAutoSaveIfEnabled()
+                true
+            }
+        }
+    }
+
+    suspend fun undoAwait(): Boolean = applyJournalStep(isUndo = true)
+
+    fun undo() {
+        viewModelScope.launch { undoAwait() }
+    }
+
+    suspend fun redoAwait(): Boolean = applyJournalStep(isUndo = false)
+
+    fun redo() {
+        viewModelScope.launch { redoAwait() }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Save / export
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Persists the current working PDF over [EditorUiState.doc] and clears [EditorUiState.dirty]
+     * only if the write succeeds, leaving dirty state intact on failure so the user can retry.
+     */
+    suspend fun saveEditorAwait(silent: Boolean = false): Boolean =
+        saveEditorDetailedAwait(silent = silent).savedLocally
+
+    suspend fun saveEditorDetailedAwait(silent: Boolean = false): SaveEditorResult = withContext(Dispatchers.IO) {
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        synchronized(lock) {
+            saveEditorDetailedLocked(silent = silent)
+        }
+    }
+
+    private fun saveEditorDetailedLocked(silent: Boolean): SaveEditorResult {
+        val state = _editor.value
+        val doc = state.doc
+        val work = state.workingFile ?: doc?.file
+        if (doc == null || work == null) {
+            notify("Couldn't save the document")
+            return SaveEditorResult(
+                savedLocally = false,
+                errorMessage = "Couldn't save the document",
+            )
+        }
+        if (!state.workingFileOwned && !state.dirty && work == doc.file) {
+            return SaveEditorResult(savedLocally = true)
+        }
+        _busy.value = true
+        val encryptionConfig = resolveEncryptionConfig(doc)
+        val updated = if (encryptionConfig != null) {
+            val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
+            try {
+                val ok = PdfPasswordHelper.encryptFile(
+                    source = work,
+                    destination = reencrypted,
+                    config = encryptionConfig,
+                )
+                if (ok && reencrypted.exists()) {
+                    store.replaceFile(
+                        doc = doc,
+                        source = reencrypted,
+                        knownPageCount = state.session?.pageCount,
+                        isEncrypted = true,
+                    )
+                } else {
+                    null
+                }
+            } finally {
+                if (reencrypted.exists()) runCatching { reencrypted.delete() }
+            }
+        } else {
+            store.replaceFile(
+                doc = doc,
+                source = work,
+                knownPageCount = state.session?.pageCount,
+                isEncrypted = false,
+            )
+        }
+        _busy.value = false
+        if (updated == null) {
+            notify("Couldn't save the document")
+            return SaveEditorResult(
+                savedLocally = false,
+                errorMessage = "Couldn't save the document",
+            )
+        }
+
+        undoJournal.clearRecoveryPointer()
+        var finalDoc = updated
+        var savedExternally = false
+        var needsSaveAsFallback = false
+        var externalError: String? = null
+
+        val sourceUriString = updated.sourceUri
+        if (!sourceUriString.isNullOrBlank() && updated.sourceWritable) {
+            val writeOutcome = runCatching {
+                val targetUri = sourceUriString.toUri()
+                if (!ImportUriValidator.isAllowedExternalUri(app, targetUri)) {
+                    throw SecurityException("Disallowed source URI for write-back")
+                }
+                val out = app.contentResolver.openOutputStream(targetUri, "wt")
+                    ?: throw java.io.IOException("Unable to open output stream for source URI")
+                out.use { output ->
+                    updated.file.inputStream().use { input ->
+                        input.copyTo(output)
+                    }
+                    output.flush()
+                }
+            }
+            if (writeOutcome.isSuccess) {
+                savedExternally = true
+            } else {
+                needsSaveAsFallback = true
+                externalError = "Original file permission expired. Saved locally — use Save As to export."
+                finalDoc = store.updateSourceLink(
+                    docId = updated.id,
+                    sourceUri = sourceUriString,
+                    sourceWritable = false,
+                    sourceDisplayLabel = updated.sourceDisplayLabel,
+                ) ?: updated.copy(sourceWritable = false)
+            }
+        }
+
+        _editor.value = _editor.value.copy(doc = finalDoc, dirty = false)
+        _documents.value = store.documentsFlow.value
+        when {
+            needsSaveAsFallback -> notify(externalError ?: "Saved locally; original file couldn't be updated")
+            !silent && savedExternally -> notify("Saved to ${finalDoc.sourceDisplayLabel ?: finalDoc.name}")
+            !silent -> notify("Saved ${finalDoc.name}")
+        }
+        return SaveEditorResult(
+            savedLocally = true,
+            savedExternally = savedExternally,
+            needsSaveAsFallback = needsSaveAsFallback,
+            errorMessage = externalError,
+        )
+    }
+
+    fun exportEditor(uri: Uri, onComplete: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val state = _editor.value
+            val doc = state.doc
+            val work = state.workingFile ?: doc?.file
+            if (work == null || !work.exists()) {
+                notify("Couldn't export the document")
+                withContext(Dispatchers.Main) { onComplete?.invoke(false) }
+                return@launch
+            }
+            val name = doc?.name ?: "Mattar.pdf"
+            val encConfig = doc?.let { resolveEncryptionConfig(it) }
+            val needsEncryption = (doc?.isEncrypted == true) || encConfig != null
+            val tempEncrypted = if (needsEncryption) {
+                File(workDir, "export_enc_${UUID.randomUUID()}.pdf")
+            } else {
+                null
+            }
+            val ok = try {
+                val sourceToExport = if (needsEncryption) {
+                    val dest = requireNotNull(tempEncrypted)
+                    val targetDoc = requireNotNull(doc)
+                    if (!writeProtectedOutput(targetDoc, work, dest)) {
+                        null
+                    } else {
+                        dest
+                    }
+                } else {
+                    work
+                }
+                if (sourceToExport == null) {
+                    false
+                } else {
+                    runCatching {
+                        app.contentResolver.openOutputStream(uri)?.use { output ->
+                            sourceToExport.inputStream().use { it.copyTo(output) }
+                        } != null
+                    }.getOrDefault(false)
+                }
+            } finally {
+                if (tempEncrypted != null && tempEncrypted.exists()) {
+                    runCatching { tempEncrypted.delete() }
+                }
+            }
+            notify(if (ok) "Exported $name" else "Couldn't export the document")
+            withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
+        }
+    }
+
+    fun shareFile(): File? {
+        val state = _editor.value
+        val doc = state.doc
+        val work = (state.workingFile ?: doc?.file)?.takeIf { it.exists() }
+        if (!state.dirty && doc != null && doc.file.exists()) {
+            return doc.file
+        }
+        if (work == null) return null
+        val sharedDir = File(app.cacheDir, "shared").apply { mkdirs() }
+        val safeName = SafeFilePaths.sanitizeFileSegment(
+            raw = doc?.name ?: "Shared.pdf",
+            fallback = "Shared.pdf",
+        ).let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
+        val sharedFile = SafeFilePaths.resolveConfinedFile(
+            sharedDir,
+            "${UUID.randomUUID()}_$safeName",
+        )
+        val ok = if (doc != null) {
+            writeProtectedOutput(doc, work, sharedFile)
+        } else {
+            runCatching {
+                work.copyTo(sharedFile, overwrite = true)
+                sharedFile.exists()
+            }.getOrDefault(false)
+        }
+        if (!ok) {
+            if (sharedFile.exists()) runCatching { sharedFile.delete() }
+            return null
+        }
+        return sharedFile
+    }
+
+    /**
+     * Prepares a print-ready unencrypted PDF reflecting the current editor state,
+     * including any pending/unsaved edits, document metadata title, and password-unlocked sessions.
+     */
+    fun preparePrintFile(): PreparedPrintDocument? {
+        val state = _editor.value
+        val doc = state.doc
+        val work = state.workingFile?.takeIf { it.exists() }
+        val source = work ?: doc?.file?.takeIf { it.exists() } ?: return null
+        val rawJobName = doc?.name?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.trim().orEmpty()
+            .ifBlank { "Mattar PDF" }
+        val safeFileSegment = SafeFilePaths.sanitizeFileSegment(
+            raw = rawJobName,
+            fallback = "Mattar_PDF",
+        ).let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
+
+        val printDir = File(app.cacheDir, "print").apply { mkdirs() }
+        val printFile = SafeFilePaths.resolveConfinedFile(
+            printDir,
+            "${UUID.randomUUID()}_$safeFileSegment",
+        )
+
+        val needsDecrypt = work == null && doc != null && doc.isEncrypted
+        val preparedOk = if (needsDecrypt) {
+            val password = sessionPasswords[doc.id]
+            if (password != null) {
+                PdfPasswordHelper.decryptToFile(source, printFile, password) is PdfDecryptResult.Success &&
+                    printFile.exists() && printFile.length() > 0L
+            } else {
+                false
+            }
+        } else {
+            runCatching {
+                source.copyTo(printFile, overwrite = true)
+                printFile.exists() && printFile.length() > 0L
+            }.getOrDefault(false)
+        }
+        if (!preparedOk) {
+            if (printFile.exists()) runCatching { printFile.delete() }
+            return null
+        }
+        val metadataTitle = runCatching { pdfOps.getMetadata(printFile).title.trim() }.getOrDefault("")
+        val resolvedPageCount = state.pageCount.takeIf { it > 0 }
+            ?: doc?.pageCount?.takeIf { it > 0 }
+            ?: android.print.PrintDocumentInfo.PAGE_COUNT_UNKNOWN
+        return PreparedPrintDocument(
+            file = printFile,
+            jobName = metadataTitle.ifBlank { rawJobName },
+            isTemporary = true,
+            pageCount = resolvedPageCount,
+        )
+    }
+
+    private data class CachedPageLinksKey(
+        val documentKey: String,
+        val version: Int,
+        val pageIndex: Int,
+    )
+
+    private val pageLinksCache = java.util.concurrent.ConcurrentHashMap<CachedPageLinksKey, List<PdfLinkAnnotation>>()
+
+    suspend fun loadLinksForPage(pageIndex: Int): List<PdfLinkAnnotation> {
+        val state = _editor.value
+        val doc = state.doc
+        val file = (state.workingFile ?: doc?.file)?.takeIf { it.exists() } ?: return emptyList()
+        val docKey = doc?.id ?: file.absolutePath
+        val key = CachedPageLinksKey(docKey, state.version, pageIndex)
+        pageLinksCache[key]?.let { return it }
+        val password = if (state.workingFile == null && doc != null && doc.isEncrypted) {
+            sessionPasswords[doc.id]
+        } else {
+            null
+        }
+        val extracted = withContext(Dispatchers.IO) {
+            pdfOps.extractLinkAnnotations(
+                file = file,
+                pageIndices = setOf(pageIndex),
+                password = password,
+            )
+        }
+        if (pageLinksCache.size > 64) {
+            pageLinksCache.clear()
+        }
+        pageLinksCache[key] = extracted
+        return extracted
+    }
+
+    fun flattenCurrentDocument() {
+        viewModelScope.launch(Dispatchers.IO) {
+            var lastResult: PdfDocumentOperations.FlattenResult? = null
+            mutate(
+                label = "Flatten document",
+                successMessage = {
+                    val res = lastResult
+                    if (res != null) {
+                        formatViewerFlattenMessage(res)
+                    } else {
+                        "Changes made permanent"
+                    }
+                },
+            ) { file ->
+                val res = pdfOps.flattenDocumentDetailed(file)
+                lastResult = res
+                res.success
+            }
+        }
+    }
+
+    private data class CachedPageTextKey(
+        val documentKey: String,
+        val pageIndex: Int,
+    )
+
+    private data class CachedPageText(
+        val original: String,
+        val lowercased: String,
+    ) {
+        // Charge both UTF-16 strings plus an entry allowance, even for empty pages.
+        val weight: Int = (128L + 2L * (original.length.toLong() + lowercased.length))
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun searchCacheDocumentKey(state: EditorUiState): String? {
+        (state.workingFile ?: state.doc?.file)?.absolutePath?.let { return it }
+        state.doc?.id?.let { return it }
+        return state.session?.let { "session:${System.identityHashCode(it)}" }
+    }
+
+    private fun getOrExtractPageText(
+        documentKey: String?,
+        work: File?,
+        session: PdfDocumentSession?,
+        pageIndex: Int,
+    ): CachedPageText {
+        val cacheKey = documentKey?.let { CachedPageTextKey(it, pageIndex) }
+        if (cacheKey != null) {
+            pageTextCache[cacheKey]?.let { return it }
+        }
+        val epochBefore = pageTextCacheEpoch.get()
+        val text = extractPageTextForSearch(work, session, pageIndex)
+        val entry = CachedPageText(
+            original = text,
+            lowercased = text.lowercase(),
+        )
+        if (cacheKey != null && entry.weight <= SEARCH_CACHE_BYTES) {
+            synchronized(pageTextCacheLock) {
+                if (pageTextCacheEpoch.get() == epochBefore) {
+                    pageTextCache.put(cacheKey, entry)
+                }
+            }
+        }
+        return entry
+    }
+
+    private fun extractPageTextForSearch(
+        work: File?,
+        session: PdfDocumentSession?,
+        pageIndex: Int,
+    ): String {
+        searchPageTextExtractor?.let { extractor ->
+            return extractor(work, session, pageIndex)
+        }
+        val rb = rustBackend
+        return if (rb != null && work != null) {
+            runCatching { rb.extractPageText(work, pageIndex) }.getOrNull()
+                ?: session?.extractText(pageIndex).orEmpty()
+        } else {
+            session?.extractText(pageIndex).orEmpty()
+        }
+    }
+
+    private fun invalidatePageTextCache(documentKey: String?, pages: Set<Int>) {
+        if (pages.isEmpty()) return
+        if (documentKey == null) {
+            clearPageTextCache()
+            return
+        }
+        synchronized(pageTextCacheLock) {
+            pageTextCacheEpoch.incrementAndGet()
+            for (page in pages) {
+                pageTextCache.remove(CachedPageTextKey(documentKey, page))
+            }
+        }
+    }
+
+    private fun clearPageTextCache() {
+        synchronized(pageTextCacheLock) {
+            pageTextCacheEpoch.incrementAndGet()
+            pageTextCache.evictAll()
+        }
+    }
+
+    internal fun cachedPageTextCountForTesting(): Int = pageTextCache.snapshot().size
+
+    internal fun hasCachedPageTextForTesting(pageIndex: Int): Boolean {
+        val documentKey = searchCacheDocumentKey(_editor.value) ?: return false
+        return pageTextCache.snapshot().containsKey(CachedPageTextKey(documentKey, pageIndex))
+    }
+
+    suspend fun searchPage(query: String, matchCase: Boolean, offset: Int): SearchPage {
+        // Look one match ahead so an exact multiple of the page size never offers an empty page.
+        val hits = search(query, matchCase, DEFAULT_MAX_SEARCH_HITS + 1, offset)
+        return SearchPage(hits.take(DEFAULT_MAX_SEARCH_HITS), hits.size > DEFAULT_MAX_SEARCH_HITS)
+    }
+
+    suspend fun search(
+        query: String,
+        matchCase: Boolean = false,
+        maxHits: Int = DEFAULT_MAX_SEARCH_HITS,
+        offset: Int = 0,
+    ): List<SearchHit> = withContext(Dispatchers.IO) {
+        val state = _editor.value
+        val work = state.workingFile ?: state.doc?.file
+        val session = state.session
+        val totalPages = session?.pageCount ?: state.pageCount
+        val trimmedQuery = query.trim()
+        if (totalPages <= 0 || trimmedQuery.isEmpty() || maxHits <= 0) return@withContext emptyList()
+        val needle = if (matchCase) trimmedQuery else trimmedQuery.lowercase()
+        val documentKey = searchCacheDocumentKey(state)
+        val hits = mutableListOf<SearchHit>()
+        var remainingSkip = offset.coerceAtLeast(0)
+        var blocksByPage: Map<Int, List<PdfTextBlock>>? = null
+        val extractedSearchBlocks = HashMap<Int, List<PdfTextBlock>>()
+        for (page in 0 until totalPages) {
+            ensureActive()
+            val cachedText = getOrExtractPageText(documentKey, work, session, page)
+            val text = cachedText.original
+            if (text.isBlank()) continue
+            val haystack = if (matchCase) text else cachedText.lowercased
+            var index = haystack.indexOf(needle)
+            var skippedOnPage = 0
+            while (index >= 0 && remainingSkip > 0) {
+                ensureActive()
+                remainingSkip--
+                skippedOnPage++
+                index = haystack.indexOf(needle, index + needle.length)
+            }
+            if (index < 0) continue
+
+            // Extract reading-order blocks on demand when Read mode or unhydrated pages lack textBlocks.
+            val pageBlocks = extractedSearchBlocks[page] ?: run {
+                val fromWork = work?.takeIf { it.isFile }?.let { file ->
+                    extractTextBlocksForPageUnified(file, page, readingOrder = true)
+                }.orEmpty()
+                val resolved = if (fromWork.isNotEmpty()) {
+                    fromWork
+                } else {
+                    val groupedBlocks = blocksByPage ?: state.textBlocks.groupBy { it.pageIndex }.also {
+                        blocksByPage = it
+                    }
+                    groupedBlocks[page].orEmpty()
+                }
+                extractedSearchBlocks[page] = resolved
+                resolved
+            }
+            val pageMatchBounds = computeSearchMatchBounds(pageBlocks, trimmedQuery, matchCase, skippedOnPage, maxHits - hits.size)
+            var pageMatchIdx = 0
+            while (index >= 0 && hits.size < maxHits) {
+                ensureActive()
+                val start = (index - 36).coerceIn(0, text.length)
+                val end = (index + trimmedQuery.length + 48).coerceAtMost(text.length)
+                val snippet = text.substring(start, end).replace('\n', ' ').trim()
+                val bounds = pageMatchBounds.getOrNull(pageMatchIdx).orEmpty()
+                hits += SearchHit(
+                    pageIndex = page,
+                    snippet = snippet,
+                    matchStart = index,
+                    matchBounds = bounds,
+                )
+                pageMatchIdx++
+                val nextFrom = index + needle.length
+                index = if (hits.size < maxHits && nextFrom <= haystack.length) {
+                    haystack.indexOf(needle, nextFrom)
+                } else {
+                    -1
+                }
+            }
+            if (hits.size >= maxHits) break
+        }
+        hits
+    }
+
+    internal fun computeSearchMatchBounds(
+        blocks: List<PdfTextBlock>,
+        query: String,
+        matchCase: Boolean,
+        skip: Int = 0,
+        limit: Int = Int.MAX_VALUE,
+    ): List<List<RectF>> {
+        val trimmedQuery = query.trim()
+        if (blocks.isEmpty() || trimmedQuery.isEmpty()) return emptyList()
+        val needle = if (matchCase) trimmedQuery else trimmedQuery.lowercase()
+        val results = mutableListOf<List<RectF>>()
+        var remainingSkip = skip
+        for (block in blocks) {
+            if (block.lines.isNotEmpty()) {
+                val joinedBuilder = StringBuilder()
+                val lineRanges = ArrayList<Pair<IntRange, com.mattar.app.model.PdfTextLine>>(block.lines.size)
+                block.lines.forEachIndexed { lineIdx, line ->
+                    if (lineIdx > 0) joinedBuilder.append('\n')
+                    val startOff = joinedBuilder.length
+                    joinedBuilder.append(line.text)
+                    lineRanges.add((startOff until (startOff + line.text.length)) to line)
+                }
+                val joined = joinedBuilder.toString()
+                val joinedHaystack = if (matchCase) joined else joined.lowercase()
+                var from = 0
+                var matchedInJoined = false
+                while (true) {
+                    val idx = joinedHaystack.indexOf(needle, from)
+                    if (idx < 0) break
+                    matchedInJoined = true
+                    val endIdx = (idx + needle.length).coerceAtMost(joined.length)
+                    from = idx + needle.length
+                    if (remainingSkip > 0) {
+                        remainingSkip--
+                        continue
+                    }
+                    val rects = ArrayList<RectF>(2)
+                    for ((range, line) in lineRanges) {
+                        val overlapStart = maxOf(idx, range.first)
+                        val overlapEnd = minOf(endIdx, range.last + 1)
+                        if (overlapStart < overlapEnd) {
+                            computeLineMatchRect(
+                                line = line,
+                                startIdx = overlapStart - range.first,
+                                endIdx = overlapEnd - range.first,
+                            )?.let(rects::add)
+                        }
+                    }
+                    if (rects.isNotEmpty()) {
+                        results += rects
+                        if (results.size >= limit) return results
+                    }
+                }
+                if (matchedInJoined) continue
+            }
+            val blockHaystack = if (matchCase) block.text else block.text.lowercase()
+            var from = 0
+            while (true) {
+                val idx = blockHaystack.indexOf(needle, from)
+                if (idx < 0) break
+                from = idx + needle.length
+                if (remainingSkip > 0) {
+                    remainingSkip--
+                    continue
+                }
+                val fallbackRect = RectF(
+                    block.x,
+                    block.y,
+                    block.x + block.width,
+                    block.y + block.height,
+                )
+                results += listOf(fallbackRect)
+                if (results.size >= limit) return results
+            }
+        }
+        return results
+    }
+
+    private fun computeLineMatchRect(
+        line: com.mattar.app.model.PdfTextLine,
+        startIdx: Int,
+        endIdx: Int,
+    ): RectF? {
+        val len = line.text.length
+        if (len <= 0) return null
+        val safeStart = startIdx.coerceIn(0, len)
+        val safeEnd = endIdx.coerceIn(safeStart, len)
+        if (safeStart < safeEnd && line.charBounds.size == len) {
+            var left = Float.POSITIVE_INFINITY
+            var top = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            var bottom = Float.NEGATIVE_INFINITY
+            for (i in safeStart until safeEnd) {
+                val cb = line.charBounds[i]
+                if (cb.width() > 0f || cb.height() > 0f) {
+                    if (cb.left < left) left = cb.left
+                    if (cb.top < top) top = cb.top
+                    if (cb.right > right) right = cb.right
+                    if (cb.bottom > bottom) bottom = cb.bottom
+                }
+            }
+            if (left.isFinite() && right > left && bottom > top) {
+                return RectF(left, top, right, bottom)
+            }
+        }
+        val b = line.bounds
+        if (b.width() <= 0f || b.height() <= 0f) return null
+        val startFrac = (safeStart.toFloat() / len).coerceIn(0f, 1f)
+        val endFrac = (safeEnd.toFloat() / len).coerceIn(startFrac, 1f)
+        val matchLeft = b.left + b.width() * startFrac
+        val matchRight = (b.left + b.width() * endFrac).coerceAtLeast(matchLeft + 4f)
+        return RectF(matchLeft, b.top, matchRight, b.bottom)
+    }
+
+    suspend fun replaceTextInDocument(
+        findQuery: String,
+        replaceWith: String,
+        matchCase: Boolean = false,
+    ): Int = withContext(Dispatchers.IO) {
+        if (findQuery.isBlank()) return@withContext 0
+        val state = _editor.value
+        val rb = rustBackend ?: return@withContext 0
+        val workFile = state.workingFile?.takeIf { it.exists() }
+        val blocks = if (!state.isEditorHydrated && workFile != null) {
+            runCatching {
+                rb.extractDocumentTextBlocksIsolated(workFile, readingOrder = false).blocks
+            }.getOrDefault(state.textBlocks).ifEmpty { state.textBlocks }
+        } else {
+            state.textBlocks
+        }
+        if (blocks.isEmpty()) return@withContext 0
+        val regex = if (matchCase) {
+            Regex(Regex.escape(findQuery))
+        } else {
+            Regex(Regex.escape(findQuery), RegexOption.IGNORE_CASE)
+        }
+        val candidates = blocks.filter { regex.containsMatchIn(it.text) }
+        if (candidates.isEmpty()) return@withContext 0
+
+        var replacedOccurrences = 0
+        var appliedBlocks = 0
+        mutate(
+            label = "Find & replace",
+            isTextOnly = true,
+            silentSuccess = true,
+        ) { work ->
+            val planned = candidates.mapNotNull { block ->
+                val matches = regex.findAll(block.text).count()
+                if (matches == 0) {
+                    null
+                } else {
+                    val updatedText = regex.replace(block.text, Regex.escapeReplacement(replaceWith))
+                    matches to replacementTextEditRequest(block, updatedText)
+                }
+            }
+            if (planned.isEmpty()) return@mutate false
+            val batchResult = rb.commitTextEditsBatch(
+                file = work,
+                requests = planned.map { it.second },
+            )
+            if (!batchResult.saved) return@mutate false
+            batchResult.outcomes.forEachIndexed { index, outcome ->
+                if (outcome is com.mattar.app.pdf.TextEditOutcome.Applied) {
+                    replacedOccurrences += planned[index].first
+                    appliedBlocks++
+                }
+            }
+            appliedBlocks > 0
+        }
+        replacedOccurrences
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Tools
+    // ---------------------------------------------------------------------------------------------
+
+    fun compressDocumentWithConfig(
+        doc: PdfDocument,
+        config: CompressionConfig,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Compress") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val optimized = File(workDir, "optimized_${UUID.randomUUID()}_${doc.id}.pdf")
+                try {
+                    val password = sessionPasswords[doc.id]
+                    val encConfig = resolveEncryptionConfig(doc)
+                    val result = compressionPipeline.compress(
+                        inputFile = doc.file,
+                        outputFile = optimized,
+                        config = config,
+                        password = password,
+                        encryptionConfig = encConfig,
+                    )
+                    val stats = result.getOrNull()
+                    if (result.isFailure || stats == null) {
+                        _busy.value = false
+                        notify("Couldn't compress ${doc.name}")
+                        withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                        return@launch
+                    }
+                    if (stats.wasAlreadyOptimized || stats.compressedSizeBytes >= stats.originalSizeBytes) {
+                        _busy.value = false
+                        notify("Already optimized: no smaller file produced")
+                        withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                        return@launch
+                    }
+                    if (!optimized.exists()) {
+                        _busy.value = false
+                        notify("Couldn't compress ${doc.name}")
+                        withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                        return@launch
+                    }
+                    val expectsEncrypted = doc.isEncrypted || encConfig != null || !password.isNullOrEmpty()
+                    val outEncrypted = if (expectsEncrypted) {
+                        PdfPasswordHelper.isPasswordProtected(optimized)
+                    } else {
+                        false
+                    }
+                    if (doc.isEncrypted && !outEncrypted) {
+                        _busy.value = false
+                        notify("Couldn't compress ${doc.name}")
+                        withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                        return@launch
+                    }
+                    val knownPages = doc.pageCount.takeIf { it > 0 }
+                    val outDoc = if (saveAsCopy) {
+                        val id = UUID.randomUUID().toString()
+                        val name = SafeFilePaths.sanitizeDocumentName("Compressed - ${doc.name}", "Compressed.pdf")
+                        val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                        val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Compressed.pdf")
+                        val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                        optimized.copyTo(dest, overwrite = true)
+                        store.registerNewDocument(id, name, dest, knownPageCount = knownPages, isEncrypted = outEncrypted)
+                            ?.also { created ->
+                                if (outEncrypted && password != null) {
+                                    sessionPasswords[created.id] = password
+                                    (encConfig ?: sessionEncryptionPolicies[doc.id])?.let {
+                                        sessionEncryptionPolicies[created.id] = it
+                                    }
+                                }
+                                requestSystemSave(listOf(created))
+                            }
+                    } else {
+                        store.replaceFile(doc, optimized, knownPageCount = knownPages, isEncrypted = outEncrypted)
+                    }
+                    refresh()
+                    _busy.value = false
+                    if (outDoc != null) {
+                        val savedBytes = (stats.originalSizeBytes - stats.compressedSizeBytes).coerceAtLeast(0L)
+                        val pct = stats.savingsPercent.toInt()
+                        val msg = "Compressed ${doc.name} · Saved ${com.mattar.app.model.formatBytes(savedBytes)} ($pct%)"
+                        notify(
+                            message = msg,
+                            postSystemNotificationTitle = "PDF compression complete",
+                        )
+                    } else {
+                        notify("Couldn't save compressed document")
+                    }
+                    withContext(Dispatchers.Main) { onComplete?.invoke(outDoc) }
+                } finally {
+                    if (optimized.exists()) runCatching { optimized.delete() }
+                }
+            }
+        }
+    }
+
+    fun splitDocumentByRanges(
+        doc: PdfDocument,
+        ranges: List<IntRange>,
+        extractIntoSingleDoc: Boolean = false,
+        onComplete: ((List<PdfDocument>) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _busyStatus.value = "Splitting ${doc.name} by page ranges…"
+            _busy.value = true
+            val created = mutableListOf<PdfDocument>()
+            if (extractIntoSingleDoc) {
+                val indices = ranges.flatMap { it.toList() }.distinct().sorted()
+                val res = extractPagesToNewDocument(doc, indices, promptSystemSave = false)
+                if (res != null) created.add(res)
+            } else {
+                val tempSplitDir = File(workDir, "split_${UUID.randomUUID()}").apply { mkdirs() }
+                val files = pdfOps.splitDocument(doc.file, ranges, tempSplitDir)
+                val baseName = SafeFilePaths.sanitizeFileSegment(doc.name.removeSuffix(".pdf"), "Document")
+                val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                files.forEachIndexed { idx, partFile ->
+                    val id = UUID.randomUUID().toString()
+                    val r = ranges.getOrNull(idx)
+                    val rangeLabel = if (r != null) {
+                        if (r.first == r.last) "p${r.first + 1}" else "p${r.first + 1}-${r.last + 1}"
+                    } else {
+                        "part_${idx + 1}"
+                    }
+                    val name = SafeFilePaths.sanitizeDocumentName("$baseName ($rangeLabel).pdf", "Split.pdf")
+                    val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Split.pdf")
+                    val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                    partFile.copyTo(dest, overwrite = true)
+                    partFile.delete()
+                    store.registerNewDocument(id, name, dest)?.let { created.add(it) }
+                }
+                tempSplitDir.deleteRecursively()
+            }
+            refresh()
+            _busy.value = false
+            if (created.isNotEmpty()) {
+                requestSystemSave(
+                    docs = created,
+                    openAfterSave = created.first(),
+                    modeAfterSave = EditorMode.Read,
+                )
+                val msg = if (created.size == 1) {
+                    "Created ${created.first().name}"
+                } else {
+                    "Split into ${created.size} documents in your library"
+                }
+                notify(
+                    message = msg,
+                    postSystemNotificationTitle = "PDF split complete",
+                )
+            } else {
+                notify("Couldn't split ${doc.name}")
+            }
+            withContext(Dispatchers.Main) { onComplete?.invoke(created) }
+        }
+    }
+
+    fun cropDocumentPerPage(
+        doc: PdfDocument,
+        cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Crop") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val tempFile = prepareEditableWorkFile(doc, "crop")
+                val updated = try {
+                    if (tempFile != null) {
+                        val ok = pdfOps.cropPagesPerPage(
+                            file = tempFile,
+                            cropBoxesByPage = cropBoxesByPage,
+                        )
+                        if (ok) {
+                            persistMutatedPdf(
+                                doc = doc,
+                                mutatedFile = tempFile,
+                                saveAsCopy = saveAsCopy,
+                                copyPrefix = "Cropped - ",
+                            )
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                } finally {
+                    tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                    refresh()
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        updated == null -> "Couldn't apply crop"
+                        saveAsCopy -> "Saved cropped copy ${updated.name}"
+                        else -> "Cropped ${doc.name}"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+    }
+
+    fun applyBatesToDocument(
+        doc: PdfDocument,
+        config: BatesNumberingConfig,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "page numbering") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val tempFile = prepareEditableWorkFile(doc, "bates")
+                val updated = try {
+                    if (tempFile != null && pdfOps.addBatesNumbering(tempFile, config)) {
+                        persistMutatedPdf(
+                            doc = doc,
+                            mutatedFile = tempFile,
+                            saveAsCopy = saveAsCopy,
+                            copyPrefix = "Numbered - ",
+                        )
+                    } else {
+                        null
+                    }
+                } finally {
+                    tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                    refresh()
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        updated == null -> "Couldn't add page numbering"
+                        saveAsCopy -> "Saved numbered copy ${updated.name}"
+                        else -> "Added page numbering (${config.prefix}...)"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+    }
+
+    fun addBatesNumberingInEditor(config: BatesNumberingConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Page numbering added",
+                promoteReadModeTo = EditorMode.Edit,
+            ) { work -> pdfOps.addBatesNumbering(work, config) }
+        }
+    }
+
+    fun applyWatermarkAsync(
+        doc: PdfDocument,
+        config: WatermarkConfig,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Watermark") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val updated = addWatermarkToDocument(doc, config, saveAsCopy = saveAsCopy)
+                _busy.value = false
+                notify(
+                    when {
+                        updated == null -> "Couldn't apply watermark"
+                        saveAsCopy -> "Saved watermarked copy ${updated.name}"
+                        else -> "Applied watermark \"${config.text}\" to ${doc.name}"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+    }
+
+    fun protectDocumentAsync(
+        doc: PdfDocument,
+        config: EncryptionConfig,
+        saveAsCopy: Boolean = false,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        val isOpenInEditor = _editor.value.doc?.id == doc.id && _editor.value.workingFile?.exists() == true
+        val runProtect = {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val updated = try {
+                    protectDocumentNow(doc, config, saveAsCopy = saveAsCopy)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        updated == null -> "Couldn't protect document with a password"
+                        saveAsCopy -> "Saved password-protected copy ${updated.name}"
+                        else -> "Protected ${updated.name} with a password"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+        if (isOpenInEditor) {
+            runProtect()
+        } else {
+            requireUnlockedForTool(
+                listOf(doc),
+                "Protect",
+                onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+            ) { runProtect() }
+        }
+    }
+
+    fun signDocumentWithCertAsync(
+        doc: PdfDocument,
+        config: DigitalCertConfig,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Sign") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val inputWorkFile = prepareEditableWorkFile(doc, "sign_in")
+                val tempOut = File(workDir, "signed_${UUID.randomUUID()}.pdf")
+                var updated: PdfDocument? = null
+                try {
+                    val ok = inputWorkFile != null && pdfOps.signDocument(inputWorkFile, tempOut, config)
+                    updated = if (ok && tempOut.exists() && tempOut.length() > 0L) {
+                        persistMutatedPdf(
+                            doc = doc,
+                            mutatedFile = tempOut,
+                            saveAsCopy = saveAsCopy,
+                            copyPrefix = "Signed - ",
+                        )
+                    } else {
+                        null
+                    }
+                } finally {
+                    config.certificateSource?.clearSensitiveMaterial()
+                    inputWorkFile?.let { if (it.exists()) runCatching { it.delete() } }
+                    if (tempOut.exists()) runCatching { tempOut.delete() }
+                    refresh()
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        updated == null -> "Couldn't apply digital signature. Verify your certificate and password, then try again."
+                        saveAsCopy -> "Saved digitally signed copy ${updated.name}"
+                        else -> {
+                            val label = config.signerName.ifBlank { "selected certificate" }
+                            "Signed ${doc.name} with $label"
+                        }
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+    }
+
+    fun redactDocumentByPatternsAsync(
+        doc: PdfDocument,
+        regexes: List<Regex>,
+        customQuery: String,
+        saveAsCopy: Boolean = true,
+        precomputedMatches: com.mattar.app.pdf.PrecomputedRedactionMatches? = null,
+        onComplete: ((Int, PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Redact") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val backend = rustBackend
+                if (backend == null) {
+                    _busy.value = false
+                    notify(PlainLanguageErrorMapper.mapRedactionEngineUnavailable())
+                    withContext(Dispatchers.Main) { onComplete?.invoke(0, null) }
+                    return@launch
+                }
+                val tempFile = prepareEditableWorkFile(doc, "redact")
+                var redactedCount = 0
+                var updated: PdfDocument? = null
+                var failureMessage: String? = null
+                try {
+                    if (tempFile == null) {
+                        failureMessage = "Couldn't prepare ${doc.name} for redaction. No changes were saved."
+                    } else {
+                        val verifiedPrecomputed = precomputedMatches?.takeIf { pre ->
+                            doc.file.exists() &&
+                                doc.file.lastModified() == pre.fileLastModified &&
+                                doc.file.length() == pre.fileLength
+                        }
+                        val matches = if (verifiedPrecomputed != null) {
+                            verifiedPrecomputed.matches.map { it.pageIndex to it.boundsPt }
+                        } else {
+                            pdfOps.findPatternMatches(tempFile, regexes, customQuery)
+                        }
+                        if (matches.isEmpty()) {
+                            updated = doc
+                        } else {
+                            val regions = matches.map { (pageIdx, rect) ->
+                                pageIdx to com.mattar.app.model.PdfRect(rect.left, rect.top, rect.right, rect.bottom)
+                            }
+                            val result = backend.redactAreasTrue(tempFile, regions)
+                            if (result.applied) {
+                                val savedDoc = persistMutatedPdf(
+                                    doc = doc,
+                                    mutatedFile = tempFile,
+                                    saveAsCopy = saveAsCopy,
+                                    copyPrefix = "Redacted - ",
+                                )
+                                if (savedDoc != null) {
+                                    updated = savedDoc
+                                    redactedCount = matches.size
+                                } else {
+                                    failureMessage = "Couldn't save redacted file for ${doc.name}. No changes were applied."
+                                }
+                            } else {
+                                failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
+                                    docName = doc.name,
+                                    rawError = result.errorMessage,
+                                )
+                            }
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
+                        docName = doc.name,
+                        throwable = t,
+                    )
+                } finally {
+                    tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                    refresh()
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        failureMessage != null -> failureMessage
+                        redactedCount > 0 && saveAsCopy -> "Saved redacted copy ${updated?.name ?: doc.name} ($redactedCount matches redacted)"
+                        redactedCount > 0 -> "Permanently redacted $redactedCount matches in ${doc.name}"
+                        else -> "No matching sensitive patterns found in ${doc.name}"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(redactedCount, updated) }
+            }
+        }
+    }
+
+    fun embedOcrLayerAsync(
+        doc: PdfDocument,
+        ocrResult: OcrDocumentResult,
+        saveAsCopy: Boolean = true,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ) {
+        requireUnlockedForTool(listOf(doc), "scan text") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val tempOut = File(workDir, "ocr_${UUID.randomUUID()}.pdf")
+                val password = sessionPasswords[doc.id]
+                val encConfig = resolveEncryptionConfig(doc)
+                val updated = try {
+                    val ok = ocrPipeline.injectSearchableTextLayer(
+                        pdfFile = doc.file,
+                        outputFile = tempOut,
+                        ocrResult = ocrResult,
+                        password = password,
+                        encryptionConfig = encConfig,
+                    )
+                    val expectsEncrypted = doc.isEncrypted || encConfig != null || !password.isNullOrEmpty()
+                    val outEncrypted = ok && tempOut.exists() && expectsEncrypted && PdfPasswordHelper.isPasswordProtected(tempOut)
+                    if (ok && tempOut.exists() && (!doc.isEncrypted || outEncrypted)) {
+                        persistMutatedPdf(
+                            doc = doc,
+                            mutatedFile = tempOut,
+                            saveAsCopy = saveAsCopy,
+                            copyPrefix = "Searchable - ",
+                        )
+                    } else {
+                        null
+                    }
+                } finally {
+                    if (tempOut.exists()) runCatching { tempOut.delete() }
+                    refresh()
+                    _busy.value = false
+                }
+                notify(
+                    when {
+                        updated == null -> "Couldn't add searchable text"
+                        saveAsCopy -> "Saved searchable copy ${updated.name}"
+                        else -> "Added searchable text to ${doc.name}"
+                    },
+                )
+                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+    }
+
+    fun exportOcrResultAsync(
+        doc: PdfDocument,
+        ocrResult: OcrDocumentResult,
+        formatKey: String,
+        onExportReady: (List<File>, String) -> Unit,
+        onError: ((String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _busy.value = true
+            val exportDir = File(File(app.cacheDir, "exports"), "ocr_${System.currentTimeMillis()}").apply { mkdirs() }
+            val base = SafeFilePaths.sanitizeFileSegment(doc.name.removeSuffix(".pdf"), fallback = "Document")
+            when (formatKey) {
+                "docx" -> {
+                    val out = SafeFilePaths.resolveConfinedFile(exportDir, "${base}_text.docx")
+                    val res = formatConverter.exportOcrResultToDocx(ocrResult, out)
+                    _busy.value = false
+                    if (res.isSuccess && out.exists()) {
+                        notify("Exported recognized text to Word (.docx)")
+                        withContext(Dispatchers.Main) {
+                            onExportReady(
+                                listOf(out),
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            )
+                        }
+                    } else {
+                        val err = "Couldn't export recognized text to Word (.docx)"
+                        notify(err)
+                        withContext(Dispatchers.Main) { onError?.invoke(err) }
+                    }
+                }
+                else -> {
+                    val out = SafeFilePaths.resolveConfinedFile(exportDir, "${base}_ocr.txt")
+                    val res = formatConverter.exportOcrResultToPlainText(ocrResult, out)
+                    _busy.value = false
+                    if (res.isSuccess && out.exists()) {
+                        notify("Exported recognized text (.txt)")
+                        withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/plain") }
+                    } else {
+                        val err = "Couldn't export recognized text"
+                        notify(err)
+                        withContext(Dispatchers.Main) { onError?.invoke(err) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun convertDocumentAsync(
+        doc: PdfDocument,
+        formatKey: String,
+        dpi: Float = 150f,
+        saveAsCopy: Boolean = true,
+        onFlattenComplete: ((PdfDocument?) -> Unit)? = null,
+        onError: ((String) -> Unit)? = null,
+        pageIndices: List<Int>? = null,
+        onExportReady: (List<File>, String) -> Unit,
+    ) {
+        requireUnlockedForTool(listOf(doc), "Convert") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busy.value = true
+                val password = sessionPasswords[doc.id]
+                val exportDir = File(File(app.cacheDir, "exports"), "conv_${System.currentTimeMillis()}").apply { mkdirs() }
+                val base = SafeFilePaths.sanitizeFileSegment(doc.name.removeSuffix(".pdf"), fallback = "Document")
+                when (formatKey) {
+                    "docx" -> {
+                        val out = SafeFilePaths.resolveConfinedFile(exportDir, "$base.docx")
+                        val res = formatConverter.exportToDocx(doc.file, out, password = password)
+                        _busy.value = false
+                        if (res.isSuccess && out.exists()) {
+                            notify("Converted ${doc.name} to Word (.docx)")
+                            withContext(Dispatchers.Main) {
+                                onExportReady(
+                                    listOf(out),
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                )
+                            }
+                        } else {
+                            val err = "Couldn't convert to Word (.docx)"
+                            notify(err)
+                            withContext(Dispatchers.Main) { onError?.invoke(err) }
+                        }
+                    }
+                    "csv" -> {
+                        val out = SafeFilePaths.resolveConfinedFile(exportDir, "$base.csv")
+                        val res = formatConverter.exportToCsv(doc.file, out, password = password)
+                        _busy.value = false
+                        if (res.isSuccess && out.exists()) {
+                            notify("Converted ${doc.name} to Excel CSV (.csv)")
+                            withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/csv") }
+                        } else {
+                            val err = "Couldn't convert to Excel CSV"
+                            notify(err)
+                            withContext(Dispatchers.Main) { onError?.invoke(err) }
+                        }
+                    }
+                    "txt" -> {
+                        val out = SafeFilePaths.resolveConfinedFile(exportDir, "$base.txt")
+                        val res = formatConverter.exportToPlainText(doc.file, out, password = password)
+                        _busy.value = false
+                        if (res.isSuccess && out.exists()) {
+                            notify("Extracted plain text (.txt)")
+                            withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/plain") }
+                        } else {
+                            val err = "Couldn't export plain text"
+                            notify(err)
+                            withContext(Dispatchers.Main) { onError?.invoke(err) }
+                        }
+                    }
+                    "png", "jpg" -> {
+                        val imgFmt = if (formatKey == "jpg") ExportImageFormat.JPEG else ExportImageFormat.PNG
+                        val res = formatConverter.exportPagesToImages(doc.file, exportDir, imgFmt, dpi, password = password, pageIndices = pageIndices)
+                        _busy.value = false
+                        val files = res.getOrDefault(emptyList())
+                        if (files.isNotEmpty()) {
+                            notify("Exported ${files.size} page images (${imgFmt.extension.uppercase()})")
+                            withContext(Dispatchers.Main) { onExportReady(files, imgFmt.mimeType) }
+                        } else {
+                            val err = "Couldn't convert pages to images"
+                            notify(err)
+                            withContext(Dispatchers.Main) { onError?.invoke(err) }
+                        }
+                    }
+                    "extract_images" -> {
+                        val res = formatConverter.extractEmbeddedImages(doc.file, exportDir, ExportImageFormat.PNG, password = password)
+                        _busy.value = false
+                        val files = res.getOrDefault(emptyList())
+                        if (files.isNotEmpty()) {
+                            val imageLabel = if (files.size == 1) "image" else "images"
+                            notify("Extracted ${files.size} $imageLabel from ${doc.name}")
+                            withContext(Dispatchers.Main) { onExportReady(files, "image/png") }
+                        } else {
+                            val err = "No extractable images found"
+                            notify(err)
+                            withContext(Dispatchers.Main) { onError?.invoke(err) }
+                        }
+                    }
+                    "flatten" -> {
+                        val temp = File(workDir, "flat_${UUID.randomUUID()}.pdf")
+                        val ready = if (password != null) {
+                            PdfPasswordHelper.decryptToFile(doc.file, temp, password) is PdfDecryptResult.Success
+                        } else {
+                            doc.file.copyTo(temp, overwrite = true)
+                            true
+                        }
+                        val result = if (ready) {
+                            pdfOps.flattenDocumentDetailed(temp)
+                        } else {
+                            PdfDocumentOperations.FlattenResult(success = false)
+                        }
+                        val savedDoc = if (result.success) {
+                            val encPolicy = resolveEncryptionConfig(doc)
+                            var reencTemp: File? = null
+                            val finalSource = if (encPolicy != null || doc.isEncrypted) {
+                                val reenc = File(workDir, "flat_enc_${UUID.randomUUID()}.pdf")
+                                if (encPolicy != null && PdfPasswordHelper.encryptFile(temp, reenc, encPolicy)) {
+                                    reencTemp = reenc
+                                    reenc
+                                } else {
+                                    if (reenc.exists()) runCatching { reenc.delete() }
+                                    null
+                                }
+                            } else {
+                                temp
+                            }
+                            try {
+                                if (finalSource == null) {
+                                    null
+                                } else if (saveAsCopy) {
+                                    val id = UUID.randomUUID().toString()
+                                    val name = SafeFilePaths.sanitizeDocumentName(flattenedCopyName(doc.name), "Flattened.pdf")
+                                    val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                                    val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Flattened.pdf")
+                                    val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                                    finalSource.copyTo(dest, overwrite = true)
+                                    store.registerNewDocument(
+                                        id = id,
+                                        name = name,
+                                        file = dest,
+                                        knownPageCount = doc.pageCount.takeIf { it > 0 },
+                                        isEncrypted = encPolicy != null,
+                                    ).also { registered ->
+                                        if (registered == null && dest.exists()) {
+                                            dest.delete()
+                                        } else if (registered != null) {
+                                            if (encPolicy != null && password != null) {
+                                                sessionPasswords[registered.id] = password
+                                                sessionEncryptionPolicies[registered.id] = encPolicy
+                                            }
+                                            requestSystemSave(listOf(registered))
+                                        }
+                                    }
+                                } else {
+                                    store.replaceFile(
+                                        doc = doc,
+                                        source = finalSource,
+                                        knownPageCount = doc.pageCount.takeIf { it > 0 },
+                                        isEncrypted = encPolicy != null,
+                                    )
+                                }
+                            } finally {
+                                reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+                            }
+                        } else {
+                            null
+                        }
+                        temp.delete()
+                        refresh()
+                        _busy.value = false
+                        if (savedDoc != null) {
+                            notify(formatLibraryFlattenMessage(savedDoc.name, result, saveAsCopy))
+                            withContext(Dispatchers.Main) { onFlattenComplete?.invoke(savedDoc) }
+                        } else {
+                            val err = "Couldn't make annotations and forms permanent"
+                            notify(err)
+                            withContext(Dispatchers.Main) {
+                                onFlattenComplete?.invoke(null)
+                                onError?.invoke(err)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun createPdfFromImagesConfigured(
+        uris: List<Uri>,
+        title: String,
+        pageSize: com.tom_roush.pdfbox.pdmodel.common.PDRectangle?,
+        marginPt: Float,
+        onComplete: (PdfDocument?) -> Unit,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _busy.value = true
+            val cleanName = SafeFilePaths.sanitizeDocumentName(
+                raw = title.trim().ifEmpty { "Image Gallery" },
+                fallback = "Image Gallery.pdf",
+            )
+            val id = UUID.randomUUID().toString()
+            val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+            val safeFileName = SafeFilePaths.sanitizeFileSegment(cleanName, "Image_Gallery.pdf")
+            val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+            val res = formatConverter.createPdfFromImageUris(uris, dest, pageSize, marginPt)
+            val created = res.getOrNull()
+            val newDoc = if (created != null && dest.exists()) store.registerNewDocument(id, cleanName, dest) else null
+            refresh()
+            _busy.value = false
+            if (newDoc != null && created != null) {
+                requestSystemSave(
+                    docs = listOf(newDoc),
+                    openAfterSave = newDoc,
+                    modeAfterSave = EditorMode.Read,
+                )
+                notify("Created ${newDoc.name} (${created.pageCount} pages)")
+            } else {
+                notify("Couldn't build PDF from images")
+            }
+            withContext(Dispatchers.Main) { onComplete(newDoc) }
+        }
+    }
+
+    fun mergeDocumentsConfigured(
+        docs: List<PdfDocument>,
+        outputTitle: String,
+        onComplete: (PdfDocument?) -> Unit,
+    ) {
+        if (docs.isEmpty()) return
+        prefsStore.recordToolUsed("merge")
+        requireUnlockedForTool(docs, "Merge") {
+            viewModelScope.launch(Dispatchers.IO) {
+                _busyStatus.value = "Merging ${docs.size} PDF documents…"
+                _busy.value = true
+                val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
+                val outputEncConfig = resolveMergedEncryptionConfig(docs)
+                val merged = store.mergeDocuments(
+                    docs = docs,
+                    customTitle = outputTitle,
+                    passwords = passwords,
+                    outputEncryptionConfig = outputEncConfig,
+                )?.also { created ->
+                    if (created.isEncrypted && outputEncConfig != null) {
+                        sessionPasswords[created.id] = outputEncConfig.userPassword
+                        sessionEncryptionPolicies[created.id] = outputEncConfig
+                    }
+                }
+                refresh()
+                _busy.value = false
+                if (merged != null) {
+                    requestSystemSave(
+                        docs = listOf(merged),
+                        openAfterSave = merged,
+                        modeAfterSave = EditorMode.Read,
+                    )
+                    notify(
+                        message = "Merged ${docs.size} PDFs into ${merged.name}",
+                        postSystemNotificationTitle = "PDF merge complete",
+                    )
+                } else {
+                    notify("Couldn't merge documents")
+                }
+                withContext(Dispatchers.Main) { onComplete(merged) }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        clearPageTextCache()
+        synchronized(thumbnailFlushLock) {
+            thumbnailFlushJob?.cancel()
+            thumbnailFlushJob = null
+        }
+        thumbnailQueue.close()
+        runCatching { flushPendingThumbnailPathsNow() }
+        sessionPasswords.clear()
+        sessionEncryptionPolicies.clear()
+        sweepWorkDir()
+        if (rustBackendDelegate.isInitialized()) {
+            runCatching { rustBackendDelegate.value?.close() }
+        }
+        runCatching { rustBackendOverride?.close() }
+        super.onCleared()
+    }
+
+    companion object {
+        // A delayed sweep in one view model must never remove another live editor's files.
+        private val processWorkPrefix = "${UUID.randomUUID()}-"
+        private const val THUMBNAIL_WORKER_COUNT = 2
+        private const val THUMBNAIL_IDLE_FLUSH_DELAY_MS = 1_500L
+        private const val THUMBNAIL_DRAIN_FLUSH_DELAY_MS = 250L
+        internal const val DEFAULT_MAX_SEARCH_HITS = 200
+        private const val SEARCH_CACHE_BYTES = 4 * 1024 * 1024
+    }
+}
+
+/**
+ * Request for a find-and-replace text rewrite that preserves every existing decoration.
+ *
+ * Find-and-replace only changes characters, so every style field is seeded from [block]. Passing
+ * bare defaults here would make the engine treat the block's underline, strikethrough, highlight,
+ * bold or italic as an explicit removal and silently strip them from the page.
+ */
+internal fun replacementTextEditRequest(block: PdfTextBlock, updatedText: String): com.mattar.app.pdf.TextEditRequest =
+    com.mattar.app.pdf.TextEditRequest(
+        block = block,
+        text = updatedText,
+        fontScale = 1f,
+        color = block.colorArgb,
+        alignment = block.alignment,
+        bold = block.resolvedBold,
+        italic = block.resolvedItalic,
+        underline = block.isUnderline,
+        strikethrough = block.isStrikethrough,
+        highlightColor = block.highlightColorArgb,
+        fontName = null,
+    )
+
+internal fun flattenedCopyName(originalName: String): String =
+    if (originalName.startsWith("Flattened - ")) originalName else "Flattened - $originalName"
+
+internal fun formatLibraryFlattenMessage(
+    targetName: String,
+    result: PdfDocumentOperations.FlattenResult,
+    savedAsCopy: Boolean,
+): String {
+    val count = result.totalFlattened
+    val countLabel = if (count == 1) "1 item made permanent" else "$count items made permanent"
+    return if (savedAsCopy) {
+        if (count > 0) "Saved $targetName · $countLabel" else "Saved $targetName · No interactive markups found"
+    } else {
+        if (count > 0) "Updated $targetName · $countLabel" else "Updated $targetName · No interactive markups found"
+    }
+}
+
+internal fun formatViewerFlattenMessage(result: PdfDocumentOperations.FlattenResult): String {
+    val count = result.totalFlattened
+    return if (count > 0) {
+        val itemWord = if (count == 1) "item" else "items"
+        "Changes made permanent · $count $itemWord made permanent"
+    } else {
+        "No interactive markups found to make permanent"
+    }
+}

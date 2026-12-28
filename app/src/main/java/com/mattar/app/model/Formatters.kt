@@ -1,0 +1,153 @@
+package com.mattar.app.model
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.pow
+
+private val SHORT_MONTH_DAY_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+private val FILE_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d HHmm", Locale.US)
+
+private val SCAN_RECORD_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+
+private val DEFAULT_FORM_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.US)
+
+private val SIGNATURE_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm:ss Z", Locale.US)
+
+private val CERTIFICATE_EXPIRY_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+
+private val BACKUP_ZIP_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyyMMdd_HHmm", Locale.US)
+
+private val BACKUP_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("h:mm a")
+
+private val BACKUP_DATE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, h:mm a")
+
+private val SIGN_DATE_FORMATTERS: Map<String, DateTimeFormatter> = mapOf(
+    "MMM dd, yyyy" to DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.US),
+    "MM/dd/yyyy" to DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.US),
+    "yyyy-MM-dd" to DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US),
+    "dd MMM yyyy" to DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US),
+)
+
+fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    val digitGroups = (ln(bytes.toDouble()) / ln(1024.0)).toInt().coerceIn(0, units.lastIndex)
+    val value = bytes / 1024.0.pow(digitGroups.toDouble())
+    return if (digitGroups == 0) "$bytes B" else String.format(Locale.US, "%.1f %s", value, units[digitGroups])
+}
+
+fun relativeTime(timestamp: Long): String {
+    val delta = System.currentTimeMillis() - timestamp
+    val minute = 60_000L
+    val hour = 60 * minute
+    val day = 24 * hour
+    return when {
+        delta < minute -> "Just now"
+        delta < hour -> "${delta / minute} min ago"
+        delta < day -> "${delta / hour}h ago"
+        delta < 2 * day -> "Yesterday"
+        delta < 7 * day -> "${delta / day} days ago"
+        else -> formatShortMonthDay(timestamp)
+    }
+}
+
+fun formatShortMonthDay(
+    timestampMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = Instant.ofEpochMilli(timestampMs).atZone(zoneId).format(SHORT_MONTH_DAY_FORMATTER)
+
+fun formatFileTimestamp(
+    instant: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = instant.atZone(zoneId).format(FILE_TIMESTAMP_FORMATTER)
+
+fun formatScanRecordTimestamp(
+    instant: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = instant.atZone(zoneId).format(SCAN_RECORD_TIMESTAMP_FORMATTER)
+
+private val customDateFormatterCache = java.util.concurrent.ConcurrentHashMap<String, DateTimeFormatter>()
+
+private fun cachedDateFormatter(pattern: String): DateTimeFormatter =
+    customDateFormatterCache.getOrPut(pattern) { DateTimeFormatter.ofPattern(pattern, Locale.US) }
+
+fun formatFormDateMillis(
+    epochMillis: Long,
+    pattern: String?,
+): String {
+    val utcDateTime = Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC)
+    val requestedPattern = pattern?.takeIf { it.isNotBlank() }
+    if (requestedPattern == null || requestedPattern == "MM/dd/yyyy") {
+        return utcDateTime.format(DEFAULT_FORM_DATE_FORMATTER)
+    }
+    return runCatching {
+        utcDateTime.format(cachedDateFormatter(requestedPattern))
+    }.getOrElse {
+        utcDateTime.format(DEFAULT_FORM_DATE_FORMATTER)
+    }
+}
+
+fun formatSignDate(
+    pattern: String,
+    instant: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val formatter = SIGN_DATE_FORMATTERS[pattern] ?: cachedDateFormatter(pattern)
+    return instant.atZone(zoneId).format(formatter)
+}
+
+fun formatSignatureTimestamp(
+    instant: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = ZonedDateTime.ofInstant(instant, zoneId).format(SIGNATURE_TIMESTAMP_FORMATTER)
+
+fun formatCertificateExpiry(
+    instant: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = instant.atZone(zoneId).format(CERTIFICATE_EXPIRY_FORMATTER)
+
+fun formatBackupZipTimestamp(
+    instant: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String = instant.atZone(zoneId).format(BACKUP_ZIP_TIMESTAMP_FORMATTER)
+
+fun formatBackupTimestamp(
+    timestampMs: Long,
+    now: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val nowZdt = now.atZone(zoneId)
+    val targetZdt = Instant.ofEpochMilli(timestampMs).atZone(zoneId)
+    return if (nowZdt.toLocalDate() == targetZdt.toLocalDate()) {
+        "Today, ${targetZdt.format(BACKUP_TIME_FORMATTER.withLocale(locale))}"
+    } else {
+        targetZdt.format(BACKUP_DATE_TIME_FORMATTER.withLocale(locale))
+    }
+}
+
+fun pageLabel(count: Int): String = if (count == 1) "1 page" else "$count pages"
+
+fun itemLabel(count: Int): String = if (count == 1) "1 item" else "$count items"
+
+fun formatDisplayFontName(fontName: String): String =
+    if (fontName.contains("+")) {
+        fontName.substringAfter("+")
+    } else {
+        fontName
+    }
