@@ -8,15 +8,16 @@ Signed APK and AAB builds (with R8 mapping files, SHA-256 checksums, and build p
 
 ## Screenshots
 
-| Read & Edit | Live Document Scanner | Offline ML Pipeline |
-| :---: | :---: | :---: |
-| ![Read, edit and search PDFs](docs/store/screenshot-01-read.png) | ![Live document scanner review studio](docs/store/screenshot-02-scanner.png) | ![Offline document scanner pipeline guide](docs/store/screenshot-03-scanner-guide.png) |
-
-| Tools | Create & Templates | Library |
-| :---: | :---: | :---: |
-| ![PDF tools catalog](docs/store/screenshot-04-tools.png) | ![Templates and quick actions](docs/store/screenshot-05-create.png) | ![Library and quick tools](docs/store/screenshot-06-home.png) |
-
-Store-ready source images (512×512 icon, 1024×500 feature graphic, and 1080×1920 framed screenshots) are stored under [`docs/store/`](docs/store/).
+<p align="center">
+  <img src="docs/store/screenshot-01-read.png" width="31%" alt="" />
+  <img src="docs/store/screenshot-02-scanner.png" width="31%" alt="" />
+  <img src="docs/store/screenshot-03-scanner-guide.png" width="31%" alt="" />
+</p>
+<p align="center">
+  <img src="docs/store/screenshot-04-tools.png" width="31%" alt="" />
+  <img src="docs/store/screenshot-05-create.png" width="31%" alt="" />
+  <img src="docs/store/screenshot-06-home.png" width="31%" alt="" />
+</p>
 
 ## What it does
 
@@ -35,7 +36,8 @@ Store-ready source images (512×512 icon, 1024×500 feature graphic, and 1080×1
 ├── app/                   # Android app (com.mattar.app): Compose UI, PDFBox/PDFium, tests
 ├── assets/
 │   ├── fonts/             # Bundled Inter, Liberation, Noto Sans, and DejaVu subset fonts
-│   └── models/            # LiteRT scanner models (DocAligner, UVDoc)
+│   ├── models/            # LiteRT scanner models (DocAligner, UVDoc)
+│   └── sample/            # CC0 sample scan for the Welcome guide
 ├── rust/
 │   ├── mattar-core/       # PDF parser/compiler, scene, text layout/shaping, scanner pipeline
 │   ├── mattar-ffi-uniffi/ # UniFFI mobile bindings (Android .so, Apple XCFramework)

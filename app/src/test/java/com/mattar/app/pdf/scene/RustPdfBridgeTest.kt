@@ -681,9 +681,9 @@ class RustPdfBridgeTest {
         try {
             val documentStore = DocumentStore(ApplicationProvider.getApplicationContext(), backend)
             store = documentStore
-            val starterDoc = documentStore.listDocuments().firstOrNull { it.name.contains("Welcome to Mattar") }
+            val starterDoc = documentStore.listDocuments().firstOrNull { it.name == "Welcome.pdf" }
                 ?: documentStore.ensureSampleDocument()
-                ?: error("Could not create the default Welcome to Mattar.pdf document")
+                ?: error("Could not create the default Welcome.pdf document")
             document = starterDoc
 
             // Test on a working copy so the seeded Starter PDF stays reusable across assertions

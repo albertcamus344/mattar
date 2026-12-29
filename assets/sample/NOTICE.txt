@@ -1,0 +1,14 @@
+Mattar Starter Guide Sample Media — Source & License Notice
+
+1. `sample_scan_raw.jpg`
+   - Original work: Official letter No. 046/JSM/148ª/20ª (18 July 1995), Prefeitura Municipal de Tibagi / Junta de Serviço Militar, Paraná, Brazil.
+   - Source: Wikimedia Commons — `File:Oficio_046_JSM_Prefeitura_Tibagi_Convite_Cerimonia_CDI_1995.jpg`
+     (https://commons.wikimedia.org/wiki/File:Oficio_046_JSM_Prefeitura_Tibagi_Convite_Cerimonia_CDI_1995.jpg)
+   - Scan uploader: User:JoseDoCarmoSJ (Jose do Carmo Silveira Junior)
+   - License: Creative Commons CC0 1.0 Universal Public Domain Dedication
+     (http://creativecommons.org/publicdomain/zero/1.0/deed.en)
+   - Processing: Resized to 740px wide JPEG for embedding in the Welcome starter guide.
+
+2. `sample_scan_clean.jpg`
+   - Derived from `sample_scan_raw.jpg` by processing it through Mattar's on-device scanner pipeline (Clean + Enhanced Color).
+   - License: CC0 1.0 Universal Public Domain Dedication.
