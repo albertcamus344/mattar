@@ -16,7 +16,7 @@ license = "Apache-2.0"
 flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
 rustybuzz = "0.20"
 skrifa = "0.47"
-read-fonts = { version = "0.44", default-features = false, features = ["agl"] }
+read-fonts = { version = "0.47", default-features = false, features = ["agl"] }
 unicode-linebreak = "0.1"
 thiserror = "2.0"
 
