@@ -35,7 +35,10 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
 - **16 KB alignment checks:**
   - `bash rust/scripts/check_android_apk_alignment.sh app/build/outputs/apk/debug/app-debug.apk`
   - `bash rust/scripts/check_android_aab_alignment.sh app/build/outputs/bundle/release/app-release.aab`
-- **Toolchain:** Rust `1.100.1` (`rust-toolchain.toml`), JDK 21 (Java 17 compile target), Android SDK 36.1 (`targetSdk 36`, `minSdk 26`), NDK r26+, `cargo-ndk`.
+- **Toolchain:** Rust `1.100.1` (`rust-toolchain.toml` pins `clippy` and `rustfmt`), JDK 21 (Java 17 compile target), Android SDK 36.1 (`targetSdk 36`, `minSdk 26`), NDK r26+, `cargo-ndk`. Cross-compilation targets are installed per platform via `rustup target add`:
+  - Android: `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`
+  - WebAssembly: `rustup target add wasm32-unknown-unknown`
+  - Apple: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin`
 
 ## Conventions
 

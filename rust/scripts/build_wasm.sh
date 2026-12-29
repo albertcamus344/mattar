@@ -18,6 +18,7 @@ echo "==> Building mattar-wasm (wasm32-unknown-unknown) via wasm-pack..."
 wasm-pack build "$WASM_CRATE" \
   --release \
   --target web \
-  --out-dir "$OUT_DIR"
+  --out-dir "$OUT_DIR" \
+  -- --locked
 
 echo "==> WebAssembly package generated at $OUT_DIR"
