@@ -3,15 +3,26 @@ name: Mattar CI
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      skip-corpus-benchmark:
+        description: 'Skip the 1,000-PDF corpus benchmark job when called as a reusable workflow'
+        type: boolean
+        required: false
+        default: true
+      run-apple-xcframework-package:
+        description: 'Run the macOS Apple XCFramework packaging job'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: mattar-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -53,12 +64,26 @@ jobs:
           if [ "$unpinned" -ne 0 ]; then
             exit 1
           fi
+      - name: Verify Gradle wrapper SHA-256 checksum is pinned
+        run: |
+          set -euo pipefail
+          props="gradle/wrapper/gradle-wrapper.properties"
+          if ! grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$props"; then
+            echo "::error file=${props}::Missing or invalid distributionSha256Sum (must be a 64-character lowercase hex SHA-256 digest)" >&2
+            exit 1
+          fi
       - name: Ensure rustfmt and clippy components
         run: |
           rustc --version && cargo --version
           installed="$(rustup component list --installed)"
           echo "$installed" | grep -q '^rustfmt' || rustup component add rustfmt
           echo "$installed" | grep -q '^clippy' || rustup component add clippy
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: rust-lint
+          cache-on-failure: false
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Run Clippy across workspace (all targets)
@@ -107,6 +132,12 @@ jobs:
           persist-credentials: false
       - name: Ensure Rust toolchain
         run: rustc --version && cargo --version
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: rust-visual-rendering
+          cache-on-failure: false
       - name: Run Clippy lint
         run: |
           cargo clippy --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --no-deps --locked -- -D warnings
@@ -166,7 +197,7 @@ jobs:
 
   corpus-benchmark:
     name: Curated 1,000-PDF Corpus Benchmark
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.skip-corpus-benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -179,13 +210,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Cache curated 1,000-PDF corpus
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore curated 1,000-PDF corpus cache
+        id: corpus-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: corpus-local/curated
           key: curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}
-          restore-keys: curated-corpus-
+          restore-keys: |
+            curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}-partial-
+            curated-corpus-
       - name: Fetch and verify curated 1,000-PDF corpus
+        id: fetch-corpus
         env:
           CORPUS_URL: ${{ vars.MATTAR_CORPUS_URL }}
         run: |
@@ -199,6 +234,18 @@ jobs:
           fi
           python3 rust/scripts/fetch_corpus.py --out-dir corpus-local/curated --jobs 8
           wc -l corpus-local/curated/manifest.jsonl
+      - name: Save complete curated corpus cache
+        if: steps.corpus-cache.outputs.cache-hit != 'true' && steps.fetch-corpus.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: corpus-local/curated
+          key: curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}
+      - name: Save partial curated corpus cache on fetch failure
+        if: failure() && steps.fetch-corpus.outcome == 'failure'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: corpus-local/curated
+          key: curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Cache prebuilt Linux libpdfium.so
         id: pdfium-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -216,6 +263,12 @@ jobs:
           printf '%s  %s\n' "$PDFIUM_SHA256" "$archive" | sha256sum -c -
           tar -xzf "$archive" -C pdfium
           test -f pdfium/lib/libpdfium.so
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: corpus-benchmark
+          cache-on-failure: false
       - name: Build corpus_bench worker
         run: cargo build --manifest-path rust/Cargo.toml -p mattar-core --example corpus_bench --release --locked
       - name: Run 1,000-PDF corpus benchmark
@@ -253,12 +306,18 @@ jobs:
           persist-credentials: false
       - name: Ensure wasm32 target
         run: rustup target list --installed | grep -q '^wasm32-unknown-unknown$' || rustup target add wasm32-unknown-unknown
-      - name: Ensure wasm-pack
-        run: |
-          if ! command -v wasm-pack >/dev/null 2>&1; then
-            cargo install --locked wasm-pack
-          fi
-          wasm-pack --version
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: wasm-pack@0.15.2
+      - name: Verify wasm-pack version
+        run: wasm-pack --version
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: wasm-compile-check
+          cache-on-failure: false
       - name: Build release WebAssembly bundle and TypeScript bindings
         run: bash rust/scripts/build_wasm.sh
       - name: Verify rust/pkg/web outputs
@@ -282,12 +341,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android Rust targets & cargo-ndk
+      - name: Install Android Rust targets
         run: |
           java -version
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          command -v cargo-ndk >/dev/null 2>&1 || cargo install --locked cargo-ndk
-          cargo ndk --version
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-ndk@4.1.2
+      - name: Verify cargo-ndk version
+        run: cargo ndk --version
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: android-ndk-and-unit-tests
+          cache-on-failure: false
       - name: Cache Gradle packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -424,6 +493,12 @@ jobs:
             x86_64-apple-ios \
             aarch64-apple-darwin \
             x86_64-apple-darwin
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: apple-xcframework-check
+          cache-on-failure: false
       - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target aarch64-apple-ios --locked
       - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target aarch64-apple-ios-sim --locked
       - run: cargo check --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --target x86_64-apple-ios --locked
@@ -454,7 +529,8 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      inputs.run-apple-xcframework-package
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -469,6 +545,12 @@ jobs:
             x86_64-apple-ios \
             aarch64-apple-darwin \
             x86_64-apple-darwin
+      - name: Cache Rust workspace
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: apple-xcframework-package
+          cache-on-failure: false
       - name: Build MattarCore.xcframework and Swift bindings
         run: bash rust/scripts/build_apple_xcframework.sh
       - name: Verify XCFramework and Swift bindings
