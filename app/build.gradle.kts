@@ -158,19 +158,19 @@ spotless {
 }
 
 dependencies {
-    val jnaVersion = "5.17.0"
-    val composeBom = "2026.06.01"
+    val jnaVersion = "5.19.1"
+    val composeBom = "2026.12.00"
     implementation(platform("androidx.compose:compose-bom:$composeBom"))
-    implementation("androidx.core:core-ktx:1.18.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3:1.5.0-alpha18")
-    implementation("androidx.navigation:navigation-compose:2.8.9")
+    implementation("androidx.compose.material3:material3:1.6.0-alpha03")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.camera:camera-core:1.4.1")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
@@ -179,16 +179,16 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:1.4.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("io.legere:pdfiumandroid:1.0.35")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-    implementation("org.bouncycastle:bcprov-jdk15to18:1.78.1")
-    implementation("org.bouncycastle:bcpkix-jdk15to18:1.78.1")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")
     implementation("net.java.dev.jna:jna:$jnaVersion@aar")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testRuntimeOnly("net.java.dev.jna:jna:$jnaVersion@jar")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation(platform("androidx.compose:compose-bom:$composeBom"))
