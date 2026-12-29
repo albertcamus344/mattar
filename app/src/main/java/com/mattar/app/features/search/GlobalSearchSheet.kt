@@ -75,11 +75,51 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val MAX_PAGE_THUMB_CACHE_BYTES = 4 * 1024 * 1024
+private const val MAX_OPEN_THUMB_SESSIONS = 4
 private const val REVISION_REFRESH_COALESCE_MS = 350L
 
 private val deepHitThumbnailCache = object : LruCache<String, Bitmap>(MAX_PAGE_THUMB_CACHE_BYTES) {
     override fun sizeOf(key: String, value: Bitmap): Int =
         value.allocationByteCount.coerceAtLeast(1)
+}
+
+private class DeepSearchThumbnailSessionPool(
+    private val context: android.content.Context,
+) : java.io.Closeable {
+    private val lock = Any()
+    private val sessions = object : LinkedHashMap<String, PdfDocumentSession>(MAX_OPEN_THUMB_SESSIONS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PdfDocumentSession>?): Boolean {
+            if (size <= MAX_OPEN_THUMB_SESSIONS) return false
+            eldest?.value?.let { evicted -> runCatching { evicted.close() } }
+            return true
+        }
+    }
+    private var closed = false
+
+    fun renderPage(doc: PdfDocument, pageIndex: Int, widthPx: Int): Bitmap? {
+        val key = "${doc.id}:${doc.modifiedAt}:${doc.sizeBytes}"
+        return synchronized(lock) {
+            if (closed || !doc.file.isFile) return null
+            val session = sessions[key] ?: run {
+                val created = PdfDocumentSession(
+                    context = context,
+                    file = doc.file,
+                    textBackend = null,
+                )
+                sessions[key] = created
+                created
+            }
+            session.renderPage(pageIndex, widthPx, renderAnnot = true)
+        }
+    }
+
+    override fun close() {
+        val toClose = synchronized(lock) {
+            closed = true
+            sessions.values.toList().also { sessions.clear() }
+        }
+        toClose.forEach { session -> runCatching { session.close() } }
+    }
 }
 
 data class SearchableToolEntry(
@@ -121,6 +161,11 @@ fun GlobalSearchSheet(
     var pendingRemoveDoc by remember { mutableStateOf<PdfDocument?>(null) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val sheetContext = LocalContext.current
+    val thumbnailSessionPool = remember(sheetContext) { DeepSearchThumbnailSessionPool(sheetContext) }
+    androidx.compose.runtime.DisposableEffect(thumbnailSessionPool) {
+        onDispose { thumbnailSessionPool.close() }
+    }
 
     LaunchedEffect(Unit) {
         onOpenSearch()
@@ -425,6 +470,7 @@ fun GlobalSearchSheet(
                                     pageIndex = hit.pageIndex,
                                     slotWidth = 44.dp,
                                     slotHeight = 52.dp,
+                                    sessionPool = thumbnailSessionPool,
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
@@ -601,6 +647,7 @@ private fun MatchedPageThumbnail(
     pageIndex: Int,
     slotWidth: Dp,
     slotHeight: Dp,
+    sessionPool: DeepSearchThumbnailSessionPool,
 ) {
     if (pageIndex == 0 && !doc.thumbnailPath.isNullOrBlank()) {
         DocumentThumbnail(
@@ -611,7 +658,6 @@ private fun MatchedPageThumbnail(
         return
     }
 
-    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val cacheKey = remember(doc.id, doc.modifiedAt, doc.sizeBytes, pageIndex) {
         "${doc.id}:${doc.modifiedAt}:${doc.sizeBytes}:$pageIndex"
@@ -625,17 +671,11 @@ private fun MatchedPageThumbnail(
             deepHitThumbnailCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return@withContext it }
             if (!doc.file.isFile) return@withContext null
             val bmp = try {
-                PdfDocumentSession(
-                    context = context,
-                    file = doc.file,
-                    preloadPages = setOf(pageIndex),
-                    textBackend = null,
-                ).use { session ->
-                    session.renderPageSuspend(pageIndex, 160, renderAnnot = true)
-                }
+                sessionPool.renderPage(doc, pageIndex, 160)
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                android.util.Log.w("GlobalSearchSheet", "Failed to render search hit thumbnail", e)
                 null
             }
             if (bmp != null && !bmp.isRecycled) {

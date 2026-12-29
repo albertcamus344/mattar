@@ -179,15 +179,13 @@ object DisplayListCodec {
     class GlyphOutlineCache {
         private val paths = HashMap<Int, Path>(128)
 
-        fun contains(outlineId: Int): Boolean = paths.containsKey(outlineId)
-
         fun get(outlineId: Int): Path? = paths[outlineId]
 
         fun put(outlineId: Int, path: Path) {
             paths[outlineId] = path
         }
 
-        fun size(): Int = paths.size
+        internal fun size(): Int = paths.size
 
         fun clear() {
             paths.clear()
@@ -228,7 +226,7 @@ object DisplayListCodec {
         // Section 1: Delta-synced native Path cache
         for (i in 0 until outlineCount) {
             val outlineId = buf.int
-            val path = readAndroidPath(buf, evenOdd = false)
+            val path = readAndroidPath(buf)
             outlineCache.put(outlineId, path)
         }
 
@@ -497,10 +495,10 @@ object DisplayListCodec {
         return ops
     }
 
-    private fun readAndroidPath(buf: ByteBuffer, evenOdd: Boolean): Path {
+    private fun readAndroidPath(buf: ByteBuffer): Path {
         val opCount = buf.int
         val path = Path()
-        path.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+        path.fillType = Path.FillType.WINDING
         for (j in 0 until opCount) {
             when (buf.get()) {
                 OP_MOVE_TO -> path.moveTo(buf.float, buf.float)

@@ -63,7 +63,6 @@ fun filterAndSortDocuments(
     tabKey: String,
     sortField: DocumentSortField,
     sortAscending: Boolean,
-    now: Long = System.currentTimeMillis(),
     searchQuery: String = "",
 ): List<PdfDocument> {
     val trimmedQuery = searchQuery.trim()

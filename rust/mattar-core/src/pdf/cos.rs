@@ -961,129 +961,7 @@ impl PdfDocumentReader {
         require_decoded: bool,
         max_output_bytes: usize,
     ) -> PdfResult<Vec<u8>> {
-        let (dict, (start, end)) = match val {
-            CosValue::Stream { dict, data_range } => (dict, *data_range),
-            _ => return Err(PdfError::InvalidPdf("Expected stream object".to_string())),
-        };
-        if start > end || end > pdf.len() {
-            return Err(PdfError::InvalidPdf(
-                "Stream range out of bounds".to_string(),
-            ));
-        }
-
-        let invalid_filter = || PdfError::InvalidPdf("Invalid stream /Filter entry".into());
-        let filters: Vec<String> = match dict.get("Filter") {
-            None => Vec::new(),
-            Some(raw) => match self.resolve(pdf, raw) {
-                Some(CosValue::Null) => Vec::new(),
-                Some(CosValue::Name(name)) => vec![name],
-                Some(CosValue::Array(arr)) => arr
-                    .iter()
-                    .map(|v| {
-                        self.resolve(pdf, v)
-                            .and_then(|r| r.as_name().map(str::to_string))
-                            .ok_or_else(invalid_filter)
-                    })
-                    .collect::<PdfResult<_>>()?,
-                _ => return Err(invalid_filter()),
-            },
-        };
-
-        if filters.is_empty() && (end - start) > max_output_bytes {
-            return Err(PdfError::InvalidPdf(format!(
-                "Stream exceeds {max_output_bytes} byte limit"
-            )));
-        }
-
-        let mut data: Cow<'_, [u8]> = Cow::Borrowed(&pdf[start..end]);
-
-        if let Some(ref dec) = self.decryptor {
-            let stream_type = dict.get("Type").and_then(|v| v.as_name());
-            let skip_decrypt = stream_type == Some("XRef")
-                || (stream_type == Some("Metadata") && !dec.encrypt_metadata());
-            if !skip_decrypt {
-                let owner = self
-                    .stream_owners
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&(start, end))
-                    .copied();
-                if let Some((obj_num, generation)) = owner {
-                    if Some(obj_num) != dec.encrypt_obj_num() {
-                        let crypt_override: Option<String> =
-                            if filters.first().map(String::as_str) == Some("Crypt") {
-                                let parms = dict.get("DecodeParms").and_then(|raw| {
-                                    let resolved = self.resolve(pdf, raw)?;
-                                    match resolved {
-                                        CosValue::Array(arr) => arr
-                                            .first()
-                                            .and_then(|v| self.resolve(pdf, v))
-                                            .and_then(|v| v.into_dict()),
-                                        CosValue::Dict(d) => Some(d),
-                                        _ => None,
-                                    }
-                                });
-                                Some(
-                                    parms
-                                        .as_ref()
-                                        .and_then(|d| d.get("Name"))
-                                        .and_then(|v| v.as_name())
-                                        .unwrap_or("Identity")
-                                        .to_string(),
-                                )
-                            } else {
-                                None
-                            };
-                        data = dec.decrypt_stream(
-                            &pdf[start..end],
-                            obj_num,
-                            generation,
-                            crypt_override.as_deref(),
-                        )?;
-                    }
-                }
-            }
-        }
-
-        for (index, filter) in filters.iter().enumerate() {
-            match filter.as_str() {
-                "Crypt" => {
-                    // Already applied before decompression above (ISO 32000-1 §7.4.10).
-                }
-                "FlateDecode" | "Fl" => {
-                    let out =
-                        inflate_flate_stream_with_policy(&data, require_decoded, max_output_bytes)?;
-                    data = Cow::Owned(apply_decode_parms(
-                        pdf,
-                        self,
-                        dict,
-                        index,
-                        out,
-                        require_decoded,
-                    )?);
-                }
-                "ASCII85Decode" | "A85" => {
-                    data = Cow::Owned(decode_ascii85_with_limit(&data, max_output_bytes)?);
-                }
-                "ASCIIHexDecode" | "AHx" => {
-                    data = Cow::Owned(decode_ascii_hex_with_limit(&data, max_output_bytes)?);
-                }
-                _ if require_decoded => {
-                    return Err(PdfError::Unsupported(format!(
-                        "PDF content stream filter {filter} is unsupported for editing"
-                    )))
-                }
-                _ => {
-                    // Preserve raw payload for unsupported codecs (e.g., DCTDecode image bytes)
-                }
-            }
-            if data.len() > max_output_bytes {
-                return Err(PdfError::InvalidPdf(format!(
-                    "Decoded stream exceeds {max_output_bytes} byte limit"
-                )));
-            }
-        }
-        Ok(data.into_owned())
+        decode_stream_with_reader(Some(self), pdf, val, require_decoded, max_output_bytes)
     }
 
     /// Concatenates all decoded `/Contents` stream bytes for a resolved page.
@@ -1508,17 +1386,15 @@ impl PdfDocumentReader {
             let dict = resolved.as_dict()?;
 
             if depth > 0 {
-                if let Some(limits) = dict
-                    .get("Limits")
-                    .and_then(|v| self.resolve(pdf, v))
-                    .and_then(|v| v.as_array().map(|a| a.to_vec()))
-                {
-                    if limits.len() >= 2 {
-                        let min_k = limits[0].as_int();
-                        let max_k = limits[1].as_int();
-                        if let (Some(lo), Some(hi)) = (min_k, max_k) {
-                            if target_key < lo || target_key > hi {
-                                continue;
+                if let Some(limits) = dict.get("Limits").and_then(|v| self.resolve(pdf, v)) {
+                    if let Some(limits) = limits.as_array() {
+                        if limits.len() >= 2 {
+                            let min_k = limits[0].as_int();
+                            let max_k = limits[1].as_int();
+                            if let (Some(lo), Some(hi)) = (min_k, max_k) {
+                                if target_key < lo || target_key > hi {
+                                    continue;
+                                }
                             }
                         }
                     }
@@ -1527,14 +1403,44 @@ impl PdfDocumentReader {
 
             if let Some(nums_val) = dict.get("Nums").and_then(|v| self.resolve(pdf, v)) {
                 if let Some(nums) = nums_val.as_array() {
-                    let mut i = 0usize;
-                    while i + 1 < nums.len() {
-                        if let Some(k) = nums[i].as_int() {
-                            if k == target_key {
-                                return Some(nums[i + 1].clone());
+                    let pair_count = nums.len() / 2;
+                    let (mut lo, mut hi) = (0usize, pair_count);
+                    let mut sorted = true;
+                    let mut prev_k: Option<i64> = None;
+                    for pair_idx in 0..pair_count {
+                        if let Some(k) = nums[pair_idx * 2].as_int() {
+                            if prev_k.is_some_and(|p| k < p) {
+                                sorted = false;
+                                break;
+                            }
+                            prev_k = Some(k);
+                        } else {
+                            sorted = false;
+                            break;
+                        }
+                    }
+                    if sorted {
+                        while lo < hi {
+                            let mid = lo + (hi - lo) / 2;
+                            let k = nums[mid * 2].as_int().unwrap_or(i64::MIN);
+                            match k.cmp(&target_key) {
+                                std::cmp::Ordering::Less => lo = mid + 1,
+                                std::cmp::Ordering::Greater => hi = mid,
+                                std::cmp::Ordering::Equal => {
+                                    return Some(nums[mid * 2 + 1].clone())
+                                }
                             }
                         }
-                        i += 2;
+                    } else {
+                        let mut i = 0usize;
+                        while i + 1 < nums.len() {
+                            if let Some(k) = nums[i].as_int() {
+                                if k == target_key {
+                                    return Some(nums[i + 1].clone());
+                                }
+                            }
+                            i += 2;
+                        }
                     }
                 }
             }
@@ -2039,24 +1945,7 @@ impl PdfDocumentReader {
         }
 
         fn is_block_tag(tag: &str) -> bool {
-            matches!(
-                tag,
-                "P" | "H"
-                    | "H1"
-                    | "H2"
-                    | "H3"
-                    | "H4"
-                    | "H5"
-                    | "H6"
-                    | "LI"
-                    | "Lbl"
-                    | "LBody"
-                    | "Caption"
-                    | "BlockQuote"
-                    | "TD"
-                    | "TH"
-                    | "Title"
-            )
+            PdfDocumentReader::is_struct_block_tag(tag)
         }
 
         fn walk_k(
@@ -3374,32 +3263,7 @@ fn parse_xref_stream_entries(
         }
     };
 
-    let tmp_reader = PdfDocumentReader {
-        header_offset: 0,
-        uses_xref_stream: true,
-        xref: HashMap::new(),
-        trailer: BTreeMap::new(),
-        pages: Vec::new(),
-        struct_tree_meta: OnceLock::new(),
-        page_struct_maps: Vec::new(),
-        struct_tree_index: OnceLock::new(),
-        obj_stm_cache: RwLock::new(ObjStmCache::new()),
-        decryptor: None,
-        stream_owners: RwLock::new(HashMap::new()),
-        #[cfg(test)]
-        struct_tree_walk_count: AtomicUsize::new(0),
-        #[cfg(test)]
-        full_struct_tree_walk_count: AtomicUsize::new(0),
-        #[cfg(test)]
-        parent_tree_resolve_count: AtomicUsize::new(0),
-        #[cfg(test)]
-        parent_tree_node_reads: AtomicUsize::new(0),
-        #[cfg(test)]
-        parent_tree_k_index_count: AtomicUsize::new(0),
-        #[cfg(test)]
-        obj_stm_decode_count: AtomicUsize::new(0),
-    };
-    let raw = tmp_reader.decode_stream_with_budget(pdf, stream_obj, MAX_XREF_STREAM_BYTES)?;
+    let raw = decode_stream_with_reader(None, pdf, stream_obj, false, MAX_XREF_STREAM_BYTES)?;
 
     let mut pos = 0usize;
     for (first, count) in index_pairs {
@@ -3463,14 +3327,84 @@ fn parse_xref_stream_entries(
     Ok(())
 }
 
+fn read_obj_header_at(pdf: &[u8], offset: usize) -> Option<(u32, u16, usize)> {
+    let mut pos = offset;
+    let skip_ws_comments = |pos: &mut usize| {
+        while *pos < pdf.len() {
+            let b = pdf[*pos];
+            if is_pdf_ws(b) {
+                *pos += 1;
+            } else if b == b'%' {
+                while *pos < pdf.len() && !matches!(pdf[*pos], b'\n' | b'\r') {
+                    *pos += 1;
+                }
+            } else {
+                break;
+            }
+        }
+    };
+    let read_digits = |pos: &mut usize| -> Option<u64> {
+        let start = *pos;
+        let mut val = 0u64;
+        while *pos < pdf.len() && pdf[*pos].is_ascii_digit() {
+            val = val
+                .checked_mul(10)?
+                .checked_add(u64::from(pdf[*pos] - b'0'))?;
+            *pos += 1;
+        }
+        if *pos == start {
+            return None;
+        }
+        if *pos < pdf.len() && !is_pdf_ws(pdf[*pos]) && !is_pdf_delim(pdf[*pos]) {
+            return None;
+        }
+        Some(val)
+    };
+    skip_ws_comments(&mut pos);
+    let obj_num = u32::try_from(read_digits(&mut pos)?).ok()?;
+    skip_ws_comments(&mut pos);
+    let generation = u16::try_from(read_digits(&mut pos)?).ok()?;
+    skip_ws_comments(&mut pos);
+    if !pdf.get(pos..pos + 3).is_some_and(|s| s == b"obj") {
+        return None;
+    }
+    let after = pos + 3;
+    if after < pdf.len() && !is_pdf_ws(pdf[after]) && !is_pdf_delim(pdf[after]) {
+        return None;
+    }
+    Some((obj_num, generation, after))
+}
+
 fn xref_inuse_points_to_obj(pdf: &[u8], obj_num: u32, offset: usize, generation: u16) -> bool {
     if offset >= pdf.len() {
         return false;
     }
-    let mut lex = Lexer::new(pdf, offset);
-    matches!(lex.read_object(), Some(CosValue::Int(n)) if n == obj_num as i64)
-        && matches!(lex.read_object(), Some(CosValue::Int(g)) if g == generation as i64)
-        && lex.read_keyword_bytes() == Some(b"obj")
+    matches!(
+        read_obj_header_at(pdf, offset),
+        Some((n, g, _)) if n == obj_num && g == generation
+    )
+}
+
+fn insert_heuristic_xref(
+    target: &mut HashMap<u32, XRefEntry>,
+    obj_num: u32,
+    entry: XRefEntry,
+) -> PdfResult<()> {
+    let cur_len = target.len();
+    match target.entry(obj_num) {
+        std::collections::hash_map::Entry::Occupied(mut slot) => {
+            slot.insert(entry);
+        }
+        std::collections::hash_map::Entry::Vacant(slot) => {
+            if cur_len >= MAX_XREF_ENTRIES {
+                return Err(PdfError::InvalidPdf(format!(
+                    "Heuristic object scan exceeds {MAX_XREF_ENTRIES} entry limit"
+                )));
+            }
+            slot.insert(entry);
+        }
+    }
+    Ok(())
 }
 
 fn scan_indirect_objects_heuristic(
@@ -3488,52 +3422,17 @@ fn scan_indirect_objects_heuristic(
     let mut i = 0usize;
     while i < pdf.len() {
         if pdf[i].is_ascii_digit() && (i == 0 || is_pdf_ws(pdf[i - 1])) {
-            let mut lex = Lexer::new(pdf, i);
-            if let (Some(CosValue::Int(num)), Some(CosValue::Int(gen))) =
-                (lex.read_object(), lex.read_object())
-            {
-                if lex.read_keyword_bytes() == Some(b"obj")
-                    && num > 0
-                    && gen >= 0
-                    && u32::try_from(num).is_ok()
-                    && u16::try_from(gen).is_ok()
-                {
-                    let obj_num = num as u32;
-                    let generation = gen as u16;
+            if let Some((obj_num, generation, after_obj)) = read_obj_header_at(pdf, i) {
+                if obj_num > 0 {
+                    let mut lex = Lexer::new(pdf, after_obj);
                     let entry = XRefEntry::InUse {
                         offset: i,
                         generation,
                     };
                     if fill_missing_only {
-                        let cur_len = recovered_xref.len();
-                        match recovered_xref.entry(obj_num) {
-                            std::collections::hash_map::Entry::Occupied(mut slot) => {
-                                slot.insert(entry);
-                            }
-                            std::collections::hash_map::Entry::Vacant(slot) => {
-                                if cur_len >= MAX_XREF_ENTRIES {
-                                    return Err(PdfError::InvalidPdf(format!(
-                                        "Heuristic object scan exceeds {MAX_XREF_ENTRIES} entry limit"
-                                    )));
-                                }
-                                slot.insert(entry);
-                            }
-                        }
+                        insert_heuristic_xref(&mut recovered_xref, obj_num, entry)?;
                     } else {
-                        let cur_len = xref.len();
-                        match xref.entry(obj_num) {
-                            std::collections::hash_map::Entry::Occupied(mut slot) => {
-                                slot.insert(entry);
-                            }
-                            std::collections::hash_map::Entry::Vacant(slot) => {
-                                if cur_len >= MAX_XREF_ENTRIES {
-                                    return Err(PdfError::InvalidPdf(format!(
-                                        "Heuristic object scan exceeds {MAX_XREF_ENTRIES} entry limit"
-                                    )));
-                                }
-                                slot.insert(entry);
-                            }
-                        }
+                        insert_heuristic_xref(xref, obj_num, entry)?;
                     }
                     if let Some(CosValue::Dict(d)) = lex.read_object() {
                         if d.get("Type").and_then(|v| v.as_name()) == Some("Catalog") {
@@ -3893,9 +3792,149 @@ fn inflate_with_header_mode(
     })
 }
 
+fn decode_stream_with_reader(
+    reader: Option<&PdfDocumentReader>,
+    pdf: &[u8],
+    val: &CosValue,
+    require_decoded: bool,
+    max_output_bytes: usize,
+) -> PdfResult<Vec<u8>> {
+    let resolve_opt = |v: &CosValue| -> Option<CosValue> {
+        match reader {
+            Some(r) => r.resolve(pdf, v),
+            None => Some(v.clone()),
+        }
+    };
+    let (dict, (start, end)) = match val {
+        CosValue::Stream { dict, data_range } => (dict, *data_range),
+        _ => return Err(PdfError::InvalidPdf("Expected stream object".to_string())),
+    };
+    if start > end || end > pdf.len() {
+        return Err(PdfError::InvalidPdf(
+            "Stream range out of bounds".to_string(),
+        ));
+    }
+
+    let invalid_filter = || PdfError::InvalidPdf("Invalid stream /Filter entry".into());
+    let filters: Vec<String> = match dict.get("Filter") {
+        None => Vec::new(),
+        Some(raw) => match resolve_opt(raw) {
+            Some(CosValue::Null) => Vec::new(),
+            Some(CosValue::Name(name)) => vec![name],
+            Some(CosValue::Array(arr)) => arr
+                .iter()
+                .map(|v| {
+                    resolve_opt(v)
+                        .and_then(|r| r.as_name().map(str::to_string))
+                        .ok_or_else(invalid_filter)
+                })
+                .collect::<PdfResult<_>>()?,
+            _ => return Err(invalid_filter()),
+        },
+    };
+
+    if filters.is_empty() && (end - start) > max_output_bytes {
+        return Err(PdfError::InvalidPdf(format!(
+            "Stream exceeds {max_output_bytes} byte limit"
+        )));
+    }
+
+    let mut data: Cow<'_, [u8]> = Cow::Borrowed(&pdf[start..end]);
+
+    if let Some(r) = reader {
+        if let Some(ref dec) = r.decryptor {
+            let stream_type = dict.get("Type").and_then(|v| v.as_name());
+            let skip_decrypt = stream_type == Some("XRef")
+                || (stream_type == Some("Metadata") && !dec.encrypt_metadata());
+            if !skip_decrypt {
+                let owner = r
+                    .stream_owners
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&(start, end))
+                    .copied();
+                if let Some((obj_num, generation)) = owner {
+                    if Some(obj_num) != dec.encrypt_obj_num() {
+                        let crypt_override: Option<String> =
+                            if filters.first().map(String::as_str) == Some("Crypt") {
+                                let parms = dict.get("DecodeParms").and_then(|raw| {
+                                    let resolved = r.resolve(pdf, raw)?;
+                                    match resolved {
+                                        CosValue::Array(arr) => arr
+                                            .first()
+                                            .and_then(|v| r.resolve(pdf, v))
+                                            .and_then(|v| v.into_dict()),
+                                        CosValue::Dict(d) => Some(d),
+                                        _ => None,
+                                    }
+                                });
+                                Some(
+                                    parms
+                                        .as_ref()
+                                        .and_then(|d| d.get("Name"))
+                                        .and_then(|v| v.as_name())
+                                        .unwrap_or("Identity")
+                                        .to_string(),
+                                )
+                            } else {
+                                None
+                            };
+                        data = dec.decrypt_stream(
+                            &pdf[start..end],
+                            obj_num,
+                            generation,
+                            crypt_override.as_deref(),
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+
+    for (index, filter) in filters.iter().enumerate() {
+        match filter.as_str() {
+            "Crypt" => {
+                // Already applied before decompression above (ISO 32000-1 §7.4.10).
+            }
+            "FlateDecode" | "Fl" => {
+                let out =
+                    inflate_flate_stream_with_policy(&data, require_decoded, max_output_bytes)?;
+                data = Cow::Owned(apply_decode_parms(
+                    pdf,
+                    reader,
+                    dict,
+                    index,
+                    out,
+                    require_decoded,
+                )?);
+            }
+            "ASCII85Decode" | "A85" => {
+                data = Cow::Owned(decode_ascii85_with_limit(&data, max_output_bytes)?);
+            }
+            "ASCIIHexDecode" | "AHx" => {
+                data = Cow::Owned(decode_ascii_hex_with_limit(&data, max_output_bytes)?);
+            }
+            _ if require_decoded => {
+                return Err(PdfError::Unsupported(format!(
+                    "PDF content stream filter {filter} is unsupported for editing"
+                )))
+            }
+            _ => {
+                // Preserve raw payload for unsupported codecs (e.g., DCTDecode image bytes)
+            }
+        }
+        if data.len() > max_output_bytes {
+            return Err(PdfError::InvalidPdf(format!(
+                "Decoded stream exceeds {max_output_bytes} byte limit"
+            )));
+        }
+    }
+    Ok(data.into_owned())
+}
+
 fn apply_decode_parms(
     pdf: &[u8],
-    reader: &PdfDocumentReader,
+    reader: Option<&PdfDocumentReader>,
     dict: &BTreeMap<String, CosValue>,
     filter_index: usize,
     data: Vec<u8>,
@@ -3904,9 +3943,15 @@ fn apply_decode_parms(
     let Some(raw_parms) = dict.get("DecodeParms") else {
         return Ok(data);
     };
-    let parms = match reader.resolve(pdf, raw_parms) {
+    let resolve_opt = |v: &CosValue| -> Option<CosValue> {
+        match reader {
+            Some(r) => r.resolve(pdf, v),
+            None => Some(v.clone()),
+        }
+    };
+    let parms = match resolve_opt(raw_parms) {
         Some(CosValue::Array(arr)) => match arr.get(filter_index) {
-            Some(entry) => reader.resolve(pdf, entry),
+            Some(entry) => resolve_opt(entry),
             None => return Ok(data),
         },
         other => other,

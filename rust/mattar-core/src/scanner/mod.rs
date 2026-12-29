@@ -701,7 +701,7 @@ pub fn refine_quad_highres(
     detect::refine_quad_highres(luma, width as usize, height as usize, init_quad)
 }
 
-/// Computes Laplacian variance sharpness inside the specified normalized quadrilateral.
+/// Computes Laplacian variance sharpness inside the axis-aligned bounding box of `quad`.
 /// Higher values indicate sharper focus; motion-blurred or out-of-focus frames score low.
 pub fn measure_luma_sharpness(luma: &[u8], width: u32, height: u32, quad: ScannerQuad) -> f32 {
     quad::measure_luma_sharpness(luma, width as usize, height as usize, quad)

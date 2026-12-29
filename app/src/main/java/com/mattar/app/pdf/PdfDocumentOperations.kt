@@ -435,13 +435,13 @@ class PdfDocumentOperations(
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
             val annots = page.annotations
-            val targetIdx = annots.indexOfFirst { annot ->
+            val targetIdx = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
                 val st = annot.subtype
                 (
                     st == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
                         st == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
                         st == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
-                ) && readMarkupId(annot, pageIndex, annots.indexOf(annot)) == markupId
+                ) && readMarkupId(annot, pIdx, idx) == markupId
             }
             if (targetIdx < 0) return@editDocument false
             val annot = annots[targetIdx]
@@ -476,13 +476,13 @@ class PdfDocumentOperations(
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
             val annots = page.annotations
-            val targetIdx = annots.indexOfFirst { annot ->
+            val targetIdx = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
                 val st = annot.subtype
                 (
                     st == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
                         st == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
                         st == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
-                ) && readMarkupId(annot, pageIndex, annots.indexOf(annot)) == markupId
+                ) && readMarkupId(annot, pIdx, idx) == markupId
             }
             if (targetIdx < 0) return@editDocument false
             annots.removeAt(targetIdx)
@@ -1358,9 +1358,9 @@ class PdfDocumentOperations(
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
             val annots = page.annotations
-            val targetIdx = annots.indexOfFirst { annot ->
+            val targetIdx = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
                 (annot is PDAnnotationText || annot.subtype == PDAnnotationText.SUB_TYPE) &&
-                    readNoteId(annot, pageIndex, annots.indexOf(annot)) == noteId
+                    readNoteId(annot, pIdx, idx) == noteId
             }
             if (targetIdx < 0) return@editDocument false
             annots.removeAt(targetIdx)
@@ -3220,10 +3220,6 @@ class PdfDocumentOperations(
         }
     }
 
-    fun extractDocumentText(file: File): String =
-        runCatching { textBackend?.extractDocumentText(file).orEmpty() }.getOrDefault("")
-
-    // ---------------------------------------------------------------------------------------------
     // ---------------------------------------------------------------------------------------------
     // Page Cropping & Rotate Utilities
     // ---------------------------------------------------------------------------------------------
@@ -3343,33 +3339,49 @@ class PdfDocumentOperations(
         pageLines: List<PageLineEntry>,
     ): IdentityHashMap<com.mattar.app.model.PdfTextLine, Pair<Float, Float>> {
         val clamps = IdentityHashMap<com.mattar.app.model.PdfTextLine, Pair<Float, Float>>(pageLines.size)
+        val horizontal = ArrayList<Triple<com.mattar.app.model.PdfTextLine, Float, Float>>(pageLines.size)
+        var maxPageFontH = 1f
         for (entry in pageLines) {
-            val line = entry.line
             val rotMod = ((entry.block.rotationDegrees % 180f) + 180f) % 180f
-            val isHorizontal = rotMod <= 20f || rotMod >= 160f
-            if (!isHorizontal) continue
-            val fontH = line.fontSizePt.takeIf { it > 0.5f } ?: entry.block.fontSize.coerceAtLeast(1f)
+            if (rotMod > 20f && rotMod < 160f) continue
+            val fontH = entry.line.fontSizePt.takeIf { it > 0.5f } ?: entry.block.fontSize.coerceAtLeast(1f)
+            if (fontH > maxPageFontH) maxPageFontH = fontH
+            horizontal.add(Triple(entry.line, entry.line.baselinePt, fontH))
+        }
+        horizontal.sortBy { it.second }
+        val n = horizontal.size
+        val windowMax = maxPageFontH * 1.1f
+        for (i in 0 until n) {
+            val (line, baseline, fontH) = horizontal[i]
             var minTop = Float.NEGATIVE_INFINITY
             var maxBottom = Float.POSITIVE_INFINITY
-            for (otherEntry in pageLines) {
-                val other = otherEntry.line
-                if (other === line) continue
-                val otherRotMod = ((otherEntry.block.rotationDegrees % 180f) + 180f) % 180f
-                if (otherRotMod > 20f && otherRotMod < 160f) continue
-                val horizOverlap = min(line.bounds.right, other.bounds.right) > max(line.bounds.left, other.bounds.left)
-                if (!horizOverlap) continue
-                val dy = other.baselinePt - line.baselinePt
-                val absDy = abs(dy)
-                val otherFontH = other.fontSizePt.takeIf { it > 0.5f } ?: otherEntry.block.fontSize.coerceAtLeast(1f)
+            var j = i - 1
+            while (j >= 0) {
+                val (other, otherBase, otherFontH) = horizontal[j]
+                val absDy = baseline - otherBase
+                if (absDy > windowMax) break
                 val maxH = max(fontH, otherFontH)
-                if (absDy > 0.5f && absDy <= maxH * 1.1f) {
-                    val mid = (line.baselinePt + other.baselinePt) * 0.5f
-                    if (dy < 0f) {
-                        if (mid > minTop) minTop = mid
-                    } else {
-                        if (mid < maxBottom) maxBottom = mid
-                    }
+                if (absDy > 0.5f && absDy <= maxH * 1.1f &&
+                    min(line.bounds.right, other.bounds.right) > max(line.bounds.left, other.bounds.left)
+                ) {
+                    val mid = (baseline + otherBase) * 0.5f
+                    if (mid > minTop) minTop = mid
                 }
+                j--
+            }
+            var k = i + 1
+            while (k < n) {
+                val (other, otherBase, otherFontH) = horizontal[k]
+                val absDy = otherBase - baseline
+                if (absDy > windowMax) break
+                val maxH = max(fontH, otherFontH)
+                if (absDy > 0.5f && absDy <= maxH * 1.1f &&
+                    min(line.bounds.right, other.bounds.right) > max(line.bounds.left, other.bounds.left)
+                ) {
+                    val mid = (baseline + otherBase) * 0.5f
+                    if (mid < maxBottom) maxBottom = mid
+                }
+                k++
             }
             if (minTop.isFinite() || maxBottom.isFinite()) {
                 clamps[line] = minTop to maxBottom

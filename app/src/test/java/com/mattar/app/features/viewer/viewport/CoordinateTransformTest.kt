@@ -54,12 +54,10 @@ class CoordinateTransformTest {
         val zooms = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f, 5.0f)
         val rotations = listOf(0, 90, 180, 270)
         val cropConfigs = listOf(
-            // Uncropped Letter
-            PageGeometry(0, 612f, 792f, 0f, 0f, 612f, 792f),
-            // Non-zero CropBox offset
-            PageGeometry(0, 612f, 792f, 36f, 48f, 576f, 744f),
-            // Asymmetric CropBox on A4
-            PageGeometry(0, 595f, 842f, 24.5f, 31.25f, 560.5f, 810.75f),
+            // Standard Letter
+            PageGeometry(0, 612f, 792f),
+            // Standard A4
+            PageGeometry(0, 595f, 842f),
         )
         val pans = listOf(
             0f to 0f,
@@ -220,7 +218,7 @@ class CoordinateTransformTest {
             assertEquals(662f, br.baseline, 1.0f)
 
             // Verify screen-to-page hit-testing across zoom levels 0.5x..5.0x hits each corner block and glyph
-            val geom = PageGeometry(0, 612f, 792f, 40f, 50f, 572f, 742f)
+            val geom = PageGeometry(0, 612f, 792f)
             for (zoom in listOf(0.5f, 1.0f, 2.0f, 5.0f)) {
                 val conv = PdfCoordinateConverter(geom, scaleFactor = 2.0f * zoom, density = testDensity, zoom = zoom)
                 for (cornerBlock in listOf(tl, tr, bl, br)) {

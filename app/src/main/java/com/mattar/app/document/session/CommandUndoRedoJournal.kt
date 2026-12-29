@@ -140,68 +140,69 @@ class CommandUndoRedoJournal(
     }
 
     private fun clearRedoStackInternal() {
-        redoStack.forEach { cleanupEvictedCommand(it) }
+        val undoFiles = sessionDir.listFiles()?.filter { it.name != "working.pdf" }.orEmpty()
+        redoStack.forEach { cleanupEvictedCommand(it, undoFiles) }
         redoStack.clear()
     }
 
-    private fun cleanupEvictedCommand(command: EditCommand) {
+    private fun cleanupEvictedCommand(command: EditCommand, existingFiles: List<File>? = null) {
         runCatching { command.cleanup() }
         val prefix = command.id
-        sessionDir.listFiles()?.forEach { file ->
-            if (file.name != "working.pdf" && file.name.contains(prefix)) {
+        val files = existingFiles ?: sessionDir.listFiles()?.filter { it.name != "working.pdf" }.orEmpty()
+        files.forEach { file ->
+            if (file.name.contains(prefix)) {
                 runCatching { file.delete() }
             }
         }
     }
 
     private fun trimSnapshotStorage() {
-        var totalBytes = totalUndoStorageBytes()
+        if (undoStack.size <= 1) return
+        val undoFiles = sessionDir.listFiles()?.filter { it.name != "working.pdf" }?.toMutableList()
+        var totalBytes = if (undoFiles != null && undoFiles.isNotEmpty()) {
+            undoFiles.sumOf { it.length() }
+        } else {
+            undoStack.sumOf { it.payloadBytes } + redoStack.sumOf { it.payloadBytes }
+        }
         while (totalBytes > maxSnapshotBytes && undoStack.size > 1) {
             val oldest = undoStack.removeFirst()
-            cleanupEvictedCommand(oldest)
-            totalBytes = totalUndoStorageBytes()
+            runCatching { oldest.cleanup() }
+            val prefix = oldest.id
+            if (undoFiles != null && undoFiles.isNotEmpty()) {
+                val iter = undoFiles.iterator()
+                while (iter.hasNext()) {
+                    val file = iter.next()
+                    if (file.name.contains(prefix)) {
+                        totalBytes -= file.length()
+                        runCatching { file.delete() }
+                        iter.remove()
+                    }
+                }
+            } else {
+                totalBytes -= oldest.payloadBytes
+            }
         }
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Journal Persistence & Crash Recovery (Pure Kotlin serialization)
+    // Journal Persistence & Crash Recovery
     // ---------------------------------------------------------------------------------------------
 
     private fun persistJournalLocked() {
         runCatching {
-            val sb = StringBuilder()
+            val sb = StringBuilder(256)
             sb.append("{\n")
             sb.append("  \"updatedAt\": ").append(System.currentTimeMillis()).append(",\n")
             sb.append("  \"hasUnsavedChanges\": ").append(hasUnsavedChanges).append(",\n")
-            val docId = activeDocumentId
-            if (docId != null) {
-                sb.append("  \"documentId\": \"").append(escapeJson(docId)).append("\",\n")
+            activeDocumentId?.let {
+                sb.append("  \"documentId\": \"").append(escapeJson(it)).append("\",\n")
             }
-            val workPath = activeWorkingPdfPath
-            if (workPath != null) {
-                sb.append("  \"workingPdfPath\": \"").append(escapeJson(workPath)).append("\",\n")
+            activeWorkingPdfPath?.let {
+                sb.append("  \"workingPdfPath\": \"").append(escapeJson(it)).append("\",\n")
             }
             sb.append("  \"undoCount\": ").append(undoStack.size).append(",\n")
-            sb.append("  \"undoStack\": [\n")
-            undoStack.forEachIndexed { idx, cmd ->
-                sb.append("    {\"id\": \"").append(escapeJson(cmd.id))
-                    .append("\", \"label\": \"").append(escapeJson(cmd.label))
-                    .append("\", \"pageIndex\": ").append(cmd.pageIndex ?: -1)
-                    .append(", \"timestamp\": ").append(cmd.timestamp).append("}")
-                if (idx < undoStack.size - 1) sb.append(",")
-                sb.append("\n")
-            }
-            sb.append("  ],\n")
-            sb.append("  \"redoStack\": [\n")
-            redoStack.forEachIndexed { idx, cmd ->
-                sb.append("    {\"id\": \"").append(escapeJson(cmd.id))
-                    .append("\", \"label\": \"").append(escapeJson(cmd.label))
-                    .append("\", \"pageIndex\": ").append(cmd.pageIndex ?: -1)
-                    .append(", \"timestamp\": ").append(cmd.timestamp).append("}")
-                if (idx < redoStack.size - 1) sb.append(",")
-                sb.append("\n")
-            }
-            sb.append("  ]\n")
+            appendCommandArrayJson(sb, "undoStack", undoStack, trailingComma = true)
+            appendCommandArrayJson(sb, "redoStack", redoStack, trailingComma = false)
             sb.append("}\n")
 
             sessionDir.mkdirs()
@@ -211,20 +212,37 @@ class CommandUndoRedoJournal(
         }
     }
 
-    fun hasPendingCrashRecovery(): Boolean {
-        val text = readJournalTextIfPresent() ?: return false
-        return hasPendingCrashRecoveryIn(text)
+    private fun appendCommandArrayJson(
+        sb: StringBuilder,
+        key: String,
+        stack: Iterable<EditCommand>,
+        trailingComma: Boolean,
+    ) {
+        sb.append("  \"").append(key).append("\": [\n")
+        val list = stack.toList()
+        list.forEachIndexed { idx, cmd ->
+            sb.append("    {\"id\": \"").append(escapeJson(cmd.id))
+                .append("\", \"label\": \"").append(escapeJson(cmd.label))
+                .append("\", \"pageIndex\": ").append(cmd.pageIndex ?: -1)
+                .append(", \"timestamp\": ").append(cmd.timestamp).append("}")
+            if (idx < list.size - 1) sb.append(",")
+            sb.append("\n")
+        }
+        sb.append("  ]").append(if (trailingComma) ",\n" else "\n")
     }
 
     fun readRecoveryInfo(): CrashRecoveryInfo? {
         val text = readJournalTextIfPresent() ?: return null
-        if (!hasPendingCrashRecoveryIn(text)) return null
         return runCatching {
+            val unsavedMatch = HAS_UNSAVED_REGEX.find(text)
+            if (unsavedMatch != null && unsavedMatch.groupValues[1] == "false") {
+                return@runCatching null
+            }
             val undoCount = UNDO_COUNT_REGEX.find(text)
                 ?.groupValues?.get(1)?.toIntOrNull() ?: 0
             if (undoCount <= 0) return@runCatching null
-            val docId = extractJsonString(text, "documentId")
-            val workPath = extractJsonString(text, "workingPdfPath")
+            val docId = extractJsonString(text, DOCUMENT_ID_REGEX)
+            val workPath = extractJsonString(text, WORKING_PDF_PATH_REGEX)
             CrashRecoveryInfo(
                 documentId = docId,
                 workingPdfPath = workPath,
@@ -239,31 +257,64 @@ class CommandUndoRedoJournal(
         return runCatching { journalFile.readText() }.getOrNull()
     }
 
-    private fun hasPendingCrashRecoveryIn(text: String): Boolean {
-        val unsavedMatch = HAS_UNSAVED_REGEX.find(text)
-        if (unsavedMatch != null && unsavedMatch.groupValues[1] == "false") {
-            return false
-        }
-        val count = UNDO_COUNT_REGEX.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        return count > 0
-    }
-
-    private fun extractJsonString(json: String, key: String): String? {
-        val regex = when (key) {
-            "documentId" -> DOCUMENT_ID_REGEX
-            "workingPdfPath" -> WORKING_PDF_PATH_REGEX
-            else -> Regex("\"${Regex.escape(key)}\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-        }
+    private fun extractJsonString(json: String, regex: Regex): String? {
         val match = regex.find(json) ?: return null
-        return match.groupValues[1]
-            .replace("\\\"", "\"")
-            .replace("\\n", "\n")
-            .replace("\\\\", "\\")
-            .takeIf { it.isNotBlank() }
+        return unescapeJson(match.groupValues[1]).takeIf { it.isNotBlank() }
     }
 
-    private fun escapeJson(s: String): String =
-        s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    private fun escapeJson(s: String): String = buildString(s.length + 8) {
+        for (ch in s) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch < ' ') {
+                    append("\\u")
+                    append(ch.code.toString(16).padStart(4, '0'))
+                } else {
+                    append(ch)
+                }
+            }
+        }
+    }
+
+    private fun unescapeJson(s: String): String = buildString(s.length) {
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\\' && i + 1 < s.length) {
+                when (val next = s[i + 1]) {
+                    '\\' -> append('\\')
+                    '"' -> append('"')
+                    'b' -> append('\b')
+                    'f' -> append('\u000C')
+                    'n' -> append('\n')
+                    'r' -> append('\r')
+                    't' -> append('\t')
+                    'u' -> if (i + 5 < s.length) {
+                        val hex = s.substring(i + 2, i + 6).toIntOrNull(16)
+                        if (hex != null) {
+                            append(hex.toChar())
+                            i += 6
+                            continue
+                        }
+                        append("\\u")
+                    } else {
+                        append("\\u")
+                    }
+                    else -> append(next)
+                }
+                i += 2
+            } else {
+                append(ch)
+                i++
+            }
+        }
+    }
 
     companion object {
         const val DEFAULT_MAX_STEPS = 100

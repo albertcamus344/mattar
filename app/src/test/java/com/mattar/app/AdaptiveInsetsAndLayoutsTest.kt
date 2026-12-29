@@ -209,10 +209,8 @@ class AdaptiveInsetsAndLayoutsTest {
                         documents = listOf(sampleDoc),
                         onMakeCopy = {},
                         onMergeDocuments = {},
-                        onExtractPages = {},
                         onImportExternalUris = { _, _ -> },
                         onBlankPage = {},
-                        onImportFile = {},
                         onImages = {},
                         onOpenScanner = {},
                     )
@@ -249,10 +247,8 @@ class AdaptiveInsetsAndLayoutsTest {
                         documents = listOf(sampleDoc),
                         onMakeCopy = {},
                         onMergeDocuments = {},
-                        onExtractPages = {},
                         onImportExternalUris = { _, _ -> },
                         onBlankPage = {},
-                        onImportFile = {},
                         onImages = {},
                         onOpenScanner = {},
                     )

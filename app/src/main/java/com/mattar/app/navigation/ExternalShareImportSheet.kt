@@ -195,15 +195,8 @@ fun ExternalShareImportSheet(
 @Composable
 private fun SharedPdfPreviewRow(item: SharedPdfPreview) {
     val scheme = MaterialTheme.colorScheme
+    val badgeText = formatSharedPdfPreviewBadge(item)
     val label = formatSharedPdfPreviewLabel(item)
-    val badgeText = when {
-        item.isEncrypted -> "Locked"
-        item.pageCount != null && item.pageCount > 0 -> {
-            val unit = if (item.pageCount == 1) "page" else "pages"
-            "${item.pageCount} $unit"
-        }
-        else -> null
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -247,11 +240,14 @@ private fun SharedPdfPreviewRow(item: SharedPdfPreview) {
     }
 }
 
-internal fun formatSharedPdfPreviewLabel(item: SharedPdfPreview): String = when {
-    item.isEncrypted -> "${item.displayName} (Locked)"
+private fun formatSharedPdfPreviewBadge(item: SharedPdfPreview): String? = when {
+    item.isEncrypted -> "Locked"
     item.pageCount != null && item.pageCount > 0 -> {
         val unit = if (item.pageCount == 1) "page" else "pages"
-        "${item.displayName} (${item.pageCount} $unit)"
+        "${item.pageCount} $unit"
     }
-    else -> item.displayName
+    else -> null
 }
+
+internal fun formatSharedPdfPreviewLabel(item: SharedPdfPreview): String =
+    formatSharedPdfPreviewBadge(item)?.let { "${item.displayName} ($it)" } ?: item.displayName

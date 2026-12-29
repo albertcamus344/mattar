@@ -528,7 +528,7 @@ fun PagesSheet(
             itemCount = pageOrder.size,
             draggedCenterX = centerX,
             draggedCenterY = centerY,
-            bandFraction = 0.22f,
+            bandFraction = com.mattar.app.designsystem.components.TightListSwapBandFraction,
         )
         if (target != null && target.index in pageOrder.indices && target.index != curSlot) {
             val anchorIdx = gridState.firstVisibleItemIndex

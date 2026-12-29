@@ -53,7 +53,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -214,12 +213,13 @@ fun HomeScreen(
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     val toolboxHostState = rememberToolboxSheetHostState()
 
-    val visible = remember(documents, filter) {
-        when (filter) {
-            "Starred" -> documents.filter { it.isFavorite }.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
-            else -> documents.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
-        }
+    val allSorted = remember(documents) {
+        documents.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
     }
+    val starredSorted = remember(allSorted) {
+        allSorted.filter { it.isFavorite }
+    }
+    val visible = if (filter == "Starred") starredSorted else allSorted
 
     val reducedMotion = LocalReducedMotion.current
     val pagerBackEnabled = pagerState.currentPage > 0 && !isSelectMode
@@ -328,12 +328,7 @@ fun HomeScreen(
                 key = { page -> homeTabs[page] },
             ) { pageIndex ->
                 val currentFilter = homeTabs[pageIndex]
-                val tabDocs = remember(documents, currentFilter) {
-                    when (currentFilter) {
-                        "Starred" -> documents.filter { it.isFavorite }.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
-                        else -> documents.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
-                    }
-                }
+                val tabDocs = if (currentFilter == "Starred") starredSorted else allSorted
                 AnimatedContent(
                     targetState = isGridView,
                     transitionSpec = {
@@ -581,7 +576,9 @@ private fun HomeTopBar(
 ) {
     val recompositionObserver = LocalHomeRecompositionObserver.current
     if (isSelectMode) {
-        val selectedDocs = documents.filter { it.id in selectedIds }
+        val selectedDocs = remember(documents, selectedIds) {
+            documents.filter { it.id in selectedIds }
+        }
         if (recompositionObserver != null) {
             SideEffect { recompositionObserver.onTopBarCompose(isScrolled = false) }
         }
@@ -632,11 +629,6 @@ private fun CollapsibleQuickToolsHeader(
                 val visibleHeight = (fullHeight + clampedOffset).coerceIn(0, fullHeight)
                 layout(placeable.width, visibleHeight) {
                     placeable.placeRelative(0, clampedOffset)
-                }
-            }
-            .onSizeChanged { size ->
-                if (size.height > 0 && offsetPxProvider() == 0f) {
-                    onHeightMeasured(size.height)
                 }
             },
     ) {

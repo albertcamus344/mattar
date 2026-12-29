@@ -13,22 +13,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.MorphingLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
 import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.MattarTheme
-import com.mattar.app.features.settings.AppearanceSettingsPage
+import com.mattar.app.features.settings.ProfileSettingsSheet
 import com.mattar.app.model.AccentPalette
 import com.mattar.app.model.ThemeMode
 import com.mattar.app.model.UserProfilePreferences
@@ -64,32 +60,35 @@ class AppearanceSettingsAndReducedMotionTest {
                 accentPalette = profile.accentPalette,
                 reduceMotion = profile.reduceMotion,
             ) {
-                AppearanceSettingsPage(
+                ProfileSettingsSheet(
                     profile = profile,
+                    savedSignatures = emptyList(),
                     onUpdateProfile = { transform -> profile = transform(profile) },
+                    onDeleteSignature = {},
+                    onDismiss = {},
                 )
             }
         }
         composeRule.waitForIdle()
 
-        // Tap AMOLED theme mode pill
+        // Open Theme dialog and pick AMOLED
+        composeRule.onNodeWithTag("settings_theme_row").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("theme_mode_amoled").performClick()
         composeRule.waitForIdle()
         assertEquals(ThemeMode.AMOLED.key, profile.themeMode)
-        composeRule.onNodeWithTag("theme_mode_amoled").assertIsSelected()
 
-        // Tap every AccentPalette swatch and verify persistence
+        // Open Accent color dialog for every AccentPalette swatch and verify persistence
         AccentPalette.entries.forEach { palette ->
+            composeRule.onNodeWithTag("settings_accent_color_row").performClick()
+            composeRule.waitForIdle()
             val tag = "accent_palette_${palette.key.lowercase()}"
-            composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+            composeRule.onNodeWithTag(tag).performClick()
             composeRule.waitForIdle()
             assertEquals(palette.key, profile.accentPalette)
-            composeRule.onNodeWithTag(tag).assertIsSelected()
         }
 
-        // Toggle Reduce motion switch (scroll into view in LazyColumn first)
-        composeRule.onNodeWithTag("appearance_settings_list")
-            .performScrollToNode(hasTestTag("settings_reduce_motion_switch"))
+        // Toggle Reduce motion switch
         composeRule.onNodeWithTag("settings_reduce_motion_switch").performClick()
         composeRule.waitForIdle()
         assertTrue(profile.reduceMotion)

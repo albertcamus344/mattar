@@ -651,15 +651,19 @@ class DocumentStore private constructor(
             null
         } ?: return null
 
-        val currentFileSha = if (incomingSha != null && matchedDoc.file.exists()) {
-            computeFileSha256(matchedDoc.file)
-        } else {
-            null
-        }
-        val edited = matchedDoc.hasLocalEdits ||
+        val alreadyMarkedEdited = matchedDoc.hasLocalEdits ||
             matchedDoc.isSigned ||
-            matchedDoc.bookmarks.isNotEmpty() ||
-            (incomingSha != null && currentFileSha != null && currentFileSha != incomingSha)
+            matchedDoc.bookmarks.isNotEmpty()
+        val edited = if (alreadyMarkedEdited) {
+            true
+        } else {
+            val currentFileSha = if (incomingSha != null && matchedDoc.file.exists()) {
+                computeFileSha256(matchedDoc.file)
+            } else {
+                null
+            }
+            incomingSha != null && currentFileSha != null && currentFileSha != incomingSha
+        }
         return ExternalImportMatch(
             existingDocument = matchedDoc,
             hasLocalEdits = edited,

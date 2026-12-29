@@ -926,16 +926,26 @@ class PdfDocumentSession internal constructor(
             val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
             val bitmap = bitmapFactory(renderW, renderH, backgroundColor)
 
-            val rendered = synchronized(nativeLock) {
-                val doc = memDoc
-                if (isClosed || doc == null) {
-                    false
-                } else {
-                    doc.renderPageBitmap(pageIndex, bitmap, renderW, renderH, renderAnnot, backgroundColor)
-                    true
+            val rendered = try {
+                synchronized(nativeLock) {
+                    val doc = memDoc
+                    if (isClosed || doc == null) {
+                        false
+                    } else {
+                        doc.renderPageBitmap(pageIndex, bitmap, renderW, renderH, renderAnnot, backgroundColor)
+                        true
+                    }
                 }
+            } catch (t: Throwable) {
+                if (!bitmap.isRecycled) bitmap.recycle()
+                throw t
             }
-            if (rendered) bitmap else null
+            if (rendered) {
+                bitmap
+            } else {
+                if (!bitmap.isRecycled) bitmap.recycle()
+                null
+            }
         } catch (_: OutOfMemoryError) {
             clearCache()
             null

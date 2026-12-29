@@ -51,11 +51,6 @@ enum class TextAlignment(val label: String) {
     Center("Center"),
     Right("Right"),
     Justified("Justified"),
-    ;
-
-    companion object {
-        val CENTER get() = Center
-    }
 }
 
 /** Per-run typography captured directly from the PDF text state. */

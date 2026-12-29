@@ -1651,13 +1651,35 @@ impl PdfSession {
         if let Some(reason) = find_scene_collision(&scene.root) {
             return Err(PdfError::LayoutCollision(reason));
         }
-        for node_id in self.layouts.keys() {
-            if let Some(node) = scene.find_text_node(node_id) {
-                if node.has_effective_mutation() {
-                    if let Some(reason) = self.check_text_edit_fidelity(page_index, node_id) {
-                        return Err(PdfError::Unsupported(reason));
+        fn check_mutated_layouts(
+            session: &PdfSession,
+            page_index: usize,
+            group: &GroupNode,
+        ) -> Option<String> {
+            for child in &group.children {
+                match child.as_ref() {
+                    SceneNode::TextFrame(node) => {
+                        if session.layouts.contains_key(&node.id) && node.has_effective_mutation() {
+                            if let Some(reason) =
+                                session.check_text_edit_fidelity(page_index, &node.id)
+                            {
+                                return Some(reason);
+                            }
+                        }
                     }
+                    SceneNode::Group(sub) => {
+                        if let Some(reason) = check_mutated_layouts(session, page_index, sub) {
+                            return Some(reason);
+                        }
+                    }
+                    _ => {}
                 }
+            }
+            None
+        }
+        if !self.layouts.is_empty() {
+            if let Some(reason) = check_mutated_layouts(self, page_index, &scene.root) {
+                return Err(PdfError::Unsupported(reason));
             }
         }
         self.ensure_styled_text_layouts(Some(page_index), false);
@@ -1987,13 +2009,50 @@ where
     let mut all_visible_match = true;
     let mut saw_non_empty = false;
     let mut all_non_empty_match = true;
+    let mut char_iter = tf.text.chars();
+    let mut char_pos = 0usize;
+    let mut sorted = true;
+    let mut prev_start = 0usize;
+    for run in &tf.runs {
+        if run.end_char > run.start_char {
+            if run.start_char < prev_start {
+                sorted = false;
+                break;
+            }
+            prev_start = run.start_char;
+        }
+    }
     for run in &tf.runs {
         if run.end_char > run.start_char {
             saw_non_empty = true;
             if !pred(run) {
                 all_non_empty_match = false;
             }
-            if run_has_visible_text(&tf.text, run.start_char, run.end_char) {
+            let has_visible = if sorted && run.start_char >= char_pos {
+                while char_pos < run.start_char {
+                    if char_iter.next().is_none() {
+                        break;
+                    }
+                    char_pos += 1;
+                }
+                let mut found = false;
+                while char_pos < run.end_char {
+                    match char_iter.next() {
+                        Some(c) => {
+                            char_pos += 1;
+                            if !c.is_whitespace() {
+                                found = true;
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                found
+            } else {
+                run_has_visible_text(&tf.text, run.start_char, run.end_char)
+            };
+            if has_visible {
                 saw_visible = true;
                 if !pred(run) {
                     all_visible_match = false;
@@ -2247,12 +2306,19 @@ fn build_line_char_bounds(slice: &[Option<PdfRect>], line_bounds: PdfRect) -> Ve
     }
     let mut out = Vec::with_capacity(slice.len());
     let mut last_known: Option<PdfRect> = None;
+    let mut next_known_idx = 0usize;
     for (idx, maybe_rect) in slice.iter().enumerate() {
         if let Some(rect) = *maybe_rect {
             out.push(rect);
             last_known = Some(rect);
         } else {
-            let next_known = slice[idx + 1..].iter().copied().flatten().next();
+            if next_known_idx <= idx {
+                next_known_idx = idx + 1;
+                while next_known_idx < slice.len() && slice[next_known_idx].is_none() {
+                    next_known_idx += 1;
+                }
+            }
+            let next_known = slice.get(next_known_idx).copied().flatten();
             out.push(synthesize_gap_box(last_known, next_known, line_bounds));
         }
     }
@@ -2439,12 +2505,12 @@ fn collect_vector_summaries(
 }
 
 fn flow_positions_differ(a: &PageScene, b: &PageScene, exclude_id: &str) -> bool {
-    let mut map_a: HashMap<String, f32> = HashMap::new();
-    fn gather(g: &GroupNode, exclude_id: &str, out: &mut HashMap<String, f32>) {
+    let mut map_a: HashMap<&str, f32> = HashMap::new();
+    fn gather<'a>(g: &'a GroupNode, exclude_id: &str, out: &mut HashMap<&'a str, f32>) {
         for c in &g.children {
             match c.as_ref() {
                 SceneNode::TextFrame(tf) if tf.id != exclude_id => {
-                    out.insert(tf.id.clone(), tf.flow_dy_pt);
+                    out.insert(tf.id.as_str(), tf.flow_dy_pt);
                 }
                 SceneNode::Group(sub) => gather(sub, exclude_id, out),
                 _ => {}
@@ -2452,7 +2518,7 @@ fn flow_positions_differ(a: &PageScene, b: &PageScene, exclude_id: &str) -> bool
         }
     }
     gather(&a.root, exclude_id, &mut map_a);
-    let mut map_b: HashMap<String, f32> = HashMap::new();
+    let mut map_b: HashMap<&str, f32> = HashMap::new();
     gather(&b.root, exclude_id, &mut map_b);
     if map_a.len() != map_b.len() {
         return true;

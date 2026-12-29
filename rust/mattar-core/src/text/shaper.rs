@@ -1556,16 +1556,21 @@ fn same_advance_replacements(
         return None;
     }
 
+    let mut shows_by_op: HashMap<usize, Vec<u8>> = HashMap::with_capacity(affected_ops.len());
+    for token in &tokens {
+        if affected_ops.contains_key(&token.op_span_index) {
+            shows_by_op
+                .entry(token.op_span_index)
+                .or_default()
+                .extend_from_slice(&token.raw_bytes);
+        }
+    }
     let shows = affected_ops
         .into_iter()
         .map(|(index, (span, op_kind))| SourceTextShow {
             span,
             op_kind,
-            encoded_bytes: tokens
-                .iter()
-                .filter(|token| token.op_span_index == index)
-                .flat_map(|token| token.raw_bytes.iter().copied())
-                .collect(),
+            encoded_bytes: shows_by_op.remove(&index).unwrap_or_default(),
         })
         .collect();
     Some((tokens, shows))

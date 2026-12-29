@@ -5,17 +5,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 
 /**
- * Geometric definition of a PDF page, including dimensions in typographic points (1/72"),
- * CropBox bounds, and rotation degrees.
+ * Geometric definition of a PDF page in visual typographic points (1/72") and rotation degrees.
  */
 data class PageGeometry(
     val pageIndex: Int,
     val widthPt: Float,
     val heightPt: Float,
-    val cropBoxLeft: Float = 0f,
-    val cropBoxTop: Float = 0f,
-    val cropBoxRight: Float = widthPt,
-    val cropBoxBottom: Float = heightPt,
     val rotationDegrees: Int = 0,
 ) {
     val isRotated90or270: Boolean get() = (rotationDegrees % 180 != 0)
@@ -27,12 +22,8 @@ data class PageGeometry(
 }
 
 /**
- * Bidirectional coordinate transform engine between:
- * 1. Screen pixels / Dp (Compose viewport: origin top-left, y downwards)
- * 2. Visual PDF points (origin top-left, y downwards, matching PDFium visual layout)
- * 3. Standard PDF points (ISO 32000-1: origin bottom-left, y upwards)
- *
- * Fully accounts for CropBox offsets, page rotation (0, 90, 180, 270 degrees), and zoom scale factor.
+ * Bidirectional affine transform between screen pixels / Dp (Compose viewport: origin top-left,
+ * y downwards) and visual PDF points (origin top-left, y downwards, matching PDFium layout).
  */
 class PdfCoordinateConverter(
     val geometry: PageGeometry,

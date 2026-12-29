@@ -58,7 +58,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -159,12 +158,10 @@ fun MattarApp(
     val busy by vm.busy.collectAsStateWithLifecycle()
     val busyStatus by vm.busyStatus.collectAsStateWithLifecycle()
     val libraryLoaded by vm.libraryLoaded.collectAsStateWithLifecycle()
-    val editorState by vm.editor.collectAsStateWithLifecycle()
     val passwordPrompt by vm.passwordPrompt.collectAsStateWithLifecycle()
     val pendingExternalShare by vm.pendingExternalShare.collectAsStateWithLifecycle()
     val pendingDuplicateImport by vm.pendingDuplicateImport.collectAsStateWithLifecycle()
     val pendingCrashRecovery by vm.pendingCrashRecovery.collectAsStateWithLifecycle()
-    val savedSignatures by vm.sigStore.signaturesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -217,7 +214,6 @@ fun MattarApp(
 
             val nav = rememberNavController()
             val scope = rememberCoroutineScope()
-            val accessibilityManager = LocalAccessibilityManager.current
             val snackbar = remember { SnackbarHostState() }
             val backStack by nav.currentBackStackEntryAsState()
             val visibleEntries by nav.visibleEntries.collectAsStateWithLifecycle()
@@ -615,14 +611,12 @@ fun MattarApp(
                                                     }
                                                 },
                                                 onMergeDocuments = rootToolboxHostState::openMerge,
-                                                onExtractPages = { rootToolboxHostState.openSplit(it, startWithPagePicker = true) },
                                                 onBlankPage = {
                                                     scope.launch {
                                                         val doc = vm.createBlankNow()
                                                         if (doc != null) openDocument(doc) else message("Couldn't create the document")
                                                     }
                                                 },
-                                                onImportFile = { importLauncher.launch(arrayOf("application/pdf")) },
                                                 onImages = { uris ->
                                                     if (uris.isNotEmpty()) {
                                                         rootToolboxHostState.openImagePdf(uris)
@@ -765,6 +759,7 @@ fun MattarApp(
                                 }
                                 composable("settings") {
                                     RouteSurface {
+                                        val savedSignatures by vm.sigStore.signaturesFlow.collectAsStateWithLifecycle()
                                         val homeGrid by vm.prefsStore.homeGridView.collectAsStateWithLifecycle()
                                         val filesGrid by vm.prefsStore.filesGridView.collectAsStateWithLifecycle()
                                         ProfileSettingsSheet(
@@ -848,6 +843,7 @@ fun MattarApp(
                                         val initialSearchQuery = entry.arguments?.getString("searchQuery").orEmpty()
                                         val mode = runCatching { EditorMode.valueOf(modeName) }.getOrDefault(EditorMode.Edit)
                                         val doc = documents.firstOrNull { it.id == docId }
+                                        val editorState by vm.editor.collectAsStateWithLifecycle()
                                         val ready = doc != null &&
                                             (editorState.doc?.id == docId || editorState.isLoading)
 

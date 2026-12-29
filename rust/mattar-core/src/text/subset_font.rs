@@ -288,13 +288,24 @@ fn fnv1a_64_update(mut hash: u64, bytes: &[u8]) -> u64 {
 }
 
 fn hash_embedded_font_bytes(bytes: &[u8]) -> (u64, u64) {
-    // Two independent 64-bit FNV-1a lanes (forward + salted stride) to keep
-    // embedded font identity deterministic and collision-resistant without extra deps.
-    let lo = fnv1a_64_update(0xCBF2_9CE4_8422_2325, bytes);
-    let mut hi = 0x8422_2325_CBF2_9CE4u64 ^ (bytes.len() as u64);
-    for (idx, &b) in bytes.iter().enumerate() {
-        hi ^= u64::from(b).wrapping_add((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        hi = hi.wrapping_mul(0x0000_0100_0000_01B3);
+    // Single-pass 8-byte-chunked dual-lane hash keeping deterministic collision resistance
+    // without scanning multi-MB embedded font programs twice byte-by-byte.
+    const P1: u64 = 0x517C_C1B7_2722_0A95;
+    const P2: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut lo = 0xCBF2_9CE4_8422_2325u64 ^ (bytes.len() as u64);
+    let mut hi = 0x8422_2325_CBF2_9CE4u64 ^ (bytes.len() as u64).rotate_left(32);
+    let (chunks, remainder) = bytes.as_chunks::<8>();
+    for (idx, &chunk) in chunks.iter().enumerate() {
+        let word = u64::from_le_bytes(chunk);
+        lo = (lo.rotate_left(5) ^ word).wrapping_mul(P1);
+        hi =
+            (hi.rotate_left(7) ^ word.wrapping_add((idx as u64).wrapping_mul(P2))).wrapping_mul(P2);
+    }
+    for (idx, &b) in remainder.iter().enumerate() {
+        let v = u64::from(b);
+        lo = (lo.rotate_left(5) ^ v).wrapping_mul(P1);
+        hi = (hi.rotate_left(7) ^ v.wrapping_add(((chunks.len() + idx) as u64).wrapping_mul(P2)))
+            .wrapping_mul(P2);
     }
     (lo, hi)
 }
@@ -422,9 +433,15 @@ fn build_cached_subset_font(font: &SubsetFont) -> PdfResult<CachedSubsetFont> {
         },
     };
     let mut glyphs = subsetter::GlyphRemapper::new();
-    let mut map = Vec::new();
+    let max_cid = font.widths.keys().copied().max().unwrap_or(0) as usize;
+    let mut map = if font.widths.is_empty() {
+        Vec::new()
+    } else {
+        vec![0u8; (max_cid + 1) * 2]
+    };
     let mut cmap = String::from("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /MattarUnicode def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n");
-    let mut mappings = Vec::new();
+    let mut cids_for_cmap: Vec<u16> = Vec::with_capacity(font.widths.len());
+    let mut glyph_name_map = None;
     for &cid in font.widths.keys() {
         let ch = char::from_u32(cid.into()).ok_or_else(|| {
             PdfError::ReadOnlyScript(format!(
@@ -437,24 +454,28 @@ fn build_cached_subset_font(font: &SubsetFont) -> PdfResult<CachedSubsetFont> {
             )));
         }
         let lookup_ch = if ch.is_whitespace() { ' ' } else { ch };
-        let gid =
-            crate::text::font::resolve_embedded_ttf_gid(&face, lookup_ch).ok_or_else(|| {
-                PdfError::ReadOnlyScript(format!(
-                    "Character '{ch}' (U+{cid:04X}) has no glyph in subset font"
-                ))
-            })?;
+        let gid = crate::text::font::resolve_embedded_ttf_gid_cached(
+            &face,
+            lookup_ch,
+            &mut glyph_name_map,
+        )
+        .ok_or_else(|| {
+            PdfError::ReadOnlyScript(format!(
+                "Character '{ch}' (U+{cid:04X}) has no glyph in subset font"
+            ))
+        })?;
         let mapped = glyphs.remap(gid.0);
-        map.resize((cid as usize + 1) * 2, 0);
         let off = cid as usize * 2;
         map[off..off + 2].copy_from_slice(&mapped.to_be_bytes());
-        mappings.push(format!("<{cid:04X}> <{cid:04X}>\n"));
+        cids_for_cmap.push(cid);
     }
-    for group in mappings.chunks(100) {
-        cmap.push_str(&format!(
-            "{} beginbfchar\n{}endbfchar\n",
-            group.len(),
-            group.concat()
-        ));
+    for group in cids_for_cmap.chunks(100) {
+        use std::fmt::Write as _;
+        let _ = writeln!(cmap, "{} beginbfchar", group.len());
+        for &cid in group {
+            let _ = writeln!(cmap, "<{cid:04X}> <{cid:04X}>");
+        }
+        cmap.push_str("endbfchar\n");
     }
     cmap.push_str("endcmap CMapName currentdict /CMap defineresource pop end end");
     let subset =

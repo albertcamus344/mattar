@@ -197,7 +197,6 @@ class UserPreferencesStore(
             // most existing installs, which caused silent saves while editing. Auto-save is now
             // opt-in and only the v2 key (written when the user flips the setting) enables it.
             autoSaveEnabled = prefs.getBoolean(KEY_AUTO_SAVE_ENABLED, false),
-            highDpiRendering = prefs.getBoolean("high_dpi_rendering", true),
             themeMode = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM",
             useDynamicColor = prefs.getBoolean("use_dynamic_color", true),
             accentPalette = prefs.getString("accent_palette", "OCEAN_BLUE") ?: "OCEAN_BLUE",
@@ -216,24 +215,30 @@ class UserPreferencesStore(
     fun updateProfile(transform: (UserProfilePreferences) -> UserProfilePreferences) {
         ensureInitialized()
         val updated = transform(_profile.value)
+        val trimmed = updated.copy(
+            displayName = updated.displayName.trim(),
+            email = updated.email.trim(),
+            organization = updated.organization.trim(),
+            pdfPageColorTheme = PdfPageColorTheme.fromKey(updated.pdfPageColorTheme).key,
+            pdfViewLayoutMode = PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode).key,
+        )
         prefs.edit {
-            putString("display_name", updated.displayName.trim())
-            putString("email", updated.email.trim())
-            putString("organization", updated.organization.trim())
-            putString("default_editor_mode_v2", updated.defaultEditorMode.name)
-            putString("default_page_size", updated.defaultPageSize)
-            putBoolean(KEY_AUTO_SAVE_ENABLED, updated.autoSaveEnabled)
-            putBoolean("high_dpi_rendering", updated.highDpiRendering)
-            putString("theme_mode", updated.themeMode)
-            putBoolean("use_dynamic_color", updated.useDynamicColor)
-            putString("accent_palette", updated.accentPalette)
-            putString("pdf_page_color_theme", PdfPageColorTheme.fromKey(updated.pdfPageColorTheme).key)
-            putString("pdf_view_layout_mode", PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode).key)
-            putBoolean("fit_to_width_locked", updated.fitToWidthLocked)
-            putBoolean("reduce_motion", updated.reduceMotion)
-            putBoolean("keep_screen_on_while_reading", updated.keepScreenOnWhileReading)
+            putString("display_name", trimmed.displayName)
+            putString("email", trimmed.email)
+            putString("organization", trimmed.organization)
+            putString("default_editor_mode_v2", trimmed.defaultEditorMode.name)
+            putString("default_page_size", trimmed.defaultPageSize)
+            putBoolean(KEY_AUTO_SAVE_ENABLED, trimmed.autoSaveEnabled)
+            putString("theme_mode", trimmed.themeMode)
+            putBoolean("use_dynamic_color", trimmed.useDynamicColor)
+            putString("accent_palette", trimmed.accentPalette)
+            putString("pdf_page_color_theme", trimmed.pdfPageColorTheme)
+            putString("pdf_view_layout_mode", trimmed.pdfViewLayoutMode)
+            putBoolean("fit_to_width_locked", trimmed.fitToWidthLocked)
+            putBoolean("reduce_motion", trimmed.reduceMotion)
+            putBoolean("keep_screen_on_while_reading", trimmed.keepScreenOnWhileReading)
         }
-        _profile.value = loadProfile()
+        _profile.value = trimmed
     }
 
     private fun loadFolders(): List<String> {
@@ -341,7 +346,6 @@ class UserPreferencesStore(
             put("defaultEditorMode", p.defaultEditorMode.name)
             put("defaultPageSize", p.defaultPageSize)
             put("autoSaveEnabled", p.autoSaveEnabled)
-            put("highDpiRendering", p.highDpiRendering)
             put("themeMode", p.themeMode)
             put("useDynamicColor", p.useDynamicColor)
             put("accentPalette", p.accentPalette)
@@ -408,7 +412,6 @@ class UserPreferencesStore(
             defaultEditorMode = mode,
             defaultPageSize = obj.optString("defaultPageSize", current.defaultPageSize),
             autoSaveEnabled = obj.optBoolean("autoSaveEnabled", current.autoSaveEnabled),
-            highDpiRendering = obj.optBoolean("highDpiRendering", current.highDpiRendering),
             themeMode = obj.optString("themeMode", current.themeMode),
             useDynamicColor = obj.optBoolean("useDynamicColor", current.useDynamicColor),
             accentPalette = obj.optString("accentPalette", current.accentPalette),

@@ -85,7 +85,6 @@ fun ToolboxSheetHost(
     documents: List<PdfDocument> = emptyList(),
     onOpenDocument: (PdfDocument) -> Unit = {},
     onOpenDocumentWithMode: (PdfDocument, EditorMode) -> Unit = { doc, _ -> onOpenDocument(doc) },
-    onMergeCompleted: (PdfDocument) -> Unit = onOpenDocument,
     onCompressCompleted: ((PdfDocument) -> Unit)? = null,
     onProtectCompleted: ((PdfDocument) -> Unit)? = null,
 ) {

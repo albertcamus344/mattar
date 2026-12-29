@@ -10,9 +10,6 @@ import kotlin.math.abs
 /** Tighter inner hit-box band fraction shared by drag-and-drop reorder surfaces. */
 const val TightListSwapBandFraction: Float = 0.22f
 
-/** Tighter inner 2D hit-box band fraction shared by drag-and-drop grid reorder surfaces. */
-const val TightGridSwapBandFraction: Float = 0.22f
-
 /**
  * Computes the single-axis `graphicsLayer` translation needed to keep a dragged item pinned at
  * [dragVisualOrigin] in viewport space even before a reorder swap updates [currentItemOffset].

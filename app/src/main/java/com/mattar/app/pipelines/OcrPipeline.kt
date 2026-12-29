@@ -381,12 +381,17 @@ class OcrPipeline(
                         effectiveEncConfig = PdfPasswordHelper.extractEncryptionConfig(doc, password)
                     }
                 }
-                val embeddedUnicodeFont = loadUnicodeOcrFont(doc)
+                var embeddedUnicodeFont: PDFont? = null
+                var attemptedUnicodeFont = false
                 val fallbackFont: PDFont = PDType1Font.HELVETICA
 
                 for (pageResult in ocrResult.pages) {
                     if (pageResult.pageIndex !in 0 until doc.numberOfPages) continue
                     if (!pageResult.wasRasterScanned || pageResult.lines.isEmpty()) continue
+                    if (!attemptedUnicodeFont) {
+                        attemptedUnicodeFont = true
+                        embeddedUnicodeFont = loadUnicodeOcrFont(doc)
+                    }
 
                     val page = doc.getPage(pageResult.pageIndex)
                     val crop = page.cropBox ?: page.mediaBox

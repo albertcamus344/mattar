@@ -1378,6 +1378,11 @@ fun InteractiveQuadCropCanvas(
             )
         }
 
+        val quadPath = remember { Path() }
+        val outerPath = remember { Path() }
+        val scrimPath = remember { Path() }
+        val loupePath = remember { Path() }
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (imageRect.width <= 1f || imageRect.height <= 1f) return@Canvas
             val normPts = displayQuad.points()
@@ -1389,17 +1394,18 @@ fun InteractiveQuadCropCanvas(
                 visibleCropHandleOffset(p, imageRect, size.width, size.height, handleInset)
             }
 
-            val quadPath = Path().apply {
-                moveTo(pts[0].x, pts[0].y)
-                lineTo(pts[1].x, pts[1].y)
-                lineTo(pts[2].x, pts[2].y)
-                lineTo(pts[3].x, pts[3].y)
-                close()
-            }
+            quadPath.reset()
+            quadPath.moveTo(pts[0].x, pts[0].y)
+            quadPath.lineTo(pts[1].x, pts[1].y)
+            quadPath.lineTo(pts[2].x, pts[2].y)
+            quadPath.lineTo(pts[3].x, pts[3].y)
+            quadPath.close()
             clipRect(imageRect.left, imageRect.top, imageRect.right, imageRect.bottom) {
-                val outerPath = Path().apply { addRect(imageRect) }
-                val scrim = Path.combine(PathOperation.Difference, outerPath, quadPath)
-                drawPath(scrim, color = Color.Black.copy(alpha = 0.52f))
+                outerPath.reset()
+                outerPath.addRect(imageRect)
+                scrimPath.reset()
+                scrimPath.op(outerPath, quadPath, PathOperation.Difference)
+                drawPath(scrimPath, color = Color.Black.copy(alpha = 0.52f))
 
                 // Perspective grid lines inside the quad (3x3)
                 for (k in 1..2) {
@@ -1471,16 +1477,15 @@ fun InteractiveQuadCropCanvas(
                     y = (if (pt.y > loupeRadius * 2.4f) pt.y - loupeRadius * 1.9f else pt.y + loupeRadius * 1.9f)
                         .coerceIn(loupePad, (size.height - loupePad).coerceAtLeast(loupePad)),
                 )
-                val loupePath = Path().apply {
-                    addOval(
-                        Rect(
-                            loupeCenter.x - loupeRadius,
-                            loupeCenter.y - loupeRadius,
-                            loupeCenter.x + loupeRadius,
-                            loupeCenter.y + loupeRadius,
-                        ),
-                    )
-                }
+                loupePath.reset()
+                loupePath.addOval(
+                    Rect(
+                        loupeCenter.x - loupeRadius,
+                        loupeCenter.y - loupeRadius,
+                        loupeCenter.x + loupeRadius,
+                        loupeCenter.y + loupeRadius,
+                    ),
+                )
                 val srcSampleRadius = (min(displayBitmap.width, displayBitmap.height) * 0.08f).roundToInt().coerceAtLeast(24)
                 val srcCx = (normPt.x.coerceIn(0f, 1f) * displayBitmap.width).roundToInt()
                 val srcCy = (normPt.y.coerceIn(0f, 1f) * displayBitmap.height).roundToInt()

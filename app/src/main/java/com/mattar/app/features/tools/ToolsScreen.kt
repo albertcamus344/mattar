@@ -374,7 +374,6 @@ fun ToolsScreen(
         vm = vm,
         documents = documents,
         onOpenDocumentWithMode = onOpenDocumentWithMode,
-        onMergeCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
         onCompressCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
         onProtectCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
     )

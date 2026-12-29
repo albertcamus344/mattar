@@ -99,7 +99,6 @@ object MattarMotion {
         val ContainerMaxTranslation: Dp = 28.dp
 
         const val TransitionDurationMillis: Int = 300
-        const val ExitFadeDurationMillis: Int = 250
         const val CancelDurationMillis: Int = 200
         const val TabFadeDurationMillis: Int = 200
 

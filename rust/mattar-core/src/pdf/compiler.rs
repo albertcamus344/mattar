@@ -308,7 +308,6 @@ impl SceneToPdfCompiler {
                 layouts,
                 CompileOptions {
                     force_splice_promoted: false,
-                    underlay: false,
                     compression: StreamCompression::Fast,
                     min_flate_stream_bytes: Some(INCREMENTAL_FLATE_MIN_STREAM_BYTES),
                     max_flate_stream_bytes: Some(INCREMENTAL_FLATE_MAX_STREAM_BYTES),
@@ -687,7 +686,6 @@ impl SceneToPdfCompiler {
                     layouts,
                     CompileOptions {
                         force_splice_promoted,
-                        underlay: false,
                         compression: StreamCompression::Fast,
                         min_flate_stream_bytes: Some(INCREMENTAL_FLATE_MIN_STREAM_BYTES),
                         max_flate_stream_bytes: Some(INCREMENTAL_FLATE_MAX_STREAM_BYTES),
@@ -706,7 +704,6 @@ impl SceneToPdfCompiler {
                     &redaction_rects,
                     CompileOptions {
                         force_splice_promoted,
-                        underlay: false,
                         compression: StreamCompression::Default,
                         min_flate_stream_bytes: None,
                         max_flate_stream_bytes: None,
@@ -921,7 +918,7 @@ impl SceneToPdfCompiler {
                 scene.has_effective_mutations()
                     || (force_splice_promoted && !scene.promoted_node_ids.is_empty())
             }) {
-                shared_subset_fonts.collect_scene(scene, force_splice_promoted, false, layouts);
+                shared_subset_fonts.collect_scene(scene, force_splice_promoted, layouts);
             }
         }
         shared_subset_fonts.emit_all(
@@ -1215,7 +1212,6 @@ impl SceneToPdfCompiler {
     ) -> PdfResult<Vec<u8>> {
         let CompileOptions {
             force_splice_promoted,
-            underlay,
             compression,
             ..
         } = options;
@@ -1250,20 +1246,18 @@ impl SceneToPdfCompiler {
         let mut xref_entries: Vec<(u32, usize)> = Vec::new();
         let empty_exclusions = HashSet::new();
         let mut shared_subset_fonts = SharedSubsetFontPool::default();
-        if !underlay {
-            for &(_, scene) in dirty_pages {
-                shared_subset_fonts.collect_scene(scene, force_splice_promoted, false, layouts);
-            }
-            shared_subset_fonts.emit_all(
-                compression,
-                &mut next_obj_num,
-                &mut delta,
-                |num, off| {
-                    xref_entries.push((num, (base_offset + off).saturating_sub(header_offset)));
-                },
-                subset_font_cache.as_deref_mut(),
-            )?;
+        for &(_, scene) in dirty_pages {
+            shared_subset_fonts.collect_scene(scene, force_splice_promoted, layouts);
         }
+        shared_subset_fonts.emit_all(
+            compression,
+            &mut next_obj_num,
+            &mut delta,
+            |num, off| {
+                xref_entries.push((num, (base_offset + off).saturating_sub(header_offset)));
+            },
+            subset_font_cache.as_deref_mut(),
+        )?;
 
         let mut inline_parent_updates: BTreeMap<u32, Vec<(usize, CosValue)>> = BTreeMap::new();
         for (&page_index, scene) in dirty_pages {
@@ -1276,7 +1270,7 @@ impl SceneToPdfCompiler {
                 scene,
                 layouts,
                 force_splice_promoted,
-                underlay,
+                underlay: false,
                 prune_unreferenced_xobjects: false,
                 strip_redaction_keys: false,
                 scrub_marked_content_text: false,
@@ -1290,7 +1284,7 @@ impl SceneToPdfCompiler {
                 xref_offsets: None,
                 excluded_objects: &empty_exclusions,
                 subset_font_cache: subset_font_cache.as_deref_mut(),
-                shared_subset_fonts: (!underlay).then_some(&shared_subset_fonts),
+                shared_subset_fonts: Some(&shared_subset_fonts),
                 top_level_resources_pre_remapped: false,
                 original_top_level_resources: None,
             }
@@ -1501,14 +1495,21 @@ impl SceneToPdfCompiler {
         for removed in &scene.removed_spans {
             edits.push(StreamEdit::RemoveSpan { removed });
         }
-        for (span, name) in calls {
-            if let Some(StreamEdit::ReplaceImage { override_name, .. }) = edits
-                .iter_mut()
-                .find(|e| matches!(e, StreamEdit::ReplaceImage { span: s, .. } if *s == *span))
-            {
-                *override_name = Some(name);
-            } else {
-                edits.push(StreamEdit::FormCall { span: *span, name });
+        if !calls.is_empty() {
+            let mut replace_image_by_span: HashMap<(usize, usize), usize> = HashMap::new();
+            for (idx, edit) in edits.iter().enumerate() {
+                if let StreamEdit::ReplaceImage { span, .. } = edit {
+                    replace_image_by_span.insert(*span, idx);
+                }
+            }
+            for (span, name) in calls {
+                if let Some(&idx) = replace_image_by_span.get(span) {
+                    if let StreamEdit::ReplaceImage { override_name, .. } = &mut edits[idx] {
+                        *override_name = Some(name);
+                    }
+                } else {
+                    edits.push(StreamEdit::FormCall { span: *span, name });
+                }
             }
         }
         let mut deferred_inserts: Vec<StreamEdit<'_>> = Vec::new();
@@ -2543,37 +2544,7 @@ impl SceneToPdfCompiler {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn emit_text_frame_inner_operators(
-        layout: &ShapedTextLayout,
-        crop_box: [f32; 4],
-        highlight_color_argb: Option<u32>,
-        ext_gstates: &mut ExtGStateRegistry,
-    ) -> Vec<u8> {
-        Self::emit_text_frame_inner_operators_impl(
-            layout,
-            crop_box,
-            highlight_color_argb,
-            ext_gstates,
-        )
-    }
-
-    #[cfg(not(test))]
-    fn emit_text_frame_inner_operators(
-        layout: &ShapedTextLayout,
-        crop_box: [f32; 4],
-        highlight_color_argb: Option<u32>,
-        ext_gstates: &mut ExtGStateRegistry,
-    ) -> Vec<u8> {
-        Self::emit_text_frame_inner_operators_impl(
-            layout,
-            crop_box,
-            highlight_color_argb,
-            ext_gstates,
-        )
-    }
-
-    fn emit_text_frame_inner_operators_impl(
         layout: &ShapedTextLayout,
         crop_box: [f32; 4],
         highlight_color_argb: Option<u32>,
@@ -2990,7 +2961,6 @@ fn push_patched_string_operand(original: &[u8], decoded: &[u8], out: &mut Vec<u8
 #[derive(Clone, Copy)]
 struct CompileOptions {
     force_splice_promoted: bool,
-    underlay: bool,
     compression: StreamCompression,
     /// Optional byte floor for Flate-compressing rewritten page content streams.
     /// Streams at or below this limit emit uncompressed (`StreamCompression::None`).
@@ -3330,13 +3300,9 @@ impl SharedSubsetFontPool {
         &mut self,
         scene: &PageScene,
         force_splice_promoted: bool,
-        underlay: bool,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
     ) {
-        if underlay {
-            return;
-        }
-        self.collect_scope(&scene.root, scene, force_splice_promoted, underlay, layouts);
+        self.collect_scope(&scene.root, scene, force_splice_promoted, false, layouts);
     }
 
     fn emit_all(
@@ -3550,10 +3516,26 @@ impl FormCompiler<'_> {
         rotate: i32,
         filter_inherited_xobjects: bool,
     ) -> PdfResult<(Vec<u8>, bool)> {
-        let mut local = self.scene.clone();
-        local.root = group.with_children(Vec::new());
         let scope = group.form_meta.as_ref().map(|m| m.instance);
-        local.removed_spans.retain(|r| r.form_instance == scope);
+        let mut local = PageScene {
+            page_index: self.scene.page_index,
+            width_pt: self.scene.width_pt,
+            height_pt: self.scene.height_pt,
+            revision: self.scene.revision,
+            root: group.with_children(Vec::new()),
+            promoted_node_ids: self.scene.promoted_node_ids.clone(),
+            removed_spans: self
+                .scene
+                .removed_spans
+                .iter()
+                .filter(|r| r.form_instance == scope)
+                .cloned()
+                .collect(),
+            obstacles: Arc::clone(&self.scene.obstacles),
+            columns: Arc::clone(&self.scene.columns),
+            page_font_keys: Arc::clone(&self.scene.page_font_keys),
+            form_font_keys: Arc::clone(&self.scene.form_font_keys),
+        };
         let mut calls = Vec::new();
         let mut xobjects = self.dictionary(resources, "XObject");
         let mut replaced_xobjects: HashMap<String, CosValue> = HashMap::new();
@@ -4666,67 +4648,25 @@ fn split_overlapping_annots(
                         | "Line"
                 );
                 if visual_annot {
-                    if let Some(rect_arr) = adict
-                        .get("Rect")
-                        .and_then(|v| reader.resolve(pdf_slice, v))
-                        .and_then(|v| v.as_array().map(|a| a.to_vec()))
-                    {
-                        if rect_arr.len() == 4 {
-                            let nums: Vec<f32> =
-                                rect_arr.iter().filter_map(|v| v.as_f32()).collect();
-                            if nums.len() == 4 {
-                                let corners = [
-                                    crate::scene::pdf_point_to_visual(
-                                        nums[0],
-                                        nums[1],
-                                        page.crop_box,
-                                        page.rotate_deg,
-                                    ),
-                                    crate::scene::pdf_point_to_visual(
-                                        nums[2],
-                                        nums[1],
-                                        page.crop_box,
-                                        page.rotate_deg,
-                                    ),
-                                    crate::scene::pdf_point_to_visual(
-                                        nums[0],
-                                        nums[3],
-                                        page.crop_box,
-                                        page.rotate_deg,
-                                    ),
-                                    crate::scene::pdf_point_to_visual(
-                                        nums[2],
-                                        nums[3],
-                                        page.crop_box,
-                                        page.rotate_deg,
-                                    ),
-                                ];
-                                let min_x =
-                                    corners.iter().map(|c| c.0).fold(f32::INFINITY, f32::min);
-                                let min_y =
-                                    corners.iter().map(|c| c.1).fold(f32::INFINITY, f32::min);
-                                let max_x = corners
-                                    .iter()
-                                    .map(|c| c.0)
-                                    .fold(f32::NEG_INFINITY, f32::max);
-                                let max_y = corners
-                                    .iter()
-                                    .map(|c| c.1)
-                                    .fold(f32::NEG_INFINITY, f32::max);
-                                let annot_rect = crate::scene::PdfRect {
-                                    left: min_x - 1.0,
-                                    top: min_y - 1.0,
-                                    right: max_x + 1.0,
-                                    bottom: max_y + 1.0,
-                                };
-                                is_overlay = promoted_rects.iter().any(|r| {
-                                    annot_rect.left < r.right
-                                        && annot_rect.right > r.left
-                                        && annot_rect.top < r.bottom
-                                        && annot_rect.bottom > r.top
-                                });
-                            }
-                        }
+                    if let Ok(Some(rect)) = annotation_visual_bounds(
+                        reader,
+                        pdf_slice,
+                        adict,
+                        page.crop_box,
+                        page.rotate_deg,
+                    ) {
+                        let annot_rect = crate::scene::PdfRect {
+                            left: rect.left - 1.0,
+                            top: rect.top - 1.0,
+                            right: rect.right + 1.0,
+                            bottom: rect.bottom + 1.0,
+                        };
+                        is_overlay = promoted_rects.iter().any(|r| {
+                            annot_rect.left < r.right
+                                && annot_rect.right > r.left
+                                && annot_rect.top < r.bottom
+                                && annot_rect.bottom > r.top
+                        });
                     }
                 }
             }
@@ -4920,7 +4860,7 @@ fn rewrite_single_page_forms(
     let mut subset_font_cache = subset_font_cache;
     let mut shared_subset_fonts = SharedSubsetFontPool::default();
     if !underlay {
-        shared_subset_fonts.collect_scene(scene, false, false, layouts);
+        shared_subset_fonts.collect_scene(scene, false, layouts);
         shared_subset_fonts.emit_all(
             compression,
             next_obj_num,
@@ -5268,13 +5208,15 @@ fn requires_full_incremental_preview(
             if let Some(annots) = page_dict
                 .get("Annots")
                 .and_then(|v| reader.resolve(pdf_slice, v))
-                .and_then(|v| v.as_array().map(|a| a.to_vec()))
             {
-                for item in annots {
-                    if let Some(annot_obj) = reader.resolve(pdf_slice, &item) {
-                        if let Some(adict) = annot_obj.as_dict() {
-                            if adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget") {
-                                return true;
+                if let Some(annots) = annots.as_array() {
+                    for item in annots {
+                        if let Some(annot_obj) = reader.resolve(pdf_slice, item) {
+                            if let Some(adict) = annot_obj.as_dict() {
+                                if adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget")
+                                {
+                                    return true;
+                                }
                             }
                         }
                     }
@@ -6226,34 +6168,34 @@ fn mask_image_pixel_grid(
         let r0 = row_start.saturating_sub(1).max(0) as usize;
         let r1 = (row_end.saturating_add(1).max(0) as usize).min(height);
 
+        let (o_x, o_y) = map_unit_to_visual(0.0, 0.0);
+        let (ux, uy) = map_unit_to_visual(1.0 / wf, 0.0);
+        let (vx, vy) = map_unit_to_visual(0.0, 1.0 / hf);
+        let du_x = ux - o_x;
+        let du_y = uy - o_y;
+        let dv_x = vx - o_x;
+        let dv_y = vy - o_y;
+
         for row in r0..r1 {
-            let v_top = 1.0 - (row as f32) / hf;
-            let v_bot = 1.0 - ((row + 1) as f32) / hf;
+            let v_bot = (height - 1 - row) as f32;
             let row_offset = row * width * comps;
+            let row_x = o_x + v_bot * dv_x;
+            let row_y = o_y + v_bot * dv_y;
             for col in c0..c1 {
-                let u_left = (col as f32) / wf;
-                let u_right = ((col + 1) as f32) / wf;
-                let mut p_min_x = f32::INFINITY;
-                let mut p_max_x = f32::NEG_INFINITY;
-                let mut p_min_y = f32::INFINITY;
-                let mut p_max_y = f32::NEG_INFINITY;
-                for (u, v) in [
-                    (u_left, v_top),
-                    (u_right, v_top),
-                    (u_right, v_bot),
-                    (u_left, v_bot),
-                ] {
-                    let (vx, vy) = map_unit_to_visual(u, v);
-                    p_min_x = p_min_x.min(vx);
-                    p_max_x = p_max_x.max(vx);
-                    p_min_y = p_min_y.min(vy);
-                    p_max_y = p_max_y.max(vy);
-                }
+                let cf = col as f32;
+                let x0 = row_x + cf * du_x;
+                let y0 = row_y + cf * du_y;
+                let x1 = x0 + du_x;
+                let y1 = y0 + du_y;
+                let x2 = x0 + dv_x;
+                let y2 = y0 + dv_y;
+                let x3 = x1 + dv_x;
+                let y3 = y1 + dv_y;
                 let px_rect = PdfRect {
-                    left: p_min_x,
-                    top: p_min_y,
-                    right: p_max_x,
-                    bottom: p_max_y,
+                    left: x0.min(x1).min(x2).min(x3),
+                    top: y0.min(y1).min(y2).min(y3),
+                    right: x0.max(x1).max(x2).max(x3),
+                    bottom: y0.max(y1).max(y2).max(y3),
                 };
                 if px_rect.intersects(r_rect) {
                     let off = row_offset + col * comps;
@@ -6601,14 +6543,21 @@ fn scrub_marked_content_text_stream(stream: Vec<u8>) -> (Vec<u8>, bool, HashSet<
             } else {
                 last_operand = None;
             }
-        } else if let Some(val) = lex.read_content_object() {
-            let tok_end = lex.pos;
-            last_operand = match val {
-                CosValue::Name(_) | CosValue::Dict(_) => Some((tok_start, tok_end, val)),
-                _ => None,
-            };
+        } else if b == b'/' || (b == b'<' && stream.get(lex.pos + 1) == Some(&b'<')) {
+            if let Some(val) = lex.read_content_object() {
+                let tok_end = lex.pos;
+                last_operand = match val {
+                    CosValue::Name(_) | CosValue::Dict(_) => Some((tok_start, tok_end, val)),
+                    _ => None,
+                };
+            } else {
+                if lex.pos == tok_start {
+                    lex.pos += 1;
+                }
+                last_operand = None;
+            }
         } else {
-            if lex.pos == tok_start {
+            if !lex.skip_content_object() && lex.pos == tok_start {
                 lex.pos += 1;
             }
             last_operand = None;
@@ -6635,6 +6584,7 @@ fn dict_contains_marked_content_text_keys(
     reader: &PdfDocumentReader,
     pdf_slice: &[u8],
     depth: usize,
+    visited: &mut HashSet<u32>,
 ) -> bool {
     if depth > MAX_ACROFORM_DEPTH {
         return false;
@@ -6643,21 +6593,38 @@ fn dict_contains_marked_content_text_keys(
         if MARKED_CONTENT_TEXT_KEYS.contains(&k.as_str()) {
             return true;
         }
+        if let CosValue::Ref(obj_num, _) = v {
+            if !visited.insert(*obj_num) {
+                continue;
+            }
+        }
         if let Some(resolved) = reader.resolve(pdf_slice, v) {
             match resolved {
                 CosValue::Dict(sub) => {
-                    if dict_contains_marked_content_text_keys(&sub, reader, pdf_slice, depth + 1) {
+                    if dict_contains_marked_content_text_keys(
+                        &sub,
+                        reader,
+                        pdf_slice,
+                        depth + 1,
+                        visited,
+                    ) {
                         return true;
                     }
                 }
                 CosValue::Array(items) => {
                     for item in items {
+                        if let CosValue::Ref(obj_num, _) = &item {
+                            if !visited.insert(*obj_num) {
+                                continue;
+                            }
+                        }
                         if let Some(CosValue::Dict(sub)) = reader.resolve(pdf_slice, &item) {
                             if dict_contains_marked_content_text_keys(
                                 &sub,
                                 reader,
                                 pdf_slice,
                                 depth + 1,
+                                visited,
                             ) {
                                 return true;
                             }
@@ -6698,7 +6665,13 @@ fn sanitize_property_value(
             );
             if matches!(val, CosValue::Ref(_, _))
                 && is_oc_object
-                && !dict_contains_marked_content_text_keys(&dict, reader, pdf_slice, depth)
+                && !dict_contains_marked_content_text_keys(
+                    &dict,
+                    reader,
+                    pdf_slice,
+                    depth,
+                    &mut HashSet::new(),
+                )
             {
                 return remap_and_copy_value_with_exclusions(
                     val,
@@ -7959,7 +7932,6 @@ mod tests {
             &HashMap::new(),
             CompileOptions {
                 force_splice_promoted: false,
-                underlay: false,
                 compression: StreamCompression::Fast,
                 min_flate_stream_bytes: Some(INCREMENTAL_FLATE_MIN_STREAM_BYTES),
                 max_flate_stream_bytes: Some(INCREMENTAL_FLATE_MAX_STREAM_BYTES),
@@ -10818,7 +10790,6 @@ mod tests {
         assert_eq!(fmt_real(0.500000), "0.5");
         assert_eq!(fmt_real(0.00048828125), "0.00048828125");
         assert_eq!(fmt_real(-0.00048828125), "-0.00048828125");
-        // Exceeds 64-byte stack buffer, exercising fallback path.
         assert_eq!(fmt_real(1e60), format!("{:.0}", 1e60_f64));
 
         assert_eq!(fmt_int(0), "0");

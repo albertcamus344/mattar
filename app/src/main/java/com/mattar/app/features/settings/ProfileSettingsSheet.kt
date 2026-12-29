@@ -7,14 +7,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -63,7 +59,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,13 +67,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.mattar.app.BuildConfig
-import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -89,10 +82,8 @@ import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSwitch
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
-import com.mattar.app.designsystem.theme.SegmentedGroupPosition
 import com.mattar.app.designsystem.theme.buildMattarSeedColorScheme
 import com.mattar.app.designsystem.theme.segmentedGroupItemShape
 import com.mattar.app.model.AccentPalette
@@ -700,7 +691,6 @@ fun ProfileSettingsSheet(
 private fun SettingsRadioDialog(
     title: String,
     onDismiss: () -> Unit,
-    subtitle: String? = null,
     dismissLabel: String = "Cancel",
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -722,14 +712,6 @@ private fun SettingsRadioDialog(
                     .selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
                 content()
             }
         },
@@ -1019,302 +1001,6 @@ private fun TrackListScrollState(
     }
     LaunchedEffect(scrolled, onScrolledChange) {
         onScrolledChange(scrolled)
-    }
-}
-
-@Composable
-internal fun AppearanceSettingsPage(
-    profile: UserProfilePreferences,
-    onUpdateProfile: ((UserProfilePreferences) -> UserProfilePreferences) -> Unit,
-    modifier: Modifier = Modifier,
-    onScrolledChange: (Boolean) -> Unit = {},
-) {
-    val scheme = MaterialTheme.colorScheme
-    val extendedColors = LocalMattarExtendedColors.current
-    val activeThemeMode = ThemeMode.fromKey(profile.themeMode)
-    val activeAccent = AccentPalette.fromKey(profile.accentPalette)
-    val themeModes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.AMOLED)
-    val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val dynamicOverridesAccent = supportsDynamic && profile.useDynamicColor
-    val isDarkPreview = when (activeThemeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK, ThemeMode.AMOLED -> true
-    }
-
-    val listState = rememberLazyListState()
-    TrackListScrollState(listState, onScrolledChange)
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .testTag("appearance_settings_list")
-            .alwaysVerticalStretchOverscroll {
-                listState.canScrollForward || listState.canScrollBackward
-            },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
-            MattarSegmentedSection("Display", headerTopPadding = 0.dp) {
-                MattarSegmentedCard(SegmentedGroupPosition.Top) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text(
-                            text = "Theme",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurface,
-                        )
-                        val selectedThemeIndex = themeModes.indexOf(activeThemeMode).coerceAtLeast(0)
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val useHorizontalScroll = maxWidth < 360.dp
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (useHorizontalScroll) {
-                                            Modifier.horizontalScroll(rememberScrollState())
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            ) {
-                                ConnectedButtonGroup(
-                                    items = themeModes,
-                                    selectedIndex = selectedThemeIndex,
-                                    onSelect = { idx ->
-                                        onUpdateProfile { it.copy(themeMode = themeModes[idx].key) }
-                                    },
-                                    equalWeight = !useHorizontalScroll,
-                                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    itemModifier = { _, mode ->
-                                        Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
-                                            .testTag("theme_mode_${mode.key.lowercase()}")
-                                    },
-                                    itemLabel = { _, mode -> mode.label },
-                                ) { _, mode, selected ->
-                                    val modeIcon = when (mode) {
-                                        ThemeMode.SYSTEM -> MaterialSymbols.BrightnessAuto
-                                        ThemeMode.LIGHT -> MaterialSymbols.LightMode
-                                        ThemeMode.DARK -> MaterialSymbols.DarkMode
-                                        ThemeMode.AMOLED -> MaterialSymbols.Contrast
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = modeIcon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        Text(
-                                            text = mode.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (supportsDynamic) {
-                    MattarSegmentedCard(SegmentedGroupPosition.Middle) {
-                        SettingsSwitchRow(
-                            icon = MaterialSymbols.AutoAwesome,
-                            title = "Dynamic color",
-                            checked = profile.useDynamicColor,
-                            testTag = "settings_dynamic_color_switch",
-                            onCheckedChange = { enabled ->
-                                onUpdateProfile { it.copy(useDynamicColor = enabled) }
-                            },
-                        )
-                    }
-                }
-
-                MattarSegmentedCard(SegmentedGroupPosition.Bottom) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Accent palette",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                            )
-                            Text(
-                                text = if (dynamicOverridesAccent) {
-                                    "Overridden while Dynamic color is on — turn off Dynamic color to apply ${activeAccent.label}"
-                                } else {
-                                    "Active preset: ${activeAccent.label}"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val fontScale = LocalDensity.current.fontScale
-                            val maxPerRow = if (maxWidth < 380.dp || fontScale > 1.25f) 3 else 6
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (dynamicOverridesAccent) 0.65f else 1f),
-                                maxItemsInEachRow = maxPerRow,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                AccentPalette.entries.forEach { palette ->
-                                    val isSelected = activeAccent == palette
-                                    val previewScheme = remember(palette, isDarkPreview) {
-                                        buildMattarSeedColorScheme(palette, isDark = isDarkPreview)
-                                    }
-                                    val swatchColor = previewScheme.primary
-                                    val checkTint = previewScheme.onPrimary
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.RadioButton
-                                                selected = isSelected
-                                                contentDescription = "${palette.label} accent palette"
-                                            }
-                                            .testTag("accent_palette_${palette.key.lowercase()}")
-                                            .springClick(
-                                                onClick = {
-                                                    onUpdateProfile { it.copy(accentPalette = palette.key) }
-                                                },
-                                            )
-                                            .padding(vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(
-                                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) scheme.onSurface else extendedColors.borderStrong,
-                                                    shape = CircleShape,
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = MaterialSymbols.Check,
-                                                    contentDescription = null,
-                                                    tint = checkTint,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = palette.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            MattarSegmentedSection("Accessibility", headerTopPadding = 0.dp) {
-                MattarSegmentedCard(SegmentedGroupPosition.Single) {
-                    SettingsSwitchRow(
-                        icon = MaterialSymbols.Gesture,
-                        title = "Reduce motion",
-                        checked = profile.reduceMotion,
-                        testTag = "settings_reduce_motion_switch",
-                        onCheckedChange = { enabled ->
-                            onUpdateProfile { it.copy(reduceMotion = enabled) }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    icon: ImageVector?,
-    title: String,
-    checked: Boolean,
-    testTag: String,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String = "",
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 72.dp)
-            .testTag(testTag)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        MattarSwitch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = true,
-        )
     }
 }
 

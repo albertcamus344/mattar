@@ -111,7 +111,6 @@ class DisplayListCodecTest {
         assertEquals(1, decoded.header.underlineCount)
 
         // Delta-synced native Path should now be cached by outlineId
-        assertTrue(outlineCache.contains(42))
         assertNotNull(outlineCache.get(42))
 
         assertEquals('F', decoded.glyphs[0].charUtf16)
@@ -238,7 +237,7 @@ class DisplayListCodecTest {
         assertEquals(4.329f, live!!.glyphs[0].advancePt, 0.001f)
         assertEquals(DisplayListTestEncoder.BLEND_MULTIPLY, live.glyphs[0].blendMode)
         assertEquals(1, live.clipPaths.size)
-        assertTrue(cache.contains(99))
+        assertNotNull(cache.get(99))
     }
 
     @Test

@@ -193,6 +193,9 @@ internal fun pageColorMatrixFor(theme: PdfPageColorTheme): ColorMatrix? = when (
     )
 }
 
+private val EmptyContentSelectionSummaryFlow: kotlinx.coroutines.flow.StateFlow<ContentSelectionSummary> =
+    MutableStateFlow(ContentSelectionSummary())
+
 internal fun pageContainerColorFor(theme: PdfPageColorTheme): Color =
     PdfPageThemeTokens.forTheme(theme).pageContainer
 
@@ -355,8 +358,7 @@ fun PdfPageItem(
     val heightDp = widthDp * (info.heightPt / info.widthPt)
     val scale = widthPx / info.widthPt
 
-    val emptySummaryFlow = remember { MutableStateFlow(ContentSelectionSummary()) }
-    val coordSummary by (coordinator?.selectionSummary ?: emptySummaryFlow).collectAsStateWithLifecycle()
+    val coordSummary by (coordinator?.selectionSummary ?: EmptyContentSelectionSummaryFlow).collectAsStateWithLifecycle()
     val activeEditBlock = remember(mode, pageIndex, coordSummary.isEditingInPlace, coordSummary.selectedText) {
         val sel = coordSummary.selectedText
         if (mode == EditorMode.Edit && coordSummary.isEditingInPlace && sel != null && sel.pageIndex == pageIndex) {

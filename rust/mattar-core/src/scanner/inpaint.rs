@@ -264,9 +264,6 @@ pub fn remove_border_fingers(
         let Some(mut half_mask) = half_mask else {
             return FingerRemovalStats::default();
         };
-        if active_count == 0 || active_count * 2 >= n {
-            return FingerRemovalStats::default();
-        }
 
         let (paper_r, paper_g, paper_b, paper_y, paper_sigma) = estimate_paper_model(rgba, w, h);
         let ink_luma_floor = (paper_y - 42.0).max(55.0);

@@ -767,12 +767,6 @@ class LivePdfGlyphSession internal constructor(
                 val validSel = safeSelStartUtf16 != null && safeSelEndUtf16 != null && safeSelStartUtf16 < safeSelEndUtf16
                 val rustSelStart = if (validSel) utf16ToScalarIndex(liveText, safeSelStartUtf16!!) else null
                 val rustSelEnd = if (validSel) utf16ToScalarIndex(liveText, safeSelEndUtf16!!) else null
-                val style = InlineStyleOp(
-                    0, 0, bold = bold, italic = italic, underline = underline, strikethrough = strikethrough,
-                    colorArgb = colorOverride ?: block.colorArgb, highlightColor = if (clearHighlight) null else highlightColor,
-                    fontName = fontNameOverride ?: block.fontName, fontSizePt = (block.fontSize * fontScale).coerceAtLeast(1f),
-                    letterSpacingPt = letterSpacingPt, lineSpacingScale = lineSpacingScale,
-                )
                 val previousNativeText = lastNativeText ?: block.text
                 val alignmentChanged = (lastNativeAlignment ?: block.alignment) != alignment
                 val textChanged = previousNativeText != liveText

@@ -43,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +57,7 @@ import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.buildDocumentBrowseTabs
 import com.mattar.app.model.filterAndSortDocuments
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -84,23 +84,33 @@ fun DocumentPickerDialog(
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
-    val coroutineScope = rememberCoroutineScope()
 
     val reducedMotion = LocalReducedMotion.current
-    val visibilityState = remember { MutableTransitionState(reducedMotion) }.apply {
-        targetState = true
+    val visibilityState = remember {
+        MutableTransitionState(reducedMotion).apply {
+            targetState = true
+        }
+    }
+    var dismissRequested by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dismissRequested) {
+        if (dismissRequested && !reducedMotion) {
+            androidx.compose.runtime.snapshotFlow {
+                visibilityState.isIdle && !visibilityState.currentState
+            }.first { it }
+            onDismiss()
+        }
     }
 
     fun dismissWithAnimation() {
+        if (dismissRequested) return
         if (reducedMotion) {
+            dismissRequested = true
             onDismiss()
             return
         }
-        coroutineScope.launch {
-            visibilityState.targetState = false
-            kotlinx.coroutines.delay(MattarMotion.PredictiveBack.TransitionDurationMillis.toLong())
-            onDismiss()
-        }
+        dismissRequested = true
+        visibilityState.targetState = false
     }
 
     LaunchedEffect(isSearchActive) {
@@ -152,7 +162,6 @@ fun DocumentPickerDialog(
         }
     }
 
-    val now = System.currentTimeMillis()
     val trimmedQuery = searchQuery.trim()
     val currentTabDocs = remember(documents, activeCategory, sortField, sortAscending, trimmedQuery) {
         filterAndSortDocuments(
@@ -160,7 +169,6 @@ fun DocumentPickerDialog(
             tabKey = activeCategory,
             sortField = sortField,
             sortAscending = sortAscending,
-            now = now,
             searchQuery = trimmedQuery,
         )
     }
@@ -366,7 +374,6 @@ fun DocumentPickerDialog(
                                         tabKey = pageTabKey,
                                         sortField = sortField,
                                         sortAscending = sortAscending,
-                                        now = now,
                                         searchQuery = trimmedQuery,
                                     )
                                 }

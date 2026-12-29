@@ -416,7 +416,7 @@ internal class DocumentSearchIndex(
         } catch (_: SQLiteException) {
             retryWithFreshDatabase(defaultValue, block)
         } catch (_: IllegalStateException) {
-            retryWithFreshDatabase(defaultValue, block)
+            defaultValue
         }
     }
 

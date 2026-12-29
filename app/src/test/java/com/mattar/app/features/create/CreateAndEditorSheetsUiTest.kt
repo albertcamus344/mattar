@@ -47,11 +47,9 @@ class CreateAndEditorSheetsUiTest {
                     onMakeCopy = onCopy,
                     onConvertDocument = onConvert,
                     onMergeDocuments = onMerge,
-                    onExtractPages = onExtract,
                     onImportExternalUris = { _, _ -> },
                     onBlankPage = {},
                     onCreateTemplate = onCreateTemplate,
-                    onImportFile = {},
                     onImages = {},
                     onOpenScanner = {},
                 )

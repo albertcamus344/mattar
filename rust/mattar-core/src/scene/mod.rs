@@ -784,8 +784,9 @@ pub struct TextStateSnapshot {
 
 impl Default for TextStateSnapshot {
     fn default() -> Self {
+        static DEFAULT_FONT_KEY: std::sync::OnceLock<Arc<str>> = std::sync::OnceLock::new();
         Self {
-            font_key: Arc::from("F1"),
+            font_key: Arc::clone(DEFAULT_FONT_KEY.get_or_init(|| Arc::from("F1"))),
             font_size_pt: 12.0,
             char_spacing: 0.0,
             word_spacing: 0.0,
@@ -1211,6 +1212,16 @@ impl TextFrameNode {
             || self.has_format_or_box_mutation()
     }
 
+    fn has_common_style_or_box_mutation(&self) -> bool {
+        self.alignment_dirty
+            || self.width_dirty
+            || self.left_offset_pt.abs() > 1e-3
+            || self.highlight_color_argb != self.original_highlight_color_argb
+            || self.leading_dirty
+            || (self.leading_pt - self.original_leading_pt).abs() > 1e-3
+            || self.runs != *self.original_runs
+    }
+
     /// Returns true when the frame requires full run re-shaping rather than translating its
     /// original glyph positions (i.e., any content, style, alignment, width, leading, or
     /// non-translation affine scale/skew mutation).
@@ -1221,25 +1232,12 @@ impl TextFrameNode {
             || (self.transform.d - 1.0).abs() > 1e-4;
         self.text != *self.original_text
             || self.has_replaced_display_glyph()
-            || self.runs != *self.original_runs
             || has_non_translation_transform
-            || self.alignment_dirty
-            || self.width_dirty
-            || self.left_offset_pt.abs() > 1e-3
-            || self.highlight_color_argb != self.original_highlight_color_argb
-            || self.leading_dirty
-            || (self.leading_pt - self.original_leading_pt).abs() > 1e-3
+            || self.has_common_style_or_box_mutation()
     }
 
     pub(crate) fn has_format_or_box_mutation(&self) -> bool {
-        self.runs != *self.original_runs
-            || self.transform != PdfMatrix::default()
-            || self.alignment_dirty
-            || self.width_dirty
-            || self.left_offset_pt.abs() > 1e-3
-            || self.highlight_color_argb != self.original_highlight_color_argb
-            || self.leading_dirty
-            || (self.leading_pt - self.original_leading_pt).abs() > 1e-3
+        self.transform != PdfMatrix::default() || self.has_common_style_or_box_mutation()
     }
 
     /// Returns true when the node has any net mutation compared to the originally parsed PDF state
@@ -1745,6 +1743,9 @@ impl PageScene {
     pub fn with_promoted_node(&self, node_id: &str) -> PdfResult<Self> {
         if self.find_node(node_id).is_none() {
             return Err(PdfError::NodeNotFound(node_id.to_string()));
+        }
+        if self.promoted_node_ids.contains(node_id) {
+            return Ok(self.clone());
         }
         Ok(self.rebuild_scene(self.root.clone(), true, Some(node_id.to_string()), None))
     }
@@ -2492,7 +2493,7 @@ impl PageScene {
                     stripped_count += 1;
                     return NodeVisit::Replace(Arc::new(SceneNode::Image(updated)));
                 }
-                if !should_redact_image(img, rect_pt, self.width_pt, self.height_pt) {
+                if !should_redact_image(img, rect_pt) {
                     return NodeVisit::Keep;
                 }
                 stripped_count += 1;
@@ -3603,12 +3604,7 @@ fn redact_vector_path(
     }
 }
 
-fn should_redact_image(
-    img: &ImageNode,
-    rect_pt: PdfRect,
-    _page_width_pt: f32,
-    _page_height_pt: f32,
-) -> bool {
+fn should_redact_image(img: &ImageNode, rect_pt: PdfRect) -> bool {
     let (fx, fy) = rect_overlap_fraction(img.bounds_pt, rect_pt);
     if fx * fy >= 0.90 {
         return true;
@@ -4112,18 +4108,37 @@ impl SceneHistory {
                 if last.primary_node_id.is_none() {
                     last.primary_node_id = primary_node_id;
                 }
-                for id in affected_node_ids {
-                    if !last.affected_node_ids.contains(&id) {
-                        last.affected_node_ids.push(id);
+                if affected_node_ids.len() > 16 {
+                    let mut seen: HashSet<String> =
+                        last.affected_node_ids.iter().cloned().collect();
+                    for id in affected_node_ids {
+                        if seen.insert(id.clone()) {
+                            last.affected_node_ids.push(id);
+                        }
+                    }
+                } else {
+                    for id in affected_node_ids {
+                        if !last.affected_node_ids.contains(&id) {
+                            last.affected_node_ids.push(id);
+                        }
                     }
                 }
                 return;
             }
         }
         let mut deduped = Vec::with_capacity(affected_node_ids.len());
-        for id in affected_node_ids {
-            if !deduped.contains(&id) {
-                deduped.push(id);
+        if affected_node_ids.len() > 16 {
+            let mut seen = HashSet::with_capacity(affected_node_ids.len());
+            for id in affected_node_ids {
+                if seen.insert(id.clone()) {
+                    deduped.push(id);
+                }
+            }
+        } else {
+            for id in affected_node_ids {
+                if !deduped.contains(&id) {
+                    deduped.push(id);
+                }
             }
         }
         self.undo_stack.push_back(HistoryEntry {

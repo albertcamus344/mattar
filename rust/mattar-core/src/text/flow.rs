@@ -1032,7 +1032,6 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
     if text_lines.is_empty() {
         let out: Vec<Arc<SceneNode>> = non_text.into_iter().map(|(_, n)| n).collect();
         let cols = Vec::new();
-        let _ = page_h;
         return (out, cols);
     }
 
@@ -4390,6 +4389,7 @@ pub fn apply_collision_gated_paragraph_flow_checked(
 
     // Check whether the entire flow chain safely moves by `effective_dy` without ANY collision
     // (against obstacles, footers, enclosing card bottoms, or non-chain text boxes).
+    let mut edited_clear_against_non_chain = true;
     let chain_clear = if effective_dy.abs() < 0.5 {
         true
     } else if effective_dy > 0.0 {
@@ -4402,6 +4402,7 @@ pub fn apply_collision_gated_paragraph_flow_checked(
             scene.width_pt,
             scene.height_pt,
         );
+        edited_clear_against_non_chain = ok;
         if ok {
             for sib in &flow_chain {
                 let sib_enc = enclosing_obstacle_indices(
@@ -4473,14 +4474,19 @@ pub fn apply_collision_gated_paragraph_flow_checked(
         stationary_blockers.extend(flow_chain.iter().map(|s| s.original_bounds_pt));
     }
     let vertical_obstructed_reason = if effective_dy > 0.5 {
-        if !is_rect_collision_free(
-            edited_target,
-            &edited_enclosing,
-            &scene.obstacles,
-            &stationary_blockers,
-            scene.width_pt,
-            scene.height_pt,
-        ) {
+        let edited_clear = if chain_clear && edited_clear_against_non_chain {
+            true
+        } else {
+            is_rect_collision_free(
+                edited_target,
+                &edited_enclosing,
+                &scene.obstacles,
+                &stationary_blockers,
+                scene.width_pt,
+                scene.height_pt,
+            )
+        };
+        if !edited_clear {
             Some(
                 "Downward expansion overlaps stationary content or layout bounds below. Shorten text, adjust font size, or widen the box."
                     .to_string(),

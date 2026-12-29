@@ -104,13 +104,12 @@ fun FilesScreen(
     val context = LocalContext.current
     var filter by rememberSaveable(initialTabKey) { mutableStateOf(initialTabKey ?: "All") }
     var localGrid by remember { mutableStateOf(false) }
-    val persistedGrid = if (vm != null) {
+    val grid = if (vm != null) {
         val state by vm.prefsStore.filesGridView.collectAsStateWithLifecycle()
         state
     } else {
         localGrid
     }
-    val grid = persistedGrid
 
     fun setGridMode(isGrid: Boolean) {
         if (vm != null) {
@@ -216,7 +215,6 @@ fun FilesScreen(
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
 
-    val now = System.currentTimeMillis()
     val shouldShowFab = !isSelectMode
     val launchImport = remember(deviceFilePickerLauncher) {
         {
@@ -236,9 +234,12 @@ fun FilesScreen(
             onRegisterFabAction?.invoke(null)
         }
     }
-    val visible = remember(documents, filter, sortField, sortAscending) {
-        filterAndSortDocuments(documents, filter, sortField, sortAscending, now)
+    val docsByTab = remember(documents, tabItems, sortField, sortAscending) {
+        tabItems.associate { (tabKey, _) ->
+            tabKey to filterAndSortDocuments(documents, tabKey, sortField, sortAscending)
+        }
     }
+    val visible = docsByTab[filter].orEmpty()
 
     val reducedMotion = LocalReducedMotion.current
     if (reducedMotion) {
@@ -269,7 +270,9 @@ fun FilesScreen(
                 .statusBarsPadding(),
         ) {
             if (isSelectMode) {
-                val selectedDocs = documents.filter { it.id in selectedIds }
+                val selectedDocs = remember(documents, selectedIds) {
+                    documents.filter { it.id in selectedIds }
+                }
                 ContextualTopBar(
                     selectedCount = selectedIds.size,
                     totalCount = visible.size,
@@ -349,162 +352,158 @@ fun FilesScreen(
                     key = { page -> tabItems[page].first },
                 ) { pageIndex ->
                     val pageTabKey = tabItems[pageIndex].first
-                    run {
-                        val pageDocs = remember(documents, pageTabKey, sortField, sortAscending) {
-                            filterAndSortDocuments(documents, pageTabKey, sortField, sortAscending, now)
-                        }
-                        AnimatedContent(
-                            targetState = grid,
-                            transitionSpec = {
-                                fadeIn(animationSpec = filesFadeSpec) togetherWith
-                                    fadeOut(animationSpec = filesFadeSpec)
-                            },
-                            label = "files_view_mode_transition",
-                        ) { isGrid ->
-                            val gridState = rememberLazyGridState()
-                            TrackDocumentGridScrollElevation(
-                                pageIndex = pageIndex,
-                                gridState = gridState,
-                                scrollElevationState = scrollElevationState,
-                            )
-                            LazyVerticalGrid(
-                                state = gridState,
-                                columns = if (isGrid) DocumentGridDefaults.Columns else GridCells.Fixed(1),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .alwaysVerticalStretchOverscroll {
-                                        gridState.canScrollForward || gridState.canScrollBackward
-                                    },
-                                contentPadding = if (isGrid) {
-                                    DocumentGridDefaults.contentPadding(bottom = 112.dp)
-                                } else {
-                                    PaddingValues(bottom = 112.dp)
+                    val pageDocs = docsByTab[pageTabKey].orEmpty()
+                    AnimatedContent(
+                        targetState = grid,
+                        transitionSpec = {
+                            fadeIn(animationSpec = filesFadeSpec) togetherWith
+                                fadeOut(animationSpec = filesFadeSpec)
+                        },
+                        label = "files_view_mode_transition",
+                    ) { isGrid ->
+                        val gridState = rememberLazyGridState()
+                        TrackDocumentGridScrollElevation(
+                            pageIndex = pageIndex,
+                            gridState = gridState,
+                            scrollElevationState = scrollElevationState,
+                        )
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = if (isGrid) DocumentGridDefaults.Columns else GridCells.Fixed(1),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alwaysVerticalStretchOverscroll {
+                                    gridState.canScrollForward || gridState.canScrollBackward
                                 },
-                                horizontalArrangement = Arrangement.spacedBy(if (isGrid) DocumentGridDefaults.HorizontalSpacing else 0.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (isGrid) DocumentGridDefaults.VerticalSpacing else 4.dp),
-                            ) {
-                                if (isLoading && pageDocs.isEmpty()) {
-                                    if (isGrid) {
-                                        items(6) { idx ->
-                                            DocumentGridCardSkeleton(
-                                                modifier = Modifier.testTag("files_grid_skeleton_$idx"),
-                                            )
-                                        }
-                                    } else {
-                                        items(6) { idx ->
-                                            DocumentRowSkeleton(
-                                                modifier = Modifier.testTag("files_row_skeleton_$idx"),
-                                            )
-                                        }
-                                    }
-                                } else if (pageDocs.isEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        EmptyDocuments(
-                                            title = if (pageTabKey != "All") {
-                                                "No matching PDFs"
-                                            } else {
-                                                "No PDFs in library"
-                                            },
-                                            onOpenPdf = if (pageTabKey == "All") onOpenPdf else null,
-                                            onScanDocument = if (pageTabKey == "All") onScanDocument else null,
-                                        )
-                                    }
-                                } else if (isGrid) {
-                                    items(pageDocs, key = { it.id }) { doc ->
-                                        val isSel = doc.id in selectedIds
-                                        DocumentGridCard(
-                                            doc = doc,
-                                            isSelectMode = isSelectMode,
-                                            isSelected = isSel,
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                                    placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                                    fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                                ),
-                                            onOpen = {
-                                                if (isSelectMode) {
-                                                    selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
-                                                    if (selectedIds.isEmpty()) isSelectMode = false
-                                                } else {
-                                                    onOpenDocument(doc)
-                                                }
-                                            },
-                                            onLongPress = {
-                                                isSelectMode = true
-                                                selectedIds = selectedIds + doc.id
-                                            },
-                                            onToggleSelect = {
-                                                selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
-                                                if (selectedIds.isEmpty()) isSelectMode = false
-                                            },
-                                            onToggleFavorite = { onToggleFavorite(doc) },
-                                            onRename = { renameTarget = doc },
-                                            onExportAs = if (vm != null) {
-                                                { toolboxHostState.openConvert(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            onCompress = if (vm != null) {
-                                                { toolboxHostState.openCompress(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            onProtect = if (vm != null) {
-                                                { toolboxHostState.openProtect(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            onDuplicate = { onDuplicate(doc) },
-                                            onDelete = { pendingRemoveDocs = listOf(doc) },
-                                            onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
+                            contentPadding = if (isGrid) {
+                                DocumentGridDefaults.contentPadding(bottom = 112.dp)
+                            } else {
+                                PaddingValues(bottom = 112.dp)
+                            },
+                            horizontalArrangement = Arrangement.spacedBy(if (isGrid) DocumentGridDefaults.HorizontalSpacing else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isGrid) DocumentGridDefaults.VerticalSpacing else 4.dp),
+                        ) {
+                            if (isLoading && pageDocs.isEmpty()) {
+                                if (isGrid) {
+                                    items(6) { idx ->
+                                        DocumentGridCardSkeleton(
+                                            modifier = Modifier.testTag("files_grid_skeleton_$idx"),
                                         )
                                     }
                                 } else {
-                                    items(pageDocs, key = { it.id }) { doc ->
-                                        val isSel = doc.id in selectedIds
-                                        DocumentRow(
-                                            showDivider = true,
-                                            doc = doc,
-                                            onOpen = { onOpenDocument(doc) },
-                                            onToggleFavorite = { onToggleFavorite(doc) },
-                                            onDuplicate = { onDuplicate(doc) },
-                                            onDelete = { pendingRemoveDocs = listOf(doc) },
-                                            onRename = { renameTarget = doc },
-                                            onExportAs = if (vm != null) {
-                                                { toolboxHostState.openConvert(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            onCompress = if (vm != null) {
-                                                { toolboxHostState.openCompress(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            onProtect = if (vm != null) {
-                                                { toolboxHostState.openProtect(doc) }
-                                            } else {
-                                                null
-                                            },
-                                            isSelectMode = isSelectMode,
-                                            isSelected = isSel,
-                                            onToggleSelect = {
-                                                selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
-                                                if (selectedIds.isEmpty()) isSelectMode = false
-                                            },
-                                            onLongPressSelect = {
-                                                isSelectMode = true
-                                                selectedIds = selectedIds + doc.id
-                                            },
-                                            onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                                    placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                                    fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                                ),
+                                    items(6) { idx ->
+                                        DocumentRowSkeleton(
+                                            modifier = Modifier.testTag("files_row_skeleton_$idx"),
                                         )
                                     }
+                                }
+                            } else if (pageDocs.isEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    EmptyDocuments(
+                                        title = if (pageTabKey != "All") {
+                                            "No matching PDFs"
+                                        } else {
+                                            "No PDFs in library"
+                                        },
+                                        onOpenPdf = if (pageTabKey == "All") onOpenPdf else null,
+                                        onScanDocument = if (pageTabKey == "All") onScanDocument else null,
+                                    )
+                                }
+                            } else if (isGrid) {
+                                items(pageDocs, key = { it.id }) { doc ->
+                                    val isSel = doc.id in selectedIds
+                                    DocumentGridCard(
+                                        doc = doc,
+                                        isSelectMode = isSelectMode,
+                                        isSelected = isSel,
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                            ),
+                                        onOpen = {
+                                            if (isSelectMode) {
+                                                selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
+                                                if (selectedIds.isEmpty()) isSelectMode = false
+                                            } else {
+                                                onOpenDocument(doc)
+                                            }
+                                        },
+                                        onLongPress = {
+                                            isSelectMode = true
+                                            selectedIds = selectedIds + doc.id
+                                        },
+                                        onToggleSelect = {
+                                            selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
+                                            if (selectedIds.isEmpty()) isSelectMode = false
+                                        },
+                                        onToggleFavorite = { onToggleFavorite(doc) },
+                                        onRename = { renameTarget = doc },
+                                        onExportAs = if (vm != null) {
+                                            { toolboxHostState.openConvert(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        onCompress = if (vm != null) {
+                                            { toolboxHostState.openCompress(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        onProtect = if (vm != null) {
+                                            { toolboxHostState.openProtect(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        onDuplicate = { onDuplicate(doc) },
+                                        onDelete = { pendingRemoveDocs = listOf(doc) },
+                                        onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
+                                    )
+                                }
+                            } else {
+                                items(pageDocs, key = { it.id }) { doc ->
+                                    val isSel = doc.id in selectedIds
+                                    DocumentRow(
+                                        showDivider = true,
+                                        doc = doc,
+                                        onOpen = { onOpenDocument(doc) },
+                                        onToggleFavorite = { onToggleFavorite(doc) },
+                                        onDuplicate = { onDuplicate(doc) },
+                                        onDelete = { pendingRemoveDocs = listOf(doc) },
+                                        onRename = { renameTarget = doc },
+                                        onExportAs = if (vm != null) {
+                                            { toolboxHostState.openConvert(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        onCompress = if (vm != null) {
+                                            { toolboxHostState.openCompress(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        onProtect = if (vm != null) {
+                                            { toolboxHostState.openProtect(doc) }
+                                        } else {
+                                            null
+                                        },
+                                        isSelectMode = isSelectMode,
+                                        isSelected = isSel,
+                                        onToggleSelect = {
+                                            selectedIds = if (isSel) selectedIds - doc.id else selectedIds + doc.id
+                                            if (selectedIds.isEmpty()) isSelectMode = false
+                                        },
+                                        onLongPressSelect = {
+                                            isSelectMode = true
+                                            selectedIds = selectedIds + doc.id
+                                        },
+                                        onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                            ),
+                                    )
                                 }
                             }
                         }

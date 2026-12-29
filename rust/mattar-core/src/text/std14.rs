@@ -896,18 +896,17 @@ pub fn bundled_width_1000(font: BundledFont, ch: char) -> f32 {
     };
     let cache = bundled_width_cache();
     let key = ch as u32;
-    if let Ok(cache) = cache[slot].lock() {
-        if let Some(&w) = cache.get(&key) {
-            return w;
-        }
+    let Ok(mut cache) = cache[slot].lock() else {
+        return compute_bundled_width_1000(font, ch);
+    };
+    if let Some(&w) = cache.get(&key) {
+        return w;
     }
     let width = compute_bundled_width_1000(font, ch);
-    if let Ok(mut cache) = cache[slot].lock() {
-        if cache.len() >= MAX_BUNDLED_WIDTH_CACHE_ENTRIES {
-            cache.clear();
-        }
-        cache.insert(key, width);
+    if cache.len() >= MAX_BUNDLED_WIDTH_CACHE_ENTRIES {
+        cache.clear();
     }
+    cache.insert(key, width);
     width
 }
 
@@ -2017,6 +2016,7 @@ const AGL_ENTRIES: &[(&str, char)] = &[
 ];
 
 static AGL_MAP: OnceLock<HashMap<&'static str, char>> = OnceLock::new();
+static AGL_REVERSE_MAP: OnceLock<HashMap<char, &'static str>> = OnceLock::new();
 static ZAPF_NAME_MAP: OnceLock<HashMap<&'static str, char>> = OnceLock::new();
 
 fn agl_name_to_char(name: &str) -> Option<char> {
@@ -2053,9 +2053,14 @@ pub fn char_to_agl_glyph_name(ch: char) -> Option<&'static str> {
     if (0x20..=0x7E).contains(&cp) {
         return ascii_glyph_name(cp as u8);
     }
-    AGL_ENTRIES
-        .iter()
-        .find_map(|&(name, c)| (c == ch).then_some(name))
+    let map = AGL_REVERSE_MAP.get_or_init(|| {
+        let mut m = HashMap::with_capacity(AGL_ENTRIES.len());
+        for &(name, c) in AGL_ENTRIES {
+            m.entry(c).or_insert(name);
+        }
+        m
+    });
+    map.get(&ch).copied()
 }
 
 fn is_allowed_agl_scalar(ch: char) -> bool {

@@ -1156,7 +1156,7 @@ pub(crate) fn lab_to_srgb(
     l_star: f32,
     a_star: f32,
     b_star: f32,
-    white_point: [f32; 3],
+    _white_point: [f32; 3],
     range: [f32; 4],
 ) -> [f32; 3] {
     let l = l_star.clamp(0.0, 100.0);
@@ -1175,10 +1175,11 @@ pub(crate) fn lab_to_srgb(
         }
     };
 
-    // Scale relative to D65 so non-D65 PDF white points adapt cleanly to sRGB D65.
-    let x = white_point[0] * g(lp) * (D65_WHITE_POINT[0] / white_point[0].max(1e-6));
-    let y = white_point[1] * g(m) * (D65_WHITE_POINT[1] / white_point[1].max(1e-6));
-    let z = white_point[2] * g(np) * (D65_WHITE_POINT[2] / white_point[2].max(1e-6));
+    // XYZ scaling relative to D65 cancels `white_point` identically for every valid white point
+    // (wp * g * (D65 / wp) == D65 * g).
+    let x = D65_WHITE_POINT[0] * g(lp);
+    let y = D65_WHITE_POINT[1] * g(m);
+    let z = D65_WHITE_POINT[2] * g(np);
 
     let r_lin = 3.2406 * x - 1.5372 * y - 0.4986 * z;
     let g_lin = -0.9689 * x + 1.8758 * y + 0.0415 * z;
@@ -1196,8 +1197,8 @@ pub(crate) fn lab_to_srgb(
     [to_srgb(r_lin), to_srgb(g_lin), to_srgb(b_lin)]
 }
 
-/// PDFium-compatible perceptual DeviceCMYK -> sRGB polynomial approximation
-/// (matches `AdobeCMYK_to_sRGB` used by PDFium/Poppler when no ICC profile is embedded).
+/// Approximate DeviceCMYK -> sRGB conversion blending the standard subtractive formula with
+/// a linear cross-ink attenuation heuristic when no ICC profile is embedded.
 pub(crate) fn cmyk_to_srgb(c: f32, m: f32, y: f32, k: f32) -> [f32; 3] {
     let c1 = 1.0 - c;
     let m1 = 1.0 - m;

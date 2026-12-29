@@ -90,11 +90,25 @@ internal class IncrementalPdfEditCommand(
 
     private fun java.io.BufferedInputStream.sameBytesAs(file: File): Boolean =
         file.inputStream().buffered().use { expected ->
-            var byte = read()
-            while (byte != -1 && byte == expected.read()) {
-                byte = read()
+            val bufA = ByteArray(8192)
+            val bufB = ByteArray(8192)
+            while (true) {
+                val readA = read(bufA)
+                if (readA == -1) {
+                    return@use expected.read() == -1
+                }
+                var offset = 0
+                while (offset < readA) {
+                    val readB = expected.read(bufB, offset, readA - offset)
+                    if (readB == -1) return@use false
+                    offset += readB
+                }
+                for (i in 0 until readA) {
+                    if (bufA[i] != bufB[i]) return@use false
+                }
             }
-            byte == -1 && expected.read() == -1
+            @Suppress("UNREACHABLE_CODE")
+            false
         }
 
     override fun cleanup() {

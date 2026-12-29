@@ -363,9 +363,11 @@ fn hydrate_embedded_font_program(
 ) -> HydratedEmbeddedFont {
     let mut cff_cid_to_gid = HashMap::new();
     let mut cff_char_to_gid = HashMap::new();
+    let has_font_file1 = descriptor.contains_key("FontFile");
+    let has_font_file2 = descriptor.contains_key("FontFile2");
+    let has_font_file3 = descriptor.contains_key("FontFile3");
     let mut embedded_ttf = extract_embedded_font_program(descriptor, reader, pdf);
-    let embedded_type1 = descriptor
-        .contains_key("FontFile")
+    let embedded_type1 = (has_font_file1 && !has_font_file2 && !has_font_file3)
         .then_some(embedded_ttf.as_deref())
         .flatten()
         .and_then(parse_type1_program)
@@ -1084,10 +1086,9 @@ impl PdfFontHandle {
             embedded_ttf = descriptor
                 .as_ref()
                 .and_then(|d| extract_embedded_font_program(d, reader, pdf));
-            embedded_type1 = descriptor
-                .as_ref()
-                .filter(|descriptor| descriptor.contains_key("FontFile"))
-                .and(embedded_ttf.as_deref())
+            embedded_type1 = (has_font_file1 && !has_font_file2 && !has_font_file3)
+                .then_some(embedded_ttf.as_deref())
+                .flatten()
                 .and_then(parse_type1_program)
                 .map(Arc::new);
             has_embedded_type1 = embedded_type1.is_some();
@@ -5342,6 +5343,14 @@ pub(crate) fn resolve_embedded_ttf_gid(
     face: &rustybuzz::ttf_parser::Face<'_>,
     ch: char,
 ) -> Option<rustybuzz::ttf_parser::GlyphId> {
+    resolve_embedded_ttf_gid_cached(face, ch, &mut None)
+}
+
+pub(crate) fn resolve_embedded_ttf_gid_cached<'a>(
+    face: &'a rustybuzz::ttf_parser::Face<'a>,
+    ch: char,
+    name_map: &mut Option<HashMap<&'a str, rustybuzz::ttf_parser::GlyphId>>,
+) -> Option<rustybuzz::ttf_parser::GlyphId> {
     if let Some(gid) = lookup_unicode_cmap_gid(face, ch) {
         return Some(gid);
     }
@@ -5350,15 +5359,19 @@ pub(crate) fn resolve_embedded_ttf_gid(
             return Some(gid);
         }
     }
-    if let Some(agl) = char_to_agl_glyph_name(ch) {
-        for gid_raw in 1..face.number_of_glyphs() {
+    let agl = char_to_agl_glyph_name(ch)?;
+    let map = name_map.get_or_insert_with(|| {
+        let count = face.number_of_glyphs();
+        let mut m = HashMap::with_capacity(usize::from(count));
+        for gid_raw in 1..count {
             let gid = rustybuzz::ttf_parser::GlyphId(gid_raw);
-            if face.glyph_name(gid) == Some(agl) {
-                return Some(gid);
+            if let Some(name) = face.glyph_name(gid) {
+                m.entry(name).or_insert(gid);
             }
         }
-    }
-    None
+        m
+    });
+    map.get(agl).copied()
 }
 
 /// Extracts `glyph_name -> GID` and `GID -> glyph_name` (from `post` v1/v2 or `CFF `), plus

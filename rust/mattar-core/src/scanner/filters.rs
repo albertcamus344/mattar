@@ -138,8 +138,9 @@ fn extract_luma_and_optional_hist(
                             for (dst, px) in luma_chunk.iter_mut().zip(px_chunk) {
                                 let acc =
                                     px[0] as u32 * 77 + px[1] as u32 * 150 + px[2] as u32 * 29;
-                                *dst = ((acc + 128) >> 8).min(255) as u8;
-                                local[(acc >> 8).min(255) as usize] += 1;
+                                let y = ((acc + 128) >> 8).min(255) as u8;
+                                *dst = y;
+                                local[usize::from(y)] += 1;
                             }
                             *hist_slot = local;
                         }
@@ -177,8 +178,9 @@ fn extract_luma_and_optional_hist(
         let mut hist = [0u64; 256];
         for (dst, px) in luma.iter_mut().zip(pixels) {
             let acc = px[0] as u32 * 77 + px[1] as u32 * 150 + px[2] as u32 * 29;
-            *dst = ((acc + 128) >> 8).min(255) as u8;
-            hist[(acc >> 8).min(255) as usize] += 1;
+            let y = ((acc + 128) >> 8).min(255) as u8;
+            *dst = y;
+            hist[usize::from(y)] += 1;
         }
         (luma, Some(hist))
     } else {

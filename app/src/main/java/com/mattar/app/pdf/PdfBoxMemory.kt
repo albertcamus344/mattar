@@ -73,11 +73,6 @@ object PdfBoxMemory {
         return PDDocument.load(file, createMemoryUsageSetting(maxMainMemoryBytes, tempDir))
     }
 
-    fun load(bytes: ByteArray, maxMainMemoryBytes: Long = DEFAULT_MAIN_MEMORY_BYTES): PDDocument {
-        PdfBoxRuntime.ensureInitialized()
-        return PDDocument.load(bytes, "", null, null, createMemoryUsageSetting(maxMainMemoryBytes))
-    }
-
     fun saveInPlace(doc: PDDocument, file: File) {
         val temp = File(file.parentFile, "${file.name}.${UUID.randomUUID()}.editing")
         try {

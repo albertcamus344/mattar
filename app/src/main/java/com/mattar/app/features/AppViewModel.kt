@@ -3464,7 +3464,7 @@ class AppViewModel internal constructor(
             if (bmp != null) {
                 val saved = sigStore.saveSignature(bmp, isInitials)
                 if (saved != null) {
-                    _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                    _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
                     notify(if (isInitials) "Initials saved" else "Signature saved")
                 }
             } else {
@@ -3497,7 +3497,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val sig = sigStore.saveSignature(bitmap, isInitials)
             if (sig != null) {
-                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
                 notify(if (isInitials) "Initials saved" else "Signature saved")
             }
         }
@@ -3506,20 +3506,20 @@ class AppViewModel internal constructor(
     fun deleteSignatureFromLibrary(sig: SavedSignature) {
         viewModelScope.launch(Dispatchers.IO) {
             sigStore.deleteSignature(sig)
-            _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+            _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
             notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
         }
     }
 
     fun deleteSignatureFromLibrary(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val sig = sigStore.listSignatures().firstOrNull { it.id == id }
+            val sig = sigStore.signaturesFlow.value.firstOrNull { it.id == id }
             if (sig != null) {
                 sigStore.deleteSignature(sig)
-                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
                 notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
             } else if (sigStore.deleteSignatureById(id)) {
-                _editor.value = _editor.value.copy(savedSignatures = sigStore.listSignatures())
+                _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
                 notify("Signature deleted")
             }
         }

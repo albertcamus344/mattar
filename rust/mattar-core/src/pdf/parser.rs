@@ -25,6 +25,27 @@ use crate::text::font::{FontAtlas, PdfFontHandle};
 use crate::text::std14::decode_winansi_opt;
 use crate::{ByteSource, PdfError, PdfResult};
 
+fn unit_square_visual_bounds(m: PdfMatrix, crop: [f32; 4], rotate_deg: i32) -> PdfRect {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for (ux, uy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let (px, py) = m.transform_point(ux, uy);
+        let (vx, vy) = pdf_point_to_visual(px, py, crop, rotate_deg);
+        min_x = min_x.min(vx);
+        min_y = min_y.min(vy);
+        max_x = max_x.max(vx);
+        max_y = max_y.max(vy);
+    }
+    PdfRect {
+        left: min_x,
+        top: min_y,
+        right: max_x.max(min_x + 1.0),
+        bottom: max_y.max(min_y + 1.0),
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ParsedHighlightBlock {
     color_argb: u32,
@@ -622,24 +643,7 @@ impl PageSceneParser {
                     let inline_end = lex.pos;
                     let state = gstack.last().expect("graphics state stack non-empty");
                     let m = state.ctm;
-                    let mut min_x = f32::INFINITY;
-                    let mut min_y = f32::INFINITY;
-                    let mut max_x = f32::NEG_INFINITY;
-                    let mut max_y = f32::NEG_INFINITY;
-                    for (ux, uy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                        let (px, py) = m.transform_point(ux, uy);
-                        let (vx, vy) = pdf_point_to_visual(px, py, crop, rotate_deg);
-                        min_x = min_x.min(vx);
-                        min_y = min_y.min(vy);
-                        max_x = max_x.max(vx);
-                        max_y = max_y.max(vy);
-                    }
-                    let bounds_pt = PdfRect {
-                        left: min_x,
-                        top: min_y,
-                        right: max_x.max(min_x + 1.0),
-                        bottom: max_y.max(min_y + 1.0),
-                    };
+                    let bounds_pt = unit_square_visual_bounds(m, crop, rotate_deg);
                     node_seq += 1;
                     children.push(ParsedRawChild::Other(Arc::new(SceneNode::Image(
                         ImageNode {
@@ -1823,16 +1827,7 @@ impl PageSceneParser {
                                 continue;
                             }
                             let m = state.ctm;
-                            let (p0x, p0y) = m.transform_point(0.0, 0.0);
-                            let (p1x, p1y) = m.transform_point(1.0, 1.0);
-                            let (v0x, v0y) = pdf_point_to_visual(p0x, p0y, crop, rotate_deg);
-                            let (v1x, v1y) = pdf_point_to_visual(p1x, p1y, crop, rotate_deg);
-                            let bounds_pt = PdfRect {
-                                left: v0x.min(v1x),
-                                top: v0y.min(v1y),
-                                right: v0x.max(v1x).max(v0x.min(v1x) + 1.0),
-                                bottom: v0y.max(v1y).max(v0y.min(v1y) + 1.0),
-                            };
+                            let bounds_pt = unit_square_visual_bounds(m, crop, rotate_deg);
                             node_seq += 1;
                             children.push(ParsedRawChild::Other(Arc::new(SceneNode::Image(
                                 ImageNode {

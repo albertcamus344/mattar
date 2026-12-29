@@ -358,12 +358,13 @@ class FormatConverter(
                     val totalPages = extractedText?.first ?: loadedPdDoc?.numberOfPages ?: 0
                     val blocksByPage = extractedText?.second.orEmpty()
                     val pdfRenderer = lazy { loadedPdDoc?.let { PDFRenderer(it) } }
+                    val mediaByStream = java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSStream, Triple<DocxMediaEntry, Int, Int>>()
 
                     for (pageIdx in 0 until totalPages) {
                         val pageBlocks = blocksByPage[pageIdx].orEmpty()
                         val page = if (loadedPdDoc != null && pageIdx in 0 until loadedPdDoc.numberOfPages) loadedPdDoc.getPage(pageIdx) else null
                         val pageImages = if (page != null) {
-                            extractPlacedPageImagesForDocx(page, ::encodeBitmapToMedia)
+                            extractPlacedPageImagesForDocx(page, mediaByStream, ::encodeBitmapToMedia)
                         } else {
                             emptyList()
                         }
@@ -456,6 +457,7 @@ class FormatConverter(
                                             file = pdfFile,
                                             password = password,
                                             backendOverride = rasterizerBackendOverride,
+                                            existingPdfBoxDocument = loadedPdDoc,
                                             maxWidthPx = MAX_DOCX_IMAGE_DIMENSION_PX,
                                             maxHeightPx = MAX_DOCX_IMAGE_DIMENSION_PX,
                                             maxPixels = MAX_DOCX_IMAGE_DIMENSION_PX.toLong() * MAX_DOCX_IMAGE_DIMENSION_PX.toLong(),
@@ -525,6 +527,7 @@ class FormatConverter(
 
     private fun extractPlacedPageImagesForDocx(
         page: PDPage,
+        mediaByStream: java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSStream, Triple<DocxMediaEntry, Int, Int>>,
         encodeBitmap: (Bitmap) -> Triple<DocxMediaEntry, Int, Int>?,
     ): List<DocxPlacedImage> {
         val box = page.cropBox ?: page.mediaBox
@@ -549,24 +552,30 @@ class FormatConverter(
                 if (displayW < 8f || displayH < 8f) return
                 val topY = (pageTopPdfY - maxY).coerceAtLeast(0f)
 
-                val bmp = PdfBoxMemory.decodeImageSafely(imgObj) ?: return
-                try {
-                    if (bmp.width < 12 || bmp.height < 12) return
-                    val encoded = encodeBitmap(bmp) ?: return
-                    val (media, pw, ph) = encoded
-                    placed.add(
-                        DocxPlacedImage(
-                            topY = topY,
-                            widthPt = displayW,
-                            heightPt = displayH,
-                            pixelWidth = pw,
-                            pixelHeight = ph,
-                            media = media,
-                        ),
-                    )
-                } finally {
-                    recycleBitmap(bmp)
+                val cosStream = imgObj.cosObject
+                val encoded = mediaByStream[cosStream] ?: run {
+                    val bmp = PdfBoxMemory.decodeImageSafely(
+                        imgObj,
+                        targetMaxLongEdge = MAX_DOCX_IMAGE_DIMENSION_PX,
+                    ) ?: return
+                    try {
+                        if (bmp.width < 12 || bmp.height < 12) return
+                        encodeBitmap(bmp)?.also { mediaByStream[cosStream] = it } ?: return
+                    } finally {
+                        recycleBitmap(bmp)
+                    }
                 }
+                val (media, pw, ph) = encoded
+                placed.add(
+                    DocxPlacedImage(
+                        topY = topY,
+                        widthPt = displayW,
+                        heightPt = displayH,
+                        pixelWidth = pw,
+                        pixelHeight = ph,
+                        media = media,
+                    ),
+                )
             }
 
             override fun appendRectangle(p0: PointF?, p1: PointF?, p2: PointF?, p3: PointF?) = Unit

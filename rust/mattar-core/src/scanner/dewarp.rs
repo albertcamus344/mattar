@@ -483,9 +483,6 @@ struct TracedBaseline {
     weight: f64,
 }
 
-/// Backwards-compatible re-export of [`crate::scanner::RgbaInput`].
-pub use crate::scanner::RgbaInput as FlattenInput;
-
 /// Dual-cue content-driven book & page flattening:
 /// 1. Extracts interior horizontal text-line baselines via adaptive local ink thresholding +
 ///    horizontal smearing + quadratic fitting.
@@ -499,7 +496,7 @@ pub use crate::scanner::RgbaInput as FlattenInput;
 /// 5. Gently lifts spine-gutter shading only when confirmed geometric curvature and a strong
 ///    book-spine shadow asymmetry are both present.
 pub fn flatten_page(
-    src: impl FlattenInput,
+    src: impl crate::scanner::RgbaInput,
     w: usize,
     h: usize,
     strength: f32,
@@ -644,6 +641,7 @@ fn extract_page_boundaries(luma: &[f32], ww: usize, wh: usize) -> BoundaryAnalys
     for is_top in [true, false] {
         let mut pts: Vec<(f64, f64)> = Vec::with_capacity(NUM_STRIPS);
 
+        let mut prof = vec![0.0f32; max_scan_h];
         for s_idx in 0..NUM_STRIPS {
             let x0 = margin_x + (s_idx * usable_w) / NUM_STRIPS;
             let x1 = (margin_x + ((s_idx + 1) * usable_w) / NUM_STRIPS).min(ww);
@@ -653,7 +651,6 @@ fn extract_page_boundaries(luma: &[f32], ww: usize, wh: usize) -> BoundaryAnalys
             let u = ((x0 + x1) as f64 * 0.5) / (ww - 1).max(1) as f64;
 
             // Average strip luma across x0..x1 for each row in the scan band
-            let mut prof = vec![0.0f32; max_scan_h];
             let sw = (x1 - x0) as f32;
             for (d, slot) in prof.iter_mut().enumerate() {
                 let y = if is_top { d } else { wh - 1 - d };
@@ -850,13 +847,14 @@ fn extract_text_baselines(luma: &[f32], ww: usize, wh: usize) -> Vec<TracedBasel
     let mut strip_bands: Vec<Vec<f64>> = vec![Vec::new(); NUM_STRIPS];
     let mut strip_u = [0.0f64; NUM_STRIPS];
 
+    let mut row_active = vec![false; wh];
     for s_idx in 0..NUM_STRIPS {
         let x0 = margin_x + (s_idx * usable_w) / NUM_STRIPS;
         let x1 = (margin_x + ((s_idx + 1) * usable_w) / NUM_STRIPS).min(ww);
         let sw = (x1 - x0).max(1);
         strip_u[s_idx] = ((x0 + x1) as f64 * 0.5) / (ww - 1).max(1) as f64;
 
-        let mut row_active = vec![false; wh];
+        row_active.fill(false);
         for (y, active) in row_active
             .iter_mut()
             .enumerate()

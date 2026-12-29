@@ -457,10 +457,6 @@ fn estimate_homography_scale_range_f32(h: &[f32; 8], dst_w: usize, dst_h: usize)
 /// Uses a parallel 2x2 integer average when both dimensions are even, and a parallel separable
 /// polyphase pass (`[nw - ox, nw, ox + 1] / sw`) using precomputed fixed-point reciprocals on
 /// odd dimensions so the last row/column never drops and zero integer divisions execute per pixel.
-/// Downsamples an RGBA buffer by ~2x (`nw = sw / 2`, `nh = sh / 2`) using an exact box filter.
-/// Uses a parallel 2x2 integer average when both dimensions are even, and a parallel separable
-/// polyphase pass (`[nw - ox, nw, ox + 1] / sw`) using precomputed fixed-point reciprocals on
-/// odd dimensions so the last row/column never drops and zero integer divisions execute per pixel.
 ///
 /// The odd-dimension path fuses the horizontal polyphase pass into per-strip scratch rows instead
 /// of materializing a full `sh x nw x 3` intermediate, keeping peak memory independent of `sh`.
@@ -1670,24 +1666,19 @@ pub(crate) fn warp_mask_rotate_and_dewarp_fused(
     }
     let rot = rotation_deg.rem_euclid(360);
     let Some(prep) = prepare_warp(sw, sh, quad, max_long_edge, rot) else {
-        let mut out = if sw.max(sh) > max_long_edge && max_long_edge > 0 {
+        let (mut out, mw, mh) = if sw.max(sh) > max_long_edge && max_long_edge > 0 {
             let scale = max_long_edge as f64 / sw.max(sh) as f64;
             let nw = (sw as f64 * scale).round().max(1.0) as usize;
             let nh = (sh as f64 * scale).round().max(1.0) as usize;
-            resize_mask_nearest(mask, sw, sh, nw, nh).unwrap_or_else(|| mask[..src_len].to_vec())
+            if let Some(resized) = resize_mask_nearest(mask, sw, sh, nw, nh) {
+                (resized, nw, nh)
+            } else {
+                (mask[..src_len].to_vec(), sw, sh)
+            }
         } else {
-            mask[..src_len].to_vec()
+            (mask[..src_len].to_vec(), sw, sh)
         };
         if rot != 0 {
-            let (mw, mh) = if sw.max(sh) > max_long_edge && max_long_edge > 0 {
-                let scale = max_long_edge as f64 / sw.max(sh) as f64;
-                (
-                    (sw as f64 * scale).round().max(1.0) as usize,
-                    (sh as f64 * scale).round().max(1.0) as usize,
-                )
-            } else {
-                (sw, sh)
-            };
             out = rotate_mask_90(&out, mw, mh, rot).0;
         }
         return out;
