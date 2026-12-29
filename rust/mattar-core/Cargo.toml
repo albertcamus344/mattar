@@ -11,7 +11,7 @@ flate2.workspace = true
 rustybuzz.workspace = true
 skrifa.workspace = true
 unicode-linebreak.workspace = true
-similar = { version = "2.7", default-features = false }
+similar = { version = "3.3", default-features = false }
 pdfrum-common = "0.5.3"
 pdfrum-cmap = "0.5.3"
 pdfrum-type1 = "0.5.3"
