@@ -79,17 +79,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
@@ -149,6 +150,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -171,18 +173,20 @@ import com.mattar.app.data.ScannedPagePayload
 import com.mattar.app.data.ScannedPageSource
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DelayedIndicator
-import com.mattar.app.designsystem.components.FilterChip
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
+import com.mattar.app.designsystem.components.MattarDropdownMenu
+import com.mattar.app.designsystem.components.MattarFilterChip
+import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
+import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
 import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
 import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
 import com.mattar.app.designsystem.components.findTightListSwapTarget
-import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.components.predictiveBackTransform
 import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
 import com.mattar.app.designsystem.components.springClick
@@ -1370,7 +1374,19 @@ fun CameraScannerSheet(
     }
 
     if (showRenameDialog) {
-        var draftName by remember(outputTitle) { mutableStateOf(outputTitle) }
+        val initialStem = remember(outputTitle) {
+            outputTitle.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")
+        }
+        var draftName by remember(outputTitle) { mutableStateOf(initialStem) }
+        val sanitizedTitle = sanitizeScanPdfTitle(draftName)
+        val validationError = if (sanitizedTitle == null) "Enter a valid filename" else null
+
+        fun commitRename() {
+            val valid = sanitizedTitle ?: return
+            outputTitle = valid
+            showRenameDialog = false
+        }
+
         MattarAlertDialog(
             onDismissRequest = { showRenameDialog = false },
             paneTitle = "Rename scan",
@@ -1382,24 +1398,21 @@ fun CameraScannerSheet(
                 )
             },
             text = {
-                OutlinedTextField(
+                MattarOutlinedTextField(
                     value = draftName,
                     onValueChange = { draftName = it },
                     label = { Text("PDF filename") },
+                    errorText = validationError,
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = mattarTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { commitRename() }),
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        sanitizeScanPdfTitle(draftName)?.let { sanitized ->
-                            outputTitle = sanitized
-                        }
-                        showRenameDialog = false
-                    },
+                    onClick = ::commitRename,
+                    enabled = sanitizedTitle != null,
                     shape = CircleShape,
                 ) {
                     Text("Save")
@@ -1474,13 +1487,11 @@ fun CameraScannerSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedButton(
+                    MattarSheetSecondaryButton(
                         onClick = { cancelActiveExport() },
                         enabled = !isCancellingExport,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .heightIn(min = 48.dp),
+                        fillMaxWidth = false,
+                        modifier = Modifier.padding(top = 8.dp),
                     ) {
                         Text(if (isCancellingExport) "Cancelling…" else "Cancel")
                     }
@@ -1674,25 +1685,6 @@ fun CameraScannerSheet(
                                                 },
                                         )
 
-                                        // Quick-preset zoom pills (0.5x when ultrawide available, 1x, 2x)
-                                        val zoomPresets = remember(viewfinderMinZoomRatio, viewfinderMaxZoomRatio) {
-                                            computeViewfinderZoomPresets(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
-                                        }
-                                        if (zoomPresets.size > 1) {
-                                            ViewfinderZoomPills(
-                                                presets = zoomPresets,
-                                                currentZoomRatio = viewfinderZoomRatio,
-                                                onSelectZoom = { target ->
-                                                    val clamped = target.coerceIn(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
-                                                    viewfinderZoomRatio = clamped
-                                                    runCatching { boundCamera?.cameraControl?.setZoomRatio(clamped) }
-                                                },
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(bottom = 12.dp),
-                                            )
-                                        }
-
                                         // Retake banner when replacing a specific page in place
                                         val activeRetakeIdx = retakeTargetPageId?.let { targetId ->
                                             pages.indexOfFirst { it.id == targetId }.takeIf { it >= 0 }
@@ -1782,7 +1774,8 @@ fun CameraScannerSheet(
                                 )
                             }
 
-                            // Top Viewfinder HUD: Close (left), Focus, Flash & Grid (right)
+                            // Top Viewfinder HUD: 4 primary controls (Close, Batch/Single, Flash, More)
+                            var showViewfinderMoreMenu by remember { mutableStateOf(false) }
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
@@ -1870,67 +1863,6 @@ fun CameraScannerSheet(
                                             }
                                         }
                                     }
-                                    if (hasCameraPermission && cameraError == null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .semantics(mergeDescendants = true) {
-                                                    role = Role.Button
-                                                    contentDescription = "Focus camera"
-                                                }
-                                                .springClick(role = Role.Button, onClick = ::focusCameraAtDefault),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Surface(
-                                                modifier = Modifier.size(40.dp),
-                                                color = viewfinderScheme.scrim.copy(alpha = 0.56f),
-                                                shape = CircleShape,
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = MaterialSymbols.FitScreen,
-                                                        contentDescription = null,
-                                                        tint = viewfinderScheme.onSurface,
-                                                        modifier = Modifier.size(19.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(CircleShape)
-                                                    .semantics(mergeDescendants = true) {
-                                                        role = Role.Switch
-                                                        contentDescription = "Torch"
-                                                        stateDescription = if (torchEnabled) "On" else "Off"
-                                                    }
-                                                    .springClick(role = Role.Switch) { torchEnabled = !torchEnabled },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Surface(
-                                                    modifier = Modifier.size(40.dp),
-                                                    color = if (torchEnabled) {
-                                                        viewfinderScheme.primary.copy(alpha = 0.85f)
-                                                    } else {
-                                                        viewfinderScheme.scrim.copy(alpha = 0.56f)
-                                                    },
-                                                    shape = CircleShape,
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            imageVector = MaterialSymbols.LightMode,
-                                                            contentDescription = null,
-                                                            tint = if (torchEnabled) viewfinderScheme.onPrimary else viewfinderScheme.onSurface,
-                                                            modifier = Modifier.size(19.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
 
                                     val flashStateLabel = when (flashMode) {
                                         ImageCapture.FLASH_MODE_ON -> "On"
@@ -1975,35 +1907,96 @@ fun CameraScannerSheet(
                                             }
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Switch
-                                                contentDescription = "Alignment grid"
-                                                stateDescription = if (showGrid) "On" else "Off"
-                                            }
-                                            .springClick(role = Role.Switch) { showGrid = !showGrid },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier.size(40.dp),
-                                            color = if (showGrid) {
-                                                viewfinderScheme.primary.copy(alpha = 0.85f)
-                                            } else {
-                                                viewfinderScheme.scrim.copy(alpha = 0.56f)
-                                            },
-                                            shape = CircleShape,
+
+                                    Box {
+                                        val hasActiveSecondaryOption = torchEnabled || showGrid
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .testTag("scanner_more_options_button")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "More camera options"
+                                                }
+                                                .springClick(role = Role.Button) { showViewfinderMoreMenu = true },
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    MaterialSymbols.GridOn,
-                                                    contentDescription = null,
-                                                    tint = if (showGrid) viewfinderScheme.onPrimary else viewfinderScheme.onSurface,
-                                                    modifier = Modifier.size(19.dp),
-                                                )
+                                            Surface(
+                                                modifier = Modifier.size(40.dp),
+                                                color = if (hasActiveSecondaryOption) {
+                                                    viewfinderScheme.primary.copy(alpha = 0.85f)
+                                                } else {
+                                                    viewfinderScheme.scrim.copy(alpha = 0.56f)
+                                                },
+                                                shape = CircleShape,
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = MaterialSymbols.MoreVert,
+                                                        contentDescription = null,
+                                                        tint = if (hasActiveSecondaryOption) {
+                                                            viewfinderScheme.onPrimary
+                                                        } else {
+                                                            viewfinderScheme.onSurface
+                                                        },
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
                                             }
+                                        }
+
+                                        MattarDropdownMenu(
+                                            expanded = showViewfinderMoreMenu,
+                                            onDismissRequest = { showViewfinderMoreMenu = false },
+                                            modifier = Modifier.widthIn(min = 216.dp),
+                                        ) {
+                                            if (hasCameraPermission && cameraError == null) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = MaterialSymbols.FitScreen,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    },
+                                                    text = { Text("Focus camera") },
+                                                    onClick = {
+                                                        showViewfinderMoreMenu = false
+                                                        focusCameraAtDefault()
+                                                    },
+                                                )
+                                                if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
+                                                    DropdownMenuItem(
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = MaterialSymbols.LightMode,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp),
+                                                            )
+                                                        },
+                                                        text = { Text(if (torchEnabled) "Torch: On" else "Torch: Off") },
+                                                        onClick = {
+                                                            torchEnabled = !torchEnabled
+                                                            showViewfinderMoreMenu = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = MaterialSymbols.GridOn,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                },
+                                                text = { Text(if (showGrid) "Alignment grid: On" else "Alignment grid: Off") },
+                                                onClick = {
+                                                    showGrid = !showGrid
+                                                    showViewfinderMoreMenu = false
+                                                },
+                                            )
                                         }
                                     }
                                 }
@@ -2044,7 +2037,10 @@ fun CameraScannerSheet(
                                 }
                             }
 
-                            // Bottom-center status stack: inline capture error recovery banner + dark frosted status pill
+                            // Bottom-center status stack: zoom pills + inline capture error recovery banner + dark frosted status pill
+                            val zoomPresets = remember(viewfinderMinZoomRatio, viewfinderMaxZoomRatio) {
+                                computeViewfinderZoomPresets(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
+                            }
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -2053,6 +2049,18 @@ fun CameraScannerSheet(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                if (hasCameraPermission && cameraError == null && zoomPresets.size > 1) {
+                                    ViewfinderZoomPills(
+                                        presets = zoomPresets,
+                                        currentZoomRatio = viewfinderZoomRatio,
+                                        onSelectZoom = { target ->
+                                            val clamped = target.coerceIn(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
+                                            viewfinderZoomRatio = clamped
+                                            runCatching { boundCamera?.cameraControl?.setZoomRatio(clamped) }
+                                        },
+                                    )
+                                }
+
                                 val activeCaptureError = captureError
                                 if (activeCaptureError != null) {
                                     ScannerCaptureErrorBanner(
@@ -2563,6 +2571,13 @@ fun CameraScannerSheet(
                 )
             }
 
+            fun exitStudioToCamera(retakePageId: String? = null) {
+                retakeTargetPageId = retakePageId
+                reviewMode = false
+                compareOriginal = false
+                activeTool = ScanEditorTool.FILTERS
+            }
+
             PredictiveBackContainer(
                 enabled = !isSavingPdf && !showCropNudgePopover,
                 onBack = {
@@ -2570,8 +2585,7 @@ fun CameraScannerSheet(
                         if (showCropNudgePopover) {
                             showCropNudgePopover = false
                         } else {
-                            reviewMode = false
-                            compareOriginal = false
+                            exitStudioToCamera()
                         }
                     }
                 },
@@ -2604,13 +2618,11 @@ fun CameraScannerSheet(
                             }
                         }
                         val onAddReviewPage: () -> Unit = {
-                            reviewMode = false
-                            compareOriginal = false
+                            exitStudioToCamera()
                         }
                         val onRetakeReviewPage: () -> Unit = {
                             if (currentIdx in pages.indices) {
-                                retakeTargetPageId = pages[currentIdx].id
-                                reviewMode = false
+                                exitStudioToCamera(retakePageId = pages[currentIdx].id)
                             }
                         }
                         val onDeleteReviewPage: () -> Unit = {
@@ -2632,7 +2644,7 @@ fun CameraScannerSheet(
                                 .coerceAtMost(pages.lastIndex)
                                 .coerceAtLeast(0)
                             if (pages.isEmpty()) {
-                                reviewMode = false
+                                exitStudioToCamera()
                             }
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -2694,8 +2706,7 @@ fun CameraScannerSheet(
                                         .size(48.dp)
                                         .clip(CircleShape)
                                         .springClick(enabled = !isSavingPdf) {
-                                            reviewMode = false
-                                            compareOriginal = false
+                                            exitStudioToCamera()
                                         },
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     shape = CircleShape,
@@ -3285,7 +3296,7 @@ fun CameraScannerSheet(
                                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         ) {
                                                             ScanFilterPreset.entries.forEach { preset ->
-                                                                FilterChip(
+                                                                MattarFilterChip(
                                                                     selected = currentPage.filter == preset,
                                                                     onClick = {
                                                                         compareOriginal = false
@@ -3557,122 +3568,36 @@ fun CameraScannerSheet(
 
                                 // SIDE TOOL NAVIGATION RAIL IN COMPACT LANDSCAPE
                                 if (isCompactLandscape) {
-                                    Column(
-                                        modifier = Modifier
-                                            .width(72.dp)
-                                            .fillMaxHeight()
-                                            .padding(end = 12.dp, bottom = 4.dp)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        ScanToolButton(
-                                            label = ScanEditorTool.FILTERS.label,
-                                            icon = MaterialSymbols.PhotoFilter,
-                                            selected = activeTool == ScanEditorTool.FILTERS,
-                                            badgeActive = currentPage.filter != ScanFilterPreset.ORIGINAL,
-                                            onClick = { activeTool = ScanEditorTool.FILTERS },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        ScanToolButton(
-                                            label = ScanEditorTool.CROP.label,
-                                            icon = MaterialSymbols.Crop,
-                                            selected = activeTool == ScanEditorTool.CROP,
-                                            badgeActive = currentPage.quad != null &&
-                                                currentPage.quad != DocumentQuad.FULL_FRAME &&
-                                                currentPage.quad != DocumentQuad.DEFAULT_INSET,
-                                            onClick = {
+                                    StudioToolRail(
+                                        currentPage = currentPage,
+                                        activeTool = activeTool,
+                                        isVertical = true,
+                                        isCompactHeight = isCompactHeight,
+                                        onSelectTool = { tool ->
+                                            if (tool == ScanEditorTool.CROP) {
                                                 compareOriginal = false
-                                                activeTool = ScanEditorTool.CROP
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        ScanToolButton(
-                                            label = ScanEditorTool.CLEAN.label,
-                                            icon = MaterialSymbols.CleaningServices,
-                                            selected = activeTool == ScanEditorTool.CLEAN,
-                                            badgeActive = currentPage.cleanPage,
-                                            onClick = { activeTool = ScanEditorTool.CLEAN },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        ScanToolButton(
-                                            label = ScanEditorTool.FLATTEN.label,
-                                            icon = MaterialSymbols.Straighten,
-                                            selected = activeTool == ScanEditorTool.FLATTEN,
-                                            badgeActive = currentPage.flattenPage,
-                                            onClick = { activeTool = ScanEditorTool.FLATTEN },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        ScanToolButton(
-                                            label = ScanEditorTool.FINGERS.label,
-                                            icon = MaterialSymbols.PanToolAlt,
-                                            selected = activeTool == ScanEditorTool.FINGERS,
-                                            badgeActive = currentPage.removeFingers,
-                                            onClick = { activeTool = ScanEditorTool.FINGERS },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
+                                            }
+                                            activeTool = tool
+                                        },
+                                    )
                                 }
                             }
 
                             // BOTTOM TOOL NAVIGATION RAIL (portrait / non-compact)
                             if (!isCompactLandscape) {
                                 Spacer(Modifier.height(sectionSpacerDp))
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            horizontal = 14.dp,
-                                            vertical = if (isCompactHeight) 2.dp else 6.dp,
-                                        ),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    ScanToolButton(
-                                        label = ScanEditorTool.FILTERS.label,
-                                        icon = MaterialSymbols.PhotoFilter,
-                                        selected = activeTool == ScanEditorTool.FILTERS,
-                                        badgeActive = currentPage.filter != ScanFilterPreset.ORIGINAL,
-                                        onClick = { activeTool = ScanEditorTool.FILTERS },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ScanToolButton(
-                                        label = ScanEditorTool.CROP.label,
-                                        icon = MaterialSymbols.Crop,
-                                        selected = activeTool == ScanEditorTool.CROP,
-                                        badgeActive = currentPage.quad != null &&
-                                            currentPage.quad != DocumentQuad.FULL_FRAME &&
-                                            currentPage.quad != DocumentQuad.DEFAULT_INSET,
-                                        onClick = {
+                                StudioToolRail(
+                                    currentPage = currentPage,
+                                    activeTool = activeTool,
+                                    isVertical = false,
+                                    isCompactHeight = isCompactHeight,
+                                    onSelectTool = { tool ->
+                                        if (tool == ScanEditorTool.CROP) {
                                             compareOriginal = false
-                                            activeTool = ScanEditorTool.CROP
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ScanToolButton(
-                                        label = ScanEditorTool.CLEAN.label,
-                                        icon = MaterialSymbols.CleaningServices,
-                                        selected = activeTool == ScanEditorTool.CLEAN,
-                                        badgeActive = currentPage.cleanPage,
-                                        onClick = { activeTool = ScanEditorTool.CLEAN },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ScanToolButton(
-                                        label = ScanEditorTool.FLATTEN.label,
-                                        icon = MaterialSymbols.Straighten,
-                                        selected = activeTool == ScanEditorTool.FLATTEN,
-                                        badgeActive = currentPage.flattenPage,
-                                        onClick = { activeTool = ScanEditorTool.FLATTEN },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ScanToolButton(
-                                        label = ScanEditorTool.FINGERS.label,
-                                        icon = MaterialSymbols.PanToolAlt,
-                                        selected = activeTool == ScanEditorTool.FINGERS,
-                                        badgeActive = currentPage.removeFingers,
-                                        onClick = { activeTool = ScanEditorTool.FINGERS },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
+                                        }
+                                        activeTool = tool
+                                    },
+                                )
                             }
                         }
                     }
@@ -4373,81 +4298,13 @@ internal fun ScanFilmstrip(
             }
 
             // Pinned bottom action dock keeps Add and Delete reachable >= 48dp; drag thumbnails to reorder.
-            Surface(
-                modifier = Modifier.testTag("scan_filmstrip_action_dock"),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Column(
-                    modifier = Modifier.padding(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Scan another page"
-                                }
-                                .springClick(role = Role.Button, onClick = onAddPage),
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    MaterialSymbols.AddAPhoto,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    "Add",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        if (pages.isNotEmpty() && onRetakePage != null) {
-                            IconButton(
-                                onClick = onRetakePage,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("scan_retake_page_button"),
-                            ) {
-                                Icon(
-                                    MaterialSymbols.Refresh,
-                                    contentDescription = "Retake page",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
-                        if (pages.isNotEmpty()) {
-                            IconButton(
-                                onClick = onDeletePage,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    MaterialSymbols.Delete,
-                                    contentDescription = "Delete page",
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            FilmstripActionDock(
+                hasPages = pages.isNotEmpty(),
+                onAddPage = onAddPage,
+                onRetakePage = onRetakePage,
+                onDeletePage = onDeletePage,
+                isVertical = true,
+            )
         }
     } else {
         Row(
@@ -4474,78 +4331,13 @@ internal fun ScanFilmstrip(
             }
 
             // Pinned trailing action dock keeps Add and Delete reachable; drag thumbnails to reorder.
-            Surface(
-                modifier = Modifier.testTag("scan_filmstrip_action_dock"),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = "Scan another page"
-                            }
-                            .springClick(role = Role.Button, onClick = onAddPage),
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                MaterialSymbols.AddAPhoto,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                "Add",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    if (pages.isNotEmpty() && onRetakePage != null) {
-                        IconButton(
-                            onClick = onRetakePage,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("scan_retake_page_button"),
-                        ) {
-                            Icon(
-                                MaterialSymbols.Refresh,
-                                contentDescription = "Retake page",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    if (pages.isNotEmpty()) {
-                        IconButton(
-                            onClick = onDeletePage,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                MaterialSymbols.Delete,
-                                contentDescription = "Delete page",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
-            }
+            FilmstripActionDock(
+                hasPages = pages.isNotEmpty(),
+                onAddPage = onAddPage,
+                onRetakePage = onRetakePage,
+                onDeletePage = onDeletePage,
+                isVertical = false,
+            )
         }
     }
 }
@@ -4758,7 +4550,7 @@ internal fun ScanCropNudgePopover(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 CropHandle.entries.forEach { handle ->
-                    FilterChip(
+                    MattarFilterChip(
                         selected = selectedHandle == handle,
                         onClick = { onSelectedHandleChange(handle) },
                         label = handle.label,
@@ -5211,6 +5003,156 @@ internal fun formatZoomPresetLabel(ratio: Float): String =
     }
 
 @Composable
+private fun StudioToolRail(
+    currentPage: ScannedPageItem,
+    activeTool: ScanEditorTool,
+    isVertical: Boolean,
+    isCompactHeight: Boolean,
+    onSelectTool: (ScanEditorTool) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasCustomCrop = currentPage.quad != null &&
+        currentPage.quad != DocumentQuad.FULL_FRAME &&
+        currentPage.quad != DocumentQuad.DEFAULT_INSET
+    val tools = listOf(
+        Triple(ScanEditorTool.FILTERS, MaterialSymbols.PhotoFilter, currentPage.filter != ScanFilterPreset.ORIGINAL),
+        Triple(ScanEditorTool.CROP, MaterialSymbols.Crop, hasCustomCrop),
+        Triple(ScanEditorTool.CLEAN, MaterialSymbols.CleaningServices, currentPage.cleanPage),
+        Triple(ScanEditorTool.FLATTEN, MaterialSymbols.Straighten, currentPage.flattenPage),
+        Triple(ScanEditorTool.FINGERS, MaterialSymbols.PanToolAlt, currentPage.removeFingers),
+    )
+
+    if (isVertical) {
+        Column(
+            modifier = modifier
+                .width(72.dp)
+                .fillMaxHeight()
+                .padding(end = 12.dp, bottom = 4.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tools.forEach { (tool, icon, badgeActive) ->
+                ScanToolButton(
+                    label = tool.label,
+                    icon = icon,
+                    selected = activeTool == tool,
+                    badgeActive = badgeActive,
+                    onClick = { onSelectTool(tool) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = if (isCompactHeight) 2.dp else 6.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            tools.forEach { (tool, icon, badgeActive) ->
+                ScanToolButton(
+                    label = tool.label,
+                    icon = icon,
+                    selected = activeTool == tool,
+                    badgeActive = badgeActive,
+                    onClick = { onSelectTool(tool) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilmstripActionDock(
+    hasPages: Boolean,
+    onAddPage: () -> Unit,
+    onRetakePage: (() -> Unit)?,
+    onDeletePage: () -> Unit,
+    isVertical: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.testTag("scan_filmstrip_action_dock"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Scan another page"
+                    }
+                    .springClick(role = Role.Button, onClick = onAddPage),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = 6.dp,
+                        vertical = if (isVertical) 4.dp else 6.dp,
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        MaterialSymbols.AddAPhoto,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        "Add",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (hasPages && onRetakePage != null) {
+                IconButton(
+                    onClick = onRetakePage,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("scan_retake_page_button"),
+                ) {
+                    Icon(
+                        MaterialSymbols.Refresh,
+                        contentDescription = "Retake page",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (hasPages) {
+                IconButton(
+                    onClick = onDeletePage,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        MaterialSymbols.Delete,
+                        contentDescription = "Delete page",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ViewfinderZoomPills(
     presets: List<Float>,
     currentZoomRatio: Float,
@@ -5225,33 +5167,45 @@ internal fun ViewfinderZoomPills(
         contentColor = extendedColors.onMediaOverlay,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .selectableGroup()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val activePreset = presets.minByOrNull { kotlin.math.abs(it - currentZoomRatio) }
             presets.forEach { preset ->
                 val selected = preset == activePreset
                 val label = formatZoomPresetLabel(preset)
-                Surface(
-                    onClick = { onSelectZoom(preset) },
+                Box(
                     modifier = Modifier
-                        .sizeIn(minWidth = 40.dp, minHeight = 36.dp)
-                        .testTag("scanner_zoom_pill_$label"),
-                    shape = CircleShape,
-                    color = if (selected) extendedColors.onMediaOverlay else Color.Transparent,
-                    contentColor = if (selected) extendedColors.mediaOverlayScrim.copy(alpha = 1f) else extendedColors.onMediaOverlay,
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelectZoom(preset) },
                         )
+                        .testTag("scanner_zoom_pill_$label"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier.sizeIn(minWidth = 40.dp, minHeight = 36.dp),
+                        shape = CircleShape,
+                        color = if (selected) extendedColors.onMediaOverlay else Color.Transparent,
+                        contentColor = if (selected) extendedColors.mediaOverlayScrim.copy(alpha = 1f) else extendedColors.onMediaOverlay,
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

@@ -84,7 +84,7 @@ class CompressToolboxSheetUiTest {
     }
 
     @Test
-    fun togglingOffSaveAsCopySubmitsInPlaceWithoutExtraModal() {
+    fun togglingOffSaveAsCopyRequiresOverwriteConfirmationBeforeSubmitting() {
         var capturedConfig: CompressionConfig? = null
         var capturedSaveAsCopy: Boolean? = null
 
@@ -104,11 +104,15 @@ class CompressToolboxSheetUiTest {
         // Turn off Save as new copy
         composeRule.onNode(switchMatcher).performClick()
         composeRule.onNode(switchMatcher).assertIsOff()
-        composeRule.onNodeWithText("Overwrites original file (asks to confirm)").assertDoesNotExist()
 
         composeRule.onNodeWithText("High").performClick()
         composeRule.onNodeWithText("Compress PDF").performClick()
 
+        // Overwrite guard must appear before submitting
+        composeRule.onNodeWithText("Overwrite original PDF?").assertIsDisplayed()
+        assertEquals(null, capturedConfig)
+
+        composeRule.onNodeWithText("Overwrite").performClick()
         assertNotNull(capturedConfig)
         assertEquals(CompressionConfig.DPI_PRINT, capturedConfig?.targetDpi)
         assertFalse(capturedSaveAsCopy ?: true)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -61,8 +62,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
@@ -78,6 +81,7 @@ import com.mattar.app.designsystem.theme.groupSurface
 import com.mattar.app.designsystem.theme.segmentedGroupItemShape
 import com.mattar.app.designsystem.theme.segmentedGroupPosition
 import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.formatBytes
 
 /**
  * Shared modal bottom sheet wrapper for Mattar.
@@ -149,8 +153,8 @@ fun MattarModalBottomSheet(
 }
 
 /**
- * Shared modal bottom sheet header with TalkBack heading semantics ([Modifier.sectionHeading])
- * and a 48.dp minimum touch-target close button.
+ * Shared modal bottom sheet header with TalkBack heading semantics ([Modifier.sectionHeading]),
+ * optional [leadingIcon] and [trailingAction] slots, and a 48.dp minimum touch-target close button.
  */
 @Composable
 fun MattarSheetHeader(
@@ -159,13 +163,19 @@ fun MattarSheetHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     closeContentDescription: String = "Close",
+    closeEnabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leadingIcon != null) {
+            leadingIcon()
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -186,11 +196,174 @@ fun MattarSheetHeader(
                 )
             }
         }
+        if (trailingAction != null) {
+            trailingAction()
+        }
         AccessibleIconAction(
             icon = MaterialSymbols.Close,
             contentDescription = closeContentDescription,
             onClick = onDismiss,
+            enabled = closeEnabled,
             contentColor = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Shared inline error banner with [LiveRegionMode.Assertive] semantics so TalkBack announces
+ * validation or processing errors immediately without requiring manual focus navigation.
+ */
+@Composable
+fun MattarErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Assertive
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = MaterialSymbols.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * Shared 3-zone action sheet content layout (pinned [MattarSheetHeader], scrollable or custom body,
+ * optional [MattarErrorBanner], and pinned footer) reusable inside [MattarActionSheetScaffold] or
+ * standalone sheet content composables tested without a modal wrapper.
+ */
+@Composable
+fun MattarActionSheetContent(
+    title: String,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingHeaderAction: (@Composable () -> Unit)? = null,
+    closeEnabled: Boolean = true,
+    closeContentDescription: String = "Close $title",
+    scrollableBody: Boolean = true,
+    bodyVerticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    errorMessage: String? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        MattarSheetHeader(
+            title = title,
+            subtitle = subtitle,
+            onDismiss = onDismissRequest,
+            closeEnabled = closeEnabled,
+            closeContentDescription = closeContentDescription,
+            leadingIcon = leadingIcon,
+            trailingAction = trailingHeaderAction,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (scrollableBody) {
+            val scrollState = rememberScrollState()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
+                        scrollState.canScrollForward || scrollState.canScrollBackward
+                    }
+                    .verticalScroll(scrollState),
+                verticalArrangement = bodyVerticalArrangement,
+                content = body,
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                verticalArrangement = bodyVerticalArrangement,
+                content = body,
+            )
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            MattarErrorBanner(message = errorMessage)
+        }
+
+        if (footer != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = footer,
+            )
+        }
+    }
+}
+
+/**
+ * Shared 3-zone action sheet scaffold wrapping [MattarModalBottomSheet] with a pinned
+ * [MattarSheetHeader], a scrollable (or custom lazy) body slot, an optional [MattarErrorBanner],
+ * and a pinned footer for primary CTAs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MattarActionSheetScaffold(
+    title: String,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingHeaderAction: (@Composable () -> Unit)? = null,
+    closeEnabled: Boolean = true,
+    closeContentDescription: String = "Close $title",
+    paneTitle: String = title,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    scrollableBody: Boolean = true,
+    bodyCanScroll: (() -> Boolean)? = null,
+    bodyVerticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    errorMessage: String? = null,
+    bottomPadding: Dp = 20.dp,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    MattarModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        scrollable = false,
+        bottomPadding = bottomPadding,
+        paneTitle = paneTitle,
+        bodyCanScroll = if (scrollableBody) null else bodyCanScroll,
+    ) {
+        MattarActionSheetContent(
+            title = title,
+            onDismissRequest = onDismissRequest,
+            subtitle = subtitle,
+            leadingIcon = leadingIcon,
+            trailingHeaderAction = trailingHeaderAction,
+            closeEnabled = closeEnabled,
+            closeContentDescription = closeContentDescription,
+            scrollableBody = scrollableBody,
+            bodyVerticalArrangement = bodyVerticalArrangement,
+            errorMessage = errorMessage,
+            footer = footer,
+            body = body,
         )
     }
 }
@@ -317,6 +490,59 @@ fun RenameDocumentDialog(
 }
 
 /**
+ * Shared confirmation dialog for removing one or more PDF documents from the library.
+ *
+ * Always includes the formatted total file size via [formatBytes] and allows callers to preserve
+ * screen-specific test tags via [confirmButtonTestTag].
+ */
+@Composable
+fun RemoveDocumentsDialog(
+    documents: List<PdfDocument>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    confirmButtonTestTag: String = "confirm_remove_documents_button",
+) {
+    if (documents.isEmpty()) return
+    val totalBytes = documents.sumOf { it.sizeBytes }
+    val isSingle = documents.size == 1
+    MattarAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = modifier,
+        paneTitle = if (isSingle) "Remove document" else "Remove ${documents.size} documents",
+        title = {
+            Text(
+                text = if (isSingle) "Remove document?" else "Remove ${documents.size} documents?",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = if (isSingle) {
+                    "\"${documents.first().name}\" (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
+                } else {
+                    "${documents.size} selected documents (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            MattarDestructiveDialogButton(
+                label = "Remove",
+                onClick = onConfirm,
+                modifier = Modifier.testTag(confirmButtonTestTag),
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    )
+}
+
+/**
  * Shared confirmation dialog for permanently removing a saved signature or initials asset.
  */
 @Composable
@@ -412,6 +638,53 @@ fun MattarCheckboxSelectionRow(
                 enabled = enabled,
                 colors = CheckboxDefaults.colors(checkedColor = scheme.primary),
             )
+        }
+    }
+}
+
+/**
+ * Shared 48dp accessible text checkbox row built on [MattarCheckboxSelectionRow].
+ */
+@Composable
+fun MattarCheckboxRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    leadingCheckbox: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    titleFontWeight: FontWeight = FontWeight.Normal,
+    shape: Shape = MaterialTheme.shapes.medium,
+    containerColor: Color = Color.Transparent,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+) {
+    val scheme = MaterialTheme.colorScheme
+    MattarCheckboxSelectionRow(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        leadingCheckbox = leadingCheckbox,
+        shape = shape,
+        containerColor = containerColor,
+        contentPadding = contentPadding,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = titleStyle,
+                fontWeight = titleFontWeight,
+                color = scheme.onSurface,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -922,7 +1195,7 @@ fun MattarSegmentedCard(
 }
 
 /**
- * Shared grouped section combining a [GroupedSectionHeader] with a
+ * Shared grouped section combining a grouped [SectionHeader] with a
  * `2.dp`-spaced column of [MattarSegmentedCard] items (`groupSurface`, no dividers).
  */
 @Composable
@@ -935,8 +1208,9 @@ fun MattarSegmentedSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        GroupedSectionHeader(
+        SectionHeader(
             title = title,
+            grouped = true,
             topPadding = headerTopPadding,
             bottomPadding = headerBottomPadding,
             liveRegion = liveRegion,

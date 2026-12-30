@@ -19,7 +19,6 @@ import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.MorphingLoader
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
 import com.mattar.app.designsystem.components.ViewModeButtonGroup
 import com.mattar.app.designsystem.theme.MattarTheme
 import org.junit.Assert.assertEquals
@@ -100,8 +99,8 @@ class DesignSystemComponentsTest {
                         onSelect = { selectedOption = it },
                         itemTestTag = { _, label -> "group_${label.lowercase()}" },
                     )
-                    SegmentedTabSwitch(
-                        tabs = listOf("Pages", "Outline"),
+                    ConnectedButtonGroup(
+                        options = listOf("Pages", "Outline"),
                         selectedIndex = selectedTab,
                         onSelect = { selectedTab = it },
                     )

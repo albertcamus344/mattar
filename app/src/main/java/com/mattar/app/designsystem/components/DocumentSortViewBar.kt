@@ -40,8 +40,7 @@ fun DocumentSortViewBar(
     sortField: DocumentSortField,
     sortAscending: Boolean,
     isGridView: Boolean,
-    onSortFieldChange: (DocumentSortField) -> Unit,
-    onSortAscendingChange: (Boolean) -> Unit,
+    onSortOrderChange: (DocumentSortField, Boolean) -> Unit,
     onToggleGridView: (Boolean) -> Unit,
     listButtonTestTag: String,
     gridButtonTestTag: String,
@@ -149,8 +148,7 @@ fun DocumentSortViewBar(
                             )
                         },
                         onClick = {
-                            onSortFieldChange(field)
-                            onSortAscendingChange(field.defaultAscending)
+                            onSortOrderChange(field, field.defaultAscending)
                             sortMenuOpen = false
                         },
                         modifier = if (selected) {
@@ -194,7 +192,7 @@ fun DocumentSortViewBar(
                             )
                         },
                         onClick = {
-                            onSortAscendingChange(isAsc)
+                            onSortOrderChange(sortField, isAsc)
                             sortMenuOpen = false
                         },
                         modifier = if (selectedOrder) {

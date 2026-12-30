@@ -19,7 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import com.mattar.app.designsystem.components.DocumentPickerDialog
-import com.mattar.app.designsystem.components.GroupedSectionHeader
+import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.library.FilesScreen
 import com.mattar.app.features.tools.DigitalSignSheetContent
@@ -192,8 +192,9 @@ class BrowsingChromeAndSignSheetUiTest {
     fun groupedSectionHeader_exposesHeadingAndOptionalLiveRegionSemantics() {
         composeRule.setContent {
             MattarTheme {
-                GroupedSectionHeader(
+                SectionHeader(
                     title = "Documents (2)",
+                    grouped = true,
                     liveRegion = LiveRegionMode.Polite,
                 )
             }

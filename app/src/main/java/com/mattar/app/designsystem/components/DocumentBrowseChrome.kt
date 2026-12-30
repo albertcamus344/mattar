@@ -23,13 +23,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +44,71 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.launch
+
+/**
+ * Shared multi-select state holder for document browsing screens (Home, Files).
+ * Derives [isSelectMode] directly from `selectedIds.isNotEmpty()` so selection mode
+ * can never drift out of sync with the selected document set.
+ */
+@Stable
+class DocumentSelectionState {
+    var selectedIds by mutableStateOf(emptySet<String>())
+        private set
+
+    val isSelectMode: Boolean
+        get() = selectedIds.isNotEmpty()
+
+    val selectedCount: Int
+        get() = selectedIds.size
+
+    fun isSelected(id: String): Boolean = id in selectedIds
+
+    fun select(id: String) {
+        selectedIds = selectedIds + id
+    }
+
+    fun toggle(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    fun toggleAll(visibleIds: Collection<String>) {
+        selectedIds = if (selectedIds.size == visibleIds.size && visibleIds.all { it in selectedIds }) {
+            emptySet()
+        } else {
+            visibleIds.toSet()
+        }
+    }
+
+    fun clear() {
+        selectedIds = emptySet()
+    }
+
+    fun selectedDocuments(documents: List<PdfDocument>): List<PdfDocument> =
+        documents.filter { it.id in selectedIds }
+}
+
+@Composable
+fun rememberDocumentSelectionState(): DocumentSelectionState = remember {
+    DocumentSelectionState()
+}
+
+/**
+ * Shared callback contract for document rows and cards across Home, Files, and Search.
+ */
+@Immutable
+data class DocumentRowActions(
+    val onOpen: (PdfDocument) -> Unit,
+    val onToggleFavorite: (PdfDocument) -> Unit,
+    val onDuplicate: (PdfDocument) -> Unit,
+    val onDelete: (PdfDocument) -> Unit,
+    val onShare: (PdfDocument) -> Unit,
+    val onRename: ((PdfDocument) -> Unit)? = null,
+    val onExportAs: ((PdfDocument) -> Unit)? = null,
+    val onCompress: ((PdfDocument) -> Unit)? = null,
+    val onProtect: ((PdfDocument) -> Unit)? = null,
+)
 
 @Stable
 class DocumentPagerScrollElevationState(

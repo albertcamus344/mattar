@@ -10,7 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.mattar.app.designsystem.theme.MattarTheme
@@ -193,7 +192,6 @@ class DigitalSignSheetUiTest {
         composeRule.waitForIdle()
         assertFalse(testP12.all { it == 0.toByte() })
         composeRule.onNodeWithText("Digital signing failed. Verify your certificate and try again.")
-            .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Sign and certify PDF")
             .assertIsEnabled()

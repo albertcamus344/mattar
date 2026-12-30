@@ -23,12 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,10 +53,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarFullScreenDialog
+import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MiniLoader
+import com.mattar.app.designsystem.components.sectionHeading
 import com.mattar.app.pdf.PdfDocumentSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -372,94 +374,109 @@ private fun PageThumbnailPreviewDialog(
         isLoading = false
     }
 
-    Dialog(
+    MattarFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        paneTitle = "Page ${pageIndex + 1} of $pageCount preview",
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = scheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .padding(16.dp)
-                .testTag("page_thumbnail_preview_dialog"),
+                .fillMaxSize()
+                .background(scheme.scrim.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = scheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .padding(16.dp)
+                    .testTag("page_thumbnail_preview_dialog"),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Page ${pageIndex + 1} of $pageCount",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("page_preview_close_button"),
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbols.Close,
-                            contentDescription = "Close preview",
-                        )
-                    }
-                }
-
-                Box(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 240.dp, max = 460.dp)
-                        .clip(MaterialTheme.shapes.large)
-                        .background(scheme.surfaceContainerLowest),
-                    contentAlignment = Alignment.Center,
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val bmp = highResBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Preview of page ${pageIndex + 1}",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (isLoading) {
-                        MiniLoader(
-                            size = 28.dp,
-                            primaryColor = scheme.primary,
-                            containerColor = Color.Transparent,
-                        )
-                    } else {
-                        Text(
-                            text = "Preview unavailable",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(onClick = onDismiss) {
-                        Text("Close")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            onToggleSelect()
-                            onDismiss()
-                        },
-                        modifier = Modifier.testTag("page_preview_toggle_select"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(if (isSelected) "Deselect page" else "Select page")
+                        Text(
+                            text = "Page ${pageIndex + 1} of $pageCount",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .sectionHeading(),
+                        )
+                        AccessibleIconAction(
+                            icon = MaterialSymbols.Close,
+                            contentDescription = "Close preview",
+                            onClick = onDismiss,
+                            contentColor = scheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("page_preview_close_button"),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 240.dp, max = 460.dp)
+                            .clip(MaterialTheme.shapes.large)
+                            .background(scheme.surfaceContainerLowest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val bmp = highResBitmap
+                        if (bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Preview of page ${pageIndex + 1}",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (isLoading) {
+                            MiniLoader(
+                                size = 28.dp,
+                                primaryColor = scheme.primary,
+                                containerColor = Color.Transparent,
+                            )
+                        } else {
+                            Text(
+                                text = "Preview unavailable",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MattarSheetSecondaryButton(
+                            onClick = onDismiss,
+                            fillMaxWidth = false,
+                        ) {
+                            Text("Close")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                onToggleSelect()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("page_preview_toggle_select"),
+                        ) {
+                            Text(if (isSelected) "Deselect page" else "Select page")
+                        }
                     }
                 }
             }

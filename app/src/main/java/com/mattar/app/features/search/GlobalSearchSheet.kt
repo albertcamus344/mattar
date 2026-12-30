@@ -142,6 +142,8 @@ fun GlobalSearchSheet(
     onShare: (PdfDocument) -> Unit = {},
     onRename: ((PdfDocument, String) -> Unit)? = null,
     onExportAs: ((PdfDocument) -> Unit)? = null,
+    onCompress: ((PdfDocument) -> Unit)? = null,
+    onProtect: ((PdfDocument) -> Unit)? = null,
     onDismiss: () -> Unit,
     searchIndexRevision: Long = 0L,
     onOpenSearch: () -> Unit = {},
@@ -336,8 +338,9 @@ fun GlobalSearchSheet(
                 // 1. Matching Documents (segmented cards, lazily virtualized)
                 if (matchingDocs.isNotEmpty()) {
                     item(key = "search_docs_header") {
-                        com.mattar.app.designsystem.components.GroupedSectionHeader(
+                        com.mattar.app.designsystem.components.SectionHeader(
                             title = if (trimmed.isEmpty()) "Recent documents" else "Documents (${matchingDocs.size})",
+                            grouped = true,
                             topPadding = 6.dp,
                             bottomPadding = 6.dp,
                             liveRegion = if (trimmed.isNotEmpty()) LiveRegionMode.Polite else null,
@@ -366,6 +369,16 @@ fun GlobalSearchSheet(
                                 },
                                 onExportAs = if (onExportAs != null) {
                                     { onExportAs(doc) }
+                                } else {
+                                    null
+                                },
+                                onCompress = if (onCompress != null) {
+                                    { onCompress(doc) }
+                                } else {
+                                    null
+                                },
+                                onProtect = if (onProtect != null) {
+                                    { onProtect(doc) }
                                 } else {
                                     null
                                 },
@@ -428,8 +441,9 @@ fun GlobalSearchSheet(
                     }
                 } else if (deepHits.isNotEmpty()) {
                     item(key = "search_hits_header") {
-                        com.mattar.app.designsystem.components.GroupedSectionHeader(
+                        com.mattar.app.designsystem.components.SectionHeader(
                             title = "Matches inside PDF pages (${deepHits.size})",
+                            grouped = true,
                             topPadding = 14.dp,
                             bottomPadding = 6.dp,
                             liveRegion = LiveRegionMode.Polite,
@@ -511,8 +525,9 @@ fun GlobalSearchSheet(
                 // 3. Matching Tools (rendered identically to Tools tab with segmented cards)
                 if (matchingTools.isNotEmpty()) {
                     item(key = "search_tools_header") {
-                        com.mattar.app.designsystem.components.GroupedSectionHeader(
+                        com.mattar.app.designsystem.components.SectionHeader(
                             title = if (trimmed.isEmpty()) "PDF tools" else "Matching tools (${matchingTools.size})",
+                            grouped = true,
                             topPadding = 14.dp,
                             bottomPadding = 6.dp,
                             liveRegion = if (trimmed.isNotEmpty()) LiveRegionMode.Polite else null,
@@ -606,37 +621,14 @@ fun GlobalSearchSheet(
     }
 
     pendingRemoveDoc?.let { targetDoc ->
-        MattarAlertDialog(
-            onDismissRequest = { pendingRemoveDoc = null },
-            paneTitle = "Remove document",
-            title = {
-                Text(
-                    text = "Remove document?",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                )
+        RemoveDocumentsDialog(
+            documents = listOf(targetDoc),
+            onConfirm = {
+                pendingRemoveDoc = null
+                onDelete(targetDoc)
             },
-            text = {
-                Text(
-                    text = "\"${targetDoc.name}\" will be removed from your library. This cannot be undone.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                MattarDestructiveDialogButton(
-                    label = "Remove",
-                    onClick = {
-                        pendingRemoveDoc = null
-                        onDelete(targetDoc)
-                    },
-                    modifier = Modifier.testTag("search_confirm_remove_document_button"),
-                )
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { pendingRemoveDoc = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
+            onDismiss = { pendingRemoveDoc = null },
+            confirmButtonTestTag = "search_confirm_remove_document_button",
         )
     }
 }

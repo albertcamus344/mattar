@@ -51,13 +51,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.ActionTile
+import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DocumentPickerDialog
-import com.mattar.app.designsystem.components.GroupedSectionHeader
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarTopAppBar
+import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.groupSurface
+import com.mattar.app.features.tools.ToolDocumentPickerCatalog
+import com.mattar.app.features.tools.ToolsCatalog
 import com.mattar.app.model.PageTemplate
 import com.mattar.app.model.PdfDocument
 
@@ -69,12 +72,9 @@ private data class QuickCreateAction(
 
 private val CreateContentMaxWidth = 760.dp
 
-private enum class CreatePickerAction(
-    val pickerTitle: String,
-    val multiSelect: Boolean,
-) {
-    Convert("Select file to convert", multiSelect = false),
-    Merge("Select PDFs to merge", multiSelect = true),
+private enum class CreatePickerAction {
+    Convert,
+    Merge,
 }
 
 @Composable
@@ -88,6 +88,7 @@ fun CreateScreen(
     onOpenScanner: () -> Unit,
     modifier: Modifier = Modifier,
     onConvertDocument: ((PdfDocument) -> Unit)? = null,
+    onLaunchTool: ((String) -> Unit)? = null,
     onCreateTemplate: ((PageTemplate) -> Unit)? = null,
     onCreateTemplateWithOptions: ((PageTemplate, TemplateCreationOptions) -> Unit)? = null,
     defaultPageSize: String = "A4",
@@ -95,7 +96,10 @@ fun CreateScreen(
     onProfileClick: (() -> Unit)? = null,
 ) {
     var activePicker by rememberSaveable { mutableStateOf<CreatePickerAction?>(null) }
-    var pendingTemplate by remember { mutableStateOf<PageTemplate?>(null) }
+    var pendingTemplateKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingTemplate = remember(pendingTemplateKey) {
+        PageTemplate.entries.firstOrNull { it.key == pendingTemplateKey }
+    }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
@@ -134,6 +138,9 @@ fun CreateScreen(
             val contentWidthModifier = Modifier
                 .widthIn(max = CreateContentMaxWidth)
                 .fillMaxWidth()
+            val convertTool = ToolsCatalog.find("convert")
+            val imagesTool = ToolsCatalog.find("image_pdf")
+            val mergeTool = ToolsCatalog.find("merge")
             val quickActions = listOf(
                 QuickCreateAction(
                     icon = MaterialSymbols.DocumentScanner,
@@ -141,23 +148,39 @@ fun CreateScreen(
                     onClick = onOpenScanner,
                 ),
                 QuickCreateAction(
-                    icon = MaterialSymbols.SwapHoriz,
-                    label = "Convert",
-                    onClick = { activePicker = CreatePickerAction.Convert },
-                ),
-                QuickCreateAction(
-                    icon = MaterialSymbols.PhotoLibrary,
-                    label = "Images",
+                    icon = convertTool?.icon ?: MaterialSymbols.SwapHoriz,
+                    label = convertTool?.title ?: "Convert",
                     onClick = {
-                        imagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        if (onLaunchTool != null) {
+                            onLaunchTool("convert")
+                        } else {
+                            activePicker = CreatePickerAction.Convert
+                        }
                     },
                 ),
                 QuickCreateAction(
-                    icon = MaterialSymbols.CallMerge,
-                    label = "Merge",
-                    onClick = { activePicker = CreatePickerAction.Merge },
+                    icon = imagesTool?.icon ?: MaterialSymbols.Image,
+                    label = imagesTool?.title ?: "Images",
+                    onClick = {
+                        if (onLaunchTool != null) {
+                            onLaunchTool("image_pdf")
+                        } else {
+                            imagePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        }
+                    },
+                ),
+                QuickCreateAction(
+                    icon = mergeTool?.icon ?: MaterialSymbols.CallMerge,
+                    label = mergeTool?.title ?: "Merge",
+                    onClick = {
+                        if (onLaunchTool != null) {
+                            onLaunchTool("merge")
+                        } else {
+                            activePicker = CreatePickerAction.Merge
+                        }
+                    },
                 ),
             )
 
@@ -173,8 +196,9 @@ fun CreateScreen(
                 item {
                     Column(modifier = contentWidthModifier) {
                         Spacer(Modifier.height(6.dp))
-                        GroupedSectionHeader(
+                        SectionHeader(
                             title = "Quick actions",
+                            grouped = true,
                             topPadding = 12.dp,
                             bottomPadding = 14.dp,
                         )
@@ -211,8 +235,9 @@ fun CreateScreen(
 
                 item {
                     Column(modifier = contentWidthModifier) {
-                        GroupedSectionHeader(
+                        SectionHeader(
                             title = "Page templates",
+                            grouped = true,
                             topPadding = 22.dp,
                             bottomPadding = 14.dp,
                         )
@@ -233,7 +258,7 @@ fun CreateScreen(
                                             modifier = Modifier.weight(1f),
                                             onClick = {
                                                 if (onCreateTemplateWithOptions != null || onCreateTemplate != null) {
-                                                    pendingTemplate = template
+                                                    pendingTemplateKey = template.key
                                                 } else {
                                                     onBlankPage()
                                                 }
@@ -255,10 +280,16 @@ fun CreateScreen(
     }
 
     activePicker?.let { action ->
+        val spec = ToolDocumentPickerCatalog.specFor(
+            when (action) {
+                CreatePickerAction.Convert -> "convert"
+                CreatePickerAction.Merge -> "merge"
+            },
+        )
         DocumentPickerDialog(
             documents = documents,
-            title = action.pickerTitle,
-            multiSelect = action.multiSelect,
+            title = spec.title,
+            multiSelect = spec.multiSelect,
             onDismiss = { activePicker = null },
             onImportExternalUris = onImportExternalUris,
             onConfirm = { selected ->
@@ -277,14 +308,14 @@ fun CreateScreen(
             template = chosenTemplate,
             defaultPageSize = defaultPageSize,
             onConfirm = { options ->
-                pendingTemplate = null
+                pendingTemplateKey = null
                 if (onCreateTemplateWithOptions != null) {
                     onCreateTemplateWithOptions(chosenTemplate, options)
                 } else {
                     onCreateTemplate?.invoke(chosenTemplate)
                 }
             },
-            onDismiss = { pendingTemplate = null },
+            onDismiss = { pendingTemplateKey = null },
         )
     }
 }
@@ -489,12 +520,12 @@ internal fun TemplateCreationSetupSheet(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var selectedPageSize by remember(template, defaultPageSize) {
+    var selectedPageSize by rememberSaveable(template.key, defaultPageSize) {
         mutableStateOf(if (defaultPageSize.equals("US Letter", ignoreCase = true)) "US Letter" else "A4")
     }
-    var isLandscape by remember(template) { mutableStateOf(false) }
-    var pageCountText by remember(template) { mutableStateOf("1") }
-    var titleText by remember(template) { mutableStateOf("") }
+    var isLandscape by rememberSaveable(template.key) { mutableStateOf(false) }
+    var pageCountText by rememberSaveable(template.key) { mutableStateOf("1") }
+    var titleText by rememberSaveable(template.key) { mutableStateOf("") }
     val parsedPages = pageCountText.trim().toIntOrNull()?.coerceIn(1, 100) ?: 1
 
     com.mattar.app.designsystem.components.MattarModalBottomSheet(
@@ -520,8 +551,8 @@ internal fun TemplateCreationSetupSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
-                com.mattar.app.designsystem.components.SegmentedTabSwitch(
-                    tabs = listOf("A4", "US Letter"),
+                ConnectedButtonGroup(
+                    options = listOf("A4", "US Letter"),
                     selectedIndex = if (selectedPageSize == "US Letter") 1 else 0,
                     onSelect = { idx -> selectedPageSize = if (idx == 1) "US Letter" else "A4" },
                     itemTestTag = { idx, _ -> if (idx == 1) "template_size_letter" else "template_size_a4" },
@@ -534,8 +565,8 @@ internal fun TemplateCreationSetupSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
-                com.mattar.app.designsystem.components.SegmentedTabSwitch(
-                    tabs = listOf("Portrait", "Landscape"),
+                ConnectedButtonGroup(
+                    options = listOf("Portrait", "Landscape"),
                     selectedIndex = if (isLandscape) 1 else 0,
                     onSelect = { idx -> isLandscape = idx == 1 },
                     itemTestTag = { idx, _ -> if (idx == 1) "template_orient_landscape" else "template_orient_portrait" },

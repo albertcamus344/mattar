@@ -21,6 +21,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,16 +29,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.designsystem.components.ActionTile
-import com.mattar.app.designsystem.components.GroupedSectionHeader
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarSegmentedCard
 import com.mattar.app.designsystem.components.MattarSegmentedSection
 import com.mattar.app.designsystem.components.MattarTopAppBar
+import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.ToolRow
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.theme.segmentedGroupItemShape
 import com.mattar.app.features.AppViewModel
-import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 
@@ -158,6 +158,8 @@ internal object ToolsCatalog {
                 category = CATEGORY_SIGN,
             ),
         )
+
+    fun find(key: String): ToolItem? = items.firstOrNull { it.key == key }
 }
 
 @Composable
@@ -171,26 +173,28 @@ fun ToolsScreen(
     onSplitDocument: ((PdfDocument) -> Unit)? = null,
     onRedactDocument: ((PdfDocument) -> Unit)? = null,
     onTool: (String) -> Unit = {},
+    onLaunchTool: ((String) -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
     initialToolKey: String? = null,
     onConsumedInitialTool: () -> Unit = {},
 ) {
-    var activePicker by remember { mutableStateOf<String?>(null) }
+    var activePicker by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Active configuration sheet / full-screen tool states after picking document(s)
-    val toolboxHostState = rememberToolboxSheetHostState()
-    var cropTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var redactTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var watermarkBatesTarget by remember { mutableStateOf<PdfDocument?>(null) }
+    // Fallback local sheet host when ToolsScreen is rendered standalone (e.g. unit tests).
+    val toolboxHostState = rememberToolboxSheetHostState(documents = documents)
 
     val allTools = remember { ToolsCatalog.items }
 
     fun handleToolClick(key: String) {
+        if (onLaunchTool != null) {
+            onLaunchTool(key)
+            return
+        }
         vm?.prefsStore?.recordToolUsed(key)
         when (key) {
             "image_pdf" -> toolboxHostState.openImagePdf()
-            "organize", "crop", "merge", "split", "compress", "ocr", "convert", "protect", "redact", "watermark", "sign" -> {
+            in ToolDocumentPickerCatalog.documentBackedToolKeys -> {
                 activePicker = key
             }
             else -> onTool(key)
@@ -272,8 +276,9 @@ fun ToolsScreen(
                                     fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                                 ),
                         ) {
-                            GroupedSectionHeader(
+                            SectionHeader(
                                 title = "Recently used",
+                                grouped = true,
                                 topPadding = 8.dp,
                                 bottomPadding = 12.dp,
                             )
@@ -351,145 +356,28 @@ fun ToolsScreen(
         }
     }
 
-    // Step 1: Document Picker Dialogs for tools
-    ToolDocumentPickerHost(
-        activeToolKey = activePicker,
-        onDismiss = { activePicker = null },
-        toolboxHostState = toolboxHostState,
-        vm = vm,
-        documents = documents,
-        onOpenDocumentWithMode = onOpenDocumentWithMode,
-        onMergeDocuments = onMergeDocuments,
-        onCompressDocument = onCompressDocument,
-        onSplitDocument = onSplitDocument,
-        onRedactDocument = onRedactDocument,
-        onOpenCrop = { cropTarget = it },
-        onOpenRedact = { redactTarget = it },
-        onOpenWatermark = { watermarkBatesTarget = it },
-    )
-
-    // Step 2: Dedicated Configuration Sheets and Full-Screen Tools
-    ToolboxSheetHost(
-        state = toolboxHostState,
-        vm = vm,
-        documents = documents,
-        onOpenDocumentWithMode = onOpenDocumentWithMode,
-        onCompressCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
-        onProtectCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
-    )
-
-    val cropDoc = cropTarget
-    if (cropDoc != null && vm != null) {
-        val editorState by vm.editor.collectAsStateWithLifecycle()
-        val activeCropSession = remember(cropDoc.id, editorState.doc?.id, editorState.dirty, editorState.session) {
-            if (editorState.doc?.id == cropDoc.id && !editorState.dirty) {
-                editorState.session?.takeUnless { it.isSessionClosed }
-            } else {
-                null
-            }
-        }
-        var cropApplying by remember(cropDoc.id) { mutableStateOf(false) }
-        var cropError by remember(cropDoc.id) { mutableStateOf<String?>(null) }
-        CropToolFullScreenDialog(
-            doc = cropDoc,
-            password = vm.getCachedPassword(cropDoc.id),
-            activeSession = activeCropSession,
-            onDismiss = { if (!cropApplying) cropTarget = null },
-            isApplying = cropApplying,
-            errorMessage = cropError,
-            dismissOnSubmit = false,
-            onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
-                cropApplying = true
-                cropError = null
-                vm.cropDocumentPerPage(cropDoc, cropBoxesByPage, saveAsCopy = saveAsCopy) { updated ->
-                    cropApplying = false
-                    if (updated != null) {
-                        cropTarget = null
-                        onOpenDocumentWithMode(updated, EditorMode.Read)
-                    } else {
-                        cropError = "Could not apply crop to this document. Please try again."
-                    }
-                }
-            },
+    if (onLaunchTool == null) {
+        // Fallback local picker & sheet host when ToolsScreen is rendered standalone.
+        ToolDocumentPickerHost(
+            activeToolKey = activePicker,
+            onDismiss = { activePicker = null },
+            toolboxHostState = toolboxHostState,
+            vm = vm,
+            documents = documents,
+            onOpenDocumentWithMode = onOpenDocumentWithMode,
+            onMergeDocuments = onMergeDocuments,
+            onCompressDocument = onCompressDocument,
+            onSplitDocument = onSplitDocument,
+            onRedactDocument = onRedactDocument,
         )
-    }
 
-    val redDoc = redactTarget
-    if (redDoc != null && vm != null) {
-        var redactSubmitting by remember(redDoc.id) { mutableStateOf(false) }
-        var redactError by remember(redDoc.id) { mutableStateOf<String?>(null) }
-        RedactToolboxSheet(
-            doc = redDoc,
-            pdfOps = vm.pdfOps,
-            extractBlocks = { vm.extractRedactionTextBlocksForDocument(redDoc) },
-            onDismiss = { if (!redactSubmitting) redactTarget = null },
-            isSubmitting = redactSubmitting,
-            errorMessage = redactError,
-            dismissOnSubmit = false,
-            onScrubPatternsWithPrecomputed = { regexes, query, saveAsCopy, precomputedMatches ->
-                redactSubmitting = true
-                redactError = null
-                vm.redactDocumentByPatternsAsync(
-                    doc = redDoc,
-                    regexes = regexes,
-                    customQuery = query,
-                    saveAsCopy = saveAsCopy,
-                    precomputedMatches = precomputedMatches,
-                ) { count, updated ->
-                    redactSubmitting = false
-                    if (count > 0 && updated != null) {
-                        redactTarget = null
-                        onOpenDocumentWithMode(updated, EditorMode.Read)
-                    } else {
-                        redactError = "Could not redact the matched patterns. Please try again."
-                    }
-                }
-            },
-            onOpenInteractiveRedact = {
-                redactTarget = null
-                vm.setEditTool(EditTool.Redact)
-                onOpenDocumentWithMode(redDoc, EditorMode.Edit)
-            },
-        )
-    }
-
-    val wmDoc = watermarkBatesTarget
-    if (wmDoc != null && vm != null) {
-        var wmSubmitting by remember(wmDoc.id) { mutableStateOf(false) }
-        var wmError by remember(wmDoc.id) { mutableStateOf<String?>(null) }
-        WatermarkBatesToolboxSheet(
-            doc = wmDoc,
-            pdfOps = vm.pdfOps,
-            onDismiss = { if (!wmSubmitting) watermarkBatesTarget = null },
-            isSubmitting = wmSubmitting,
-            errorMessage = wmError,
-            dismissOnSubmit = false,
-            onApplyWatermarkWithCopy = { wmConfig, saveAsCopy ->
-                wmSubmitting = true
-                wmError = null
-                vm.applyWatermarkAsync(wmDoc, wmConfig, saveAsCopy = saveAsCopy) { updated ->
-                    wmSubmitting = false
-                    if (updated != null) {
-                        watermarkBatesTarget = null
-                        onOpenDocumentWithMode(updated, EditorMode.Read)
-                    } else {
-                        wmError = "Could not apply watermark. Please try again."
-                    }
-                }
-            },
-            onApplyBatesWithCopy = { batesConfig, saveAsCopy ->
-                wmSubmitting = true
-                wmError = null
-                vm.applyBatesToDocument(wmDoc, batesConfig, saveAsCopy = saveAsCopy) { updated ->
-                    wmSubmitting = false
-                    if (updated != null) {
-                        watermarkBatesTarget = null
-                        onOpenDocumentWithMode(updated, EditorMode.Read)
-                    } else {
-                        wmError = "Could not add page numbering. Please try again."
-                    }
-                }
-            },
+        ToolboxSheetHost(
+            state = toolboxHostState,
+            vm = vm,
+            documents = documents,
+            onOpenDocumentWithMode = onOpenDocumentWithMode,
+            onCompressCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
+            onProtectCompleted = { onOpenDocumentWithMode(it, EditorMode.Read) },
         )
     }
 }

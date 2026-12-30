@@ -115,14 +115,12 @@ import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
 import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
 import com.mattar.app.designsystem.components.findGridSwapTarget
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
-import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.features.tools.PageThumbnailPickerGrid
@@ -201,31 +199,35 @@ fun TextEditSheet(
                     }
                 },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(MaterialSymbols.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Edit text", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Page ${block.pageIndex + 1} · ${com.mattar.app.model.formatDisplayFontName(block.fontName)} · ${block.fontSize.toInt()} pt",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (onOpenFontSubstitution != null) {
-                    IconButton(onClick = onOpenFontSubstitution) {
-                        Icon(MaterialSymbols.FontDownload, contentDescription = "Change font", tint = MaterialTheme.colorScheme.primary)
+            MattarSheetHeader(
+                title = "Edit text",
+                subtitle = "Page ${block.pageIndex + 1} · ${com.mattar.app.model.formatDisplayFontName(block.fontName)} · ${block.fontSize.toInt()} pt",
+                onDismiss = onDismiss,
+                closeContentDescription = "Close text editor",
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(MaterialSymbols.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
                     }
-                }
-            }
+                },
+                trailingAction = if (onOpenFontSubstitution != null) {
+                    {
+                        AccessibleIconAction(
+                            icon = MaterialSymbols.FontDownload,
+                            contentDescription = "Change font",
+                            onClick = onOpenFontSubstitution,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
             if (onEditInPlace != null) {
                 TextButton(onClick = onEditInPlace) { Text("Edit on page") }
             }
@@ -339,26 +341,15 @@ fun TextEditSheet(
                     Icon(MaterialSymbols.Add, contentDescription = "Larger", modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     swatches.forEach { (value, label) ->
                         // Compare RGB only: block colors carry an alpha byte; normalize before comparing.
                         val isSelected = (color and 0xFFFFFF) == (value and 0xFFFFFF)
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color(value or OPAQUE))
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else LocalMattarExtendedColors.current.borderStrong,
-                                    shape = CircleShape,
-                                )
-                                .selectable(
-                                    selected = isSelected,
-                                    role = Role.RadioButton,
-                                    onClick = { color = value },
-                                )
-                                .semantics { contentDescription = "$label text color" },
+                        AccessibleColorSwatch(
+                            color = Color(value or OPAQUE),
+                            selected = isSelected,
+                            contentDescription = "$label text color",
+                            onClick = { color = value },
                         )
                     }
                 }
@@ -1636,8 +1627,8 @@ fun OutlineAndBookmarksSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            SegmentedTabSwitch(
-                tabs = listOf("Contents (${outlineItems.size})", "Bookmarks (${bookmarks.size})"),
+            ConnectedButtonGroup(
+                options = listOf("Contents (${outlineItems.size})", "Bookmarks (${bookmarks.size})"),
                 selectedIndex = selectedTab,
                 onSelect = {
                     userManuallySwitchedTab = true
@@ -1963,14 +1954,14 @@ fun ViewSettingsSheet(
                 onDismiss = onDismiss,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = "Page theme",
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2000,7 +1991,7 @@ fun ViewSettingsSheet(
                                 role = Role.RadioButton,
                                 onClick = { onPageColorThemeChange(theme) },
                             )
-                            .padding(vertical = 12.dp, horizontal = 8.dp)
+                            .padding(vertical = 10.dp, horizontal = 8.dp)
                             .testTag("view_theme_${theme.name.lowercase()}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -2022,16 +2013,16 @@ fun ViewSettingsSheet(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
             Text(
                 text = "Page layout",
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
-            SegmentedTabSwitch(
-                tabs = listOf("Continuous", "Horizontal"),
+            Spacer(Modifier.height(6.dp))
+            ConnectedButtonGroup(
+                options = listOf("Continuous", "Horizontal"),
                 selectedIndex = if (layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL) 1 else 0,
                 onSelect = { idx ->
                     onLayoutModeChange(
@@ -2043,9 +2034,9 @@ fun ViewSettingsSheet(
                 },
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
             MattarSwitchRow(
                 title = "Fit to width lock",

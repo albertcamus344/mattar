@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.WatermarkConfig
@@ -210,7 +209,7 @@ class ToolboxPreviewsAndImageWorkflowTest {
 
         // Choose US Letter and create PDF
         composeRule.onNodeWithText(PageSizePreset.LETTER.label).performClick()
-        composeRule.onNodeWithText("Create PDF (2 pages)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Create PDF (2 pages)").performClick()
 
         assertEquals(listOf(uri1, uri2), capturedUris)
         assertEquals(PageSizePreset.LETTER, capturedPreset)
@@ -315,7 +314,7 @@ class ToolboxPreviewsAndImageWorkflowTest {
 
         // Select Top left and stamp
         composeRule.onNodeWithText("Top left").performClick()
-        composeRule.onNodeWithText("Add numbering (DOC-000001)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Add numbering (DOC-000001)").performClick()
 
         assertNotNull(capturedBates)
         assertEquals(BatesPosition.TopLeft, capturedBates?.position)

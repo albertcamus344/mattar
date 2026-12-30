@@ -516,8 +516,10 @@ class DocumentBrowsingGridAndChromeTest {
                         sortField = sortField,
                         sortAscending = sortAscending,
                         isGridView = false,
-                        onSortFieldChange = { sortField = it },
-                        onSortAscendingChange = { sortAscending = it },
+                        onSortOrderChange = { field, ascending ->
+                            sortField = field
+                            sortAscending = ascending
+                        },
                         onToggleGridView = {},
                         listButtonTestTag = "view_list_button",
                         gridButtonTestTag = "view_grid_button",

@@ -396,4 +396,103 @@ class FilesScreenUiTest {
         composeRule.onNodeWithText("Remove").assertIsDisplayed()
         composeRule.onNodeWithTag("grid_card_delete_divider_${fullMenuDoc.id}").assertExists()
     }
+
+    @Test
+    fun filesScreen_sortMenu_updatesSortFieldDirectionAndDocumentOrder() {
+        val docs = listOf(
+            PdfDocument(
+                id = "d_z",
+                name = "Zebra.pdf",
+                filePath = "/tmp/Zebra.pdf",
+                sizeBytes = 100_000L,
+                pageCount = 10,
+                addedAt = 1_700_000_003_000L,
+                modifiedAt = 1_700_000_003_000L,
+            ),
+            PdfDocument(
+                id = "d_a",
+                name = "Alpha.pdf",
+                filePath = "/tmp/Alpha.pdf",
+                sizeBytes = 900_000L,
+                pageCount = 2,
+                addedAt = 1_700_000_001_000L,
+                modifiedAt = 1_700_000_001_000L,
+            ),
+            PdfDocument(
+                id = "d_m",
+                name = "Middle.pdf",
+                filePath = "/tmp/Middle.pdf",
+                sizeBytes = 500_000L,
+                pageCount = 5,
+                addedAt = 1_700_000_002_000L,
+                modifiedAt = 1_700_000_002_000L,
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                FilesScreen(
+                    documents = docs,
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Default is Date modified (New to old): Zebra -> Middle -> Alpha
+        composeRule.onNodeWithText("Date modified")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "New to old"))
+            .performClick()
+        composeRule.waitForIdle()
+
+        // Select Name -> defaults to A to Z: Alpha above Zebra
+        composeRule.onNodeWithText("Name").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Name")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "A to Z"))
+        val alphaTopAsc = composeRule.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
+        val zebraTopAsc = composeRule.onNodeWithText("Zebra").getUnclippedBoundsInRoot().top
+        assertTrue("Expected Alpha above Zebra in Name A-Z", alphaTopAsc < zebraTopAsc)
+
+        // Toggle Name direction to Z to A: Zebra above Alpha
+        composeRule.onNodeWithText("Name").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Z to A").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Name")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Z to A"))
+        val alphaTopDesc = composeRule.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
+        val zebraTopDesc = composeRule.onNodeWithText("Zebra").getUnclippedBoundsInRoot().top
+        assertTrue("Expected Zebra above Alpha in Name Z-A", zebraTopDesc < alphaTopDesc)
+
+        // Select Size -> defaults to Largest first: Alpha (900KB) above Zebra (100KB)
+        composeRule.onNodeWithText("Name").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Size").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Size")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Largest first"))
+        val alphaTopSize = composeRule.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
+        val zebraTopSize = composeRule.onNodeWithText("Zebra").getUnclippedBoundsInRoot().top
+        assertTrue("Expected Alpha (900KB) above Zebra (100KB) in Size descending", alphaTopSize < zebraTopSize)
+
+        // Select Pages -> defaults to Most pages: Zebra (10p) above Alpha (2p)
+        composeRule.onNodeWithText("Size").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Pages").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Pages")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Most pages"))
+        val alphaTopPages = composeRule.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
+        val zebraTopPages = composeRule.onNodeWithText("Zebra").getUnclippedBoundsInRoot().top
+        assertTrue("Expected Zebra (10p) above Alpha (2p) in Pages descending", zebraTopPages < alphaTopPages)
+    }
 }

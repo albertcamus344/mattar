@@ -36,13 +36,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -101,13 +98,16 @@ import androidx.core.graphics.createBitmap
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.AccessibleIconAction
+import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
-import com.mattar.app.designsystem.components.FilterChip
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
+import com.mattar.app.designsystem.components.MattarCheckboxRow
 import com.mattar.app.designsystem.components.MattarCheckboxSelectionRow
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
+import com.mattar.app.designsystem.components.MattarErrorBanner
 import com.mattar.app.designsystem.components.MattarExposedDropdownMenu
+import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarSelectableOptionRow
@@ -115,14 +115,11 @@ import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.features.tools.SaveDestinationSection
-import com.mattar.app.features.tools.ToolboxErrorBanner
-import com.mattar.app.features.tools.ToolboxSheetHeader
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.DocumentMetadata
@@ -187,8 +184,8 @@ fun SignaturePadSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            SegmentedTabSwitch(
-                tabs = listOf("Draw", "Type"),
+            ConnectedButtonGroup(
+                options = listOf("Draw", "Type"),
                 selectedIndex = inputMode,
                 onSelect = { inputMode = it },
             )
@@ -393,30 +390,12 @@ fun SignaturePadSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .toggleable(
-                        value = saveToLibrary,
-                        role = Role.Checkbox,
-                        onValueChange = { saveToLibrary = it },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = saveToLibrary,
-                    onCheckedChange = null,
-                    colors = CheckboxDefaults.colors(checkedColor = scheme.primary),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (isInitials) "Save initials to library" else "Save signature to library",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurface,
-                )
-            }
+            MattarCheckboxRow(
+                title = if (isInitials) "Save initials to library" else "Save signature to library",
+                checked = saveToLibrary,
+                onCheckedChange = { saveToLibrary = it },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -585,8 +564,8 @@ fun FillAndSignPickerSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            SegmentedTabSwitch(
-                tabs = listOf("Signatures (${sigsOnly.size})", "Initials (${initialsOnly.size})"),
+            ConnectedButtonGroup(
+                options = listOf("Signatures (${sigsOnly.size})", "Initials (${initialsOnly.size})"),
                 selectedIndex = selectedTab,
                 onSelect = {
                     selectedTab = it
@@ -757,8 +736,8 @@ fun StampPickerSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            SegmentedTabSwitch(
-                tabs = listOf("Presets", "Custom stamp"),
+            ConnectedButtonGroup(
+                options = listOf("Presets", "Custom stamp"),
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it },
             )
@@ -1079,7 +1058,7 @@ fun CommentsSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(CommentTypeFilter.entries) { filter ->
-                    FilterChip(
+                    MattarFilterChip(
                         label = filter.label,
                         selected = typeFilter == filter,
                         onClick = { typeFilter = filter },
@@ -1094,7 +1073,7 @@ fun CommentsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     item {
-                        FilterChip(
+                        MattarFilterChip(
                             label = "All colors",
                             selected = colorFilter == null,
                             onClick = { colorFilter = null },
@@ -1330,14 +1309,19 @@ internal fun ProtectDocumentSheetContent(
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.Lock,
+        MattarSheetHeader(
             title = "Protect PDF",
-            subtitle = null,
             onDismiss = onDismiss,
-            enabled = !isSubmitting,
+            closeEnabled = !isSubmitting,
             closeContentDescription = "Close protect PDF",
-            iconTint = scheme.onSurface,
+            leadingIcon = {
+                Icon(
+                    imageVector = MaterialSymbols.Lock,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            },
         )
 
         Spacer(Modifier.height(16.dp))
@@ -1485,7 +1469,7 @@ internal fun ProtectDocumentSheetContent(
 
         if (errorMessage != null) {
             Spacer(Modifier.height(12.dp))
-            ToolboxErrorBanner(message = errorMessage)
+            MattarErrorBanner(message = errorMessage)
         }
 
         Spacer(Modifier.height(18.dp))
@@ -1592,34 +1576,15 @@ private fun ProtectPermissionToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = CheckboxDefaults.colors(checkedColor = scheme.primary),
-        )
-    }
+    MattarCheckboxRow(
+        title = title,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        leadingCheckbox = false,
+        titleFontWeight = FontWeight.Medium,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    )
 }
 
 // =================================================================================================

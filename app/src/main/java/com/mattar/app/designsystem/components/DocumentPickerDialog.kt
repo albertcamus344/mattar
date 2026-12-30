@@ -348,8 +348,10 @@ fun DocumentPickerDialog(
                                 sortField = sortField,
                                 sortAscending = sortAscending,
                                 isGridView = isGridView,
-                                onSortFieldChange = { sortField = it },
-                                onSortAscendingChange = { sortAscending = it },
+                                onSortOrderChange = { field, ascending ->
+                                    sortField = field
+                                    sortAscending = ascending
+                                },
                                 onToggleGridView = { isGridView = it },
                                 listButtonTestTag = "picker_view_list_button",
                                 gridButtonTestTag = "picker_view_grid_button",

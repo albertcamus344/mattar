@@ -71,6 +71,7 @@ import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
+import com.mattar.app.designsystem.components.MattarErrorBanner
 import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarFullScreenDialog
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
@@ -962,9 +963,11 @@ internal fun CropToolFullScreenContent(
                 }
 
                 if (errorMessage != null) {
-                    ToolboxErrorBanner(message = errorMessage)
+                    MattarErrorBanner(message = errorMessage)
                 }
             }
+
+            var showOverwriteConfirm by remember { mutableStateOf(false) }
 
             @Composable
             fun DockActionButtons() {
@@ -986,7 +989,14 @@ internal fun CropToolFullScreenContent(
                         )
                     }
                     MattarSheetPrimaryButton(
-                        onClick = { submitCrop(if (showSaveDestinationToggle) saveAsCopy else true) },
+                        onClick = {
+                            val effectiveSaveAsCopy = if (showSaveDestinationToggle) saveAsCopy else true
+                            if (!effectiveSaveAsCopy) {
+                                showOverwriteConfirm = true
+                            } else {
+                                submitCrop(true)
+                            }
+                        },
                         enabled = hasAnyCrop && !isApplying,
                         fillMaxWidth = false,
                         modifier = Modifier.weight(1.4f),
@@ -1190,6 +1200,18 @@ internal fun CropToolFullScreenContent(
                         }
                     }
                 }
+            }
+
+            if (showOverwriteConfirm) {
+                OverwriteConfirmationDialog(
+                    docName = doc.name,
+                    actionDescription = "Applying crop in place",
+                    onConfirm = {
+                        showOverwriteConfirm = false
+                        submitCrop(false)
+                    },
+                    onDismiss = { showOverwriteConfirm = false },
+                )
             }
         }
     }

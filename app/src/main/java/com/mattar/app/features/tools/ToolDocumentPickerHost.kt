@@ -10,6 +10,8 @@ import com.mattar.app.model.PdfDocument
 internal data class ToolDocumentPickerSpec(
     val title: String,
     val multiSelect: Boolean = false,
+    val requiresUnlock: Boolean = false,
+    val unlockActionLabel: String = "",
 )
 
 internal object ToolDocumentPickerCatalog {
@@ -17,16 +19,44 @@ internal object ToolDocumentPickerCatalog {
 
     private val specsByKey: Map<String, ToolDocumentPickerSpec> = mapOf(
         "organize" to ToolDocumentPickerSpec(title = "Select file to organize"),
-        "crop" to ToolDocumentPickerSpec(title = "Select file to crop"),
+        "crop" to ToolDocumentPickerSpec(
+            title = "Select file to crop",
+            requiresUnlock = true,
+            unlockActionLabel = "crop",
+        ),
         "merge" to ToolDocumentPickerSpec(title = "Select files to merge", multiSelect = true),
-        "split" to ToolDocumentPickerSpec(title = "Select file to split"),
+        "split" to ToolDocumentPickerSpec(
+            title = "Select file to split",
+            requiresUnlock = true,
+            unlockActionLabel = "split",
+        ),
         "compress" to ToolDocumentPickerSpec(title = "Select file to compress"),
-        "convert" to ToolDocumentPickerSpec(title = "Select file to convert"),
-        "ocr" to ToolDocumentPickerSpec(title = "Select file to scan text"),
+        "convert" to ToolDocumentPickerSpec(
+            title = "Select file to convert",
+            requiresUnlock = true,
+            unlockActionLabel = "convert",
+        ),
+        "ocr" to ToolDocumentPickerSpec(
+            title = "Select file to scan text",
+            requiresUnlock = true,
+            unlockActionLabel = "scan text",
+        ),
         "protect" to ToolDocumentPickerSpec(title = "Select file to protect"),
-        "redact" to ToolDocumentPickerSpec(title = "Select file to redact"),
-        "watermark" to ToolDocumentPickerSpec(title = "Select file to watermark"),
-        "sign" to ToolDocumentPickerSpec(title = "Select file to sign"),
+        "redact" to ToolDocumentPickerSpec(
+            title = "Select file to redact",
+            requiresUnlock = true,
+            unlockActionLabel = "redact",
+        ),
+        "watermark" to ToolDocumentPickerSpec(
+            title = "Select file to watermark",
+            requiresUnlock = true,
+            unlockActionLabel = "watermark",
+        ),
+        "sign" to ToolDocumentPickerSpec(
+            title = "Select file to sign",
+            requiresUnlock = true,
+            unlockActionLabel = "sign",
+        ),
     )
 
     val documentBackedToolKeys: Set<String> = specsByKey.keys
@@ -66,66 +96,69 @@ internal fun ToolDocumentPickerHost(
         onConfirm = { docs ->
             onDismiss()
             val first = docs.firstOrNull() ?: return@DocumentPickerDialog
-            when (currentToolKey) {
-                "organize" -> onOpenDocumentWithMode(first, EditorMode.Organize)
-                "crop" -> {
-                    if (vm != null && onOpenCrop != null) {
-                        vm.requireUnlockedForTool(listOf(first), "crop") {
-                            onOpenCrop(first)
+
+            fun dispatchUnlocked() {
+                when (currentToolKey) {
+                    "organize" -> onOpenDocumentWithMode(first, EditorMode.Organize)
+                    "crop" -> {
+                        if (vm != null) {
+                            onOpenCrop?.invoke(first) ?: toolboxHostState.openCrop(first)
+                        } else {
+                            onOpenDocumentWithMode(first, EditorMode.Edit)
                         }
-                    } else {
-                        onOpenDocumentWithMode(first, EditorMode.Edit)
                     }
-                }
-                "merge" -> {
-                    if (vm != null) {
-                        toolboxHostState.openMerge(docs)
-                    } else {
-                        onMergeDocuments?.invoke(docs)
+                    "merge" -> {
+                        if (vm != null) {
+                            toolboxHostState.openMerge(docs)
+                        } else {
+                            onMergeDocuments?.invoke(docs)
+                        }
                     }
-                }
-                "split" -> {
-                    if (vm != null) toolboxHostState.openSplit(first) else onSplitDocument?.invoke(first)
-                }
-                "compress" -> {
-                    if (vm != null) toolboxHostState.openCompress(first) else onCompressDocument?.invoke(first)
-                }
-                "ocr" -> {
-                    if (vm != null) {
-                        vm.requireUnlockedForTool(listOf(first), "scan text") {
+                    "split" -> {
+                        if (vm != null) toolboxHostState.openSplit(first) else onSplitDocument?.invoke(first)
+                    }
+                    "compress" -> {
+                        if (vm != null) toolboxHostState.openCompress(first) else onCompressDocument?.invoke(first)
+                    }
+                    "ocr" -> {
+                        if (vm != null) {
                             toolboxHostState.openOcr(first)
+                        } else {
+                            onOpenDocumentWithMode(first, EditorMode.Read)
                         }
-                    } else {
-                        onOpenDocumentWithMode(first, EditorMode.Read)
+                    }
+                    "convert" -> {
+                        if (vm != null) toolboxHostState.openConvert(first) else onOpenDocumentWithMode(first, EditorMode.Edit)
+                    }
+                    "protect" -> {
+                        if (vm != null) toolboxHostState.openProtect(first) else onOpenDocumentWithMode(first, EditorMode.Edit)
+                    }
+                    "redact" -> {
+                        if (vm != null) {
+                            onOpenRedact?.invoke(first) ?: toolboxHostState.openRedact(first)
+                        } else {
+                            onRedactDocument?.invoke(first)
+                        }
+                    }
+                    "watermark" -> {
+                        if (vm != null) {
+                            onOpenWatermark?.invoke(first) ?: toolboxHostState.openWatermark(first)
+                        } else {
+                            onOpenDocumentWithMode(first, EditorMode.Edit)
+                        }
+                    }
+                    "sign" -> {
+                        if (vm != null) toolboxHostState.openSign(first) else onOpenDocumentWithMode(first, EditorMode.Sign)
                     }
                 }
-                "convert" -> {
-                    if (vm != null) toolboxHostState.openConvert(first) else onOpenDocumentWithMode(first, EditorMode.Edit)
+            }
+
+            if (vm != null && spec.requiresUnlock) {
+                vm.requireUnlockedForTool(listOf(first), spec.unlockActionLabel) {
+                    dispatchUnlocked()
                 }
-                "protect" -> {
-                    if (vm != null) toolboxHostState.openProtect(first) else onOpenDocumentWithMode(first, EditorMode.Edit)
-                }
-                "redact" -> {
-                    if (vm != null && onOpenRedact != null) {
-                        vm.requireUnlockedForTool(listOf(first), "redact") {
-                            onOpenRedact(first)
-                        }
-                    } else {
-                        onRedactDocument?.invoke(first)
-                    }
-                }
-                "watermark" -> {
-                    if (vm != null && onOpenWatermark != null) {
-                        vm.requireUnlockedForTool(listOf(first), "watermark") {
-                            onOpenWatermark(first)
-                        }
-                    } else {
-                        onOpenDocumentWithMode(first, EditorMode.Edit)
-                    }
-                }
-                "sign" -> {
-                    if (vm != null) toolboxHostState.openSign(first) else onOpenDocumentWithMode(first, EditorMode.Sign)
-                }
+            } else {
+                dispatchUnlocked()
             }
         },
     )

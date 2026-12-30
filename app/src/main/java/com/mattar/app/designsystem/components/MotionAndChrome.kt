@@ -375,6 +375,7 @@ fun AccessibleColorSwatch(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     visualSize: Dp = 30.dp,
     unselectedVisualSize: Dp = 26.dp,
 ) {
@@ -385,6 +386,7 @@ fun AccessibleColorSwatch(
             .clip(CircleShape)
             .selectable(
                 selected = selected,
+                enabled = enabled,
                 role = Role.RadioButton,
                 onClick = onClick,
             )
@@ -694,19 +696,7 @@ fun ContextualTopBar(
                         onDismissRequest = { overflowOpen = false },
                         modifier = Modifier.widthIn(min = 224.dp),
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (selectedCount == totalCount) "Deselect all" else "Select all",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onSelectAll()
-                            },
-                        )
-                        if (onMergeSelected != null && selectedCount >= 2) {
+                        if (onMergeSelected != null && !showSecondaryActionsInline && selectedCount >= 2) {
                             DropdownMenuItem(
                                 text = { Text("Merge selected", color = MaterialTheme.colorScheme.onSurface) },
                                 onClick = {
@@ -722,15 +712,6 @@ fun ContextualTopBar(
                                 onClick = {
                                     overflowOpen = false
                                     onMoveSelected()
-                                },
-                            )
-                        }
-                        if (onShareSelected != null && selectedCount >= 1) {
-                            DropdownMenuItem(
-                                text = { Text("Share", color = MaterialTheme.colorScheme.onSurface) },
-                                onClick = {
-                                    overflowOpen = false
-                                    onShareSelected()
                                 },
                             )
                         }

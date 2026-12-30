@@ -242,7 +242,6 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var pendingStampPage by mutableStateOf<Int?>(null)
     var pendingStampPosition by mutableStateOf<Pair<Float, Float>?>(null)
     var showFillAcroForm by mutableStateOf(false)
-    var editingFormField by mutableStateOf<AcroFormFieldInfo?>(null)
     var activeFormFieldName by mutableStateOf<String?>(null)
     var activeFormDraftText by mutableStateOf("")
     var pendingRedactArea by mutableStateOf<Pair<Int, RectF>?>(null)
@@ -955,8 +954,37 @@ fun ViewerScreen(
         vm.setMode(targetMode, currentPage = viewportController.currentPageState.value)
     }
 
+    fun hasDirtyActiveFormDraft(): Boolean {
+        val activeName = uiState.activeFormFieldName ?: return false
+        val field = vm.editor.value.formFields.firstOrNull { it.fullyQualifiedName == activeName } ?: return false
+        return !field.isCheckbox &&
+            !field.isRadio &&
+            !field.isChoice &&
+            uiState.activeFormDraftText != field.value
+    }
+
+    suspend fun flushActiveFormFieldAwait(clearSelection: Boolean = true): Boolean {
+        val activeName = uiState.activeFormFieldName ?: return true
+        val field = vm.editor.value.formFields.firstOrNull { it.fullyQualifiedName == activeName }
+        val ok = if (field != null &&
+            !field.isCheckbox &&
+            !field.isRadio &&
+            !field.isChoice &&
+            uiState.activeFormDraftText != field.value
+        ) {
+            vm.fillAcroFormFieldAwait(field.fullyQualifiedName, uiState.activeFormDraftText)
+        } else {
+            true
+        }
+        if (ok && clearSelection) {
+            uiState.activeFormFieldName = null
+            uiState.activeFormDraftText = ""
+        }
+        return ok
+    }
+
     fun requestClose() {
-        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true
+        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
         if (
             shouldGuardViewerClose(
                 dirty = vm.editor.value.dirty,
@@ -991,9 +1019,10 @@ fun ViewerScreen(
     ) {
         scope.launch {
             saveMutex.withLock {
+                val formOk = flushActiveFormFieldAwait(clearSelection = true)
                 val draftOk = commitNewTextDraftIfPresentAwait()
                 val editOk = contentEditingCoordinator.finishEditing().await()
-                if (draftOk && editOk) {
+                if (formOk && draftOk && editOk) {
                     applyModeTransition(
                         targetMode = targetMode,
                         preservedMarkupId = preservedMarkupId,
@@ -1004,7 +1033,7 @@ fun ViewerScreen(
     }
 
     fun requestExitEditMode() {
-        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true
+        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
         if (vm.editor.value.dirty || contentEditingCoordinator.hasUnsavedChanges() || hasUnsavedDraft) {
             uiState.pendingCloseFromUnsaved = false
             uiState.showUnsaved = true
@@ -1028,7 +1057,10 @@ fun ViewerScreen(
                     when (
                         commitPendingAndSave(
                             coordinator = contentEditingCoordinator,
-                            commitDraft = { commitNewTextDraftIfPresentAwait() },
+                            commitDraft = {
+                                flushActiveFormFieldAwait(clearSelection = true) &&
+                                    commitNewTextDraftIfPresentAwait()
+                            },
                             isDirty = { vm.editor.value.dirty },
                             saveDocument = {
                                 val detail = vm.saveEditorDetailedAwait(
@@ -1088,6 +1120,7 @@ fun ViewerScreen(
         uiState.showPageZoomPopover ||
         uiState.pendingSignatureDraft != null ||
         uiState.newTextDraft != null ||
+        uiState.activeFormFieldName != null ||
         uiState.imageCropMode ||
         uiState.selectedImage != null ||
         uiState.selectedVector != null ||
@@ -1109,6 +1142,14 @@ fun ViewerScreen(
             uiState.showStylePopover -> uiState.showStylePopover = false
             uiState.showPageZoomPopover -> uiState.showPageZoomPopover = false
             uiState.pendingSignatureDraft != null -> uiState.pendingSignatureDraft = null
+            uiState.activeFormFieldName != null -> {
+                keyboardController?.hide()
+                scope.launch {
+                    saveMutex.withLock {
+                        flushActiveFormFieldAwait(clearSelection = true)
+                    }
+                }
+            }
             uiState.newTextDraft != null -> {
                 keyboardController?.hide()
                 if (uiState.newTextDraft!!.text.isNotBlank()) {
@@ -1160,6 +1201,7 @@ fun ViewerScreen(
         !uiState.showPageZoomPopover &&
         uiState.pendingSignatureDraft == null &&
         uiState.newTextDraft == null &&
+        uiState.activeFormFieldName == null &&
         !uiState.imageCropMode &&
         uiState.selectedImage == null &&
         uiState.selectedVector == null &&
@@ -1287,9 +1329,15 @@ fun ViewerScreen(
     val session = editor.session!!
     val pageCount = editor.pageCount
 
+    val hasDirtyFormDraft = uiState.activeFormFieldName?.let { activeName ->
+        val field = editor.formFields.firstOrNull { it.fullyQualifiedName == activeName }
+        field != null && !field.isCheckbox && !field.isRadio && !field.isChoice &&
+            uiState.activeFormDraftText != field.value
+    } == true
     val hasAnyUnsavedChanges = editor.dirty ||
         contentSelection.hasUnsavedChanges ||
-        uiState.newTextDraft?.text?.isNotBlank() == true
+        uiState.newTextDraft?.text?.isNotBlank() == true ||
+        hasDirtyFormDraft
 
     val editingBlock = if (editor.mode == EditorMode.Edit && contentSelection.isEditingInPlace) activeBlock else null
     val activeNewTextDraft = uiState.newTextDraft
@@ -2119,14 +2167,21 @@ fun ViewerScreen(
                     totalFields = orderedFormFields.size,
                     canGoPrev = activeIdx > 0,
                     canGoNext = activeIdx in 0 until orderedFormFields.lastIndex,
+                    isDateField = activeFormField.fieldKind == com.mattar.app.model.AcroFormFieldKind.DATE,
+                    dateFormatHint = activeFormField.dateFormatHint,
+                    onDateSelected = { formatted ->
+                        uiState.activeFormDraftText = formatted
+                        vm.fillAcroFormField(activeFormField.fullyQualifiedName, formatted)
+                    },
                     onPrev = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, -1) },
                     onNext = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, 1) },
                     onDone = {
-                        if (uiState.activeFormDraftText != activeFormField.value) {
-                            vm.fillAcroFormField(activeFormField.fullyQualifiedName, uiState.activeFormDraftText)
+                        keyboardController?.hide()
+                        scope.launch {
+                            saveMutex.withLock {
+                                flushActiveFormFieldAwait(clearSelection = true)
+                            }
                         }
-                        uiState.activeFormFieldName = null
-                        uiState.activeFormDraftText = ""
                     },
                 )
             }
@@ -2314,9 +2369,10 @@ fun ViewerScreen(
                     onExport = {
                         scope.launch {
                             saveMutex.withLock {
+                                val formOk = flushActiveFormFieldAwait(clearSelection = true)
                                 val draftOk = commitNewTextDraftIfPresentAwait()
                                 val editOk = contentEditingCoordinator.finishEditing().await()
-                                if (draftOk && editOk) {
+                                if (formOk && draftOk && editOk) {
                                     uiState.pendingExportIsFallback = false
                                     exportLauncher.launch(defaultExportFileName(doc.name))
                                 } else {
@@ -2329,9 +2385,10 @@ fun ViewerScreen(
                     onShare = {
                         scope.launch {
                             saveMutex.withLock {
+                                val formOk = flushActiveFormFieldAwait(clearSelection = true)
                                 val draftOk = commitNewTextDraftIfPresentAwait()
                                 val editOk = contentEditingCoordinator.finishEditing().await()
-                                if (!draftOk || !editOk) {
+                                if (!formOk || !draftOk || !editOk) {
                                     vm.notify("Couldn't apply pending edits before sharing")
                                     return@withLock
                                 }
@@ -2348,24 +2405,12 @@ fun ViewerScreen(
                         }
                     },
                     onPrint = {
-                        uiState.activeFormFieldName?.let { activeName ->
-                            val activeField = editor.formFields.firstOrNull { it.fullyQualifiedName == activeName }
-                            if (activeField != null &&
-                                !activeField.isCheckbox &&
-                                !activeField.isRadio &&
-                                !activeField.isChoice &&
-                                uiState.activeFormDraftText != activeField.value
-                            ) {
-                                vm.fillAcroFormField(activeField.fullyQualifiedName, uiState.activeFormDraftText)
-                            }
-                        }
-                        uiState.activeFormFieldName = null
-                        uiState.activeFormDraftText = ""
                         scope.launch {
                             saveMutex.withLock {
+                                val formOk = flushActiveFormFieldAwait(clearSelection = true)
                                 val draftOk = commitNewTextDraftIfPresentAwait()
                                 val editOk = contentEditingCoordinator.finishEditing().await()
-                                if (!draftOk || !editOk) {
+                                if (!formOk || !draftOk || !editOk) {
                                     vm.notify("Couldn't apply pending edits before printing")
                                     return@withLock
                                 }
@@ -3444,6 +3489,7 @@ fun ViewerScreen(
         WatermarkBatesToolboxSheet(
             doc = doc,
             pdfOps = vm.pdfOps,
+            password = vm.getCachedPassword(doc.id),
             onDismiss = { uiState.showWatermark = false },
             showSaveDestinationToggle = false,
             onApplyWatermark = { config -> vm.addWatermark(config) },
@@ -3555,48 +3601,6 @@ fun ViewerScreen(
             onDismiss = { uiState.showFillAcroForm = false },
             onUpdateField = { fieldName, value ->
                 vm.fillAcroFormField(fieldName, value)
-            },
-        )
-    }
-
-    val formFieldToEdit = uiState.editingFormField
-    if (formFieldToEdit != null) {
-        val orderedEditableFormFields = remember(editor.formFields) {
-            editor.formFields
-                .filter { it.isEditableInQuickDialog }
-                .sortedWith(compareBy({ it.pageIndex }, { it.y }, { it.x }))
-        }
-        val currentIdx = orderedEditableFormFields.indexOfFirst {
-            it.fullyQualifiedName == formFieldToEdit.fullyQualifiedName
-        }.takeIf { it >= 0 }
-
-        QuickEditFormFieldDialog(
-            field = formFieldToEdit,
-            onDismiss = { uiState.editingFormField = null },
-            onSave = { newValue ->
-                vm.fillAcroFormField(formFieldToEdit.fullyQualifiedName, newValue)
-            },
-            fieldIndex = currentIdx,
-            totalFields = orderedEditableFormFields.size,
-            onPrevField = if (currentIdx != null && currentIdx > 0) {
-                { currentVal ->
-                    vm.fillAcroFormField(formFieldToEdit.fullyQualifiedName, currentVal)
-                    val prev = orderedEditableFormFields[currentIdx - 1]
-                    uiState.editingFormField = prev
-                    if (prev.pageIndex != viewportController.currentPageState.value) jumpToPage(prev.pageIndex)
-                }
-            } else {
-                null
-            },
-            onNextField = if (currentIdx != null && currentIdx < orderedEditableFormFields.lastIndex) {
-                { currentVal ->
-                    vm.fillAcroFormField(formFieldToEdit.fullyQualifiedName, currentVal)
-                    val next = orderedEditableFormFields[currentIdx + 1]
-                    uiState.editingFormField = next
-                    if (next.pageIndex != viewportController.currentPageState.value) jumpToPage(next.pageIndex)
-                }
-            } else {
-                null
             },
         )
     }
@@ -3955,7 +3959,7 @@ internal fun EditorTopBar(
                     }
                     MattarMenuDivider()
                 }
-                if (mode == EditorMode.Edit) {
+                if (mode != EditorMode.Read) {
                     MenuActionItem("Find", onClick = onSearchClick)
                 }
                 MenuActionItem("Go to page", onClick = onGoToPage)
@@ -4068,7 +4072,7 @@ internal fun EditorTopBar(
                     MoreOverflowMenu()
                 }
             } else {
-                // Active Mode Top Bar: Back/Save split button (left) + Undo/Redo + More (right)
+                // Active Mode Top Bar: persistent Exit mode + dynamic Save split button (left) + Undo/Redo + More (right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -4077,40 +4081,37 @@ internal fun EditorTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    IconButton(
+                        onClick = onExitMode,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("viewer_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.ArrowBack,
+                            contentDescription = "Exit mode",
+                            tint = scheme.onSurface,
+                        )
+                    }
+
                     val showDynamicSave = dirty || isSaving
-                    val topBarSwapSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    AnimatedContent(
-                        targetState = showDynamicSave,
-                        transitionSpec = {
-                            fadeIn(animationSpec = topBarSwapSpec) togetherWith
-                                fadeOut(animationSpec = topBarSwapSpec)
-                        },
-                        label = "editor_back_save_swap",
-                    ) { saveVisible ->
-                        if (saveVisible) {
-                            SaveSplitButton(
-                                isSaving = isSaving,
-                                emphasized = true,
-                                isSourceLinked = isSourceLinked,
-                                isSourceWritable = isSourceWritable,
-                                onSave = onSaveOnly,
-                                onSaveCopy = onExport,
-                                modifier = Modifier.padding(start = 4.dp),
-                            )
-                        } else {
-                            IconButton(
-                                onClick = onExitMode,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("viewer_back_button"),
-                            ) {
-                                Icon(
-                                    imageVector = MaterialSymbols.ArrowBack,
-                                    contentDescription = "Exit mode",
-                                    tint = scheme.onSurface,
-                                )
-                            }
-                        }
+                    val topBarSaveFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    AnimatedVisibility(
+                        visible = showDynamicSave,
+                        enter = fadeIn(animationSpec = topBarSaveFadeSpec) +
+                            androidx.compose.animation.expandHorizontally(expandFrom = Alignment.Start),
+                        exit = fadeOut(animationSpec = topBarSaveFadeSpec) +
+                            androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.Start),
+                    ) {
+                        SaveSplitButton(
+                            isSaving = isSaving,
+                            emphasized = true,
+                            isSourceLinked = isSourceLinked,
+                            isSourceWritable = isSourceWritable,
+                            onSave = onSaveOnly,
+                            onSaveCopy = onExport,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
                     }
 
                     Spacer(Modifier.weight(1f))
@@ -5472,6 +5473,8 @@ internal fun applyViewerModeTransitionState(
     uiState.selectedMarkupId = preservedMarkupId
     uiState.activePlacedSignature = null
     uiState.pendingSignatureDraft = null
+    uiState.activeFormFieldName = null
+    uiState.activeFormDraftText = ""
     uiState.readChromeVisible = true
     uiState.readSelectionClearNonce++
     if (targetMode == EditorMode.Annotate || targetMode == EditorMode.Edit || targetMode == EditorMode.Sign) {

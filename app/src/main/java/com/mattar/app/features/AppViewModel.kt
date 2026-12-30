@@ -3487,9 +3487,14 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun fillAcroFormField(fieldName: String, value: String) {
-        viewModelScope.launch(Dispatchers.IO) {
+    suspend fun fillAcroFormFieldAwait(fieldName: String, value: String): Boolean =
+        withContext(Dispatchers.IO) {
             mutate("Field updated", silentSuccess = true) { work -> pdfOps.fillAcroFormField(work, fieldName, value) }
+        }
+
+    fun fillAcroFormField(fieldName: String, value: String) {
+        viewModelScope.launch {
+            fillAcroFormFieldAwait(fieldName, value)
         }
     }
 

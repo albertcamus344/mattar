@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -79,14 +80,16 @@ fun MattarSwitchRow(
     titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
     titleFontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = MaterialTheme.shapes.medium,
+    minHeight: Dp = 48.dp,
     contentPadding: PaddingValues = PaddingValues(vertical = 4.dp),
+    leadingIcon: (@Composable () -> Unit)? = null,
     switchModifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = minHeight)
             .clip(shape)
             .toggleable(
                 value = checked,
@@ -98,23 +101,30 @@ fun MattarSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = title,
-                style = titleStyle,
-                fontWeight = titleFontWeight,
-                color = scheme.onSurface,
-            )
-            if (!subtitle.isNullOrBlank()) {
+            if (leadingIcon != null) {
+                leadingIcon()
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
+                    text = title,
+                    style = titleStyle,
+                    fontWeight = titleFontWeight,
+                    color = scheme.onSurface,
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                    )
+                }
             }
         }
         MattarSwitch(

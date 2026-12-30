@@ -29,15 +29,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,8 +75,9 @@ import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarSegmentedCard
 import com.mattar.app.designsystem.components.MattarSegmentedSection
+import com.mattar.app.designsystem.components.MattarSelectableOptionRow
 import com.mattar.app.designsystem.components.MattarSheetHeader
-import com.mattar.app.designsystem.components.MattarSwitch
+import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerClick
@@ -214,15 +212,24 @@ fun ProfileSettingsSheet(
                     }
                     if (supportsDynamic) {
                         add { itemShape ->
-                            SettingsSwitchCard(
-                                icon = MaterialSymbols.AutoAwesome,
+                            MattarSwitchRow(
                                 title = "Dynamic color",
                                 subtitle = "Match wallpaper colors",
                                 checked = profile.useDynamicColor,
-                                shape = itemShape,
-                                testTag = "settings_dynamic_color_switch",
                                 onCheckedChange = { enabled ->
                                     onUpdateProfile { it.copy(useDynamicColor = enabled) }
+                                },
+                                modifier = Modifier.testTag("settings_dynamic_color_switch"),
+                                shape = itemShape,
+                                minHeight = 64.dp,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = MaterialSymbols.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = scheme.onSurface,
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                 },
                             )
                         }
@@ -244,15 +251,24 @@ fun ProfileSettingsSheet(
                         )
                     }
                     add { itemShape ->
-                        SettingsSwitchCard(
-                            icon = MaterialSymbols.Tune,
+                        MattarSwitchRow(
                             title = "Reduce motion",
                             subtitle = "Simplify animations and transitions",
                             checked = profile.reduceMotion,
-                            shape = itemShape,
-                            testTag = "settings_reduce_motion_switch",
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(reduceMotion = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_reduce_motion_switch"),
+                            shape = itemShape,
+                            minHeight = 64.dp,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = MaterialSymbols.Tune,
+                                    contentDescription = null,
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             },
                         )
                     }
@@ -290,15 +306,24 @@ fun ProfileSettingsSheet(
                         )
                     },
                     { itemShape ->
-                        SettingsSwitchCard(
-                            icon = MaterialSymbols.Check,
+                        MattarSwitchRow(
                             title = "Auto-save edits",
                             subtitle = "Save changes automatically",
                             checked = profile.autoSaveEnabled,
-                            shape = itemShape,
-                            testTag = "settings_auto_save_switch",
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(autoSaveEnabled = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_auto_save_switch"),
+                            shape = itemShape,
+                            minHeight = 64.dp,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = MaterialSymbols.Check,
+                                    contentDescription = null,
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             },
                         )
                     },
@@ -735,25 +760,12 @@ private fun SettingsRadioOptionRow(
     modifier: Modifier = Modifier,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(MaterialTheme.shapes.small)
-            .testTag(testTag)
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    MattarSelectableOptionRow(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.testTag(testTag),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
     ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-        )
-        Spacer(Modifier.width(12.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
@@ -863,71 +875,6 @@ private fun SettingsRowCard(
         ) {
             content()
         }
-    }
-}
-
-@Composable
-private fun SettingsSwitchCard(
-    icon: ImageVector?,
-    title: String,
-    checked: Boolean,
-    shape: Shape,
-    testTag: String,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String = "",
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .clip(shape)
-            .testTag(testTag)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        MattarSwitch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = true,
-        )
     }
 }
 

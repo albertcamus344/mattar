@@ -29,8 +29,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,7 +53,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.designsystem.components.ActionTile
@@ -69,13 +66,13 @@ import com.mattar.app.designsystem.components.DocumentRow
 import com.mattar.app.designsystem.components.DocumentRowSkeleton
 import com.mattar.app.designsystem.components.EmptyDocuments
 import com.mattar.app.designsystem.components.MaterialSymbols
-import com.mattar.app.designsystem.components.MattarAlertDialog
-import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarTopAppBar
+import com.mattar.app.designsystem.components.RemoveDocumentsDialog
 import com.mattar.app.designsystem.components.RenameDocumentDialog
 import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.ViewModeButtonGroup
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
+import com.mattar.app.designsystem.components.rememberDocumentSelectionState
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
@@ -85,7 +82,6 @@ import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
-import com.mattar.app.model.formatBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -149,8 +145,8 @@ fun HomeScreen(
         }
     }
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var selectedIds by remember { mutableStateOf(setOf<String>()) }
-    val isSelectMode = selectedIds.isNotEmpty()
+    val selectionState = rememberDocumentSelectionState()
+    val isSelectMode = selectionState.isSelectMode
     val context = LocalContext.current
 
     // Collapsible Quick Tools header offset driven smoothly by nested vertical scrolling in the lazy document list
@@ -201,7 +197,7 @@ fun HomeScreen(
         val currentTab = homeTabs.getOrElse(pagerState.currentPage) { "Recent" }
         if (filter != currentTab) {
             filter = currentTab
-            selectedIds = emptySet()
+            selectionState.clear()
         }
         if (documents.isEmpty()) {
             quickToolsOffsetPx = 0f
@@ -254,28 +250,22 @@ fun HomeScreen(
     ) {
         HomeTopBar(
             isSelectMode = isSelectMode,
-            selectedIds = selectedIds,
+            selectedIds = selectionState.selectedIds,
             documents = documents,
             visible = visible,
             isScrolledProvider = { isTopBarScrolled.value },
-            onClearSelection = { selectedIds = emptySet() },
-            onSelectAll = {
-                selectedIds = if (selectedIds.size == visible.size) {
-                    emptySet()
-                } else {
-                    visible.map { it.id }.toSet()
-                }
-            },
+            onClearSelection = selectionState::clear,
+            onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
             onMergeSelected = { selectedDocs ->
                 if (selectedDocs.size >= 2) {
                     if (vm != null) toolboxHostState.openMerge(selectedDocs) else onMergeDocuments?.invoke(selectedDocs)
-                    selectedIds = emptySet()
+                    selectionState.clear()
                 }
             },
             onShareSelected = { selectedDocs ->
                 if (selectedDocs.isEmpty()) return@HomeTopBar
                 shareMultiplePdfs(context, selectedDocs)
-                selectedIds = emptySet()
+                selectionState.clear()
             },
             onDeleteSelected = { selectedDocs ->
                 if (selectedDocs.isNotEmpty()) {
@@ -378,7 +368,7 @@ fun HomeScreen(
                             }
                         } else if (gridMode) {
                             itemsIndexed(tabDocs, key = { _, doc -> doc.id }) { _, doc ->
-                                val isSelected = doc.id in selectedIds
+                                val isSelected = selectionState.isSelected(doc.id)
                                 DocumentGridCard(
                                     doc = doc,
                                     isSelectMode = isSelectMode,
@@ -391,17 +381,13 @@ fun HomeScreen(
                                         ),
                                     onOpen = {
                                         if (isSelectMode) {
-                                            selectedIds = if (isSelected) selectedIds - doc.id else selectedIds + doc.id
+                                            selectionState.toggle(doc.id)
                                         } else {
                                             onOpenDocument(doc)
                                         }
                                     },
-                                    onLongPress = {
-                                        selectedIds = selectedIds + doc.id
-                                    },
-                                    onToggleSelect = {
-                                        selectedIds = if (isSelected) selectedIds - doc.id else selectedIds + doc.id
-                                    },
+                                    onLongPress = { selectionState.select(doc.id) },
+                                    onToggleSelect = { selectionState.toggle(doc.id) },
                                     onToggleFavorite = { onToggleFavorite(doc) },
                                     onRename = if (vm != null) {
                                         { renameTarget = doc }
@@ -430,18 +416,14 @@ fun HomeScreen(
                             }
                         } else {
                             items(tabDocs, key = { it.id }) { doc ->
-                                val isSelected = doc.id in selectedIds
+                                val isSelected = selectionState.isSelected(doc.id)
                                 DocumentRow(
                                     showDivider = true,
                                     doc = doc,
                                     isSelectMode = isSelectMode,
                                     isSelected = isSelected,
-                                    onToggleSelect = {
-                                        selectedIds = if (isSelected) selectedIds - doc.id else selectedIds + doc.id
-                                    },
-                                    onLongPressSelect = {
-                                        selectedIds = selectedIds + doc.id
-                                    },
+                                    onToggleSelect = { selectionState.toggle(doc.id) },
+                                    onLongPressSelect = { selectionState.select(doc.id) },
                                     onOpen = { onOpenDocument(doc) },
                                     onToggleFavorite = { onToggleFavorite(doc) },
                                     onRename = if (vm != null) {
@@ -513,48 +495,20 @@ fun HomeScreen(
 
     val removeDocs = pendingRemoveDocs
     if (!removeDocs.isNullOrEmpty()) {
-        val totalBytes = removeDocs.sumOf { it.sizeBytes }
-        MattarAlertDialog(
-            onDismissRequest = { pendingRemoveDocs = null },
-            paneTitle = if (removeDocs.size == 1) "Remove document" else "Remove ${removeDocs.size} documents",
-            title = {
-                Text(
-                    text = if (removeDocs.size == 1) "Remove document?" else "Remove ${removeDocs.size} documents?",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Text(
-                    text = if (removeDocs.size == 1) {
-                        "\"${removeDocs.first().name}\" (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
-                    } else {
-                        "${removeDocs.size} selected documents (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                MattarDestructiveDialogButton(
-                    label = "Remove",
-                    onClick = {
-                        val targets = removeDocs
-                        pendingRemoveDocs = null
-                        selectedIds = emptySet()
-                        if (vm != null) {
-                            if (targets.size == 1) vm.permanentlyDeleteDocument(targets.first()) else vm.permanentlyDeleteBatch(targets)
-                        } else {
-                            targets.forEach(onDelete)
-                        }
-                    },
-                    modifier = Modifier.testTag("home_confirm_remove_documents_button"),
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoveDocs = null }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        RemoveDocumentsDialog(
+            documents = removeDocs,
+            onConfirm = {
+                val targets = removeDocs
+                pendingRemoveDocs = null
+                selectionState.clear()
+                if (vm != null) {
+                    if (targets.size == 1) vm.permanentlyDeleteDocument(targets.first()) else vm.permanentlyDeleteBatch(targets)
+                } else {
+                    targets.forEach(onDelete)
                 }
             },
+            onDismiss = { pendingRemoveDocs = null },
+            confirmButtonTestTag = "home_confirm_remove_documents_button",
         )
     }
 }

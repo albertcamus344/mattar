@@ -231,7 +231,7 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNode(switchMatcher).performScrollTo().performClick()
 
         // Tapping Convert requires overwrite confirmation
-        composeRule.onNode(hasText("Convert") and hasClickAction()).performScrollTo().performClick()
+        composeRule.onNode(hasText("Convert") and hasClickAction()).performClick()
         composeRule.onNodeWithText("Overwrite original PDF?").assertIsDisplayed()
         assertNull(capturedFormat)
 
@@ -632,7 +632,7 @@ class CropAndToolboxSheetsUiTest {
 
         composeRule.onAllNodesWithText("Convert").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("PNG images").performScrollTo().performClick()
-        composeRule.onNode(hasText("Convert") and hasClickAction()).performScrollTo().performClick()
+        composeRule.onNode(hasText("Convert") and hasClickAction()).performClick()
 
         assertEquals("png", capturedFormat)
         assertEquals(150f, capturedDpi)

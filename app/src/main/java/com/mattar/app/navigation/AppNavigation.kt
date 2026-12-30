@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +107,8 @@ import com.mattar.app.features.library.FilesScreen
 import com.mattar.app.features.search.GlobalSearchSheet
 import com.mattar.app.features.settings.ProfileSettingsSheet
 import com.mattar.app.features.shareFile
+import com.mattar.app.features.tools.ToolDocumentPickerCatalog
+import com.mattar.app.features.tools.ToolDocumentPickerHost
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolsScreen
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
@@ -206,8 +209,11 @@ fun MattarApp(
             LocalThumbnailRequester provides vm::requestThumbnailIfMissing,
             LocalThumbnailPathProvider provides thumbnailPathProvider,
         ) {
-            var pendingToolLaunch by remember { mutableStateOf<String?>(null) }
-            val rootToolboxHostState = rememberToolboxSheetHostState()
+            var rootActiveToolPicker by rememberSaveable { mutableStateOf<String?>(null) }
+            val rootToolboxHostState = rememberToolboxSheetHostState(
+                documents = documents,
+                libraryLoaded = libraryLoaded,
+            )
 
             val topLevelRoutes = remember { setOf("home", "create", "files", "tools") }
             var filesFabAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -359,14 +365,21 @@ fun MattarApp(
                 }
             }
 
-            fun handleToolAction(key: String) {
+            fun launchSharedTool(key: String) {
                 when (key) {
                     "search" -> nav.navigate("search") { launchSingleTop = true }
                     "settings", "profile" -> nav.navigate("settings") { launchSingleTop = true }
                     "scan" -> nav.navigate("scanner") { launchSingleTop = true }
+                    "image_pdf" -> {
+                        vm.prefsStore.recordToolUsed(key)
+                        rootToolboxHostState.openImagePdf()
+                    }
+                    in ToolDocumentPickerCatalog.documentBackedToolKeys -> {
+                        vm.prefsStore.recordToolUsed(key)
+                        rootActiveToolPicker = key
+                    }
                     else -> {
                         vm.prefsStore.recordToolUsed(key)
-                        pendingToolLaunch = key
                         nav.navigate(AppTab.Tools.route()) {
                             popUpTo(nav.graph.findStartDestination().id) {
                                 saveState = true
@@ -376,6 +389,10 @@ fun MattarApp(
                         }
                     }
                 }
+            }
+
+            fun handleToolAction(key: String) {
+                launchSharedTool(key)
             }
 
             fun selectTopTab(tab: AppTab) {
@@ -624,6 +641,7 @@ fun MattarApp(
                                                 },
                                                 onOpenScanner = { nav.navigate("scanner") { launchSingleTop = true } },
                                                 onConvertDocument = rootToolboxHostState::openConvert,
+                                                onLaunchTool = ::launchSharedTool,
                                                 defaultPageSize = userProfile.defaultPageSize,
                                                 onCreateTemplateWithOptions = { template, options ->
                                                     scope.launch {
@@ -709,10 +727,9 @@ fun MattarApp(
                                                     openDocument(doc, EditorMode.Edit)
                                                 },
                                                 onTool = ::handleToolAction,
+                                                onLaunchTool = ::launchSharedTool,
                                                 onSearchClick = { nav.navigate("search") { launchSingleTop = true } },
                                                 onProfileClick = { nav.navigate("settings") { launchSingleTop = true } },
-                                                initialToolKey = pendingToolLaunch,
-                                                onConsumedInitialTool = { pendingToolLaunch = null },
                                             )
                                         }
                                     }
@@ -753,6 +770,8 @@ fun MattarApp(
                                             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
                                             onRename = vm::renameDocument,
                                             onExportAs = { doc -> rootToolboxHostState.openConvert(doc) },
+                                            onCompress = { doc -> rootToolboxHostState.openCompress(doc) },
+                                            onProtect = { doc -> rootToolboxHostState.openProtect(doc) },
                                             onDismiss = { nav.popBackStack() },
                                         )
                                     }
@@ -881,12 +900,23 @@ fun MattarApp(
                                 }
                             }
 
+                            ToolDocumentPickerHost(
+                                activeToolKey = rootActiveToolPicker,
+                                onDismiss = { rootActiveToolPicker = null },
+                                toolboxHostState = rootToolboxHostState,
+                                vm = vm,
+                                documents = documents,
+                                onOpenDocumentWithMode = { doc, mode -> openDocument(doc, mode) },
+                            )
+
                             ToolboxSheetHost(
                                 state = rootToolboxHostState,
                                 vm = vm,
                                 documents = documents,
                                 onOpenDocument = { openDocument(it) },
                                 onOpenDocumentWithMode = { doc, mode -> openDocument(doc, mode) },
+                                onCompressCompleted = { openDocument(it, EditorMode.Read) },
+                                onProtectCompleted = { openDocument(it, EditorMode.Read) },
                             )
 
                             if (busy) {

@@ -31,13 +31,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
-import com.mattar.app.designsystem.components.FilterChip
+import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.MattarAlertDialog
+import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.testing.MattarA11yTestHost
 import com.mattar.app.testing.assertMinTouchTarget48dp
@@ -107,8 +107,8 @@ class DesignSystemAccessibilityTest {
         composeRule.setContent {
             MattarA11yTestHost(fontScale = 2.0f) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    SegmentedTabSwitch(
-                        tabs = listOf("Draw", "Type"),
+                    ConnectedButtonGroup(
+                        options = listOf("Draw", "Type"),
                         selectedIndex = selected,
                         onSelect = { selected = it },
                     )
@@ -171,7 +171,7 @@ class DesignSystemAccessibilityTest {
 
         composeRule.setContent {
             MattarA11yTestHost(fontScale = 2.0f) {
-                FilterChip(
+                MattarFilterChip(
                     selected = selected,
                     onClick = { selected = !selected },
                     label = "Recent",

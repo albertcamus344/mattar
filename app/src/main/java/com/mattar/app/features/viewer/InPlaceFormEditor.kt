@@ -19,13 +19,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +66,7 @@ import com.mattar.app.features.viewer.viewport.PageOverlayHostScope
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.PdfPageColorTheme
+import com.mattar.app.model.formatFormDateMillis
 
 /**
  * Returns AcroForm fields ordered deterministically in visual tab order:
@@ -337,6 +342,7 @@ fun InPlaceAcroFormFieldOverlay(
  * Compact accessory bar docked directly above the soft keyboard while editing an AcroForm field
  * in place. Steps smoothly through fields in tab order (Previous / Next / Done).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormFieldKeyboardAccessoryBar(
     fieldLabel: String,
@@ -348,8 +354,13 @@ fun FormFieldKeyboardAccessoryBar(
     onNext: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    isDateField: Boolean = false,
+    dateFormatHint: String? = null,
+    onDateSelected: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    var showDatePicker by remember { mutableStateOf(false) }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -402,7 +413,22 @@ fun FormFieldKeyboardAccessoryBar(
                     color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isDateField && onDateSelected != null) {
+                    IconButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("form_accessory_date_picker"),
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.DateRange,
+                            contentDescription = "Pick date",
+                            tint = scheme.primary,
+                        )
+                    }
+                }
             }
             TextButton(
                 onClick = onDone,
@@ -411,6 +437,32 @@ fun FormFieldKeyboardAccessoryBar(
             ) {
                 Text("Done", fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+
+    if (showDatePicker && onDateSelected != null) {
+        val datePickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDateSelected(formatFormDateMillis(millis, dateFormatHint))
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text("OK", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

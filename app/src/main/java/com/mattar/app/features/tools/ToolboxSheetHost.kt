@@ -2,14 +2,18 @@ package com.mattar.app.features.tools
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.rememberConvertedFilesSaver
 import com.mattar.app.features.viewer.ProtectDocumentSheet
+import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 
@@ -29,54 +33,160 @@ sealed interface ActiveToolboxSheet {
     data class Sign(val doc: PdfDocument) : ActiveToolboxSheet
 
     data class ImagePdf(val initialUris: List<Uri> = emptyList()) : ActiveToolboxSheet
+
+    data class Crop(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Redact(val doc: PdfDocument) : ActiveToolboxSheet
+
+    data class Watermark(val doc: PdfDocument) : ActiveToolboxSheet
+}
+
+internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): ArrayList<String>? {
+    return when (sheet) {
+        null -> null
+        is ActiveToolboxSheet.Merge -> ArrayList<String>().apply {
+            add("merge")
+            sheet.initialDocs.forEach { add(it.id) }
+        }
+        is ActiveToolboxSheet.Split -> arrayListOf("split", sheet.doc.id, sheet.startWithPagePicker.toString())
+        is ActiveToolboxSheet.Compress -> arrayListOf("compress", sheet.doc.id)
+        is ActiveToolboxSheet.Ocr -> arrayListOf("ocr", sheet.doc.id)
+        is ActiveToolboxSheet.Convert -> arrayListOf("convert", sheet.doc.id)
+        is ActiveToolboxSheet.Protect -> arrayListOf("protect", sheet.doc.id)
+        is ActiveToolboxSheet.Sign -> arrayListOf("sign", sheet.doc.id)
+        is ActiveToolboxSheet.ImagePdf -> ArrayList<String>().apply {
+            add("image_pdf")
+            sheet.initialUris.forEach { add(it.toString()) }
+        }
+        is ActiveToolboxSheet.Crop -> arrayListOf("crop", sheet.doc.id)
+        is ActiveToolboxSheet.Redact -> arrayListOf("redact", sheet.doc.id)
+        is ActiveToolboxSheet.Watermark -> arrayListOf("watermark", sheet.doc.id)
+    }
+}
+
+internal fun restoreActiveToolboxSheet(
+    payload: List<String>?,
+    documents: List<PdfDocument>,
+): ActiveToolboxSheet? {
+    val kind = payload?.firstOrNull() ?: return null
+    val docsById = documents.associateBy { it.id }
+    return when (kind) {
+        "merge" -> {
+            val docs = payload.drop(1).mapNotNull { docsById[it] }
+            if (docs.isNotEmpty()) ActiveToolboxSheet.Merge(docs) else null
+        }
+        "split" -> {
+            val doc = payload.getOrNull(1)?.let { docsById[it] } ?: return null
+            val startWithPicker = payload.getOrNull(2)?.toBooleanStrictOrNull() ?: false
+            ActiveToolboxSheet.Split(doc, startWithPicker)
+        }
+        "compress" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Compress(it) }
+        "ocr" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Ocr(it) }
+        "convert" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Convert(it) }
+        "protect" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Protect(it) }
+        "sign" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Sign(it) }
+        "image_pdf" -> ActiveToolboxSheet.ImagePdf(payload.drop(1).map { Uri.parse(it) })
+        "crop" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Crop(it) }
+        "redact" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Redact(it) }
+        "watermark" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Watermark(it) }
+        else -> null
+    }
 }
 
 @Stable
 class ToolboxSheetHostState(
     initialSheet: ActiveToolboxSheet? = null,
+    private val onActiveSheetChanged: ((ActiveToolboxSheet?) -> Unit)? = null,
 ) {
     var activeSheet: ActiveToolboxSheet? by mutableStateOf(initialSheet)
         private set
 
+    private fun update(sheet: ActiveToolboxSheet?) {
+        activeSheet = sheet
+        onActiveSheetChanged?.invoke(sheet)
+    }
+
     fun openMerge(docs: List<PdfDocument>) {
-        activeSheet = ActiveToolboxSheet.Merge(docs)
+        update(ActiveToolboxSheet.Merge(docs))
     }
 
     fun openSplit(doc: PdfDocument, startWithPagePicker: Boolean = false) {
-        activeSheet = ActiveToolboxSheet.Split(doc, startWithPagePicker)
+        update(ActiveToolboxSheet.Split(doc, startWithPagePicker))
     }
 
     fun openCompress(doc: PdfDocument) {
-        activeSheet = ActiveToolboxSheet.Compress(doc)
+        update(ActiveToolboxSheet.Compress(doc))
     }
 
     fun openOcr(doc: PdfDocument) {
-        activeSheet = ActiveToolboxSheet.Ocr(doc)
+        update(ActiveToolboxSheet.Ocr(doc))
     }
 
     fun openConvert(doc: PdfDocument) {
-        activeSheet = ActiveToolboxSheet.Convert(doc)
+        update(ActiveToolboxSheet.Convert(doc))
     }
 
     fun openProtect(doc: PdfDocument) {
-        activeSheet = ActiveToolboxSheet.Protect(doc)
+        update(ActiveToolboxSheet.Protect(doc))
     }
 
     fun openSign(doc: PdfDocument) {
-        activeSheet = ActiveToolboxSheet.Sign(doc)
+        update(ActiveToolboxSheet.Sign(doc))
     }
 
     fun openImagePdf(initialUris: List<Uri> = emptyList()) {
-        activeSheet = ActiveToolboxSheet.ImagePdf(initialUris)
+        update(ActiveToolboxSheet.ImagePdf(initialUris))
+    }
+
+    fun openCrop(doc: PdfDocument) {
+        update(ActiveToolboxSheet.Crop(doc))
+    }
+
+    fun openRedact(doc: PdfDocument) {
+        update(ActiveToolboxSheet.Redact(doc))
+    }
+
+    fun openWatermark(doc: PdfDocument) {
+        update(ActiveToolboxSheet.Watermark(doc))
+    }
+
+    internal fun restore(sheet: ActiveToolboxSheet?) {
+        activeSheet = sheet
     }
 
     fun dismiss() {
-        activeSheet = null
+        update(null)
     }
 }
 
 @Composable
-fun rememberToolboxSheetHostState(): ToolboxSheetHostState = remember { ToolboxSheetHostState() }
+fun rememberToolboxSheetHostState(
+    documents: List<PdfDocument> = emptyList(),
+    libraryLoaded: Boolean = true,
+): ToolboxSheetHostState {
+    var savedPayload by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    val state = remember {
+        ToolboxSheetHostState(
+            initialSheet = restoreActiveToolboxSheet(savedPayload, documents),
+            onActiveSheetChanged = { sheet ->
+                savedPayload = serializeActiveToolboxSheet(sheet)
+            },
+        )
+    }
+    LaunchedEffect(savedPayload, documents, libraryLoaded) {
+        val payload = savedPayload
+        if (payload == null) return@LaunchedEffect
+        if (state.activeSheet == null) {
+            val restored = restoreActiveToolboxSheet(payload, documents)
+            if (restored != null) {
+                state.restore(restored)
+            } else if (libraryLoaded) {
+                savedPayload = null
+            }
+        }
+    }
+    return state
+}
 
 @Composable
 fun ToolboxSheetHost(
@@ -313,6 +423,7 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.Sign -> {
             DigitalSignToolboxSheet(
                 doc = sheet.doc,
+                password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
                 errorMessage = errorMessage,
@@ -352,6 +463,113 @@ fun ToolboxSheetHost(
                             state.dismiss()
                         } else {
                             errorMessage = "Could not create a PDF from the selected images."
+                        }
+                    }
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Crop -> {
+            val editorState by vm.editor.collectAsStateWithLifecycle()
+            val activeCropSession = remember(sheet.doc.id, editorState.doc?.id, editorState.dirty, editorState.session) {
+                if (editorState.doc?.id == sheet.doc.id && !editorState.dirty) {
+                    editorState.session?.takeUnless { it.isSessionClosed }
+                } else {
+                    null
+                }
+            }
+            CropToolFullScreenDialog(
+                doc = sheet.doc,
+                password = vm.getCachedPassword(sheet.doc.id),
+                activeSession = activeCropSession,
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isApplying = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.cropDocumentPerPage(sheet.doc, cropBoxesByPage, saveAsCopy = saveAsCopy) { updated ->
+                        isSubmitting = false
+                        if (updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Could not apply crop to this document. Please try again."
+                        }
+                    }
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Redact -> {
+            RedactToolboxSheet(
+                doc = sheet.doc,
+                pdfOps = vm.pdfOps,
+                extractBlocks = { vm.extractRedactionTextBlocksForDocument(sheet.doc) },
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onScrubPatternsWithPrecomputed = { regexes, query, saveAsCopy, precomputedMatches ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.redactDocumentByPatternsAsync(
+                        doc = sheet.doc,
+                        regexes = regexes,
+                        customQuery = query,
+                        saveAsCopy = saveAsCopy,
+                        precomputedMatches = precomputedMatches,
+                    ) { count, updated ->
+                        isSubmitting = false
+                        if (count > 0 && updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Could not redact the matched patterns. Please try again."
+                        }
+                    }
+                },
+                onOpenInteractiveRedact = {
+                    state.dismiss()
+                    vm.setEditTool(EditTool.Redact)
+                    onOpenDocumentWithMode(sheet.doc, EditorMode.Edit)
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Watermark -> {
+            WatermarkBatesToolboxSheet(
+                doc = sheet.doc,
+                pdfOps = vm.pdfOps,
+                password = vm.getCachedPassword(sheet.doc.id),
+                onDismiss = { if (!isSubmitting) state.dismiss() },
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                dismissOnSubmit = false,
+                onApplyWatermarkWithCopy = { wmConfig, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.applyWatermarkAsync(sheet.doc, wmConfig, saveAsCopy = saveAsCopy) { updated ->
+                        isSubmitting = false
+                        if (updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Could not apply watermark. Please try again."
+                        }
+                    }
+                },
+                onApplyBatesWithCopy = { batesConfig, saveAsCopy ->
+                    isSubmitting = true
+                    errorMessage = null
+                    vm.applyBatesToDocument(sheet.doc, batesConfig, saveAsCopy = saveAsCopy) { updated ->
+                        isSubmitting = false
+                        if (updated != null) {
+                            state.dismiss()
+                            onOpenDocumentWithMode(updated, EditorMode.Read)
+                        } else {
+                            errorMessage = "Could not add page numbering. Please try again."
                         }
                     }
                 },

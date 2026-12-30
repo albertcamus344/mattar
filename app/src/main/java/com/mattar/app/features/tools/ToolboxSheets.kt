@@ -32,25 +32,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -79,7 +74,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -92,8 +86,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -108,11 +100,15 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mattar.app.R
+import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentThumbnail
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetContent
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
+import com.mattar.app.designsystem.components.MattarCheckboxRow
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
@@ -123,8 +119,6 @@ import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
-import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
 import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
 import com.mattar.app.designsystem.components.findTightListSwapTarget
@@ -160,64 +154,76 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@Composable
-internal fun ToolboxSheetHeader(
-    icon: ImageVector,
-    title: String,
-    subtitle: String?,
-    onDismiss: () -> Unit,
-    enabled: Boolean = true,
-    closeContentDescription: String = "Close $title",
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(24.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        IconButton(
-            onClick = onDismiss,
-            enabled = enabled,
-            colors = IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        ) {
-            Icon(
-                imageVector = MaterialSymbols.Close,
-                contentDescription = closeContentDescription,
-            )
-        }
-    }
-}
-
 private val toolboxFieldColors
     @Composable get() = mattarTextFieldColors()
+
+@Composable
+internal fun ToolboxPagePickerSection(
+    pdfFile: java.io.File,
+    pageCount: Int,
+    selectedPages: MutableList<Int>,
+    password: String? = null,
+    enabled: Boolean = true,
+    maxGridHeight: androidx.compose.ui.unit.Dp = 260.dp,
+) {
+    val allSelected = pageCount > 0 && selectedPages.size == pageCount
+    val oddPages = (0 until pageCount).filter { it % 2 == 0 }
+    val evenPages = (0 until pageCount).filter { it % 2 == 1 }
+    val oddSelected = !allSelected && oddPages.isNotEmpty() && selectedPages.size == oddPages.size && oddPages.all { it in selectedPages }
+    val evenSelected = !allSelected && evenPages.isNotEmpty() && selectedPages.size == evenPages.size && evenPages.all { it in selectedPages }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MattarFilterChip(
+            selected = allSelected,
+            onClick = {
+                selectedPages.clear()
+                selectedPages.addAll(0 until pageCount)
+            },
+            label = "All",
+            enabled = enabled,
+        )
+        MattarFilterChip(
+            selected = oddSelected,
+            onClick = {
+                selectedPages.clear()
+                selectedPages.addAll(oddPages)
+            },
+            label = "Odd",
+            enabled = enabled,
+        )
+        MattarFilterChip(
+            selected = evenSelected,
+            onClick = {
+                selectedPages.clear()
+                selectedPages.addAll(evenPages)
+            },
+            label = "Even",
+            enabled = enabled,
+        )
+        MattarFilterChip(
+            selected = false,
+            onClick = { selectedPages.clear() },
+            label = "Clear",
+            enabled = enabled,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    PageThumbnailPickerGrid(
+        pdfFile = pdfFile,
+        pageCount = pageCount,
+        selectedPages = selectedPages.toSet(),
+        password = password,
+        onTogglePage = { idx ->
+            if (idx in selectedPages) selectedPages.remove(idx) else selectedPages.add(idx)
+        },
+        enabled = enabled,
+        maxGridHeight = maxGridHeight,
+    )
+}
 
 @Composable
 internal fun SaveDestinationSection(
@@ -280,35 +286,6 @@ internal fun OverwriteConfirmationDialog(
     )
 }
 
-@Composable
-internal fun ToolboxErrorBanner(
-    message: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = MaterialSymbols.Warning,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
 // =================================================================================================
 // 1. MergeOrderToolboxSheet
 // =================================================================================================
@@ -369,324 +346,22 @@ internal fun MergeOrderToolboxSheetContent(
     var duplicateSkippedMessage by remember { mutableStateOf<String?>(null) }
 
     val totalPages = ordered.sumOf { it.doc.pageCount }
-    val bodyScrollState = rememberScrollState()
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.MergeType,
-            title = "Merge",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                    bodyScrollState.canScrollForward || bodyScrollState.canScrollBackward
-                }
-                .verticalScroll(bodyScrollState),
-        ) {
-            MattarOutlinedTextField(
-                value = outputTitle,
-                onValueChange = { outputTitle = it },
-                enabled = !isSubmitting,
-                label = { Text("Output filename") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = toolboxFieldColors,
-                singleLine = true,
+    MattarActionSheetContent(
+        title = "Merge",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.MergeType,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
-
-            Spacer(Modifier.height(10.dp))
-
-            if (allLibraryDocs.isNotEmpty() || onImportExternalPdfs != null) {
-                MattarSheetSecondaryButton(
-                    onClick = { showFilePicker = true },
-                    enabled = !isSubmitting,
-                    modifier = Modifier.testTag("merge_add_files_button"),
-                ) {
-                    Text(
-                        text = "Add files",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                if (duplicateSkippedMessage != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = duplicateSkippedMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-
-            val mergeListState = rememberLazyListState()
-            val haptic = LocalHapticFeedback.current
-            val dragScope = rememberCoroutineScope()
-            val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-            val latestSettleSpec by rememberUpdatedState(settleSpec)
-            val edgeMarginPx = with(LocalDensity.current) { 36.dp.toPx() }
-            val maxAutoScrollPx = with(LocalDensity.current) { 10.dp.toPx() }
-            var draggedUid by remember { mutableStateOf<Long?>(null) }
-            var dragVisualOriginY by remember { mutableFloatStateOf(0f) }
-            var settlingUid by remember { mutableStateOf<Long?>(null) }
-            val settleOffsetY = remember { Animatable(0f) }
-            val latestSubmitting by rememberUpdatedState(isSubmitting)
-            val latestOrdered by rememberUpdatedState(ordered)
-
-            fun evaluateSwap(activeUid: Long) {
-                val queue = latestOrdered
-                val curIdx = queue.indexOfFirst { it.uid == activeUid }
-                if (curIdx < 0) return
-                val visible = mergeListState.layoutInfo.visibleItemsInfo
-                // Wait for layout to settle on curIdx before allowing another swap
-                val currentInfo = visible.firstOrNull { (it.key as? Long) == activeUid } ?: return
-                if (currentInfo.index != curIdx) return
-                val draggedCenterY = dragVisualOriginY + currentInfo.size / 2f
-                val targetInfo = findTightListSwapTarget(
-                    visibleItems = visible,
-                    currentIndex = curIdx,
-                    itemCount = queue.size,
-                    draggedCenter = draggedCenterY,
-                )
-                if (targetInfo != null) {
-                    val anchorIdx = mergeListState.firstVisibleItemIndex
-                    val anchorOffset = mergeListState.firstVisibleItemScrollOffset
-                    val moved = queue.removeAt(curIdx)
-                    queue.add(targetInfo.index, moved)
-                    mergeListState.requestScrollToItem(anchorIdx, anchorOffset)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
-
-            fun settleActiveDrag() {
-                val activeUid = draggedUid ?: return
-                val curInfo = mergeListState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { (it.key as? Long) == activeUid }
-                val residualOffset = if (curInfo != null) {
-                    computeViewportDragVisualOffset(
-                        currentItemOffset = curInfo.offset.toFloat(),
-                        dragVisualOrigin = dragVisualOriginY,
-                    )
-                } else {
-                    0f
-                }
-                settlingUid = activeUid
-                draggedUid = null
-                dragScope.launch {
-                    settleOffsetY.snapTo(residualOffset)
-                    settleOffsetY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = latestSettleSpec,
-                    )
-                    if (settlingUid == activeUid) {
-                        settlingUid = null
-                    }
-                }
-            }
-
-            LaunchedEffect(draggedUid) {
-                val activeUid = draggedUid ?: return@LaunchedEffect
-                runEdgeAutoScrollLoop(
-                    isActive = { draggedUid == activeUid && !latestSubmitting },
-                    computeScrollDelta = {
-                        val layout = mergeListState.layoutInfo
-                        val curInfo = layout.visibleItemsInfo.firstOrNull { (it.key as? Long) == activeUid }
-                            ?: return@runEdgeAutoScrollLoop 0f
-                        computeEdgeAutoScrollDelta(
-                            draggedStart = dragVisualOriginY,
-                            draggedEnd = dragVisualOriginY + curInfo.size,
-                            viewportStart = layout.viewportStartOffset.toFloat(),
-                            viewportEnd = (layout.viewportEndOffset - layout.afterContentPadding).toFloat(),
-                            edgeMarginPx = edgeMarginPx,
-                            maxAutoScrollPx = maxAutoScrollPx,
-                        )
-                    },
-                    scrollBy = { delta -> mergeListState.scrollBy(delta) },
-                    onScrolled = { /* dragVisualOriginY stays anchored in viewport space */ },
-                    onEvaluateSwap = { evaluateSwap(activeUid) },
-                )
-            }
-
-            LazyColumn(
-                state = mergeListState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 240.dp)
-                    .testTag("merge_queue_list")
-                    .pointerInput(Unit) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { startOffset ->
-                                val queue = latestOrdered
-                                if (queue.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
-                                val padTop = mergeListState.layoutInfo.beforeContentPadding
-                                val hitY = startOffset.y - padTop
-                                val hit = mergeListState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                    hitY >= item.offset && hitY <= item.offset + item.size
-                                }
-                                if (hit != null && hit.index in queue.indices) {
-                                    settlingUid = null
-                                    draggedUid = queue[hit.index].uid
-                                    dragVisualOriginY = hit.offset.toFloat()
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                            },
-                            onDrag = { change, dragAmount ->
-                                val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
-                                if (latestSubmitting) {
-                                    settleActiveDrag()
-                                    return@detectDragGesturesAfterLongPress
-                                }
-                                change.consume()
-                                dragVisualOriginY += dragAmount.y
-                                evaluateSwap(activeUid)
-                            },
-                            onDragEnd = { settleActiveDrag() },
-                            onDragCancel = { settleActiveDrag() },
-                        )
-                    },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(ordered, key = { _, entry -> entry.uid }) { index, entry ->
-                    val doc = entry.doc
-                    val isDragging = draggedUid == entry.uid
-                    val isSettling = settlingUid == entry.uid
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .zIndex(if (isDragging || isSettling) 1f else 0f)
-                            .then(
-                                when {
-                                    isDragging -> Modifier.graphicsLayer {
-                                        val curOffset = mergeListState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { (it.key as? Long) == entry.uid }
-                                            ?.offset
-                                            ?.toFloat()
-                                        translationY = if (curOffset != null) {
-                                            computeViewportDragVisualOffset(curOffset, dragVisualOriginY)
-                                        } else {
-                                            0f
-                                        }
-                                        shadowElevation = 10f
-                                        scaleX = 1.02f
-                                        scaleY = 1.02f
-                                    }
-                                    isSettling -> Modifier.graphicsLayer {
-                                        translationY = settleOffsetY.value
-                                    }
-                                    else -> Modifier.animateItem()
-                                },
-                            )
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(
-                                if (isDragging) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                            )
-                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier.size(width = 44.dp, height = 52.dp),
-                        ) {
-                            DocumentThumbnail(
-                                doc = doc,
-                                slotWidth = 40.dp,
-                                slotHeight = 48.dp,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .testTag("merge_item_thumbnail_${doc.id}"),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "${index + 1}",
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = if (doc.pageCount == 1) "1 page" else "${doc.pageCount} pages",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (ordered.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    ordered.removeAt(index)
-                                    duplicateSkippedMessage = null
-                                },
-                                enabled = !isSubmitting,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(MaterialSymbols.Delete, contentDescription = "Remove ${doc.name}", tint = if (!isSubmitting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (errorMessage != null) {
-                Spacer(Modifier.height(10.dp))
-                ToolboxErrorBanner(message = errorMessage)
-            }
-        }
-
-        if (showFilePicker) {
-            DocumentPickerDialog(
-                documents = allLibraryDocs,
-                title = "Add files to merge",
-                multiSelect = true,
-                onDismiss = { showFilePicker = false },
-                onConfirm = { picked ->
-                    val existingIds = ordered.map { it.doc.id }.toHashSet()
-                    var skippedCount = 0
-                    picked.forEach { doc ->
-                        if (existingIds.add(doc.id)) {
-                            ordered.add(MergeQueueEntry(nextUid++, doc))
-                        } else {
-                            skippedCount++
-                        }
-                    }
-                    duplicateSkippedMessage = when {
-                        skippedCount == 1 -> "1 duplicate file skipped"
-                        skippedCount > 1 -> "$skippedCount duplicate files skipped"
-                        else -> null
-                    }
-                    showFilePicker = false
-                },
-                onImportExternalUris = onImportExternalPdfs,
-            )
-        }
-
-        // Anchored bottom primary action
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-        ) {
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             Spacer(Modifier.height(12.dp))
             MattarSheetPrimaryButton(
@@ -707,7 +382,289 @@ internal fun MergeOrderToolboxSheetContent(
                     Text("Combine ${ordered.size} files ($totalPages pages)", fontWeight = FontWeight.Bold)
                 }
             }
+        },
+    ) {
+        MattarOutlinedTextField(
+            value = outputTitle,
+            onValueChange = { outputTitle = it },
+            enabled = !isSubmitting,
+            label = { Text("Output filename") },
+            modifier = Modifier.fillMaxWidth(),
+            colors = toolboxFieldColors,
+            singleLine = true,
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        if (allLibraryDocs.isNotEmpty() || onImportExternalPdfs != null) {
+            MattarSheetSecondaryButton(
+                onClick = { showFilePicker = true },
+                enabled = !isSubmitting,
+                modifier = Modifier.testTag("merge_add_files_button"),
+            ) {
+                Text(
+                    text = "Add files",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (duplicateSkippedMessage != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = duplicateSkippedMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
         }
+
+        val mergeListState = rememberLazyListState()
+        val haptic = LocalHapticFeedback.current
+        val dragScope = rememberCoroutineScope()
+        val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        val latestSettleSpec by rememberUpdatedState(settleSpec)
+        val edgeMarginPx = with(LocalDensity.current) { 36.dp.toPx() }
+        val maxAutoScrollPx = with(LocalDensity.current) { 10.dp.toPx() }
+        var draggedUid by remember { mutableStateOf<Long?>(null) }
+        var dragVisualOriginY by remember { mutableFloatStateOf(0f) }
+        var settlingUid by remember { mutableStateOf<Long?>(null) }
+        val settleOffsetY = remember { Animatable(0f) }
+        val latestSubmitting by rememberUpdatedState(isSubmitting)
+        val latestOrdered by rememberUpdatedState(ordered)
+
+        fun evaluateSwap(activeUid: Long) {
+            val queue = latestOrdered
+            val curIdx = queue.indexOfFirst { it.uid == activeUid }
+            if (curIdx < 0) return
+            val visible = mergeListState.layoutInfo.visibleItemsInfo
+            // Wait for layout to settle on curIdx before allowing another swap
+            val currentInfo = visible.firstOrNull { (it.key as? Long) == activeUid } ?: return
+            if (currentInfo.index != curIdx) return
+            val draggedCenterY = dragVisualOriginY + currentInfo.size / 2f
+            val targetInfo = findTightListSwapTarget(
+                visibleItems = visible,
+                currentIndex = curIdx,
+                itemCount = queue.size,
+                draggedCenter = draggedCenterY,
+            )
+            if (targetInfo != null) {
+                val anchorIdx = mergeListState.firstVisibleItemIndex
+                val anchorOffset = mergeListState.firstVisibleItemScrollOffset
+                val moved = queue.removeAt(curIdx)
+                queue.add(targetInfo.index, moved)
+                mergeListState.requestScrollToItem(anchorIdx, anchorOffset)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+
+        fun settleActiveDrag() {
+            val activeUid = draggedUid ?: return
+            val curInfo = mergeListState.layoutInfo.visibleItemsInfo
+                .firstOrNull { (it.key as? Long) == activeUid }
+            val residualOffset = if (curInfo != null) {
+                computeViewportDragVisualOffset(
+                    currentItemOffset = curInfo.offset.toFloat(),
+                    dragVisualOrigin = dragVisualOriginY,
+                )
+            } else {
+                0f
+            }
+            settlingUid = activeUid
+            draggedUid = null
+            dragScope.launch {
+                settleOffsetY.snapTo(residualOffset)
+                settleOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = latestSettleSpec,
+                )
+                if (settlingUid == activeUid) {
+                    settlingUid = null
+                }
+            }
+        }
+
+        LaunchedEffect(draggedUid) {
+            val activeUid = draggedUid ?: return@LaunchedEffect
+            runEdgeAutoScrollLoop(
+                isActive = { draggedUid == activeUid && !latestSubmitting },
+                computeScrollDelta = {
+                    val layout = mergeListState.layoutInfo
+                    val curInfo = layout.visibleItemsInfo.firstOrNull { (it.key as? Long) == activeUid }
+                        ?: return@runEdgeAutoScrollLoop 0f
+                    computeEdgeAutoScrollDelta(
+                        draggedStart = dragVisualOriginY,
+                        draggedEnd = dragVisualOriginY + curInfo.size,
+                        viewportStart = layout.viewportStartOffset.toFloat(),
+                        viewportEnd = (layout.viewportEndOffset - layout.afterContentPadding).toFloat(),
+                        edgeMarginPx = edgeMarginPx,
+                        maxAutoScrollPx = maxAutoScrollPx,
+                    )
+                },
+                scrollBy = { delta -> mergeListState.scrollBy(delta) },
+                onScrolled = { /* dragVisualOriginY stays anchored in viewport space */ },
+                onEvaluateSwap = { evaluateSwap(activeUid) },
+            )
+        }
+
+        LazyColumn(
+            state = mergeListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .testTag("merge_queue_list")
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startOffset ->
+                            val queue = latestOrdered
+                            if (queue.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
+                            val padTop = mergeListState.layoutInfo.beforeContentPadding
+                            val hitY = startOffset.y - padTop
+                            val hit = mergeListState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                hitY >= item.offset && hitY <= item.offset + item.size
+                            }
+                            if (hit != null && hit.index in queue.indices) {
+                                settlingUid = null
+                                draggedUid = queue[hit.index].uid
+                                dragVisualOriginY = hit.offset.toFloat()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
+                            if (latestSubmitting) {
+                                settleActiveDrag()
+                                return@detectDragGesturesAfterLongPress
+                            }
+                            change.consume()
+                            dragVisualOriginY += dragAmount.y
+                            evaluateSwap(activeUid)
+                        },
+                        onDragEnd = { settleActiveDrag() },
+                        onDragCancel = { settleActiveDrag() },
+                    )
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(ordered, key = { _, entry -> entry.uid }) { index, entry ->
+                val doc = entry.doc
+                val isDragging = draggedUid == entry.uid
+                val isSettling = settlingUid == entry.uid
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging || isSettling) 1f else 0f)
+                        .then(
+                            when {
+                                isDragging -> Modifier.graphicsLayer {
+                                    val curOffset = mergeListState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { (it.key as? Long) == entry.uid }
+                                        ?.offset
+                                        ?.toFloat()
+                                    translationY = if (curOffset != null) {
+                                        computeViewportDragVisualOffset(curOffset, dragVisualOriginY)
+                                    } else {
+                                        0f
+                                    }
+                                    shadowElevation = 10f
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                }
+                                isSettling -> Modifier.graphicsLayer {
+                                    translationY = settleOffsetY.value
+                                }
+                                else -> Modifier.animateItem()
+                            },
+                        )
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(
+                            if (isDragging) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                        )
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.size(width = 44.dp, height = 52.dp),
+                    ) {
+                        DocumentThumbnail(
+                            doc = doc,
+                            slotWidth = 40.dp,
+                            slotHeight = 48.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .testTag("merge_item_thumbnail_${doc.id}"),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (doc.pageCount == 1) "1 page" else "${doc.pageCount} pages",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (ordered.size > 1) {
+                        IconButton(
+                            onClick = {
+                                ordered.removeAt(index)
+                                duplicateSkippedMessage = null
+                            },
+                            enabled = !isSubmitting,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(MaterialSymbols.Delete, contentDescription = "Remove ${doc.name}", tint = if (!isSubmitting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFilePicker) {
+        DocumentPickerDialog(
+            documents = allLibraryDocs,
+            title = "Add files to merge",
+            multiSelect = true,
+            onDismiss = { showFilePicker = false },
+            onConfirm = { picked ->
+                val existingIds = ordered.map { it.doc.id }.toHashSet()
+                var skippedCount = 0
+                picked.forEach { doc ->
+                    if (existingIds.add(doc.id)) {
+                        ordered.add(MergeQueueEntry(nextUid++, doc))
+                    } else {
+                        skippedCount++
+                    }
+                }
+                duplicateSkippedMessage = when {
+                    skippedCount == 1 -> "1 duplicate file skipped"
+                    skippedCount > 1 -> "$skippedCount duplicate files skipped"
+                    else -> null
+                }
+                showFilePicker = false
+            },
+            onImportExternalUris = onImportExternalPdfs,
+        )
     }
 }
 
@@ -825,192 +782,24 @@ fun SplitExtractToolboxSheet(
         else -> combineSelectedPages
     }
 
-    MattarModalBottomSheet(
+    val outputCount = if (extractSingle && activeRanges.isNotEmpty()) 1 else activeRanges.size
+    val canSplit = activeRanges.isNotEmpty() && (selectedTab != 0 || rangeValidation.errorMessage == null) && !isSubmitting
+
+    MattarActionSheetScaffold(
+        title = sheetTitle,
         onDismissRequest = onDismiss,
-        paneTitle = sheetTitle,
-        scrollable = true,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            ToolboxSheetHeader(
-                icon = MaterialSymbols.CallSplit,
-                title = sheetTitle,
-                subtitle = null,
-                onDismiss = onDismiss,
-                enabled = !isSubmitting,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.CallSplit,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
-
-            Spacer(Modifier.height(10.dp))
-
-            val outputCount = if (extractSingle && activeRanges.isNotEmpty()) 1 else activeRanges.size
-            val canSplit = activeRanges.isNotEmpty() && (selectedTab != 0 || rangeValidation.errorMessage == null) && !isSubmitting
-
-            SegmentedTabSwitch(
-                tabs = listOf("Ranges", "Every N", "Pick pages"),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-                enabled = !isSubmitting,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            when (selectedTab) {
-                0 -> {
-                    MattarOutlinedTextField(
-                        value = rangeText,
-                        onValueChange = { rangeText = it },
-                        enabled = !isSubmitting,
-                        label = { Text("Page ranges (1-$pageCount)") },
-                        placeholder = { Text("1-3, 5, 7-10") },
-                        errorText = rangeValidation.errorMessage,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                if (canSplit) {
-                                    if (dismissOnSubmit) onDismiss()
-                                    onSplitRanges(activeRanges, extractSingle)
-                                }
-                            },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = toolboxFieldColors,
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .toggleable(
-                                value = combineCustomRanges,
-                                enabled = !isSubmitting,
-                                role = Role.Checkbox,
-                                onValueChange = { combineCustomRanges = it },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = combineCustomRanges,
-                            onCheckedChange = null,
-                            enabled = !isSubmitting,
-                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Merge all ranges into a single extracted PDF", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                1 -> {
-                    Text(
-                        if (pageCount <= 1) {
-                            "Single-page document"
-                        } else {
-                            "Every ${if (intervalPages == 1) "page" else "$intervalPages pages"}"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Slider(
-                        value = intervalPages.toFloat(),
-                        onValueChange = { intervalPages = it.roundToInt().coerceIn(1, pageCount) },
-                        enabled = !isSubmitting && pageCount > 1,
-                        valueRange = 1f..pageCount.coerceAtLeast(2).toFloat(),
-                        steps = if (pageCount in 3..25) pageCount - 2 else 0,
-                        colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
-                    )
-                }
-                2 -> {
-                    val allSelected = pageCount > 0 && selectedPages.size == pageCount
-                    val oddPages = (0 until pageCount).filter { it % 2 == 0 }
-                    val evenPages = (0 until pageCount).filter { it % 2 == 1 }
-                    val oddSelected = !allSelected && oddPages.isNotEmpty() && selectedPages.size == oddPages.size && oddPages.all { it in selectedPages }
-                    val evenSelected = !allSelected && evenPages.isNotEmpty() && selectedPages.size == evenPages.size && evenPages.all { it in selectedPages }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        MattarFilterChip(
-                            selected = allSelected,
-                            onClick = {
-                                selectedPages.clear()
-                                selectedPages.addAll(0 until pageCount)
-                            },
-                            label = "All",
-                            enabled = !isSubmitting,
-                        )
-                        MattarFilterChip(
-                            selected = oddSelected,
-                            onClick = {
-                                selectedPages.clear()
-                                selectedPages.addAll(oddPages)
-                            },
-                            label = "Odd",
-                            enabled = !isSubmitting,
-                        )
-                        MattarFilterChip(
-                            selected = evenSelected,
-                            onClick = {
-                                selectedPages.clear()
-                                selectedPages.addAll(evenPages)
-                            },
-                            label = "Even",
-                            enabled = !isSubmitting,
-                        )
-                        MattarFilterChip(
-                            selected = false,
-                            onClick = { selectedPages.clear() },
-                            label = "Clear",
-                            enabled = !isSubmitting,
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    PageThumbnailPickerGrid(
-                        pdfFile = previewPdfFile ?: doc.file,
-                        pageCount = pageCount,
-                        selectedPages = selectedPages.toSet(),
-                        password = if (previewPdfFile != null) null else password,
-                        onTogglePage = { idx ->
-                            if (idx in selectedPages) selectedPages.remove(idx) else selectedPages.add(idx)
-                        },
-                        enabled = !isSubmitting,
-                        maxGridHeight = 260.dp,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .toggleable(
-                                value = combineSelectedPages,
-                                enabled = !isSubmitting,
-                                role = Role.Checkbox,
-                                onValueChange = { combineSelectedPages = it },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = combineSelectedPages,
-                            onCheckedChange = null,
-                            enabled = !isSubmitting,
-                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Combine selected pages into 1 PDF", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-            if (errorMessage != null) {
-                Spacer(Modifier.height(10.dp))
-                ToolboxErrorBanner(message = errorMessage)
-            }
-
-            Spacer(Modifier.height(14.dp))
-
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
             MattarSheetPrimaryButton(
                 onClick = {
                     if (canSplit) {
@@ -1037,6 +826,85 @@ fun SplitExtractToolboxSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+            }
+        },
+    ) {
+        ConnectedButtonGroup(
+            options = listOf("Ranges", "Every N", "Pick pages"),
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+            enabled = !isSubmitting,
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        when (selectedTab) {
+            0 -> {
+                MattarOutlinedTextField(
+                    value = rangeText,
+                    onValueChange = { rangeText = it },
+                    enabled = !isSubmitting,
+                    label = { Text("Page ranges (1-$pageCount)") },
+                    placeholder = { Text("1-3, 5, 7-10") },
+                    errorText = rangeValidation.errorMessage,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (canSplit) {
+                                if (dismissOnSubmit) onDismiss()
+                                onSplitRanges(activeRanges, extractSingle)
+                            }
+                        },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = toolboxFieldColors,
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                MattarCheckboxRow(
+                    title = "Merge all ranges into a single extracted PDF",
+                    checked = combineCustomRanges,
+                    onCheckedChange = { combineCustomRanges = it },
+                    enabled = !isSubmitting,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
+            1 -> {
+                Text(
+                    if (pageCount <= 1) {
+                        "Single-page document"
+                    } else {
+                        "Every ${if (intervalPages == 1) "page" else "$intervalPages pages"}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                Slider(
+                    value = intervalPages.toFloat(),
+                    onValueChange = { intervalPages = it.roundToInt().coerceIn(1, pageCount) },
+                    enabled = !isSubmitting && pageCount > 1,
+                    valueRange = 1f..pageCount.coerceAtLeast(2).toFloat(),
+                    steps = if (pageCount in 3..25) pageCount - 2 else 0,
+                    colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
+                )
+            }
+            2 -> {
+                ToolboxPagePickerSection(
+                    pdfFile = previewPdfFile ?: doc.file,
+                    pageCount = pageCount,
+                    selectedPages = selectedPages,
+                    password = if (previewPdfFile != null) null else password,
+                    enabled = !isSubmitting,
+                    maxGridHeight = 260.dp,
+                )
+                Spacer(Modifier.height(8.dp))
+                MattarCheckboxRow(
+                    title = "Combine selected pages into 1 PDF",
+                    checked = combineSelectedPages,
+                    onCheckedChange = { combineSelectedPages = it },
+                    enabled = !isSubmitting,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                )
             }
         }
     }
@@ -1084,25 +952,56 @@ internal fun CompressToolboxSheetContent(
     var level by remember { mutableStateOf(CompressionLevel.BALANCED) }
     var removeMetadata by remember { mutableStateOf(true) }
     var saveAsCopy by remember { mutableStateOf(true) }
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                scrollState.canScrollForward || scrollState.canScrollBackward
-            }
-            .verticalScroll(scrollState),
-    ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.Compress,
-            title = "Compress",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
+    fun submitCompression(asCopy: Boolean) {
+        val config = CompressionConfig(
+            level = level,
+            removeMetadata = removeMetadata,
+            targetDpi = targetDpi,
         )
+        if (dismissOnSubmit) onDismiss()
+        onCompress(config, asCopy)
+    }
 
-        Spacer(Modifier.height(18.dp))
+    MattarActionSheetContent(
+        title = "Compress",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.Compress,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
+            MattarSheetPrimaryButton(
+                onClick = {
+                    if (!saveAsCopy) {
+                        showOverwriteConfirm = true
+                    } else {
+                        submitCompression(true)
+                    }
+                },
+                enabled = !isSubmitting,
+            ) {
+                if (isSubmitting) {
+                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compressing PDF...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(MaterialSymbols.Compress, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compress PDF", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+    ) {
+        Spacer(Modifier.height(6.dp))
 
         Text(
             text = "Image quality",
@@ -1153,31 +1052,13 @@ internal fun CompressToolboxSheetContent(
                 .clip(MaterialTheme.shapes.large)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = removeMetadata,
-                        enabled = !isSubmitting,
-                        role = Role.Checkbox,
-                        onValueChange = { removeMetadata = it },
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = removeMetadata,
-                    onCheckedChange = null,
-                    enabled = !isSubmitting,
-                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "Remove hidden document details",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            MattarCheckboxRow(
+                title = "Remove hidden document details",
+                checked = removeMetadata,
+                onCheckedChange = { removeMetadata = it },
+                enabled = !isSubmitting,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            )
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -1189,36 +1070,18 @@ internal fun CompressToolboxSheetContent(
                 enabled = !isSubmitting,
             )
         }
+    }
 
-        if (errorMessage != null) {
-            Spacer(Modifier.height(12.dp))
-            ToolboxErrorBanner(message = errorMessage)
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        MattarSheetPrimaryButton(
-            onClick = {
-                val config = CompressionConfig(
-                    level = level,
-                    removeMetadata = removeMetadata,
-                    targetDpi = targetDpi,
-                )
-                if (dismissOnSubmit) onDismiss()
-                onCompress(config, saveAsCopy)
+    if (showOverwriteConfirm) {
+        OverwriteConfirmationDialog(
+            docName = doc.name,
+            actionDescription = "Compressing in place",
+            onConfirm = {
+                showOverwriteConfirm = false
+                submitCompression(false)
             },
-            enabled = !isSubmitting,
-        ) {
-            if (isSubmitting) {
-                MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                Spacer(Modifier.width(8.dp))
-                Text("Compressing PDF...", fontWeight = FontWeight.Bold)
-            } else {
-                Icon(MaterialSymbols.Compress, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Compress PDF", fontWeight = FontWeight.Bold)
-            }
-        }
+            onDismiss = { showOverwriteConfirm = false },
+        )
     }
 }
 
@@ -1279,7 +1142,6 @@ fun OcrToolboxSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         paneTitle = "Scan text",
-        scrollable = true,
     ) {
         OcrToolboxSheetContent(
             doc = doc,
@@ -1344,20 +1206,111 @@ internal fun OcrToolboxSheetContent(
     var filterQuery by remember { mutableStateOf("") }
     var selectedPageTab by remember { mutableIntStateOf(-1) } // -1 = All Pages
     var saveAsCopy by remember { mutableStateOf(true) }
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
+    fun submitEmbedSearchablePdf(res: OcrDocumentResult, asCopy: Boolean) {
+        if (dismissOnSubmit) onDismiss()
+        onEmbedSearchablePdfWithCopy?.invoke(res, asCopy) ?: onEmbedSearchablePdf(res)
+    }
+
+    val readyResult = if (!scanning) ocrResult else null
+
+    MattarActionSheetContent(
+        title = "Scan text",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isAnySubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.DocumentScanner,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = if (readyResult != null) errorMessage else null,
+        footer = if (readyResult != null) {
+            {
+                val hasRecognizedText = readyResult.totalWords > 0
+                Text(
+                    text = "Export text or Word",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MattarSheetSecondaryButton(
+                        onClick = {
+                            if (dismissOnSubmit) onDismiss()
+                            onExportTxtResultWithSaveOption?.invoke(readyResult, true)
+                                ?: onExportTxtResult?.invoke(readyResult)
+                                ?: onExportTxt()
+                        },
+                        enabled = hasRecognizedText && !isAnySubmitting,
+                        fillMaxWidth = false,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_TXT) {
+                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Exporting text...", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("Export text", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    MattarSheetSecondaryButton(
+                        onClick = {
+                            if (dismissOnSubmit) onDismiss()
+                            onExportDocxResultWithSaveOption?.invoke(readyResult, true)
+                                ?: onExportDocxResult?.invoke(readyResult)
+                                ?: onExportDocx()
+                        },
+                        enabled = hasRecognizedText && !isAnySubmitting,
+                        fillMaxWidth = false,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_DOCX) {
+                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Exporting Word...", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("Export Word", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (showSaveDestinationToggle && !saveAsCopy) {
+                            showOverwriteConfirm = true
+                        } else {
+                            submitEmbedSearchablePdf(readyResult, saveAsCopy)
+                        }
+                    },
+                    enabled = hasRecognizedText && !isAnySubmitting,
+                ) {
+                    if (effectiveSubmittingAction == OcrSubmitAction.EMBED_PDF) {
+                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Making PDF searchable...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(MaterialSymbols.DocumentScanner, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Make PDF searchable", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            null
+        },
     ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.DocumentScanner,
-            title = "Scan text",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isAnySubmitting,
-        )
-
-        Spacer(Modifier.height(12.dp))
-
         if (scanning) {
             com.mattar.app.designsystem.components.DelayedIndicator {
                 Column(
@@ -1576,87 +1529,20 @@ internal fun OcrToolboxSheetContent(
                         enabled = !isAnySubmitting,
                     )
                 }
-
-                if (errorMessage != null) {
-                    Spacer(Modifier.height(10.dp))
-                    ToolboxErrorBanner(message = errorMessage)
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = "Export text or Word",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            if (dismissOnSubmit) onDismiss()
-                            onExportTxtResultWithSaveOption?.invoke(res, true)
-                                ?: onExportTxtResult?.invoke(res)
-                                ?: onExportTxt()
-                        },
-                        enabled = hasRecognizedText && !isAnySubmitting,
-                        fillMaxWidth = false,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_TXT) {
-                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Exporting text...", fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Text("Export text", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            if (dismissOnSubmit) onDismiss()
-                            onExportDocxResultWithSaveOption?.invoke(res, true)
-                                ?: onExportDocxResult?.invoke(res)
-                                ?: onExportDocx()
-                        },
-                        enabled = hasRecognizedText && !isAnySubmitting,
-                        fillMaxWidth = false,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_DOCX) {
-                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Exporting Word...", fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Text("Export Word", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                MattarSheetPrimaryButton(
-                    onClick = {
-                        if (dismissOnSubmit) onDismiss()
-                        onEmbedSearchablePdfWithCopy?.invoke(res, saveAsCopy) ?: onEmbedSearchablePdf(res)
-                    },
-                    enabled = hasRecognizedText && !isAnySubmitting,
-                ) {
-                    if (effectiveSubmittingAction == OcrSubmitAction.EMBED_PDF) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Making PDF searchable...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(MaterialSymbols.DocumentScanner, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Make PDF searchable", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
+    }
+
+    if (showOverwriteConfirm && readyResult != null) {
+        OverwriteConfirmationDialog(
+            docName = doc.name,
+            actionDescription = "Embedding searchable text in place",
+            onConfirm = {
+                showOverwriteConfirm = false
+                submitEmbedSearchablePdf(readyResult, false)
+            },
+            onDismiss = { showOverwriteConfirm = false },
+        )
     }
 }
 
@@ -1765,24 +1651,52 @@ internal fun ConvertToolboxSheetContent(
     val isImageFormat = selectedFormat == "png" || selectedFormat == "jpg"
     val isFlatten = selectedFormat == "flatten"
 
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                scrollState.canScrollForward || scrollState.canScrollBackward
+    MattarActionSheetContent(
+        title = "Convert",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.SwapHoriz,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
+            val needsPageSelection = isImageFormat && imagePageMode == 2 && resolvedImagePages.isNullOrEmpty()
+            MattarSheetPrimaryButton(
+                onClick = {
+                    if (isFlatten && showFlattenCopyToggle && !saveAsCopy) {
+                        showOverwriteConfirm = true
+                    } else {
+                        triggerConvert(selectedFormat, saveAsCopy)
+                    }
+                },
+                enabled = !isSubmitting && (!isImageFormat || imagePageMode == 0 || !resolvedImagePages.isNullOrEmpty()),
+            ) {
+                if (isSubmitting) {
+                    MiniLoader(
+                        size = 18.dp,
+                        primaryColor = LocalContentColor.current,
+                        containerColor = Color.Transparent,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Converting...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(MaterialSymbols.SwapHoriz, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (needsPageSelection) "Select pages to convert" else "Convert",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-            .verticalScroll(scrollState),
+        },
     ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.SwapHoriz,
-            title = "Convert",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
-        )
-
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(6.dp))
 
         Text(
             text = "Output format",
@@ -1875,14 +1789,14 @@ internal fun ConvertToolboxSheetContent(
                     label = { Text("Pages (e.g. 1-3, 5)") },
                     singleLine = true,
                     enabled = !isSubmitting,
-                    supportingText = {
-                        val err = imageRangeValidation.errorMessage
-                        if (err != null) {
-                            Text(err, color = MaterialTheme.colorScheme.error)
-                        } else {
+                    errorText = imageRangeValidation.errorMessage,
+                    supportingText = if (imageRangeValidation.errorMessage == null) {
+                        {
                             val count = resolvedImagePages?.size ?: 0
                             Text("$count ${if (count == 1) "page" else "pages"} selected (1–$totalPages)")
                         }
+                    } else {
+                        null
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1890,14 +1804,11 @@ internal fun ConvertToolboxSheetContent(
                 )
             } else if (imagePageMode == 2) {
                 Spacer(Modifier.height(10.dp))
-                PageThumbnailPickerGrid(
+                ToolboxPagePickerSection(
                     pdfFile = previewPdfFile ?: doc.file,
                     pageCount = totalPages,
-                    selectedPages = pickedImagePages.toSet(),
+                    selectedPages = pickedImagePages,
                     password = if (previewPdfFile != null) null else password,
-                    onTogglePage = { idx ->
-                        if (idx in pickedImagePages) pickedImagePages.remove(idx) else pickedImagePages.add(idx)
-                    },
                     enabled = !isSubmitting,
                     maxGridHeight = 240.dp,
                 )
@@ -1911,38 +1822,6 @@ internal fun ConvertToolboxSheetContent(
                 onSaveAsCopyChange = { saveAsCopy = it },
                 enabled = !isSubmitting,
             )
-        }
-
-        if (errorMessage != null) {
-            Spacer(Modifier.height(12.dp))
-            ToolboxErrorBanner(message = errorMessage)
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        MattarSheetPrimaryButton(
-            onClick = {
-                if (isFlatten && showFlattenCopyToggle && !saveAsCopy) {
-                    showOverwriteConfirm = true
-                } else {
-                    triggerConvert(selectedFormat, saveAsCopy)
-                }
-            },
-            enabled = !isSubmitting && (!isImageFormat || imagePageMode == 0 || !resolvedImagePages.isNullOrEmpty()),
-        ) {
-            if (isSubmitting) {
-                MiniLoader(
-                    size = 18.dp,
-                    primaryColor = LocalContentColor.current,
-                    containerColor = Color.Transparent,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Converting...", fontWeight = FontWeight.Bold)
-            } else {
-                Icon(MaterialSymbols.SwapHoriz, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Convert", fontWeight = FontWeight.Bold)
-            }
         }
     }
 
@@ -2023,7 +1902,6 @@ internal fun ImagePdfToolboxSheetContent(
         }
     }
 
-    val bodyScrollState = rememberScrollState()
     val stripState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val dragScope = rememberCoroutineScope()
@@ -2111,229 +1989,21 @@ internal fun ImagePdfToolboxSheetContent(
         )
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.Image,
-            title = "Images",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                    bodyScrollState.canScrollForward || bodyScrollState.canScrollBackward
-                }
-                .verticalScroll(bodyScrollState),
-        ) {
-            MattarOutlinedTextField(
-                value = outputTitle,
-                onValueChange = { outputTitle = it },
-                label = { Text("Output PDF name") },
-                enabled = !isSubmitting,
-                modifier = Modifier.fillMaxWidth(),
-                colors = toolboxFieldColors,
-                singleLine = true,
+    MattarActionSheetContent(
+        title = "Images",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
-            Spacer(Modifier.height(10.dp))
-
-            MattarSheetSecondaryButton(
-                onClick = {
-                    multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                enabled = !isSubmitting,
-            ) {
-                Icon(MaterialSymbols.AddPhotoAlternate, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (pickedEntries.isEmpty()) {
-                        "Select images from gallery"
-                    } else {
-                        "${pickedEntries.size} ${if (pickedEntries.size == 1) "image" else "images"} selected · Add more"
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            if (pickedEntries.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    state = stripState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("image_pdf_thumbnail_strip")
-                        .pointerInput(Unit) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { startOffset ->
-                                    val entries = latestEntries
-                                    if (entries.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
-                                    val padStart = stripState.layoutInfo.beforeContentPadding
-                                    val hitX = startOffset.x - padStart
-                                    val hit = stripState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                        hitX >= item.offset && hitX <= item.offset + item.size
-                                    }
-                                    if (hit != null && hit.index in entries.indices) {
-                                        settlingUid = null
-                                        draggedUid = entries[hit.index].uid
-                                        dragVisualOriginX = hit.offset.toFloat()
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                },
-                                onDrag = { change, dragAmount ->
-                                    val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
-                                    if (latestSubmitting) {
-                                        settleImageDrag()
-                                        return@detectDragGesturesAfterLongPress
-                                    }
-                                    change.consume()
-                                    dragVisualOriginX += dragAmount.x
-                                    evaluateImageSwap(activeUid)
-                                },
-                                onDragEnd = { settleImageDrag() },
-                                onDragCancel = { settleImageDrag() },
-                            )
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    itemsIndexed(pickedEntries, key = { _, entry -> entry.uid }) { index, entry ->
-                        val isDragging = draggedUid == entry.uid
-                        val isSettling = settlingUid == entry.uid
-                        val thumbRequest = remember(entry.uri) {
-                            ImageRequest.Builder(context)
-                                .data(entry.uri)
-                                .size(240, 240)
-                                .crossfade(false)
-                                .build()
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(104.dp)
-                                .height(124.dp)
-                                .zIndex(if (isDragging || isSettling) 1f else 0f)
-                                .then(
-                                    when {
-                                        isDragging -> Modifier.graphicsLayer {
-                                            val curOffset = stripState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { (it.key as? Long) == entry.uid }
-                                                ?.offset
-                                                ?.toFloat()
-                                            translationX = if (curOffset != null) {
-                                                computeViewportDragVisualOffset(curOffset, dragVisualOriginX)
-                                            } else {
-                                                0f
-                                            }
-                                            shadowElevation = 10f
-                                            scaleX = 1.04f
-                                            scaleY = 1.04f
-                                        }
-                                        isSettling -> Modifier.graphicsLayer {
-                                            translationX = settleOffsetX.value
-                                        }
-                                        else -> Modifier.animateItem()
-                                    },
-                                )
-                                .clip(RectangleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .then(
-                                    if (isDragging) {
-                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RectangleShape)
-                                    } else {
-                                        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape)
-                                    },
-                                ),
-                        ) {
-                            AsyncImage(
-                                model = thumbRequest,
-                                contentDescription = "Selected image ${index + 1}",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(4.dp)
-                                    .clip(RectangleShape)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    "${index + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (!isSubmitting) {
-                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
-                                        },
-                                    )
-                                    .clickable(
-                                        enabled = !isSubmitting,
-                                        role = Role.Button,
-                                    ) {
-                                        val idx = pickedEntries.indexOfFirst { it.uid == entry.uid }
-                                        if (idx >= 0) pickedEntries.removeAt(idx)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    MaterialSymbols.Close,
-                                    contentDescription = "Remove image ${index + 1}",
-                                    tint = if (!isSubmitting) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                    },
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text("Page size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            val presets = PageSizePreset.values().toList()
-            ConnectedButtonGroup(
-                options = presets.map { it.label },
-                selectedIndex = presets.indexOf(selectedPreset).coerceAtLeast(0),
-                onSelect = { idx -> selectedPreset = presets[idx] },
-                enabled = !isSubmitting,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            Text("Page margin: ${marginPt.roundToInt()} pt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Slider(
-                value = marginPt,
-                onValueChange = { marginPt = it },
-                enabled = !isSubmitting,
-                valueRange = 0f..54f,
-                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
-            )
-
-            if (errorMessage != null) {
-                Spacer(Modifier.height(8.dp))
-                ToolboxErrorBanner(message = errorMessage)
-            }
-
-            Spacer(Modifier.height(10.dp))
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
             MattarSheetPrimaryButton(
                 onClick = {
                     val list = pickedEntries.map { it.uri }
@@ -2355,7 +2025,209 @@ internal fun ImagePdfToolboxSheetContent(
                     )
                 }
             }
+        },
+    ) {
+        MattarOutlinedTextField(
+            value = outputTitle,
+            onValueChange = { outputTitle = it },
+            label = { Text("Output PDF name") },
+            enabled = !isSubmitting,
+            modifier = Modifier.fillMaxWidth(),
+            colors = toolboxFieldColors,
+            singleLine = true,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        MattarSheetSecondaryButton(
+            onClick = {
+                multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            enabled = !isSubmitting,
+        ) {
+            Icon(MaterialSymbols.AddPhotoAlternate, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (pickedEntries.isEmpty()) {
+                    "Select images from gallery"
+                } else {
+                    "${pickedEntries.size} ${if (pickedEntries.size == 1) "image" else "images"} selected · Add more"
+                },
+                fontWeight = FontWeight.SemiBold,
+            )
         }
+
+        if (pickedEntries.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                state = stripState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("image_pdf_thumbnail_strip")
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { startOffset ->
+                                val entries = latestEntries
+                                if (entries.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
+                                val padStart = stripState.layoutInfo.beforeContentPadding
+                                val hitX = startOffset.x - padStart
+                                val hit = stripState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                    hitX >= item.offset && hitX <= item.offset + item.size
+                                }
+                                if (hit != null && hit.index in entries.indices) {
+                                    settlingUid = null
+                                    draggedUid = entries[hit.index].uid
+                                    dragVisualOriginX = hit.offset.toFloat()
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
+                                if (latestSubmitting) {
+                                    settleImageDrag()
+                                    return@detectDragGesturesAfterLongPress
+                                }
+                                change.consume()
+                                dragVisualOriginX += dragAmount.x
+                                evaluateImageSwap(activeUid)
+                            },
+                            onDragEnd = { settleImageDrag() },
+                            onDragCancel = { settleImageDrag() },
+                        )
+                    },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(pickedEntries, key = { _, entry -> entry.uid }) { index, entry ->
+                    val isDragging = draggedUid == entry.uid
+                    val isSettling = settlingUid == entry.uid
+                    val thumbRequest = remember(entry.uri) {
+                        ImageRequest.Builder(context)
+                            .data(entry.uri)
+                            .size(240, 240)
+                            .crossfade(false)
+                            .build()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(104.dp)
+                            .height(124.dp)
+                            .zIndex(if (isDragging || isSettling) 1f else 0f)
+                            .then(
+                                when {
+                                    isDragging -> Modifier.graphicsLayer {
+                                        val curOffset = stripState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { (it.key as? Long) == entry.uid }
+                                            ?.offset
+                                            ?.toFloat()
+                                        translationX = if (curOffset != null) {
+                                            computeViewportDragVisualOffset(curOffset, dragVisualOriginX)
+                                        } else {
+                                            0f
+                                        }
+                                        shadowElevation = 10f
+                                        scaleX = 1.04f
+                                        scaleY = 1.04f
+                                    }
+                                    isSettling -> Modifier.graphicsLayer {
+                                        translationX = settleOffsetX.value
+                                    }
+                                    else -> Modifier.animateItem()
+                                },
+                            )
+                            .clip(RectangleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .then(
+                                if (isDragging) {
+                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RectangleShape)
+                                } else {
+                                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape)
+                                },
+                            ),
+                    ) {
+                        AsyncImage(
+                            model = thumbRequest,
+                            contentDescription = "Selected image ${index + 1}",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(4.dp)
+                                .clip(RectangleShape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(48.dp)
+                                .clickable(
+                                    enabled = !isSubmitting,
+                                    role = Role.Button,
+                                ) {
+                                    val idx = pickedEntries.indexOfFirst { it.uid == entry.uid }
+                                    if (idx >= 0) pickedEntries.removeAt(idx)
+                                },
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!isSubmitting) {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    MaterialSymbols.Close,
+                                    contentDescription = "Remove image ${index + 1}",
+                                    tint = if (!isSubmitting) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    },
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("Page size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        val presets = PageSizePreset.values().toList()
+        ConnectedButtonGroup(
+            options = presets.map { it.label },
+            selectedIndex = presets.indexOf(selectedPreset).coerceAtLeast(0),
+            onSelect = { idx -> selectedPreset = presets[idx] },
+            enabled = !isSubmitting,
+        )
+
+        Spacer(Modifier.height(10.dp))
+        Text("Page margin: ${marginPt.roundToInt()} pt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(
+            value = marginPt,
+            onValueChange = { marginPt = it },
+            enabled = !isSubmitting,
+            valueRange = 0f..54f,
+            colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
+        )
     }
 }
 
@@ -2538,255 +2410,21 @@ internal fun RedactToolboxSheetContent(
         label = "redactBannerContent",
     )
 
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.InkEraser,
-            title = "Redact",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
-            iconTint = MaterialTheme.colorScheme.error,
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                    scrollState.canScrollForward || scrollState.canScrollBackward
-                }
-                .verticalScroll(scrollState),
-        ) {
-            MattarSheetSecondaryButton(
-                onClick = {
-                    onDismiss()
-                    onOpenInteractiveRedact()
-                },
-                enabled = !isSubmitting,
-            ) {
-                Text(
-                    text = "Select on page",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Auto-find sensitive info",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Animated live match status banner
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(bannerContainer)
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (matchCount == null) {
-                    com.mattar.app.designsystem.components.MiniLoader(size = 20.dp)
-                } else {
-                    Icon(
-                        imageVector = if (hasMatches) MaterialSymbols.Security else MaterialSymbols.CheckCircle,
-                        contentDescription = null,
-                        tint = if (hasMatches) bannerContent else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            matchCount == null -> "Scanning..."
-                            matchCount == 0 -> "No matches found"
-                            matchCount == 1 -> "1 match found"
-                            else -> "$matchCount matches found"
-                        },
-                        fontWeight = FontWeight.Bold,
-                        color = bannerContent,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-
-            if (matchDetails.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 160.dp)
-                        .clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("redact_match_preview_list"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    matchDetails.forEachIndexed { idx, detail ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.errorContainer)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "${detail.pageIndex + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
-                            Text(
-                                text = detail.matchedText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (idx < matchDetails.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            MattarOutlinedTextField(
-                value = customKeyword,
-                onValueChange = onCustomKeywordChange,
-                enabled = !isSubmitting,
-                label = { Text("Custom word or phrase to redact") },
-                placeholder = { Text("Name, phrase, or ID") },
-                trailingIcon = if (customKeyword.isNotEmpty()) {
-                    {
-                        IconButton(
-                            onClick = { onCustomKeywordChange("") },
-                            enabled = !isSubmitting,
-                        ) {
-                            Icon(
-                                imageVector = MaterialSymbols.Close,
-                                contentDescription = "Clear keyword",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-                colors = toolboxFieldColors,
-                singleLine = true,
+    MattarActionSheetContent(
+        title = "Redact",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.InkEraser,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(24.dp),
             )
-
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Sensitive info detectors",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
-            ) {
-                RedactPatternRow(
-                    title = "Email addresses",
-                    checked = redactEmails,
-                    onCheckedChange = onRedactEmailsChange,
-                    enabled = !isSubmitting,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-                RedactPatternRow(
-                    title = "Phone numbers",
-                    checked = redactPhones,
-                    onCheckedChange = onRedactPhonesChange,
-                    enabled = !isSubmitting,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-                RedactPatternRow(
-                    title = "Tax IDs",
-                    checked = redactSsn,
-                    onCheckedChange = onRedactSsnChange,
-                    enabled = !isSubmitting,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-                RedactPatternRow(
-                    title = "Credit card and account numbers",
-                    checked = redactCards,
-                    onCheckedChange = onRedactCardsChange,
-                    enabled = !isSubmitting,
-                )
-            }
-
-            if (showSaveDestinationToggle) {
-                Spacer(Modifier.height(12.dp))
-                SaveDestinationSection(
-                    saveAsCopy = saveAsCopy,
-                    onSaveAsCopyChange = { saveAsCopy = it },
-                    enabled = !isSubmitting,
-                )
-            }
-
-            if (errorMessage != null) {
-                Spacer(Modifier.height(10.dp))
-                ToolboxErrorBanner(message = errorMessage)
-            }
-        }
-
-        // Anchored Bottom Action matching Sign layout
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
             MattarSheetPrimaryButton(
                 onClick = { showRedactConfirm = true },
                 enabled = hasMatches && !isSubmitting,
@@ -2812,6 +2450,218 @@ internal fun RedactToolboxSheetContent(
                     )
                 }
             }
+        },
+    ) {
+        MattarSheetSecondaryButton(
+            onClick = {
+                onDismiss()
+                onOpenInteractiveRedact()
+            },
+            enabled = !isSubmitting,
+        ) {
+            Text(
+                text = "Select on page",
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Auto-find sensitive info",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Animated live match status banner
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(bannerContainer)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (matchCount == null) {
+                com.mattar.app.designsystem.components.MiniLoader(size = 20.dp)
+            } else {
+                Icon(
+                    imageVector = if (hasMatches) MaterialSymbols.Security else MaterialSymbols.CheckCircle,
+                    contentDescription = null,
+                    tint = if (hasMatches) bannerContent else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        matchCount == null -> "Scanning..."
+                        matchCount == 0 -> "No matches found"
+                        matchCount == 1 -> "1 match found"
+                        else -> "$matchCount matches found"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = bannerContent,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+
+        if (matchDetails.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 160.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("redact_match_preview_list"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                matchDetails.forEachIndexed { idx, detail ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "${detail.pageIndex + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        Text(
+                            text = detail.matchedText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (idx < matchDetails.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        MattarOutlinedTextField(
+            value = customKeyword,
+            onValueChange = onCustomKeywordChange,
+            enabled = !isSubmitting,
+            label = { Text("Custom word or phrase to redact") },
+            placeholder = { Text("Name, phrase, or ID") },
+            trailingIcon = if (customKeyword.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onCustomKeywordChange("") },
+                        enabled = !isSubmitting,
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.Close,
+                            contentDescription = "Clear keyword",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+            colors = toolboxFieldColors,
+            singleLine = true,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Sensitive info detectors",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            RedactPatternRow(
+                title = "Email addresses",
+                checked = redactEmails,
+                onCheckedChange = onRedactEmailsChange,
+                enabled = !isSubmitting,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+            RedactPatternRow(
+                title = "Phone numbers",
+                checked = redactPhones,
+                onCheckedChange = onRedactPhonesChange,
+                enabled = !isSubmitting,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+            RedactPatternRow(
+                title = "Tax IDs",
+                checked = redactSsn,
+                onCheckedChange = onRedactSsnChange,
+                enabled = !isSubmitting,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+            RedactPatternRow(
+                title = "Credit card and account numbers",
+                checked = redactCards,
+                onCheckedChange = onRedactCardsChange,
+                enabled = !isSubmitting,
+            )
+        }
+
+        if (showSaveDestinationToggle) {
+            Spacer(Modifier.height(12.dp))
+            SaveDestinationSection(
+                saveAsCopy = saveAsCopy,
+                onSaveAsCopyChange = { saveAsCopy = it },
+                enabled = !isSubmitting,
+            )
         }
     }
 
@@ -2854,38 +2704,14 @@ private fun RedactPatternRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            },
-            modifier = Modifier.weight(1f),
-        )
-    }
+    MattarCheckboxRow(
+        title = title,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        titleFontWeight = FontWeight.Medium,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 // =================================================================================================
@@ -2906,10 +2732,11 @@ fun WatermarkBatesToolboxSheet(
     isSubmitting: Boolean = false,
     errorMessage: String? = null,
     dismissOnSubmit: Boolean = true,
+    password: String? = null,
 ) {
-    val preview by produceState<PagePreviewResult?>(null, doc.id) {
+    val preview by produceState<PagePreviewResult?>(null, doc.id, password) {
         value = withContext(Dispatchers.IO) {
-            runCatching { pdfOps.renderPagePreview(doc.file, 0, 0.55f) }.getOrNull()
+            runCatching { pdfOps.renderPagePreview(doc.file, 0, 0.55f, password = password) }.getOrNull()
         }
     }
     DisposableEffect(preview) {
@@ -2957,6 +2784,7 @@ internal fun WatermarkBatesToolboxSheetContent(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var saveAsCopy by remember { mutableStateOf(true) }
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     // Tab 0: Watermark
     var wmText by remember { mutableStateOf("CONFIDENTIAL") }
@@ -2980,27 +2808,89 @@ internal fun WatermarkBatesToolboxSheetContent(
     }
     val batesDigitOptions = remember { listOf(4, 5, 6, 8) }
 
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                scrollState.canScrollForward || scrollState.canScrollBackward
-            }
-            .verticalScroll(scrollState),
-    ) {
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.BrandingWatermark,
-            title = "Watermark",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
+    fun submitWatermark(asCopy: Boolean) {
+        if (wmText.isBlank()) return
+        if (dismissOnSubmit) onDismiss()
+        val cfg = WatermarkConfig(text = wmText, fontSize = wmFontSize, colorArgb = wmColor, diagonal = wmDiagonal)
+        onApplyWatermarkWithCopy?.invoke(cfg, asCopy) ?: onApplyWatermark(cfg)
+    }
+
+    fun submitBates(asCopy: Boolean) {
+        if (dismissOnSubmit) onDismiss()
+        val cfg = BatesNumberingConfig(
+            prefix = batesPrefix,
+            suffix = batesSuffix,
+            startNumber = batesStart.toIntOrNull() ?: 1,
+            numberOfDigits = batesDigits,
+            position = batesPos,
         )
+        onApplyBatesWithCopy?.invoke(cfg, asCopy) ?: onApplyBates(cfg)
+    }
 
-        Spacer(Modifier.height(10.dp))
-
-        SegmentedTabSwitch(
-            tabs = listOf("Text watermark", "Page numbering"),
+    MattarActionSheetContent(
+        title = "Watermark",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.BrandingWatermark,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        errorMessage = errorMessage,
+        footer = {
+            if (selectedTab == 0) {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (wmText.isNotBlank()) {
+                            if (showSaveDestinationToggle && !saveAsCopy) {
+                                showOverwriteConfirm = true
+                            } else {
+                                submitWatermark(saveAsCopy)
+                            }
+                        }
+                    },
+                    enabled = wmText.isNotBlank() && !isSubmitting,
+                ) {
+                    if (isSubmitting) {
+                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Applying watermark...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Apply watermark to all pages", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (showSaveDestinationToggle && !saveAsCopy) {
+                            showOverwriteConfirm = true
+                        } else {
+                            submitBates(saveAsCopy)
+                        }
+                    },
+                    enabled = !isSubmitting,
+                ) {
+                    if (isSubmitting) {
+                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Adding numbering...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add numbering ($previewBates)", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+    ) {
+        ConnectedButtonGroup(
+            options = listOf("Text watermark", "Page numbering"),
             selectedIndex = selectedTab,
             onSelect = { selectedTab = it },
             enabled = !isSubmitting,
@@ -3142,42 +3032,20 @@ internal fun WatermarkBatesToolboxSheetContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     watermarkSwatches.forEach { swatch ->
                         val isSelected = wmColor == swatch.argb
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color(swatch.argb))
-                                .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape,
-                                )
-                                .selectable(
-                                    selected = isSelected,
-                                    enabled = !isSubmitting,
-                                    role = Role.RadioButton,
-                                    onClick = { wmColor = swatch.argb },
-                                )
-                                .semantics {
-                                    contentDescription = swatch.label
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
+                        AccessibleColorSwatch(
+                            color = Color(swatch.argb),
+                            selected = isSelected,
+                            contentDescription = swatch.label,
+                            onClick = { wmColor = swatch.argb },
+                            enabled = !isSubmitting,
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -3205,31 +3073,6 @@ internal fun WatermarkBatesToolboxSheetContent(
                         onSaveAsCopyChange = { saveAsCopy = it },
                         enabled = !isSubmitting,
                     )
-                }
-                if (errorMessage != null) {
-                    Spacer(Modifier.height(10.dp))
-                    ToolboxErrorBanner(message = errorMessage)
-                }
-                Spacer(Modifier.height(10.dp))
-                MattarSheetPrimaryButton(
-                    onClick = {
-                        if (wmText.isNotBlank()) {
-                            if (dismissOnSubmit) onDismiss()
-                            val cfg = WatermarkConfig(text = wmText, fontSize = wmFontSize, colorArgb = wmColor, diagonal = wmDiagonal)
-                            onApplyWatermarkWithCopy?.invoke(cfg, saveAsCopy) ?: onApplyWatermark(cfg)
-                        }
-                    },
-                    enabled = wmText.isNotBlank() && !isSubmitting,
-                ) {
-                    if (isSubmitting) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Applying watermark...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Apply watermark to all pages", fontWeight = FontWeight.Bold)
-                    }
                 }
             }
             1 -> {
@@ -3335,37 +3178,28 @@ internal fun WatermarkBatesToolboxSheetContent(
                         enabled = !isSubmitting,
                     )
                 }
-                if (errorMessage != null) {
-                    Spacer(Modifier.height(10.dp))
-                    ToolboxErrorBanner(message = errorMessage)
-                }
-                Spacer(Modifier.height(12.dp))
-                MattarSheetPrimaryButton(
-                    onClick = {
-                        if (dismissOnSubmit) onDismiss()
-                        val cfg = BatesNumberingConfig(
-                            prefix = batesPrefix,
-                            suffix = batesSuffix,
-                            startNumber = batesStart.toIntOrNull() ?: 1,
-                            numberOfDigits = batesDigits,
-                            position = batesPos,
-                        )
-                        onApplyBatesWithCopy?.invoke(cfg, saveAsCopy) ?: onApplyBates(cfg)
-                    },
-                    enabled = !isSubmitting,
-                ) {
-                    if (isSubmitting) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Adding numbering...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add numbering ($previewBates)", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
+    }
+
+    if (showOverwriteConfirm) {
+        OverwriteConfirmationDialog(
+            docName = docName,
+            actionDescription = if (selectedTab == 0) {
+                "Applying a watermark in place"
+            } else {
+                "Adding page numbering in place"
+            },
+            onConfirm = {
+                showOverwriteConfirm = false
+                if (selectedTab == 0) {
+                    submitWatermark(false)
+                } else {
+                    submitBates(false)
+                }
+            },
+            onDismiss = { showOverwriteConfirm = false },
+        )
     }
 }
 
@@ -3404,11 +3238,12 @@ fun DigitalSignToolboxSheet(
     isSubmitting: Boolean = false,
     errorMessage: String? = null,
     dismissOnSubmit: Boolean = true,
+    password: String? = null,
 ) {
-    val pageDimensions by produceState(612f to 792f, doc.id, doc.filePath) {
+    val pageDimensions by produceState(612f to 792f, doc.id, doc.filePath, password) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                PdfBoxMemory.load(doc.file).use { pdf ->
+                PdfBoxMemory.load(doc.file, password).use { pdf ->
                     if (pdf.numberOfPages > 0) {
                         val box = pdf.getPage(0).cropBox
                         val w = box.width.takeIf { it.isFinite() && it > 1f } ?: 612f
@@ -3556,354 +3391,64 @@ internal fun DigitalSignSheetContent(
     }
 
     val signFieldColors = mattarTextFieldColors()
-    val bodyScrollState = rememberScrollState()
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        // Sheet Header
-        ToolboxSheetHeader(
-            icon = MaterialSymbols.InkPen,
-            title = "Sign",
-            subtitle = null,
-            onDismiss = onDismiss,
-            enabled = !isSubmitting,
-        )
-        Spacer(Modifier.height(14.dp))
-
-        // Scrollable Body
-        Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                    bodyScrollState.canScrollForward || bodyScrollState.canScrollBackward
-                }
-                .verticalScroll(bodyScrollState),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            MattarSheetSecondaryButton(
-                onClick = {
-                    onDismiss()
-                    onOpenInteractiveSign()
-                },
-                enabled = !isSubmitting,
-            ) {
-                Text(
-                    text = "Open interactive Fill and Sign",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            // Thin Divider with Label
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Verified digital signature",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                )
-            }
-
-            // Two-Segment Switch
-            SegmentedTabSwitch(
-                tabs = listOf("Import certificate", "On-device signature"),
-                selectedIndex = selectedMode,
-                onSelect = { selectedMode = it },
-                enabled = !isSubmitting,
+    fun submitSignature(asCopy: Boolean) {
+        val config = if (selectedMode == 0) {
+            val bytes = pkcs12Bytes ?: return
+            val info = certInspection ?: return
+            val pwChars = certPassword.toCharArray()
+            val bytesCopy = bytes.copyOf()
+            DigitalCertConfig(
+                signerName = info.subjectCn,
+                reason = reason.trim(),
+                location = location.trim(),
+                pageIndex = 0,
+                visualBounds = if (includeVisualStamp) computeDefaultSignatureBounds(pageWidthPt, pageHeightPt) else null,
+                certificateSource = SigningCertificateSource.Pkcs12(
+                    bytes = bytesCopy,
+                    password = pwChars,
+                ),
             )
-
-            if (selectedMode == 0) {
-                // Tonal Attachment Card for .p12 / .pfx certificate
-                val certInfo = certInspection
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(
-                                when {
-                                    certInfo?.isExpired == true -> MaterialTheme.colorScheme.errorContainer
-                                    certInfo != null -> MaterialTheme.colorScheme.primaryContainer
-                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbols.VerifiedUser,
-                            contentDescription = null,
-                            tint = when {
-                                certInfo?.isExpired == true -> MaterialTheme.colorScheme.onErrorContainer
-                                certInfo != null -> MaterialTheme.colorScheme.onPrimaryContainer
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = pkcs12FileName ?: "No certificate selected",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val subtitle = when {
-                            certInfo != null -> "Issued by ${certInfo.issuerCn} · Expires ${certInfo.formattedExpiry}"
-                            pkcs12Bytes != null && certError != null -> "Locked · Verify certificate password"
-                            else -> null
-                        }
-                        if (subtitle != null) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (certInfo?.isExpired == true) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            certPickerLauncher.launch(
-                                arrayOf(
-                                    "application/x-pkcs12",
-                                    "application/pkcs12",
-                                    "application/octet-stream",
-                                    "*/*",
-                                ),
-                            )
-                        },
-                        enabled = !isSubmitting,
-                        shape = CircleShape,
-                    ) {
-                        Text(
-                            text = if (pkcs12FileName != null) "Change" else "Choose",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                // Masked Certificate Password Field
-                MattarOutlinedTextField(
-                    value = certPassword,
-                    onValueChange = { certPassword = it },
-                    enabled = !isSubmitting,
-                    label = { Text("Certificate password") },
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Next,
-                    ),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { passwordVisible = !passwordVisible },
-                            enabled = !isSubmitting,
-                        ) {
-                            Icon(
-                                imageVector = if (passwordVisible) MaterialSymbols.Visibility else MaterialSymbols.VisibilityOff,
-                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    errorText = certError,
-                    supportingText = certInspection?.let { info ->
-                        {
-                            Text(
-                                text = if (info.isExpired) {
-                                    "Signer: ${info.subjectCn} (certificate expired)"
-                                } else {
-                                    "Signer: ${info.subjectCn}"
-                                },
-                                color = if (info.isExpired) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = signFieldColors,
-                    singleLine = true,
-                )
-            } else {
-                // Local self-signed trust limitation notice
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = MaterialSymbols.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Device signature key",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Other PDF apps may show this as unverified because it is created on this device. Edits made after signing are still detected.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                // Signer name for self-signed cert
-                MattarOutlinedTextField(
-                    value = selfSignedSignerName,
-                    onValueChange = { selfSignedSignerName = it },
-                    enabled = !isSubmitting,
-                    label = { Text("Signer name") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = signFieldColors,
-                    singleLine = true,
-                )
-            }
-
-            // Reason for signing
-            MattarOutlinedTextField(
-                value = reason,
-                onValueChange = { reason = it },
-                enabled = !isSubmitting,
-                label = { Text("Reason for signing") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-                colors = signFieldColors,
-                singleLine = true,
+        } else {
+            val name = selfSignedSignerName.trim()
+            if (name.isBlank()) return
+            DigitalCertConfig(
+                signerName = name,
+                reason = reason.trim(),
+                location = location.trim(),
+                pageIndex = 0,
+                visualBounds = if (includeVisualStamp) computeDefaultSignatureBounds(pageWidthPt, pageHeightPt) else null,
+                certificateSource = SigningCertificateSource.LocalSelfSigned(commonName = name),
             )
-
-            // Location (optional)
-            MattarOutlinedTextField(
-                value = location,
-                onValueChange = { location = it },
-                enabled = !isSubmitting,
-                label = { Text("Location (optional)") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-                colors = signFieldColors,
-                singleLine = true,
-            )
-
-            // Visible signature stamp checkbox card
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .toggleable(
-                        value = includeVisualStamp,
-                        enabled = !isSubmitting,
-                        role = Role.Checkbox,
-                        onValueChange = { includeVisualStamp = it },
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = includeVisualStamp,
-                    onCheckedChange = null,
-                    enabled = !isSubmitting,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Embed visible signature stamp on page 1",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            if (showSaveDestinationToggle) {
-                SaveDestinationSection(
-                    saveAsCopy = saveAsCopy,
-                    onSaveAsCopyChange = { saveAsCopy = it },
-                    enabled = !isSubmitting,
-                )
-            }
-
-            if (errorMessage != null) {
-                ToolboxErrorBanner(message = errorMessage)
-            }
         }
+        if (dismissOnSubmit) onDismiss()
+        onCertifyDocumentWithCopy?.invoke(config, asCopy) ?: onCertifyDocument(config)
+    }
 
-        fun submitSignature(asCopy: Boolean) {
-            val config = if (selectedMode == 0) {
-                val bytes = pkcs12Bytes ?: return
-                val info = certInspection ?: return
-                val pwChars = certPassword.toCharArray()
-                val bytesCopy = bytes.copyOf()
-                DigitalCertConfig(
-                    signerName = info.subjectCn,
-                    reason = reason.trim(),
-                    location = location.trim(),
-                    pageIndex = 0,
-                    visualBounds = if (includeVisualStamp) computeDefaultSignatureBounds(pageWidthPt, pageHeightPt) else null,
-                    certificateSource = SigningCertificateSource.Pkcs12(
-                        bytes = bytesCopy,
-                        password = pwChars,
-                    ),
-                )
-            } else {
-                val name = selfSignedSignerName.trim()
-                if (name.isBlank()) return
-                DigitalCertConfig(
-                    signerName = name,
-                    reason = reason.trim(),
-                    location = location.trim(),
-                    pageIndex = 0,
-                    visualBounds = if (includeVisualStamp) computeDefaultSignatureBounds(pageWidthPt, pageHeightPt) else null,
-                    certificateSource = SigningCertificateSource.LocalSelfSigned(commonName = name),
-                )
-            }
-            if (dismissOnSubmit) onDismiss()
-            onCertifyDocumentWithCopy?.invoke(config, asCopy) ?: onCertifyDocument(config)
-        }
-
-        // Anchored Bottom Action
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    MattarActionSheetContent(
+        title = "Sign",
+        onDismissRequest = onDismiss,
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.InkPen,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
+        errorMessage = errorMessage,
+        footer = {
             MattarSheetPrimaryButton(
-                onClick = { submitSignature(saveAsCopy) },
+                onClick = {
+                    if (showSaveDestinationToggle && !saveAsCopy) {
+                        showOverwriteConfirm = true
+                    } else {
+                        submitSignature(saveAsCopy)
+                    }
+                },
                 enabled = canCertify && !isSubmitting,
             ) {
                 if (isSubmitting) {
@@ -3928,7 +3473,274 @@ internal fun DigitalSignSheetContent(
                     )
                 }
             }
+        },
+    ) {
+        MattarSheetSecondaryButton(
+            onClick = {
+                onDismiss()
+                onOpenInteractiveSign()
+            },
+            enabled = !isSubmitting,
+        ) {
+            Text(
+                text = "Open interactive Fill and Sign",
+                fontWeight = FontWeight.SemiBold,
+            )
         }
+
+        // Thin Divider with Label
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Verified digital signature",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
+
+        // Two-Segment Switch
+        ConnectedButtonGroup(
+            options = listOf("Import certificate", "On-device signature"),
+            selectedIndex = selectedMode,
+            onSelect = { selectedMode = it },
+            enabled = !isSubmitting,
+        )
+
+        if (selectedMode == 0) {
+            // Tonal Attachment Card for .p12 / .pfx certificate
+            val certInfo = certInspection
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(
+                            when {
+                                certInfo?.isExpired == true -> MaterialTheme.colorScheme.errorContainer
+                                certInfo != null -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MaterialSymbols.VerifiedUser,
+                        contentDescription = null,
+                        tint = when {
+                            certInfo?.isExpired == true -> MaterialTheme.colorScheme.onErrorContainer
+                            certInfo != null -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = pkcs12FileName ?: "No certificate selected",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = when {
+                        certInfo != null -> "Issued by ${certInfo.issuerCn} · Expires ${certInfo.formattedExpiry}"
+                        pkcs12Bytes != null && certError != null -> "Locked · Verify certificate password"
+                        else -> null
+                    }
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (certInfo?.isExpired == true) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        certPickerLauncher.launch(
+                            arrayOf(
+                                "application/x-pkcs12",
+                                "application/pkcs12",
+                                "application/octet-stream",
+                                "*/*",
+                            ),
+                        )
+                    },
+                    enabled = !isSubmitting,
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = if (pkcs12FileName != null) "Change" else "Choose",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            // Masked Certificate Password Field
+            MattarOutlinedTextField(
+                value = certPassword,
+                onValueChange = { certPassword = it },
+                enabled = !isSubmitting,
+                label = { Text("Certificate password") },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Next,
+                ),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { passwordVisible = !passwordVisible },
+                        enabled = !isSubmitting,
+                    ) {
+                        Icon(
+                            imageVector = if (passwordVisible) MaterialSymbols.Visibility else MaterialSymbols.VisibilityOff,
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                errorText = certError,
+                supportingText = certInspection?.let { info ->
+                    {
+                        Text(
+                            text = if (info.isExpired) {
+                                "Signer: ${info.subjectCn} (certificate expired)"
+                            } else {
+                                "Signer: ${info.subjectCn}"
+                            },
+                            color = if (info.isExpired) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = signFieldColors,
+                singleLine = true,
+            )
+        } else {
+            // Local self-signed trust limitation notice
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Device signature key",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Other PDF apps may show this as unverified because it is created on this device. Edits made after signing are still detected.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Signer name for self-signed cert
+            MattarOutlinedTextField(
+                value = selfSignedSignerName,
+                onValueChange = { selfSignedSignerName = it },
+                enabled = !isSubmitting,
+                label = { Text("Signer name") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+                colors = signFieldColors,
+                singleLine = true,
+            )
+        }
+
+        // Reason for signing
+        MattarOutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            enabled = !isSubmitting,
+            label = { Text("Reason for signing") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+            colors = signFieldColors,
+            singleLine = true,
+        )
+
+        // Location (optional)
+        MattarOutlinedTextField(
+            value = location,
+            onValueChange = { location = it },
+            enabled = !isSubmitting,
+            label = { Text("Location (optional)") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+            colors = signFieldColors,
+            singleLine = true,
+        )
+
+        // Visible signature stamp checkbox card
+        MattarCheckboxRow(
+            title = "Embed visible signature stamp on page 1",
+            checked = includeVisualStamp,
+            onCheckedChange = { includeVisualStamp = it },
+            enabled = !isSubmitting,
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        )
+        if (showSaveDestinationToggle) {
+            SaveDestinationSection(
+                saveAsCopy = saveAsCopy,
+                onSaveAsCopyChange = { saveAsCopy = it },
+                enabled = !isSubmitting,
+            )
+        }
+    }
+
+    if (showOverwriteConfirm) {
+        OverwriteConfirmationDialog(
+            docName = docName,
+            actionDescription = "Signing in place",
+            onConfirm = {
+                showOverwriteConfirm = false
+                submitSignature(false)
+            },
+            onDismiss = { showOverwriteConfirm = false },
+        )
     }
 }
 

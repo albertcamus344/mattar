@@ -163,10 +163,11 @@ class ViewerTopBarAndToolStripUiTest {
         assertEquals(1, exitClicks)
         composeRule.onNodeWithTag("viewer_save_button").assertDoesNotExist()
 
-        // Dirty state: Save split button dynamically replaces Back button on the left
+        // Dirty state: Save split button appears beside persistent Exit mode button on the left
         isDirty = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Exit mode").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Exit mode").assertIsDisplayed().performClick()
+        assertEquals(2, exitClicks)
 
         // Primary Save segment is text-only and triggers Save
         composeRule.onNodeWithTag("viewer_save_button").assertIsDisplayed().performClick()

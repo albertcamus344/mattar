@@ -1,8 +1,6 @@
 package com.mattar.app.designsystem.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -366,91 +363,44 @@ fun LoadingOverlay(
 }
 
 /**
- * Tonal Filter Chip with spring-animated color transitions, borderless tonal fill,
- * and full 48.dp accessible touch target height.
+ * Shared section header with TalkBack heading semantics, optional [liveRegion], and optional
+ * trailing [action] button.
+ *
+ * Set [grouped] to `true` for compact Settings-style grouped section labels (`labelLarge`,
+ * `primary` tint) used above [MattarSegmentedCard] groups across Tools, Create, and Search;
+ * keep `false` for prominent top-level section headings (`titleLarge`, bold `onSurface`).
  */
-@Composable
-fun FilterChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "chip_bg",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "chip_fg",
-    )
-
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .selectable(
-                selected = selected,
-                role = Role.Checkbox,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(bgColor)
-                .animateContentSize(animationSpec = motion.defaultSpatialSpec())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = MaterialSymbols.Check,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier
-                        .padding(end = 5.dp)
-                        .size(16.dp),
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = contentColor,
-            )
-        }
-    }
-}
-
 @Composable
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    grouped: Boolean = false,
+    topPadding: Dp = if (grouped) 16.dp else 10.dp,
+    bottomPadding: Dp = 10.dp,
+    liveRegion: LiveRegionMode? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
+            style = if (grouped) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleLarge,
+            color = if (grouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (grouped) FontWeight.SemiBold else FontWeight.Bold,
             modifier = Modifier
                 .weight(1f)
-                .sectionHeading(),
+                .semantics {
+                    heading()
+                    if (liveRegion != null) {
+                        this.liveRegion = liveRegion
+                    }
+                },
         )
         if (action != null) {
             Box(
@@ -470,35 +420,6 @@ fun SectionHeader(
             }
         }
     }
-}
-
-/**
- * Shared grouped-section header used above Settings-style grouped containers
- * across Tools, Create, and Global Search.
- */
-@Composable
-fun GroupedSectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    topPadding: Dp = 16.dp,
-    bottomPadding: Dp = 10.dp,
-    liveRegion: LiveRegionMode? = null,
-) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding)
-            .semantics {
-                heading()
-                if (liveRegion != null) {
-                    this.liveRegion = liveRegion
-                }
-            },
-    )
 }
 
 /**

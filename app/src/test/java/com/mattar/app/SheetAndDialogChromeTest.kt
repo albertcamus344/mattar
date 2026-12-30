@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
@@ -37,7 +38,6 @@ import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.RenameDocumentDialog
-import com.mattar.app.designsystem.components.SegmentedTabSwitch
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.SearchHit
@@ -165,8 +165,8 @@ class SheetAndDialogChromeTest {
         var selected = 0
         composeRule.setContent {
             MattarTheme {
-                SegmentedTabSwitch(
-                    tabs = listOf("Find", "Replace"),
+                ConnectedButtonGroup(
+                    options = listOf("Find", "Replace"),
                     selectedIndex = selected,
                     onSelect = { selected = it },
                     itemTestTag = { index, _ ->

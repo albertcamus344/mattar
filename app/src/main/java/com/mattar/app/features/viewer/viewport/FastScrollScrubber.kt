@@ -185,6 +185,41 @@ fun FastScrollScrubber(
     val resetZoomLabel = stringResource(R.string.reset_zoom_cd)
     val popoverControlsLabel = stringResource(R.string.page_and_zoom_controls_cd)
 
+    val scrubberCustomActions = remember(
+        displayPage,
+        pageCount,
+        zoom,
+        onZoomIn,
+        onZoomOut,
+        onResetZoom,
+        onTogglePageZoomPopover,
+        showPageZoomPopover,
+        nextPageLabel,
+        prevPageLabel,
+        zoomInLabel,
+        zoomOutLabel,
+        resetZoomLabel,
+        popoverControlsLabel,
+    ) {
+        buildScrubberAccessibilityActions(
+            displayPage = displayPage,
+            pageCount = pageCount,
+            zoom = zoom,
+            showPageZoomPopover = showPageZoomPopover,
+            onTogglePageZoomPopover = onTogglePageZoomPopover,
+            onScrubToPage = currentScrubCallback,
+            onZoomIn = onZoomIn,
+            onZoomOut = onZoomOut,
+            onResetZoom = onResetZoom,
+            nextPageLabel = nextPageLabel,
+            prevPageLabel = prevPageLabel,
+            zoomInLabel = zoomInLabel,
+            zoomOutLabel = zoomOutLabel,
+            resetZoomLabel = resetZoomLabel,
+            popoverControlsLabel = popoverControlsLabel,
+        )
+    }
+
     if (isHorizontal) {
         HorizontalFastScrollScrubber(
             pageCount = pageCount,
@@ -201,6 +236,8 @@ fun FastScrollScrubber(
             onTogglePageZoomPopover = onTogglePageZoomPopover,
             onPageIndicatorClick = onPageIndicatorClick,
             pageIndicatorDesc = pageIndicatorDesc,
+            popoverControlsLabel = popoverControlsLabel,
+            customActions = scrubberCustomActions,
             onDragProgressChange = { active, fraction ->
                 isDragging = active
                 if (active) {
@@ -330,74 +367,6 @@ fun FastScrollScrubber(
         }
 
         // The draggable Page Indicator Pill (48dp minimum touch height)
-        val actions = remember(
-            displayPage,
-            pageCount,
-            zoom,
-            onZoomIn,
-            onZoomOut,
-            onResetZoom,
-            onTogglePageZoomPopover,
-            showPageZoomPopover,
-            nextPageLabel,
-            prevPageLabel,
-            zoomInLabel,
-            zoomOutLabel,
-            resetZoomLabel,
-            popoverControlsLabel,
-        ) {
-            buildList {
-                if (onTogglePageZoomPopover != null) {
-                    add(
-                        CustomAccessibilityAction(popoverControlsLabel) {
-                            onTogglePageZoomPopover(!showPageZoomPopover)
-                            true
-                        },
-                    )
-                }
-                if (displayPage < pageCount - 1) {
-                    add(
-                        CustomAccessibilityAction(nextPageLabel) {
-                            currentScrubCallback(displayPage + 1)
-                            true
-                        },
-                    )
-                }
-                if (displayPage > 0) {
-                    add(
-                        CustomAccessibilityAction(prevPageLabel) {
-                            currentScrubCallback(displayPage - 1)
-                            true
-                        },
-                    )
-                }
-                if (onZoomIn != null && zoom < 7.95f) {
-                    add(
-                        CustomAccessibilityAction(zoomInLabel) {
-                            onZoomIn()
-                            true
-                        },
-                    )
-                }
-                if (onZoomOut != null && zoom > 1.05f) {
-                    add(
-                        CustomAccessibilityAction(zoomOutLabel) {
-                            onZoomOut()
-                            true
-                        },
-                    )
-                }
-                if (onResetZoom != null && abs(zoom - 1f) > 0.05f) {
-                    add(
-                        CustomAccessibilityAction(resetZoomLabel) {
-                            onResetZoom()
-                            true
-                        },
-                    )
-                }
-            }
-        }
-
         Box(
             modifier = Modifier
                 .padding(end = if (pageCount > 1) 10.dp else 12.dp)
@@ -412,25 +381,14 @@ fun FastScrollScrubber(
                 }
                 .heightIn(min = 48.dp)
                 .testTag("fast_scroll_pill")
-                .clearAndSetSemantics {
-                    contentDescription = pageIndicatorDesc
-                    role = Role.Button
-                    if (onPageIndicatorClick != null) {
-                        onClick(label = "Go to page") {
-                            onPageIndicatorClick()
-                            true
-                        }
-                    } else if (onTogglePageZoomPopover != null) {
-                        stateDescription = if (showPageZoomPopover) "Expanded" else "Collapsed"
-                        onClick(label = popoverControlsLabel) {
-                            onTogglePageZoomPopover(!showPageZoomPopover)
-                            true
-                        }
-                    }
-                    if (actions.isNotEmpty()) {
-                        customActions = actions
-                    }
-                }
+                .fastScrollPillSemantics(
+                    pageIndicatorDesc = pageIndicatorDesc,
+                    popoverControlsLabel = popoverControlsLabel,
+                    showPageZoomPopover = showPageZoomPopover,
+                    onTogglePageZoomPopover = onTogglePageZoomPopover,
+                    onPageIndicatorClick = onPageIndicatorClick,
+                    actions = scrubberCustomActions,
+                )
                 .pointerInput(pageCount, pillHeightPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -477,11 +435,11 @@ fun FastScrollScrubber(
                             lastHapticPage = -1
                             lastScrubbedPage = -1
                         } else {
-                            val jumpClick = currentPageIndicatorClick
-                            if (jumpClick != null) {
-                                jumpClick()
+                            val togglePopover = currentTogglePopover
+                            if (togglePopover != null) {
+                                togglePopover(!currentShowPopover)
                             } else {
-                                currentTogglePopover?.invoke(!currentShowPopover)
+                                currentPageIndicatorClick?.invoke()
                             }
                         }
                     }
@@ -539,6 +497,12 @@ fun FastScrollScrubber(
                 onZoomIn = { onZoomIn?.invoke() },
                 onZoomOut = { onZoomOut?.invoke() },
                 onResetZoom = { onResetZoom?.invoke() },
+                onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
+                    {
+                        onTogglePageZoomPopover?.invoke(false)
+                        jumpClick()
+                    }
+                },
             )
         }
     }
@@ -558,6 +522,7 @@ fun PageZoomPopover(
     onZoomOut: () -> Unit,
     onResetZoom: () -> Unit,
     modifier: Modifier = Modifier,
+    onPageIndicatorClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val zoomPercent = (zoom * 100f).roundToInt().coerceAtLeast(1)
@@ -603,13 +568,42 @@ fun PageZoomPopover(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = "${currentPage + 1} / $pageCount",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                    )
+                    if (onPageIndicatorClick != null) {
+                        val goToPageDesc = "Go to page, currently ${currentPage + 1} of $pageCount"
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onPageIndicatorClick)
+                                .padding(horizontal = 12.dp)
+                                .testTag("popover_go_to_page")
+                                .clearAndSetSemantics {
+                                    contentDescription = goToPageDesc
+                                    role = Role.Button
+                                    onClick(label = "Go to page") {
+                                        onPageIndicatorClick()
+                                        true
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${currentPage + 1} / $pageCount",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "${currentPage + 1} / $pageCount",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
                     if (pageCount > 1) {
                         val sliderDesc = stringResource(R.string.page_slider_cd, currentPage + 1, pageCount)
                         Slider(
@@ -731,6 +725,100 @@ internal fun computeScrollProgress(
     return (scrolledPx / totalExtent).coerceIn(0f, 1f)
 }
 
+private fun buildScrubberAccessibilityActions(
+    displayPage: Int,
+    pageCount: Int,
+    zoom: Float,
+    showPageZoomPopover: Boolean,
+    onTogglePageZoomPopover: ((Boolean) -> Unit)?,
+    onScrubToPage: (Int) -> Unit,
+    onZoomIn: (() -> Unit)?,
+    onZoomOut: (() -> Unit)?,
+    onResetZoom: (() -> Unit)?,
+    nextPageLabel: String,
+    prevPageLabel: String,
+    zoomInLabel: String,
+    zoomOutLabel: String,
+    resetZoomLabel: String,
+    popoverControlsLabel: String,
+): List<CustomAccessibilityAction> = buildList {
+    if (onTogglePageZoomPopover != null) {
+        add(
+            CustomAccessibilityAction(popoverControlsLabel) {
+                onTogglePageZoomPopover(!showPageZoomPopover)
+                true
+            },
+        )
+    }
+    if (displayPage < pageCount - 1) {
+        add(
+            CustomAccessibilityAction(nextPageLabel) {
+                onScrubToPage(displayPage + 1)
+                true
+            },
+        )
+    }
+    if (displayPage > 0) {
+        add(
+            CustomAccessibilityAction(prevPageLabel) {
+                onScrubToPage(displayPage - 1)
+                true
+            },
+        )
+    }
+    if (onZoomIn != null && zoom < 7.95f) {
+        add(
+            CustomAccessibilityAction(zoomInLabel) {
+                onZoomIn()
+                true
+            },
+        )
+    }
+    if (onZoomOut != null && zoom > 1.05f) {
+        add(
+            CustomAccessibilityAction(zoomOutLabel) {
+                onZoomOut()
+                true
+            },
+        )
+    }
+    if (onResetZoom != null && abs(zoom - 1f) > 0.05f) {
+        add(
+            CustomAccessibilityAction(resetZoomLabel) {
+                onResetZoom()
+                true
+            },
+        )
+    }
+}
+
+private fun Modifier.fastScrollPillSemantics(
+    pageIndicatorDesc: String,
+    popoverControlsLabel: String,
+    showPageZoomPopover: Boolean,
+    onTogglePageZoomPopover: ((Boolean) -> Unit)?,
+    onPageIndicatorClick: (() -> Unit)?,
+    actions: List<CustomAccessibilityAction>,
+): Modifier = semantics(mergeDescendants = true) {
+    contentDescription = pageIndicatorDesc
+    role = Role.Button
+    if (onTogglePageZoomPopover != null) {
+        stateDescription = if (showPageZoomPopover) "Expanded" else "Collapsed"
+        onClick(label = popoverControlsLabel) {
+            onTogglePageZoomPopover(!showPageZoomPopover)
+            true
+        }
+    } else if (onPageIndicatorClick != null) {
+        onClick(label = "Go to page") {
+            onPageIndicatorClick()
+            true
+        }
+    }
+    if (actions.isNotEmpty()) {
+        customActions = actions
+    }
+}
+
 @Composable
 private fun HorizontalFastScrollScrubber(
     pageCount: Int,
@@ -747,6 +835,8 @@ private fun HorizontalFastScrollScrubber(
     onTogglePageZoomPopover: ((Boolean) -> Unit)?,
     onPageIndicatorClick: (() -> Unit)?,
     pageIndicatorDesc: String,
+    popoverControlsLabel: String,
+    customActions: List<CustomAccessibilityAction>,
     onDragProgressChange: (active: Boolean, fraction: Float) -> Unit,
     onTapProgress: (fraction: Float) -> Unit,
     onJumpPage: (Int) -> Unit,
@@ -773,7 +863,7 @@ private fun HorizontalFastScrollScrubber(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AnimatedVisibility(
-            visible = showPageZoomPopover,
+            visible = showPageZoomPopover && onTogglePageZoomPopover != null,
             enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
                 scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
@@ -787,6 +877,12 @@ private fun HorizontalFastScrollScrubber(
                 onZoomIn = { onZoomIn?.invoke() },
                 onZoomOut = { onZoomOut?.invoke() },
                 onResetZoom = { onResetZoom?.invoke() },
+                onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
+                    {
+                        onTogglePageZoomPopover?.invoke(false)
+                        jumpClick()
+                    }
+                },
             )
         }
 
@@ -841,26 +937,21 @@ private fun HorizontalFastScrollScrubber(
                     .heightIn(min = 48.dp)
                     .onSizeChanged { pillWidthPxState.intValue = it.width }
                     .testTag("fast_scroll_pill")
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = pageIndicatorDesc
-                        role = Role.Button
-                        onClick {
-                            val jumpClick = currentJumpClick
-                            if (jumpClick != null) {
-                                jumpClick()
-                            } else {
-                                currentTogglePopover?.invoke(!currentShowPopover)
-                            }
-                            true
-                        }
-                    }
+                    .fastScrollPillSemantics(
+                        pageIndicatorDesc = pageIndicatorDesc,
+                        popoverControlsLabel = popoverControlsLabel,
+                        showPageZoomPopover = showPageZoomPopover,
+                        onTogglePageZoomPopover = onTogglePageZoomPopover,
+                        onPageIndicatorClick = onPageIndicatorClick,
+                        actions = customActions,
+                    )
                     .pointerInput(pageCount) {
                         detectTapGestures {
-                            val jumpClick = currentJumpClick
-                            if (jumpClick != null) {
-                                jumpClick()
+                            val togglePopover = currentTogglePopover
+                            if (togglePopover != null) {
+                                togglePopover(!currentShowPopover)
                             } else {
-                                currentTogglePopover?.invoke(!currentShowPopover)
+                                currentJumpClick?.invoke()
                             }
                         }
                     }

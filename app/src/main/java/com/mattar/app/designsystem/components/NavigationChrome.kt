@@ -433,25 +433,3 @@ fun ConnectedButtonGroup(
         )
     }
 }
-
-/**
- * Connected Button Group switcher for bottom sheets and studio panels.
- */
-@Composable
-fun SegmentedTabSwitch(
-    tabs: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    itemTestTag: ((Int, String) -> String)? = null,
-    enabled: Boolean = true,
-) {
-    ConnectedButtonGroup(
-        options = tabs,
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        modifier = modifier,
-        itemTestTag = itemTestTag,
-        enabled = enabled,
-    )
-}
