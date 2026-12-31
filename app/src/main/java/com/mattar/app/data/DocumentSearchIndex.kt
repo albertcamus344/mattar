@@ -249,6 +249,7 @@ internal class DocumentSearchIndex(
         return queryViaTextFallback(
             trimmedQuery = trimmed,
             orderedActiveDocs = orderedActiveDocs,
+            docById = docById,
             maxHits = maxHits,
             checkCancelled = checkCancelled,
         )
@@ -261,7 +262,7 @@ internal class DocumentSearchIndex(
         }
     }
 
-    private data class FtsCandidate(
+    private data class SearchCandidate(
         val rowId: Long,
         val docId: String,
         val docRank: Int,
@@ -280,7 +281,7 @@ internal class DocumentSearchIndex(
         orderedActiveDocs.forEachIndexed { index, doc ->
             docRankById[doc.id] = index
         }
-        val candidates = ArrayList<FtsCandidate>()
+        val candidates = ArrayList<SearchCandidate>()
         try {
             checkCancelled()
             db.rawQuery(
@@ -297,7 +298,7 @@ internal class DocumentSearchIndex(
                     val docId = cursor.getString(1)
                     val docRank = docRankById[docId] ?: continue
                     candidates.add(
-                        FtsCandidate(
+                        SearchCandidate(
                             rowId = cursor.getLong(0),
                             docId = docId,
                             docRank = docRank,
@@ -309,45 +310,19 @@ internal class DocumentSearchIndex(
 
             if (candidates.isEmpty()) return@withDatabase emptyList()
 
-            candidates.sortWith(compareBy<FtsCandidate> { it.docRank }.thenBy { it.pageIndex })
+            candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
 
-            val hits = ArrayList<DeepSearchHit>(maxHits.coerceAtMost(64))
             val isMultiToken = ftsQuery.contains(' ')
             val batchMultiplier = if (isMultiToken) FTS_MULTI_TOKEN_BATCH_MULTIPLIER else FTS_SINGLE_TOKEN_BATCH_MULTIPLIER
-            var cursorIdx = 0
-            while (cursorIdx < candidates.size && hits.size < maxHits) {
-                checkCancelled()
-                val remaining = maxHits - hits.size
-                val batchSize = (remaining * batchMultiplier)
-                    .coerceAtLeast(remaining)
-                    .coerceAtMost(FTS_MAX_BATCH_LIMIT)
-                    .coerceAtMost(SQLITE_BIND_CHUNK_SIZE)
-                val endIdx = (cursorIdx + batchSize).coerceAtMost(candidates.size)
-                val batch = candidates.subList(cursorIdx, endIdx)
-                cursorIdx = endIdx
-
-                val placeholders = batch.joinToString(",") { "?" }
-                val args = Array(batch.size) { i -> batch[i].rowId.toString() }
-                val textByRowId = HashMap<Long, String>(batch.size)
-                db.rawQuery(
-                    "SELECT id, page_text FROM $TABLE_PAGES WHERE id IN ($placeholders)",
-                    args,
-                ).use { textCursor ->
-                    while (textCursor.moveToNext()) {
-                        textByRowId[textCursor.getLong(0)] = textCursor.getString(1)
-                    }
-                }
-
-                for (candidate in batch) {
-                    checkCancelled()
-                    val pageText = textByRowId[candidate.rowId] ?: continue
-                    val doc = docById[candidate.docId] ?: continue
-                    val hit = buildHitOrNull(doc, candidate.pageIndex, pageText, trimmedQuery) ?: continue
-                    hits.add(hit)
-                    if (hits.size >= maxHits) break
-                }
-            }
-            hits
+            hydrateCandidates(
+                db = db,
+                candidates = candidates,
+                docById = docById,
+                trimmedQuery = trimmedQuery,
+                maxHits = maxHits,
+                batchMultiplier = batchMultiplier,
+                checkCancelled = checkCancelled,
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: SQLiteException) {
@@ -358,10 +333,14 @@ internal class DocumentSearchIndex(
     private fun queryViaTextFallback(
         trimmedQuery: String,
         orderedActiveDocs: List<PdfDocument>,
+        docById: Map<String, PdfDocument>,
         maxHits: Int,
         checkCancelled: () -> Unit,
     ): List<DeepSearchHit> = withDatabase(defaultValue = emptyList()) { db ->
-        val hits = ArrayList<DeepSearchHit>(maxHits.coerceAtMost(64))
+        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
+        orderedActiveDocs.forEachIndexed { index, doc ->
+            docRankById[doc.id] = index
+        }
         val escapedLower = trimmedQuery
             .lowercase(Locale.ROOT)
             .replace("\\", "\\\\")
@@ -369,31 +348,103 @@ internal class DocumentSearchIndex(
             .replace("_", "\\_")
         val likePattern = "%$escapedLower%"
 
-        for (doc in orderedActiveDocs) {
-            val remaining = maxHits - hits.size
-            if (remaining <= 0) break
-            checkCancelled()
-            db.rawQuery(
-                """
-                SELECT page_index, page_text
-                FROM $TABLE_PAGES
-                WHERE doc_id = ?
-                  AND page_text_lower LIKE ? ESCAPE '\'
-                ORDER BY page_index ASC
-                LIMIT ?
-                """.trimIndent(),
-                arrayOf(doc.id, likePattern, remaining.toString()),
-            ).use { cursor ->
-                while (cursor.moveToNext() && hits.size < maxHits) {
-                    checkCancelled()
-                    val pageIndex = cursor.getInt(0)
-                    val pageText = cursor.getString(1)
-                    val hit = buildHitOrNull(doc, pageIndex, pageText, trimmedQuery) ?: continue
-                    hits.add(hit)
+        val candidates = ArrayList<SearchCandidate>()
+        try {
+            for (chunk in orderedActiveDocs.chunked(SQLITE_BIND_CHUNK_SIZE)) {
+                checkCancelled()
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = Array(chunk.size + 1) { i ->
+                    if (i < chunk.size) chunk[i].id else likePattern
+                }
+                db.rawQuery(
+                    """
+                    SELECT id, doc_id, page_index
+                    FROM $TABLE_PAGES
+                    WHERE doc_id IN ($placeholders)
+                      AND page_text_lower LIKE ? ESCAPE '\'
+                    """.trimIndent(),
+                    args,
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        checkCancelled()
+                        val docId = cursor.getString(1)
+                        val docRank = docRankById[docId] ?: continue
+                        candidates.add(
+                            SearchCandidate(
+                                rowId = cursor.getLong(0),
+                                docId = docId,
+                                docRank = docRank,
+                                pageIndex = cursor.getInt(2),
+                            ),
+                        )
+                    }
                 }
             }
+
+            if (candidates.isEmpty()) return@withDatabase emptyList()
+
+            candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
+
+            hydrateCandidates(
+                db = db,
+                candidates = candidates,
+                docById = docById,
+                trimmedQuery = trimmedQuery,
+                maxHits = maxHits,
+                batchMultiplier = FALLBACK_BATCH_MULTIPLIER,
+                checkCancelled = checkCancelled,
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: SQLiteException) {
+            emptyList()
         }
-        hits
+    }
+
+    private fun hydrateCandidates(
+        db: SQLiteDatabase,
+        candidates: List<SearchCandidate>,
+        docById: Map<String, PdfDocument>,
+        trimmedQuery: String,
+        maxHits: Int,
+        batchMultiplier: Int,
+        checkCancelled: () -> Unit,
+    ): List<DeepSearchHit> {
+        val hits = ArrayList<DeepSearchHit>(maxHits.coerceAtMost(64))
+        var cursorIdx = 0
+        while (cursorIdx < candidates.size && hits.size < maxHits) {
+            checkCancelled()
+            val remaining = maxHits - hits.size
+            val batchSize = (remaining * batchMultiplier)
+                .coerceAtLeast(remaining)
+                .coerceAtMost(FTS_MAX_BATCH_LIMIT)
+                .coerceAtMost(SQLITE_BIND_CHUNK_SIZE)
+            val endIdx = (cursorIdx + batchSize).coerceAtMost(candidates.size)
+            val batch = candidates.subList(cursorIdx, endIdx)
+            cursorIdx = endIdx
+
+            val placeholders = batch.joinToString(",") { "?" }
+            val args = Array(batch.size) { i -> batch[i].rowId.toString() }
+            val textByRowId = HashMap<Long, String>(batch.size)
+            db.rawQuery(
+                "SELECT id, page_text FROM $TABLE_PAGES WHERE id IN ($placeholders)",
+                args,
+            ).use { textCursor ->
+                while (textCursor.moveToNext()) {
+                    textByRowId[textCursor.getLong(0)] = textCursor.getString(1)
+                }
+            }
+
+            for (candidate in batch) {
+                checkCancelled()
+                val pageText = textByRowId[candidate.rowId] ?: continue
+                val doc = docById[candidate.docId] ?: continue
+                val hit = buildHitOrNull(doc, candidate.pageIndex, pageText, trimmedQuery) ?: continue
+                hits.add(hit)
+                if (hits.size >= maxHits) break
+            }
+        }
+        return hits
     }
 
     private fun deleteDocumentLocked(db: SQLiteDatabase, docId: String) {
@@ -516,9 +567,10 @@ internal class DocumentSearchIndex(
         const val STATUS_INDEXED = "indexed"
         const val STATUS_FAILED = "failed"
         private const val SCHEMA_VERSION = 2
-        private const val SQLITE_BIND_CHUNK_SIZE = 450
+        internal const val SQLITE_BIND_CHUNK_SIZE = 450
         private const val FTS_SINGLE_TOKEN_BATCH_MULTIPLIER = 2
         private const val FTS_MULTI_TOKEN_BATCH_MULTIPLIER = 4
+        private const val FALLBACK_BATCH_MULTIPLIER = 1
         private const val FTS_MAX_BATCH_LIMIT = 200
 
         private const val TABLE_DOCUMENTS = "indexed_documents"

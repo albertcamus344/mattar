@@ -615,11 +615,12 @@ impl PdfSession {
                 .insert(page_index, Arc::clone(&decoded));
             decoded
         };
-        SceneToPdfCompiler::build_layer_preview_pdfs_with_raw(
+        SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
             &self.reader,
             self.source.as_slice(),
             &scene,
             &raw_content,
+            Some(&mut self.preview_template_cache),
         )
     }
 

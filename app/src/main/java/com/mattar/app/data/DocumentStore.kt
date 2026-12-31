@@ -250,6 +250,9 @@ class DocumentStore private constructor(
             onIndexMutated = { _searchIndexRevision.update { it + 1L } },
         )
     }
+    internal val readingPositionStore: ReadingPositionStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ReadingPositionStore(context = context.applicationContext)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val indexScope: CoroutineScope by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -271,10 +274,16 @@ class DocumentStore private constructor(
     private val metadataLock: Any by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         metadataLocksByPath.computeIfAbsent(metadataKey) { Any() }
     }
+    private val maintenanceLock: Any by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        maintenanceLocksByPath.computeIfAbsent(metadataKey) { Any() }
+    }
     private val metadataGeneration: AtomicLong by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         metadataGenerationsByPath.computeIfAbsent(metadataKey) { AtomicLong(0L) }
     }
     private val documentFileLocks = ConcurrentHashMap<String, Any>()
+
+    @Volatile
+    internal var onReconcileDiskScan: (() -> Unit)? = null
 
     @Volatile
     private var metadataCache: LinkedHashMap<String, PdfDocument>? = null
@@ -325,7 +334,7 @@ class DocumentStore private constructor(
         val existingCache = metadataCache
         if (existingCache != null && loadedMetadataGeneration == currentGen) return existingCache
         val loaded = readMetadataWithLegacyTrash()
-        val existing = loaded.docs.filter { File(it.filePath).exists() }
+        val existing = overlayReadingPositions(loaded.docs.filter { File(it.filePath).exists() })
         val map = LinkedHashMap<String, PdfDocument>(existing.size)
         existing.forEach { map[it.id] = it }
         metadataCache = map
@@ -334,6 +343,27 @@ class DocumentStore private constructor(
         indexLoaded = true
         return map
     }
+
+    private fun applyReadingPosition(doc: PdfDocument, pos: ReadingPosition?): PdfDocument {
+        if (pos == null) return doc
+        val clampedPage = pos.pageIndex.coerceAtLeast(0).let { idx ->
+            if (doc.pageCount > 0) idx.coerceAtMost(doc.pageCount - 1) else idx
+        }
+        val clampedOffset = pos.scrollOffset.coerceAtLeast(0)
+        return if (doc.lastReadPage == clampedPage && doc.lastReadScrollOffset == clampedOffset) {
+            doc
+        } else {
+            doc.copy(lastReadPage = clampedPage, lastReadScrollOffset = clampedOffset)
+        }
+    }
+
+    private fun overlayReadingPositions(docs: List<PdfDocument>): List<PdfDocument> {
+        val positions = readingPositionStore.getAll()
+        if (positions.isEmpty()) return docs
+        return docs.map { doc -> applyReadingPosition(doc, positions[doc.id]) }
+    }
+
+    internal fun getReadingPosition(id: String): ReadingPosition? = readingPositionStore.get(id)
 
     private fun replaceCacheLocked(docs: List<PdfDocument>): LinkedHashMap<String, PdfDocument> {
         val map = LinkedHashMap<String, PdfDocument>(docs.size)
@@ -383,7 +413,7 @@ class DocumentStore private constructor(
             startupRawMetadata = loaded.docs
             startupLegacyTrashedDocs = loaded.legacyTrashedDocs
             startupMetadataStamp = currentMetadataStamp()
-            val existing = loaded.docs.filter { File(it.filePath).exists() }
+            val existing = overlayReadingPositions(loaded.docs.filter { File(it.filePath).exists() })
             replaceCacheLocked(existing)
             loadedMetadataGeneration = currentGen
             publishSnapshotLocked(existing)
@@ -397,34 +427,212 @@ class DocumentStore private constructor(
     /**
      * Deferred startup maintenance: sweeps temporary files and runs storage reconciliation
      * (including recovery of unrecorded PDFs and removal of obsolete metadata fields).
+     *
+     * Disk/PDF inspection I/O executes outside [metadataLock] under a per-path [maintenanceLock]
+     * using a 3-phase optimistic merge against [metadataGeneration] so foreground reads and
+     * mutations are never blocked during startup reconciliation.
      * Refreshes flows only when reconciliation modifies metadata. Returns true if metadata changed.
      */
     fun runDeferredMaintenance(): Boolean {
         ensureDirectories()
         if (maintenanceCompleted) return false
-        sweepTemporaryFiles()
-        val changed = synchronized(metadataLock) {
-            ensureDirectoriesLocked()
+        var validDocIds: Set<String> = emptySet()
+        val changed = synchronized(maintenanceLock) {
             if (maintenanceCompleted) return@synchronized false
-            val useStartupCache = startupRawMetadata != null &&
-                startupMetadataStamp == currentMetadataStamp() &&
-                loadedMetadataGeneration == metadataGeneration.get()
-            val cachedRaw = if (useStartupCache) startupRawMetadata else null
-            val cachedLegacyTrash = if (useStartupCache) startupLegacyTrashedDocs else emptyList()
-            startupRawMetadata = null
-            startupLegacyTrashedDocs = emptyList()
-            startupMetadataStamp = null
-            val (allDocs, reconciledChanged) = reconcileStorageWithChangeFlagLocked(cachedRaw, cachedLegacyTrash)
-            maintenanceCompleted = true
-            if (reconciledChanged || !indexLoaded || metadataCache == null) {
-                replaceCacheLocked(allDocs)
-                publishSnapshotLocked(allDocs)
-                indexLoaded = true
+            sweepTemporaryFiles()
+
+            // Phase 1: Locked snapshot of metadata and generation counter.
+            val snapshot = synchronized(metadataLock) {
+                ensureDirectoriesLocked()
+                if (maintenanceCompleted) return@synchronized null
+                val gen = metadataGeneration.get()
+                val useStartupCache = startupRawMetadata != null &&
+                    startupMetadataStamp == currentMetadataStamp() &&
+                    loadedMetadataGeneration == gen
+                val cachedRaw = if (useStartupCache) startupRawMetadata else null
+                val cachedLegacyTrash = if (useStartupCache) startupLegacyTrashedDocs else emptyList()
+                startupRawMetadata = null
+                startupLegacyTrashedDocs = emptyList()
+                startupMetadataStamp = null
+                val loaded = if (cachedRaw != null) {
+                    MetadataLoadResult(cachedRaw, cachedLegacyTrash)
+                } else {
+                    readMetadataWithLegacyTrash()
+                }
+                ReconciliationSnapshot(
+                    generation = gen,
+                    rawDocs = loaded.docs,
+                    legacyTrashedDocs = loaded.legacyTrashedDocs,
+                )
+            } ?: return@synchronized false
+
+            // Phase 2: Unlocked disk I/O scan, trash deletion, and unrecorded PDF inspection.
+            val diskResult = performReconciliationDiskIo(snapshot)
+
+            // Phase 3: Locked optimistic merge against metadataGeneration.
+            val (mergedDocs, reconciledChanged) = synchronized(metadataLock) {
+                if (maintenanceCompleted) {
+                    return@synchronized ensureCacheLoadedLocked().values.toList() to false
+                }
+                val currentGen = metadataGeneration.get()
+                if (currentGen == snapshot.generation) {
+                    val overlaid = overlayReadingPositions(diskResult.reconciledDocs)
+                    if (diskResult.changed) {
+                        writeMetadata(overlaid)
+                    }
+                    maintenanceCompleted = true
+                    if (diskResult.changed || !indexLoaded || metadataCache == null) {
+                        replaceCacheLocked(overlaid)
+                        publishSnapshotLocked(overlaid)
+                        indexLoaded = true
+                    }
+                    overlaid to diskResult.changed
+                } else {
+                    val cache = ensureCacheLoadedLocked()
+                    var mergedChanged = snapshot.legacyTrashedDocs.isNotEmpty()
+
+                    for (missingId in diskResult.missingDocIds) {
+                        val current = cache[missingId] ?: continue
+                        if (!File(current.filePath).exists()) {
+                            cache.remove(missingId)
+                            mergedChanged = true
+                        }
+                    }
+
+                    val existingCanonicalPaths = cache.values.mapTo(HashSet()) { doc ->
+                        runCatching { File(doc.filePath).canonicalPath }.getOrDefault(doc.filePath)
+                    }
+                    for (recovered in diskResult.recoveredDocs) {
+                        val f = File(recovered.filePath)
+                        if (!f.exists()) continue
+                        val canonical = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+                        if (canonical in existingCanonicalPaths) continue
+                        var id = recovered.id
+                        while (id in cache) {
+                            id = UUID.randomUUID().toString()
+                        }
+                        val entry = if (id == recovered.id) recovered else recovered.copy(id = id)
+                        cache[entry.id] = entry
+                        existingCanonicalPaths.add(canonical)
+                        mergedChanged = true
+                    }
+
+                    val overlaid = overlayReadingPositions(cache.values.toList())
+                    if (mergedChanged) {
+                        replaceCacheLocked(overlaid)
+                        persistCacheLocked(metadataCache!!)
+                    } else if (!indexLoaded) {
+                        publishSnapshotLocked(overlaid)
+                        indexLoaded = true
+                    }
+                    maintenanceCompleted = true
+                    overlaid to mergedChanged
+                }
             }
+            validDocIds = mergedDocs.map { it.id }.toSet()
             reconciledChanged
+        }
+        if (validDocIds.isNotEmpty() || maintenanceCompleted) {
+            searchIndex.retainOnly(validDocIds)
+            readingPositionStore.retainOnly(validDocIds)
         }
         scheduleLibraryIndexSync()
         return changed
+    }
+
+    private data class ReconciliationSnapshot(
+        val generation: Long,
+        val rawDocs: List<PdfDocument>,
+        val legacyTrashedDocs: List<PdfDocument>,
+    )
+
+    private data class ReconciliationDiskResult(
+        val reconciledDocs: List<PdfDocument>,
+        val missingDocIds: Set<String>,
+        val recoveredDocs: List<PdfDocument>,
+        val changed: Boolean,
+    )
+
+    private fun performReconciliationDiskIo(snapshot: ReconciliationSnapshot): ReconciliationDiskResult {
+        val recordedDocs = mutableListOf<PdfDocument>()
+        val existingIds = mutableSetOf<String>()
+        val missingDocIds = mutableSetOf<String>()
+        val recoveredDocs = mutableListOf<PdfDocument>()
+        var changed = snapshot.legacyTrashedDocs.isNotEmpty()
+
+        for (trashed in snapshot.legacyTrashedDocs) {
+            runCatching { File(trashed.filePath).delete() }
+            trashed.thumbnailPath?.let { runCatching { File(it).delete() } }
+            documentFileLocks.remove(trashed.id)
+        }
+
+        for (doc in snapshot.rawDocs) {
+            if (!File(doc.filePath).exists()) {
+                missingDocIds.add(doc.id)
+                changed = true
+                continue
+            }
+            var d = doc
+            if (d.id in existingIds) {
+                d = d.copy(id = UUID.randomUUID().toString())
+                changed = true
+            }
+            existingIds.add(d.id)
+            recordedDocs.add(d)
+        }
+
+        val recordedPaths = recordedDocs.map { path ->
+            runCatching { File(path.filePath).canonicalPath }.getOrDefault(path.filePath)
+        }.toSet()
+        onReconcileDiskScan?.invoke()
+        val diskFiles = rootDir.listFiles { f ->
+            f.isFile &&
+                f.extension.equals("pdf", ignoreCase = true) &&
+                !f.name.startsWith(".") &&
+                f.name !in activeTempNames
+        } ?: emptyArray()
+
+        // Recover unrecorded files on disk (crash recovery)
+        for (f in diskFiles) {
+            val canonical = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+            if (canonical !in recordedPaths) {
+                val inspection = inspectPdfFile(f)
+                val isEncrypted = inspection is PdfInspectionResult.Encrypted
+                val pageCount = when (inspection) {
+                    is PdfInspectionResult.Unencrypted -> inspection.pageCount.coerceAtLeast(1)
+                    PdfInspectionResult.Encrypted -> 0
+                    PdfInspectionResult.Invalid -> 1
+                }
+                val prefix = f.name.substringBefore("_")
+                val isUuid = runCatching { UUID.fromString(prefix) }.isSuccess
+                var id = if (isUuid && prefix !in existingIds) prefix else UUID.randomUUID().toString()
+                while (id in existingIds) {
+                    id = UUID.randomUUID().toString()
+                }
+                existingIds.add(id)
+                val name = if (isUuid && f.name.contains("_")) f.name.substringAfter("_") else f.name
+                val recovered = PdfDocument(
+                    id = id,
+                    name = name,
+                    filePath = f.absolutePath,
+                    sizeBytes = f.length(),
+                    pageCount = pageCount,
+                    addedAt = f.lastModified(),
+                    modifiedAt = f.lastModified(),
+                    isEncrypted = isEncrypted,
+                )
+                recordedDocs.add(recovered)
+                recoveredDocs.add(recovered)
+                changed = true
+            }
+        }
+
+        return ReconciliationDiskResult(
+            reconciledDocs = recordedDocs,
+            missingDocIds = missingDocIds,
+            recoveredDocs = recoveredDocs,
+            changed = changed,
+        )
     }
 
     private fun currentMetadataStamp(): Pair<Long, Long> {
@@ -482,6 +690,7 @@ class DocumentStore private constructor(
         // same documents.json; share a canonical-path lock and generation counter so resuming a
         // task sees external imports and never overwrites them with a stale snapshot.
         private val metadataLocksByPath = ConcurrentHashMap<String, Any>()
+        private val maintenanceLocksByPath = ConcurrentHashMap<String, Any>()
         private val metadataGenerationsByPath = ConcurrentHashMap<String, AtomicLong>()
 
         internal fun createWithLazyBackend(
@@ -526,13 +735,14 @@ class DocumentStore private constructor(
     }
 
     private fun listDocumentsInternalLocked(): List<PdfDocument> {
-        return ensureCacheLoadedLocked().values
+        return overlayReadingPositions(ensureCacheLoadedLocked().values.toList())
             .sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
     }
 
     fun getDocument(id: String): PdfDocument? = synchronized(metadataLock) {
         ensureDirectoriesLocked()
-        ensureCacheLoadedLocked()[id]
+        val doc = ensureCacheLoadedLocked()[id] ?: return@synchronized null
+        applyReadingPosition(doc, readingPositionStore.get(id))
     }
 
     fun ensureSampleDocument(): PdfDocument? {
@@ -1932,6 +2142,7 @@ class DocumentStore private constructor(
         }
         if (deletedIds.isNotEmpty()) {
             searchIndex.deleteDocuments(deletedIds)
+            readingPositionStore.deleteAll(deletedIds)
         }
         return deletedIds.size
     }
@@ -2001,6 +2212,7 @@ class DocumentStore private constructor(
             removed.thumbnailPath?.let { runCatching { File(it).delete() } }
         }
         searchIndex.deleteDocument(id)
+        readingPositionStore.delete(id)
     }
 
     fun toggleFavorite(doc: PdfDocument): PdfDocument =
@@ -2048,24 +2260,19 @@ class DocumentStore private constructor(
         id: String,
         pageIndex: Int,
         scrollOffset: Int,
-    ): PdfDocument? = synchronized(metadataLock) {
-        ensureDirectoriesLocked()
-        val cache = ensureCacheLoadedLocked()
-        val existing = cache[id] ?: return@synchronized null
+    ): PdfDocument? {
+        val existing = _documentsFlow.value.firstOrNull { it.id == id }
+            ?: getDocument(id)
+            ?: return null
         val clampedPage = pageIndex.coerceAtLeast(0).let { idx ->
             if (existing.pageCount > 0) idx.coerceAtMost(existing.pageCount - 1) else idx
         }
         val clampedOffset = scrollOffset.coerceAtLeast(0)
-        if (existing.lastReadPage == clampedPage && existing.lastReadScrollOffset == clampedOffset) {
-            return@synchronized existing
-        }
-        val updated = existing.copy(
+        readingPositionStore.upsert(id, clampedPage, clampedOffset)
+        return existing.copy(
             lastReadPage = clampedPage,
             lastReadScrollOffset = clampedOffset,
         )
-        cache[id] = updated
-        persistCacheLocked(cache)
-        updated
     }
 
     fun registerNewDocument(
@@ -2722,7 +2929,7 @@ class DocumentStore private constructor(
 
     internal fun allDocumentsForBackup(): List<PdfDocument> = synchronized(metadataLock) {
         ensureDirectoriesLocked()
-        ensureCacheLoadedLocked().values.toList()
+        overlayReadingPositions(ensureCacheLoadedLocked().values.toList())
     }
 
     internal fun documentsDirectory(): File {
@@ -2745,6 +2952,17 @@ class DocumentStore private constructor(
             publishSnapshotLocked(docs)
             indexLoaded = true
         }
+        val positions = LinkedHashMap<String, ReadingPosition>(docs.size)
+        for (doc in docs) {
+            if (doc.lastReadPage > 0 || doc.lastReadScrollOffset > 0) {
+                positions[doc.id] = ReadingPosition(
+                    pageIndex = doc.lastReadPage.coerceAtLeast(0),
+                    scrollOffset = doc.lastReadScrollOffset.coerceAtLeast(0),
+                )
+            }
+        }
+        readingPositionStore.retainOnly(validIds)
+        readingPositionStore.upsertAll(positions)
         searchIndex.retainOnly(validIds)
     }
 
@@ -2773,91 +2991,6 @@ class DocumentStore private constructor(
     }
 
     internal fun sanitizeBackupFileName(name: String): String = sanitizeFileName(name)
-
-    private fun reconcileStorageWithChangeFlagLocked(
-        preloadedRawDocs: List<PdfDocument>? = null,
-        legacyTrashedDocs: List<PdfDocument> = emptyList(),
-    ): Pair<List<PdfDocument>, Boolean> {
-        val loaded = if (preloadedRawDocs != null) {
-            MetadataLoadResult(preloadedRawDocs, legacyTrashedDocs)
-        } else {
-            readMetadataWithLegacyTrash()
-        }
-        val rawDocs = loaded.docs
-        val recordedDocs = mutableListOf<PdfDocument>()
-        val existingIds = mutableSetOf<String>()
-        var changed = loaded.legacyTrashedDocs.isNotEmpty()
-
-        for (trashed in loaded.legacyTrashedDocs) {
-            runCatching { File(trashed.filePath).delete() }
-            trashed.thumbnailPath?.let { runCatching { File(it).delete() } }
-            documentFileLocks.remove(trashed.id)
-        }
-
-        for (doc in rawDocs) {
-            if (!File(doc.filePath).exists()) {
-                changed = true
-                continue
-            }
-            var d = doc
-            if (d.id in existingIds) {
-                d = d.copy(id = UUID.randomUUID().toString())
-                changed = true
-            }
-            existingIds.add(d.id)
-            recordedDocs.add(d)
-        }
-
-        val recordedPaths = recordedDocs.map { path ->
-            runCatching { File(path.filePath).canonicalPath }.getOrDefault(path.filePath)
-        }.toSet()
-        val diskFiles = rootDir.listFiles { f ->
-            f.isFile &&
-                f.extension.equals("pdf", ignoreCase = true) &&
-                !f.name.startsWith(".") &&
-                f.name !in activeTempNames
-        } ?: emptyArray()
-
-        // Recover unrecorded files on disk (crash recovery)
-        for (f in diskFiles) {
-            val canonical = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
-            if (canonical !in recordedPaths) {
-                val inspection = inspectPdfFile(f)
-                val isEncrypted = inspection is PdfInspectionResult.Encrypted
-                val pageCount = when (inspection) {
-                    is PdfInspectionResult.Unencrypted -> inspection.pageCount.coerceAtLeast(1)
-                    PdfInspectionResult.Encrypted -> 0
-                    PdfInspectionResult.Invalid -> 1
-                }
-                val prefix = f.name.substringBefore("_")
-                val isUuid = runCatching { UUID.fromString(prefix) }.isSuccess
-                var id = if (isUuid && prefix !in existingIds) prefix else UUID.randomUUID().toString()
-                while (id in existingIds) {
-                    id = UUID.randomUUID().toString()
-                }
-                existingIds.add(id)
-                val name = if (isUuid && f.name.contains("_")) f.name.substringAfter("_") else f.name
-                val recovered = PdfDocument(
-                    id = id,
-                    name = name,
-                    filePath = f.absolutePath,
-                    sizeBytes = f.length(),
-                    pageCount = pageCount,
-                    addedAt = f.lastModified(),
-                    modifiedAt = f.lastModified(),
-                    isEncrypted = isEncrypted,
-                )
-                recordedDocs.add(recovered)
-                changed = true
-            }
-        }
-
-        if (changed) {
-            writeMetadata(recordedDocs)
-        }
-        searchIndex.retainOnly(recordedDocs.map { it.id }.toSet())
-        return recordedDocs to changed
-    }
 
     private fun queryDisplayName(uri: Uri): String? {
         return runCatching {

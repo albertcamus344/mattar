@@ -946,4 +946,78 @@ class DocumentSearchIndexTest {
         }
         return hits
     }
+
+    @Test
+    fun batchedSubstringFallbackPreservesDocumentOrderingAcrossChunkBoundariesAndLimits() {
+        val dbName = "test_batched_fallback_${System.nanoTime()}.db"
+        val index = DocumentSearchIndex(context, dbName = dbName)
+        try {
+            // Create more active documents than SQLITE_BIND_CHUNK_SIZE (450) so fallback queries
+            // span multiple chunks, using deliberately non-alphabetical doc IDs to verify ranking
+            // follows orderedActiveDocs rank and pageIndex.
+            val totalDocs = DocumentSearchIndex.SQLITE_BIND_CHUNK_SIZE + 25
+            val orderedDocs = ArrayList<PdfDocument>(totalDocs)
+            for (rank in 0 until totalDocs) {
+                val docId = "z_doc_%04d".format(totalDocs - rank)
+                val file = File(docsDir, "$docId.pdf")
+                val doc = PdfDocument(
+                    id = docId,
+                    name = "$docId.pdf",
+                    filePath = file.absolutePath,
+                    sizeBytes = 100L,
+                    pageCount = 2,
+                    addedAt = 1_700_000_000_000L,
+                    modifiedAt = 1_700_000_000_000L - rank,
+                )
+                orderedDocs.add(doc)
+            }
+
+            // Populate matches in chunk 0 (ranks 5, 120, 449) and chunk 1 (ranks 450, 470),
+            // using a mid-word substring ("SubNeedle") that FTS prefix search will not match.
+            val matchingRanks = listOf(5, 120, 449, 450, 470)
+            for (rank in matchingRanks) {
+                val doc = orderedDocs[rank]
+                index.upsertDocument(
+                    fingerprint = DocumentFingerprint(doc.id, 1L, 100L),
+                    pages = listOf(
+                        "Page zero prefixSubNeedleSuffix rank=$rank",
+                        "Page one prefixSubNeedleSuffix rank=$rank",
+                    ),
+                    notifyMutated = false,
+                )
+            }
+            // Also index an inactive document not in orderedDocs to ensure it is excluded.
+            index.upsertDocument(
+                fingerprint = DocumentFingerprint("inactive_doc", 1L, 100L),
+                pages = listOf("prefixSubNeedleSuffix should not appear"),
+                notifyMutated = false,
+            )
+
+            // Full result set (10 matches across 5 docs x 2 pages) must be strictly ordered by (docRank, pageIndex).
+            val allHits = index.search(
+                query = "SubNeedle",
+                orderedActiveDocs = orderedDocs,
+                maxHits = 20,
+                allowSubstringFallback = true,
+            )
+            assertEquals(10, allHits.size)
+            val expectedOrder = matchingRanks.flatMap { rank ->
+                listOf(orderedDocs[rank].id to 0, orderedDocs[rank].id to 1)
+            }
+            assertEquals(expectedOrder, allHits.map { it.document.id to it.pageIndex })
+
+            // Result limit must truncate globally in (docRank, pageIndex) order.
+            val limitedHits = index.search(
+                query = "SubNeedle",
+                orderedActiveDocs = orderedDocs,
+                maxHits = 7,
+                allowSubstringFallback = true,
+            )
+            assertEquals(7, limitedHits.size)
+            assertEquals(expectedOrder.take(7), limitedHits.map { it.document.id to it.pageIndex })
+        } finally {
+            index.close()
+            context.deleteDatabase(dbName)
+        }
+    }
 }

@@ -1249,6 +1249,13 @@ class AppViewModel internal constructor(
         }
     }
 
+    fun resolveLastReadPage(doc: PdfDocument): Int {
+        val pos = store.getReadingPosition(doc.id) ?: return doc.lastReadPage
+        return pos.pageIndex.coerceAtLeast(0).let { idx ->
+            if (doc.pageCount > 0) idx.coerceAtMost(doc.pageCount - 1) else idx
+        }
+    }
+
     fun updateReadingPosition(
         docId: String,
         pageIndex: Int,
@@ -1256,11 +1263,23 @@ class AppViewModel internal constructor(
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val updated = store.updateReadingPosition(docId, pageIndex, scrollOffset) ?: return@launch
-            _documents.update { list ->
-                list.map { if (it.id == docId) updated else it }
-            }
             _editor.update { state ->
-                if (state.doc?.id == docId) state.copy(doc = updated) else state
+                val current = state.doc
+                if (current?.id == docId &&
+                    (
+                        current.lastReadPage != updated.lastReadPage ||
+                            current.lastReadScrollOffset != updated.lastReadScrollOffset
+                    )
+                ) {
+                    state.copy(
+                        doc = current.copy(
+                            lastReadPage = updated.lastReadPage,
+                            lastReadScrollOffset = updated.lastReadScrollOffset,
+                        ),
+                    )
+                } else {
+                    state
+                }
             }
         }
     }
@@ -1846,9 +1865,18 @@ class AppViewModel internal constructor(
     }
 
     fun openEditor(doc: PdfDocument, mode: EditorMode = EditorMode.Edit, initialPage: Int = 0) {
+        val initialDoc = store.getReadingPosition(doc.id)?.let { pos ->
+            val clampedPage = pos.pageIndex.coerceAtLeast(0).let { idx ->
+                if (doc.pageCount > 0) idx.coerceAtMost(doc.pageCount - 1) else idx
+            }
+            doc.copy(
+                lastReadPage = clampedPage,
+                lastReadScrollOffset = pos.scrollOffset.coerceAtLeast(0),
+            )
+        } ?: doc
         val requestedPage = initialPage.coerceAtLeast(0)
         _editor.value = _editor.value.copy(
-            doc = doc,
+            doc = initialDoc,
             mode = mode,
             isLoading = true,
             requiresPassword = false,
@@ -1859,33 +1887,34 @@ class AppViewModel internal constructor(
             store.markDocumentOpened(doc.id)?.let {
                 _documents.value = store.documentsFlow.value
             }
+            val latestDoc = store.getDocument(doc.id) ?: initialDoc
             synchronized(lock) {
                 closeEditorInternal()
                 _editor.value = EditorUiState(
-                    doc = doc,
+                    doc = latestDoc,
                     mode = mode,
                     isLoading = true,
                     initialPage = requestedPage,
                 )
-                val isProtected = doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+                val isProtected = latestDoc.isEncrypted || PdfPasswordHelper.isPasswordProtected(latestDoc.file)
                 if (isProtected) {
-                    val cachedPassword = sessionPasswords[doc.id]
+                    val cachedPassword = sessionPasswords[latestDoc.id]
                     if (cachedPassword != null) {
-                        val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
-                        when (val decryptResult = PdfPasswordHelper.decryptToFile(doc.file, work, cachedPassword)) {
+                        val work = File(workDir, "${latestDoc.id}_${UUID.randomUUID()}.pdf")
+                        when (val decryptResult = PdfPasswordHelper.decryptToFile(latestDoc.file, work, cachedPassword)) {
                             is PdfDecryptResult.Success -> {
-                                sessionEncryptionPolicies[doc.id] = decryptResult.encryptionConfig
-                                val effectiveDoc = if (doc.pageCount != decryptResult.pageCount || !doc.isEncrypted) {
+                                sessionEncryptionPolicies[latestDoc.id] = decryptResult.encryptionConfig
+                                val effectiveDoc = if (latestDoc.pageCount != decryptResult.pageCount || !latestDoc.isEncrypted) {
                                     store.updateDocumentSecurityMetadata(
-                                        id = doc.id,
+                                        id = latestDoc.id,
                                         pageCount = decryptResult.pageCount,
                                         isEncrypted = true,
-                                    )?.also { refresh() } ?: doc.copy(
+                                    )?.also { refresh() } ?: latestDoc.copy(
                                         pageCount = decryptResult.pageCount,
                                         isEncrypted = true,
                                     )
                                 } else {
-                                    doc
+                                    latestDoc
                                 }
                                 openUnlockedWorkingFileLocked(
                                     doc = effectiveDoc,
@@ -1898,13 +1927,13 @@ class AppViewModel internal constructor(
                             }
                             else -> {
                                 runCatching { work.delete() }
-                                sessionPasswords.remove(doc.id)
-                                sessionEncryptionPolicies.remove(doc.id)
+                                sessionPasswords.remove(latestDoc.id)
+                                sessionEncryptionPolicies.remove(latestDoc.id)
                             }
                         }
                     }
                     _editor.value = EditorUiState(
-                        doc = doc.copy(isEncrypted = true),
+                        doc = latestDoc.copy(isEncrypted = true),
                         mode = mode,
                         isLoading = false,
                         requiresPassword = true,
@@ -1916,23 +1945,23 @@ class AppViewModel internal constructor(
 
                 if (mode == EditorMode.Read) {
                     openUnlockedWorkingFileLocked(
-                        doc = doc,
+                        doc = latestDoc,
                         mode = mode,
-                        work = doc.file,
+                        work = latestDoc.file,
                         initialPage = requestedPage,
                         workingFileOwned = false,
                     )
                     return@synchronized
                 }
 
-                val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+                val work = File(workDir, "${latestDoc.id}_${UUID.randomUUID()}.pdf")
                 runCatching {
-                    doc.file.copyTo(work, overwrite = true)
+                    latestDoc.file.copyTo(work, overwrite = true)
                 }.onFailure { error ->
                     runCatching { work.delete() }
-                    runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${doc.id}", error) }
+                    runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${latestDoc.id}", error) }
                     _editor.value = EditorUiState(
-                        doc = doc,
+                        doc = latestDoc,
                         mode = mode,
                         isLoading = false,
                         error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
@@ -1943,7 +1972,7 @@ class AppViewModel internal constructor(
                     return@synchronized
                 }
                 openUnlockedWorkingFileLocked(
-                    doc = doc,
+                    doc = latestDoc,
                     mode = mode,
                     work = work,
                     initialPage = requestedPage,

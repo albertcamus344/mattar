@@ -353,9 +353,13 @@ impl SceneToPdfCompiler {
                 pdf_slice,
                 resolved,
                 &template,
-                scene,
-                raw_content,
-                layouts,
+                SinglePageContent::RewriteForms {
+                    scene,
+                    raw_content,
+                    layouts,
+                    underlay: false,
+                },
+                None,
                 StreamCompression::None,
                 subset_font_cache,
             );
@@ -384,6 +388,22 @@ impl SceneToPdfCompiler {
         scene: &PageScene,
         raw_content: &[u8],
     ) -> PdfResult<LayerPreviewPdfs> {
+        Self::build_layer_preview_pdfs_with_raw_and_cache(
+            reader,
+            original_pdf,
+            scene,
+            raw_content,
+            None,
+        )
+    }
+
+    pub(crate) fn build_layer_preview_pdfs_with_raw_and_cache(
+        reader: &PdfDocumentReader,
+        original_pdf: &[u8],
+        scene: &PageScene,
+        raw_content: &[u8],
+        preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+    ) -> PdfResult<LayerPreviewPdfs> {
         let pdf_slice = reader.pdf_slice(original_pdf);
         let resolved = reader.page(pdf_slice, scene.page_index)?;
         let promoted_rects = collect_promoted_text_rects(&scene.root, &scene.promoted_node_ids);
@@ -392,22 +412,46 @@ impl SceneToPdfCompiler {
             split_overlapping_annots(reader, pdf_slice, resolved, &promoted_rects);
         let annots_override = (!overlay_annots.is_empty()).then_some(underlay_annots);
 
+        let cached_template = preview_template_cache.map(|cache| {
+            if let Some(existing) = cache.get(&scene.page_index) {
+                Arc::clone(existing)
+            } else {
+                let built = Arc::new(build_preview_page_template(reader, pdf_slice, resolved));
+                cache.insert(scene.page_index, Arc::clone(&built));
+                built
+            }
+        });
+
         let underlay_pdf = if has_forms(scene) {
             let empty_layouts = HashMap::new();
-            build_single_page_pdf(
-                reader,
-                pdf_slice,
-                resolved,
-                SinglePageContent::RewriteForms {
-                    scene,
-                    raw_content,
-                    layouts: &empty_layouts,
-                    underlay: true,
-                },
-                annots_override,
-                StreamCompression::None,
-                None,
-            )?
+            let content = SinglePageContent::RewriteForms {
+                scene,
+                raw_content,
+                layouts: &empty_layouts,
+                underlay: true,
+            };
+            if let Some(template) = cached_template.as_deref() {
+                build_single_page_pdf_from_template(
+                    reader,
+                    pdf_slice,
+                    resolved,
+                    template,
+                    content,
+                    annots_override,
+                    StreamCompression::None,
+                    None,
+                )?
+            } else {
+                build_single_page_pdf(
+                    reader,
+                    pdf_slice,
+                    resolved,
+                    content,
+                    annots_override,
+                    StreamCompression::None,
+                    None,
+                )?
+            }
         } else {
             let underlay_stream = Self::suppressed_stream(
                 scene,
@@ -416,15 +460,29 @@ impl SceneToPdfCompiler {
                 raw_content,
                 &[],
             );
-            build_single_page_pdf(
-                reader,
-                pdf_slice,
-                resolved,
-                SinglePageContent::RawStream(&underlay_stream),
-                annots_override,
-                StreamCompression::None,
-                None,
-            )?
+            let content = SinglePageContent::RawStream(&underlay_stream);
+            if let Some(template) = cached_template.as_deref() {
+                build_single_page_pdf_from_template(
+                    reader,
+                    pdf_slice,
+                    resolved,
+                    template,
+                    content,
+                    annots_override,
+                    StreamCompression::None,
+                    None,
+                )?
+            } else {
+                build_single_page_pdf(
+                    reader,
+                    pdf_slice,
+                    resolved,
+                    content,
+                    annots_override,
+                    StreamCompression::None,
+                    None,
+                )?
+            }
         };
 
         let overlay_pdf = if overlay_annots.is_empty() {
@@ -4989,50 +5047,91 @@ fn build_single_page_pdf_from_template(
     pdf_slice: &[u8],
     resolved: &ResolvedPage,
     template: &PreviewPageTemplate,
-    scene: &PageScene,
-    raw_content: &[u8],
-    layouts: &HashMap<String, Arc<ShapedTextLayout>>,
+    content: SinglePageContent<'_>,
+    annots_override: Option<Vec<CosValue>>,
     compression: StreamCompression,
     subset_font_cache: Option<&mut SubsetFontCache>,
 ) -> PdfResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(template.prefix_bytes.len() + raw_content.len() + 4096);
+    let extra_capacity = match &content {
+        SinglePageContent::RewriteForms { raw_content, .. } => raw_content.len() + 4096,
+        SinglePageContent::RawStream(content_stream) => content_stream.len() + 2048,
+    };
+    let mut out = Vec::with_capacity(template.prefix_bytes.len() + extra_capacity);
     out.extend_from_slice(&template.prefix_bytes);
 
     let mut next_obj_num = template.next_obj_num;
     let mut xref_offsets = template.xref_offsets.clone();
     let mut obj_remap = template.obj_remap.clone();
-    let mut resources = template.remapped_resources.clone();
 
-    let rewritten_stream = rewrite_single_page_forms(
-        reader,
-        pdf_slice,
-        resolved,
-        scene,
-        raw_content,
-        layouts,
-        false,
-        compression,
-        &mut next_obj_num,
-        &mut out,
-        &mut obj_remap,
-        &mut xref_offsets,
-        subset_font_cache,
-        true,
-        Some(&resolved.resources),
-        &mut resources,
-    )?;
+    let (stream, resources_value): (std::borrow::Cow<'_, [u8]>, CosValue) = match content {
+        SinglePageContent::RewriteForms {
+            scene,
+            raw_content,
+            layouts,
+            underlay,
+        } => {
+            let mut resources = template.remapped_resources.clone();
+            let rewritten_stream = rewrite_single_page_forms(
+                reader,
+                pdf_slice,
+                resolved,
+                scene,
+                raw_content,
+                layouts,
+                underlay,
+                compression,
+                &mut next_obj_num,
+                &mut out,
+                &mut obj_remap,
+                &mut xref_offsets,
+                subset_font_cache,
+                true,
+                Some(&resolved.resources),
+                &mut resources,
+            )?;
+            (
+                std::borrow::Cow::Owned(rewritten_stream),
+                CosValue::Dict(resources),
+            )
+        }
+        SinglePageContent::RawStream(content_stream) => {
+            let resources = if content_stream.is_empty() {
+                CosValue::Dict(BTreeMap::new())
+            } else {
+                CosValue::Dict(template.remapped_resources.clone())
+            };
+            (std::borrow::Cow::Borrowed(content_stream), resources)
+        }
+    };
 
     finalize_single_page_pdf(
         resolved,
-        &rewritten_stream,
-        CosValue::Dict(resources),
+        &stream,
+        resources_value,
         compression,
         &mut next_obj_num,
         &mut xref_offsets,
         &mut out,
-        |page_dict, _, _, _| {
+        |page_dict, next_obj_num, xref_offsets, out| {
             for (k, v) in &template.remapped_page_attrs {
+                if k == "Annots" && annots_override.is_some() {
+                    continue;
+                }
                 page_dict.insert(k.clone(), v.clone());
+            }
+            if let Some(ref custom_annots) = annots_override {
+                if !custom_annots.is_empty() {
+                    let remapped = remap_and_copy_value(
+                        &CosValue::Array(custom_annots.clone()),
+                        reader,
+                        pdf_slice,
+                        &mut obj_remap,
+                        next_obj_num,
+                        xref_offsets,
+                        out,
+                    );
+                    page_dict.insert("Annots".to_string(), remapped);
+                }
             }
         },
     )?;
@@ -5106,15 +5205,19 @@ fn build_single_page_pdf(
             )
         }
         SinglePageContent::RawStream(content_stream) => {
-            let remapped_resources = remap_and_copy_value(
-                &CosValue::Dict(resolved.resources.clone()),
-                reader,
-                pdf_slice,
-                &mut obj_remap,
-                &mut next_obj_num,
-                &mut xref_offsets,
-                &mut out,
-            );
+            let remapped_resources = if content_stream.is_empty() {
+                CosValue::Dict(BTreeMap::new())
+            } else {
+                remap_and_copy_value(
+                    &CosValue::Dict(resolved.resources.clone()),
+                    reader,
+                    pdf_slice,
+                    &mut obj_remap,
+                    &mut next_obj_num,
+                    &mut xref_offsets,
+                    &mut out,
+                )
+            };
             (
                 std::borrow::Cow::Borrowed(content_stream),
                 remapped_resources,
@@ -5197,28 +5300,35 @@ fn requires_full_incremental_preview(
     let Some(catalog) = catalog_obj.as_dict() else {
         return true;
     };
-    if catalog.contains_key("AcroForm") {
-        return true;
+    if let Some(acro_form_val) = catalog.get("AcroForm") {
+        let Some(acro_form_obj) = reader.resolve(pdf_slice, acro_form_val) else {
+            return true;
+        };
+        let Some(acro_form_dict) = acro_form_obj.as_dict() else {
+            return true;
+        };
+        if acro_form_dict.contains_key("XFA") {
+            return true;
+        }
     }
-    if resolved.obj_num > 0 {
-        if let Some(page_dict) = reader
-            .read_object(pdf_slice, resolved.obj_num)
-            .and_then(|v| v.into_dict())
-        {
-            if let Some(annots) = page_dict
-                .get("Annots")
-                .and_then(|v| reader.resolve(pdf_slice, v))
-            {
-                if let Some(annots) = annots.as_array() {
-                    for item in annots {
-                        if let Some(annot_obj) = reader.resolve(pdf_slice, item) {
-                            if let Some(adict) = annot_obj.as_dict() {
-                                if adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget")
-                                {
-                                    return true;
-                                }
-                            }
-                        }
+    if let Some(page_dict) = reader.read_page_dict(pdf_slice, resolved) {
+        if let Some(annots_val) = page_dict.get("Annots") {
+            let Some(annots_obj) = reader.resolve(pdf_slice, annots_val) else {
+                return true;
+            };
+            if matches!(annots_obj, CosValue::Null) {
+                return false;
+            }
+            let Some(annots) = annots_obj.as_array() else {
+                return true;
+            };
+            for item in annots {
+                let Some(annot_obj) = reader.resolve(pdf_slice, item) else {
+                    return true;
+                };
+                if let Some(adict) = annot_obj.as_dict() {
+                    if adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget") {
+                        return true;
                     }
                 }
             }
@@ -10904,9 +11014,13 @@ mod tests {
             &pdf_bytes,
             resolved,
             &template,
-            &scene,
-            &raw_content,
-            &layouts,
+            SinglePageContent::RewriteForms {
+                scene: &scene,
+                raw_content: &raw_content,
+                layouts: &layouts,
+                underlay: false,
+            },
+            None,
             StreamCompression::None,
             None,
         )
@@ -11097,6 +11211,186 @@ mod tests {
         assert_ne!(
             obj_a, obj_c,
             "conflicting /W width for same CID must emit a separate subset font"
+        );
+    }
+
+    #[test]
+    fn layer_preview_reuses_template_cache_and_emits_empty_overlay_resources() {
+        let content = b"BT /F1 12 Tf 72 720 Td (Hello Overlay) Tj ET\n";
+        let pdf = crate::test_pdf_builder::build_pdf(vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+                  /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> \
+                  /Contents 4 0 R /Annots [7 0 R] >>"
+                    .to_vec(),
+            ),
+            (4, crate::test_pdf_builder::stream_obj("", content)),
+            (
+                5,
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            ),
+            (
+                6,
+                crate::test_pdf_builder::stream_obj(
+                    "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                    &[0xFF; 64],
+                ),
+            ),
+            (
+                7,
+                b"<< /Type /Annot /Subtype /Highlight /Rect [70 712 180 735] /QuadPoints [70 735 180 735 70 712 180 712] >>"
+                    .to_vec(),
+            ),
+        ]);
+
+        let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("parse pdf"));
+        let source: Arc<dyn crate::ByteSource> = Arc::new(pdf.clone());
+        let resolved = reader.page(&pdf, 0).expect("page 0");
+        let mut atlas = crate::text::font::FontAtlas::new(None);
+        let mut scene = crate::pdf::parser::PageSceneParser::parse_page_with_source_and_content(
+            &reader, &source, resolved, content, &mut atlas,
+        )
+        .expect("parse page");
+        let text_id = scene
+            .root
+            .children
+            .iter()
+            .find_map(|c| match c.as_ref() {
+                SceneNode::TextFrame(tf) => Some(tf.id.clone()),
+                _ => None,
+            })
+            .expect("find text frame");
+        scene.promoted_node_ids.insert(text_id);
+
+        let mut template_cache = HashMap::new();
+        let first = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
+            &reader,
+            &pdf,
+            &scene,
+            content,
+            Some(&mut template_cache),
+        )
+        .expect("first layer preview");
+        assert!(
+            template_cache.contains_key(&0),
+            "layer preview must populate preview_template_cache for page 0"
+        );
+        let ptr_before = Arc::as_ptr(template_cache.get(&0).unwrap());
+
+        let second = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
+            &reader,
+            &pdf,
+            &scene,
+            content,
+            Some(&mut template_cache),
+        )
+        .expect("second layer preview");
+        let ptr_after = Arc::as_ptr(template_cache.get(&0).unwrap());
+        assert_eq!(
+            ptr_before, ptr_after,
+            "second layer preview call must reuse the cached PreviewPageTemplate"
+        );
+        assert_eq!(first.underlay_pdf, second.underlay_pdf);
+
+        let overlay = first
+            .overlay_pdf
+            .expect("overlapping highlight must emit overlay pdf");
+        let overlay_reader = PdfDocumentReader::parse(&overlay).expect("parse overlay");
+        let overlay_page = overlay_reader
+            .page(overlay_reader.pdf_slice(&overlay), 0)
+            .expect("overlay page 0");
+        assert!(
+            overlay_page.resources.is_empty(),
+            "empty RawStream overlay PDF must emit an empty /Resources dictionary, got {:?}",
+            overlay_page.resources
+        );
+    }
+
+    #[test]
+    fn requires_full_incremental_preview_gates_on_page_widgets_and_xfa() {
+        let page_content = b"BT /F1 12 Tf 72 720 Td (Form doc) Tj ET\n";
+
+        // 1. Non-XFA AcroForm PDF with a Widget on page 0 and NO Widget on page 1.
+        let non_xfa_pdf = crate::test_pdf_builder::build_pdf(vec![
+            (
+                1,
+                b"<< /Type /Catalog /Pages 2 0 R /AcroForm 8 0 R >>".to_vec(),
+            ),
+            (
+                2,
+                b"<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>".to_vec(),
+            ),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+                  /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [7 0 R] >>"
+                    .to_vec(),
+            ),
+            (4, crate::test_pdf_builder::stream_obj("", page_content)),
+            (
+                5,
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            ),
+            (
+                6,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+                  /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [9 0 R] >>"
+                    .to_vec(),
+            ),
+            (
+                7,
+                b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [72 680 220 700] >>"
+                    .to_vec(),
+            ),
+            (8, b"<< /Fields [7 0 R] >>".to_vec()),
+            (
+                9,
+                b"<< /Type /Annot /Subtype /Highlight /Rect [72 710 150 726] >>".to_vec(),
+            ),
+        ]);
+        let reader = PdfDocumentReader::parse(&non_xfa_pdf).expect("parse non-xfa");
+        let slice = reader.pdf_slice(&non_xfa_pdf);
+        let p0 = reader.page(slice, 0).expect("page 0");
+        let p1 = reader.page(slice, 1).expect("page 1");
+        assert!(
+            requires_full_incremental_preview(&reader, slice, p0),
+            "page with /Subtype /Widget must require full incremental preview"
+        );
+        assert!(
+            !requires_full_incremental_preview(&reader, slice, p1),
+            "non-XFA AcroForm page without /Widget annotations must use fast single-page preview"
+        );
+
+        // 2. XFA AcroForm PDF: even a page without widgets must require full incremental preview.
+        let xfa_pdf = crate::test_pdf_builder::build_pdf(vec![
+            (
+                1,
+                b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>".to_vec(),
+            ),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+                  /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+                    .to_vec(),
+            ),
+            (4, crate::test_pdf_builder::stream_obj("", page_content)),
+            (
+                5,
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            ),
+            (6, b"<< /Fields [] /XFA 7 0 R >>".to_vec()),
+            (7, crate::test_pdf_builder::stream_obj("", b"<xdp:xdp/>")),
+        ]);
+        let xfa_reader = PdfDocumentReader::parse(&xfa_pdf).expect("parse xfa");
+        let xfa_slice = xfa_reader.pdf_slice(&xfa_pdf);
+        let xfa_p0 = xfa_reader.page(xfa_slice, 0).expect("xfa page 0");
+        assert!(
+            requires_full_incremental_preview(&xfa_reader, xfa_slice, xfa_p0),
+            "XFA AcroForm PDF must always require full incremental preview"
         );
     }
 }

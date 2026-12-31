@@ -1169,6 +1169,32 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
     let mut group_plans: Vec<ParagraphGroupPlan> = Vec::new();
     let mut consumed = vec![false; text_lines.len()];
 
+    let obstacle_y_index = YIntervalIndex::from_items(
+        obstacles
+            .iter()
+            .enumerate()
+            .map(|(o_idx, obs)| (o_idx, obs.bounds_pt))
+            .collect(),
+    );
+    let non_empty_text_y_index = YIntervalIndex::from_items(
+        text_lines
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, (_, tf))| {
+                if tf.text.trim().is_empty() {
+                    None
+                } else {
+                    Some((idx, tf.bounds_pt))
+                }
+            })
+            .collect(),
+    );
+    let mut in_chain_marks = vec![0u32; text_lines.len()];
+    let mut in_chain_stamp: u32 = 0;
+    let mut cached_core_checks: Vec<(usize, CoreMergeInfo)> = Vec::new();
+    let mut chain_leading = RunningMedianLeading::default();
+    let mut group_leading = RunningMedianLeading::default();
+
     for ColumnBucket {
         enc_range,
         container_idx: c_idx,
@@ -1206,6 +1232,7 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 continue;
             }
             let known_open_margin_free_len = open_margin_free_until.saturating_sub(i);
+            cached_core_checks.clear();
             let wrap_bounds = detect_local_narrow_wrap_right(
                 &indices[i..],
                 &consumed,
@@ -1216,6 +1243,12 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 inferred_wrap_right,
                 known_open_margin_free_len,
                 obstacles,
+                &obstacle_y_index,
+                &non_empty_text_y_index,
+                &mut in_chain_marks,
+                &mut in_chain_stamp,
+                &mut chain_leading,
+                &mut cached_core_checks,
                 font_atlas,
             );
             if wrap_bounds.open_margin_free_len > 1 {
@@ -1224,11 +1257,12 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             }
             let join_wrap_right = wrap_bounds.join_wrap_right;
             let edit_wrap_right = wrap_bounds.edit_wrap_right;
+            let reuse_core_checks = join_wrap_right.to_bits() == inferred_wrap_right.to_bits();
+            let mut cached_step_cursor = 0usize;
             let mut group_indices = vec![head_idx];
             let mut join_decisions: Vec<LineJoinDecision> = Vec::new();
             consumed[head_idx] = true;
-            let mut prev_group_slice: Vec<&TextFrameNode> = Vec::with_capacity(indices.len() - i);
-            prev_group_slice.push(&text_lines[head_idx].1);
+            group_leading.clear();
 
             while i + 1 < indices.len() {
                 let next_idx = indices[i + 1];
@@ -1238,22 +1272,39 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 let prev_node = &text_lines[*group_indices.last().unwrap()].1;
                 let first_node = &text_lines[group_indices[0]].1;
                 let next_node = &text_lines[next_idx].1;
+                let precomputed_core = if reuse_core_checks {
+                    cached_core_checks
+                        .get(cached_step_cursor)
+                        .and_then(|&(step_idx, info)| {
+                            if step_idx == next_idx {
+                                cached_step_cursor += 1;
+                                Some(info)
+                            } else {
+                                None
+                            }
+                        })
+                } else {
+                    None
+                };
 
                 if let Some(decision) = can_merge_paragraph_line(
                     first_node,
                     prev_node,
                     next_node,
-                    &prev_group_slice,
+                    group_indices.len(),
+                    group_leading.median(),
+                    precomputed_core,
                     enc_set,
                     c_idx,
                     col_rect,
                     join_wrap_right,
                     obstacles,
+                    &obstacle_y_index,
                     font_atlas,
                 ) {
                     consumed[next_idx] = true;
+                    group_leading.push(next_node.bounds_pt.bottom - prev_node.bounds_pt.bottom);
                     group_indices.push(next_idx);
-                    prev_group_slice.push(next_node);
                     join_decisions.push(decision);
                     i += 1;
                 } else {
@@ -1290,13 +1341,6 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                     Some((idx, tf.bounds_pt))
                 }
             })
-            .collect(),
-    );
-    let obstacle_y_index = YIntervalIndex::from_items(
-        obstacles
-            .iter()
-            .enumerate()
-            .map(|(o_idx, obs)| (o_idx, obs.bounds_pt))
             .collect(),
     );
 
@@ -1798,6 +1842,34 @@ impl YIntervalIndex {
                 f(idx, b);
             }
         }
+    }
+
+    /// Returns `true` as soon as `pred(idx, bounds)` returns `true` for any item overlapping
+    /// `[y_lo, y_hi]` (with 1e-3 slack for floating-point boundary safety).
+    #[inline]
+    fn any_overlapping_y(
+        &self,
+        y_lo: f32,
+        y_hi: f32,
+        mut pred: impl FnMut(usize, PdfRect) -> bool,
+    ) -> bool {
+        if y_lo.is_nan() || y_hi.is_nan() {
+            return false;
+        }
+        let top_limit = y_hi + 1e-3;
+        let bottom_limit = y_lo - 1e-3;
+        let mut i = self.items.partition_point(|&(_, b)| b.top <= top_limit);
+        while i > 0 {
+            i -= 1;
+            if self.prefix_max_bottom[i] < bottom_limit {
+                break;
+            }
+            let (idx, b) = self.items[i];
+            if b.bottom >= bottom_limit && pred(idx, b) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Returns true iff some item satisfies
@@ -2700,6 +2772,75 @@ fn starts_bold_key_prefix(node: &TextFrameNode) -> bool {
     trimmed.ends_with(':') && trimmed.split_whitespace().count() <= 3
 }
 
+#[derive(Debug, Clone, Copy)]
+struct OrdF32(f32);
+
+impl PartialEq for OrdF32 {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal
+    }
+}
+
+impl Eq for OrdF32 {}
+
+impl PartialOrd for OrdF32 {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for OrdF32 {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// Incremental O(log N) upper-median tracker matching `sorted[sorted.len() / 2]` exactly.
+#[derive(Default)]
+struct RunningMedianLeading {
+    low: std::collections::BinaryHeap<OrdF32>,
+    high: std::collections::BinaryHeap<std::cmp::Reverse<OrdF32>>,
+}
+
+impl RunningMedianLeading {
+    #[inline]
+    fn clear(&mut self) {
+        self.low.clear();
+        self.high.clear();
+    }
+
+    #[inline]
+    fn push(&mut self, value: f32) {
+        let v = OrdF32(value);
+        if self.high.peek().is_none_or(|&std::cmp::Reverse(h)| v >= h) {
+            self.high.push(std::cmp::Reverse(v));
+        } else {
+            self.low.push(v);
+        }
+        // Maintain invariant: `high.len() == low.len()` or `high.len() == low.len() + 1`
+        // so `high.peek()` is always element `len / 2` in sorted order.
+        if self.high.len() > self.low.len() + 1 {
+            if let Some(std::cmp::Reverse(moved)) = self.high.pop() {
+                self.low.push(moved);
+            }
+        } else if self.low.len() > self.high.len() {
+            if let Some(moved) = self.low.pop() {
+                self.high.push(std::cmp::Reverse(moved));
+            }
+        }
+    }
+
+    #[inline]
+    fn median(&self) -> Option<f32> {
+        self.high.peek().map(|&std::cmp::Reverse(v)| v.0)
+    }
+}
+
+type CoreMergeInfo = (bool, bool, bool, bool, f32);
+
 /// Checks if `[prev]` and `[next]` belong to the same paragraph structurally/typographically
 /// before testing horizontal wrap-fill against a right edge.
 #[allow(clippy::too_many_arguments)]
@@ -2707,13 +2848,15 @@ fn can_merge_paragraph_line_core(
     first: &TextFrameNode,
     prev: &TextFrameNode,
     next: &TextFrameNode,
-    cur_group: &[&TextFrameNode],
+    cur_group_len: usize,
+    measured_leading: Option<f32>,
     enclosing_containers: &[usize],
     container_idx: Option<usize>,
     col_rect: PdfRect,
     inferred_wrap_right: f32,
     obstacles: &[PageObstacle],
-) -> Option<(bool, bool, bool, bool, f32)> {
+    obstacle_y_index: &YIntervalIndex,
+) -> Option<CoreMergeInfo> {
     if visual_angle_abs(prev) >= 1.5 || visual_angle_abs(next) >= 1.5 {
         return None;
     }
@@ -2752,35 +2895,39 @@ fn can_merge_paragraph_line_core(
         band_left = band_left.max(cell.bounds_pt.left);
         band_right = band_right.min(cell.bounds_pt.right);
     }
-    for (o_idx, obs) in obstacles.iter().enumerate() {
-        if enclosing_containers.contains(&o_idx) {
-            continue;
-        }
-        if is_perimeter_rule_of_enclosing_table_cell(obs, enclosing_containers, obstacles) {
-            continue;
-        }
-        if obs.kind == ObstacleKind::TableCell
-            && enclosing_containers.iter().any(|&enc_idx| {
-                obstacles.get(enc_idx).is_some_and(|cell| {
-                    cell.kind == ObstacleKind::TableCell
-                        && (obs.bounds_pt.right
-                            <= cell.bounds_pt.left + TABLE_CELL_PERIMETER_ALIGN_TOL_PT
-                            || obs.bounds_pt.left
-                                >= cell.bounds_pt.right - TABLE_CELL_PERIMETER_ALIGN_TOL_PT)
+    if band_left < band_right
+        && obstacle_y_index.any_overlapping_y(band_top - 1.0, band_bot + 1.0, |o_idx, r| {
+            if !(r.left < band_right
+                && r.right > band_left
+                && r.top <= band_bot + 1.0
+                && r.bottom >= band_top - 1.0)
+            {
+                return false;
+            }
+            if enclosing_containers.contains(&o_idx) {
+                return false;
+            }
+            let obs = &obstacles[o_idx];
+            if is_perimeter_rule_of_enclosing_table_cell(obs, enclosing_containers, obstacles) {
+                return false;
+            }
+            if obs.kind == ObstacleKind::TableCell
+                && enclosing_containers.iter().any(|&enc_idx| {
+                    obstacles.get(enc_idx).is_some_and(|cell| {
+                        cell.kind == ObstacleKind::TableCell
+                            && (obs.bounds_pt.right
+                                <= cell.bounds_pt.left + TABLE_CELL_PERIMETER_ALIGN_TOL_PT
+                                || obs.bounds_pt.left
+                                    >= cell.bounds_pt.right - TABLE_CELL_PERIMETER_ALIGN_TOL_PT)
+                    })
                 })
-            })
-        {
-            continue;
-        }
-        let r = obs.bounds_pt;
-        if band_left < band_right
-            && r.left < band_right
-            && r.right > band_left
-            && r.top <= band_bot + 1.0
-            && r.bottom >= band_top - 1.0
-        {
-            return None;
-        }
+            {
+                return false;
+            }
+            true
+        })
+    {
+        return None;
     }
 
     let fs_prev_first = prev.runs.first().map(|r| r.font_size_pt).unwrap_or(12.0);
@@ -2801,15 +2948,11 @@ fn can_merge_paragraph_line_core(
     }
 
     // If paragraph already has >= 2 lines, enforce tight leading stability so paragraph spacing splits cleanly.
-    if cur_group.len() >= 2 {
-        let mut leadings: Vec<f32> = cur_group
-            .windows(2)
-            .map(|w| w[1].bounds_pt.bottom - w[0].bounds_pt.bottom)
-            .collect();
-        leadings.sort_by(|a, b| a.total_cmp(b));
-        let measured_leading = leadings[leadings.len() / 2];
-        if (dy_baseline - measured_leading).abs() > (measured_leading * 0.24).max(3.2) {
-            return None;
+    if cur_group_len >= 2 {
+        if let Some(measured_leading) = measured_leading {
+            if (dy_baseline - measured_leading).abs() > (measured_leading * 0.24).max(3.2) {
+                return None;
+            }
         }
     }
 
@@ -2820,7 +2963,7 @@ fn can_merge_paragraph_line_core(
     // splitting here would tear a wrapped word away from its own line and destroy the paragraph.
     let prev_all_bold = !prev.runs.is_empty() && prev.runs.iter().all(|r| r.is_bold);
     let next_starts_regular = next.runs.first().is_some_and(|r| !r.is_bold);
-    if cur_group.len() == 1 && prev_all_bold && next_starts_regular && !same_mcid_block {
+    if cur_group_len == 1 && prev_all_bold && next_starts_regular && !same_mcid_block {
         return None;
     }
 
@@ -2885,7 +3028,7 @@ fn can_merge_paragraph_line_core(
     // Horizontal alignment compatibility (same left, first-line indent, list hanging indent, center, right).
     let left_tol = (fs_prev * 0.42).max(4.5);
     let same_left = (next.bounds_pt.left - prev.bounds_pt.left).abs() <= left_tol;
-    let first_line_indent = cur_group.len() == 1
+    let first_line_indent = cur_group_len == 1
         && (prev.bounds_pt.left - next.bounds_pt.left) > 4.0
         && (prev.bounds_pt.left - next.bounds_pt.left) <= 42.0
         && (next.bounds_pt.left - col_rect.left).abs() <= 12.0;
@@ -2896,11 +3039,11 @@ fn can_merge_paragraph_line_core(
                 | crate::text::list_marker::ListMarkerKind::DelimitedMarker
         )
     );
-    let hanging_indent = cur_group.len() == 1
+    let hanging_indent = cur_group_len == 1
         && first_is_explicit_list_marker
         && (next.bounds_pt.left - prev.bounds_pt.left) > 4.0
         && (next.bounds_pt.left - prev.bounds_pt.left) <= 42.0;
-    let same_hanging = cur_group.len() >= 2
+    let same_hanging = cur_group_len >= 2
         && first_is_explicit_list_marker
         && (next.bounds_pt.left - prev.bounds_pt.left).abs() <= left_tol;
     let truly_centered = !same_left
@@ -2949,6 +3092,12 @@ fn detect_local_narrow_wrap_right(
     inferred_wrap_right: f32,
     known_open_margin_free_len: usize,
     obstacles: &[PageObstacle],
+    obstacle_y_index: &YIntervalIndex,
+    non_empty_text_y_index: &YIntervalIndex,
+    in_chain_marks: &mut [u32],
+    in_chain_stamp: &mut u32,
+    chain_leading: &mut RunningMedianLeading,
+    cached_core_checks: &mut Vec<(usize, CoreMergeInfo)>,
     font_atlas: &FontAtlas,
 ) -> LocalWrapBounds {
     let fallback = LocalWrapBounds {
@@ -2963,6 +3112,7 @@ fn detect_local_narrow_wrap_right(
     let head_fs = head.runs.first().map(|r| r.font_size_pt).unwrap_or(12.0);
     let mut chain: Vec<&TextFrameNode> = vec![head];
     let mut chain_indices: Vec<usize> = vec![remaining_indices[0]];
+    chain_leading.clear();
     for &idx in &remaining_indices[1..] {
         if consumed[idx] {
             break;
@@ -2973,27 +3123,29 @@ fn detect_local_narrow_wrap_right(
         if (next_fs - head_fs).abs() > 0.35 {
             break;
         }
-        if can_merge_paragraph_line_core(
+        let Some(core_info) = can_merge_paragraph_line_core(
             head,
             prev,
             next,
-            &chain,
+            chain.len(),
+            chain_leading.median(),
             enclosing_containers,
             container_idx,
             col_rect,
             inferred_wrap_right,
             obstacles,
-        )
-        .is_none()
-        {
+            obstacle_y_index,
+        ) else {
             break;
-        }
+        };
         // Only treat same-left body runs ending without colon as candidates for narrowed box detection.
         if prev.text.trim().ends_with(':')
             || (next.bounds_pt.left - prev.bounds_pt.left).abs() > 6.0
         {
             break;
         }
+        cached_core_checks.push((idx, core_info));
+        chain_leading.push(next.bounds_pt.bottom - prev.bounds_pt.bottom);
         chain.push(next);
         chain_indices.push(idx);
     }
@@ -3109,46 +3261,56 @@ fn detect_local_narrow_wrap_right(
             .fold(f32::INFINITY, f32::min);
         let mut right_side_free = true;
         let mut right_side_free_from_min = true;
-        for obs in obstacles {
-            let r = obs.bounds_pt;
+        if obstacle_y_index.any_overlapping_y(chain_top - 2.0, chain_bottom + 2.0, |_, r| {
             if r.left < inferred_wrap_right
                 && r.top <= chain_bottom + 2.0
                 && r.bottom >= chain_top - 2.0
             {
                 if r.right > local_max_r + 2.0 {
-                    right_side_free = false;
                     right_side_free_from_min = false;
-                    break;
+                    return true;
                 } else if r.right > local_min_r + 2.0 {
                     right_side_free_from_min = false;
                 }
             }
+            false
+        }) {
+            right_side_free = false;
         }
         if right_side_free {
-            let mut in_chain = vec![false; text_lines.len()];
-            for &ci in &chain_indices {
-                in_chain[ci] = true;
+            *in_chain_stamp = in_chain_stamp.wrapping_add(1);
+            if *in_chain_stamp == 0 {
+                in_chain_marks.fill(0);
+                *in_chain_stamp = 1;
             }
-            for (t_idx, (_, other_tf)) in text_lines.iter().enumerate() {
-                if in_chain[t_idx] {
-                    continue;
-                }
-                let r = other_tf.bounds_pt;
-                if r.right <= local_min_r + 2.0
-                    || r.left >= inferred_wrap_right
-                    || r.top > chain_bottom + 2.0
-                    || r.bottom < chain_top - 2.0
-                    || other_tf.text.trim().is_empty()
-                {
-                    continue;
-                }
-                if r.right > local_max_r + 2.0 {
-                    right_side_free = false;
-                    right_side_free_from_min = false;
-                    break;
-                } else {
-                    right_side_free_from_min = false;
-                }
+            let stamp = *in_chain_stamp;
+            for &ci in &chain_indices {
+                in_chain_marks[ci] = stamp;
+            }
+            if non_empty_text_y_index.any_overlapping_y(
+                chain_top - 2.0,
+                chain_bottom + 2.0,
+                |t_idx, r| {
+                    if in_chain_marks[t_idx] == stamp {
+                        return false;
+                    }
+                    if r.right <= local_min_r + 2.0
+                        || r.left >= inferred_wrap_right
+                        || r.top > chain_bottom + 2.0
+                        || r.bottom < chain_top - 2.0
+                    {
+                        return false;
+                    }
+                    if r.right > local_max_r + 2.0 {
+                        right_side_free_from_min = false;
+                        return true;
+                    } else {
+                        right_side_free_from_min = false;
+                    }
+                    false
+                },
+            ) {
+                right_side_free = false;
             }
         }
         if right_side_free {
@@ -3177,26 +3339,33 @@ fn can_merge_paragraph_line(
     first: &TextFrameNode,
     prev: &TextFrameNode,
     next: &TextFrameNode,
-    cur_group: &[&TextFrameNode],
+    cur_group_len: usize,
+    measured_leading: Option<f32>,
+    precomputed_core: Option<CoreMergeInfo>,
     enclosing_containers: &[usize],
     container_idx: Option<usize>,
     col_rect: PdfRect,
     join_wrap_right: f32,
     obstacles: &[PageObstacle],
+    obstacle_y_index: &YIntervalIndex,
     font_atlas: &FontAtlas,
 ) -> Option<LineJoinDecision> {
-    let (same_mcid_block, same_left, same_center, same_right, fs_prev) =
-        can_merge_paragraph_line_core(
+    let (same_mcid_block, same_left, same_center, same_right, fs_prev) = match precomputed_core {
+        Some(info) => info,
+        None => can_merge_paragraph_line_core(
             first,
             prev,
             next,
-            cur_group,
+            cur_group_len,
+            measured_leading,
             enclosing_containers,
             container_idx,
             col_rect,
             join_wrap_right,
             obstacles,
-        )?;
+            obstacle_y_index,
+        )?,
+    };
 
     let prev_text = prev.text.trim();
     let space_w = (fs_prev * 0.28).max(2.0);

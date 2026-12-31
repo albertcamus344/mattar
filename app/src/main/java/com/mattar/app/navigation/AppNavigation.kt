@@ -874,7 +874,7 @@ fun MattarApp(
                                                 val effectiveInitialPage = if (initialPage >= 0) {
                                                     initialPage
                                                 } else {
-                                                    doc.lastReadPage
+                                                    vm.resolveLastReadPage(doc)
                                                 }
                                                 vm.openEditor(
                                                     doc = doc,

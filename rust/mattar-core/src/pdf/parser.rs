@@ -4418,6 +4418,71 @@ fn apply_highlight_to_text_frame(
     }
 }
 
+/// Compact Y-interval spatial index over text frames in `children` so highlight,
+/// decoration, and thin-path re-attachment avoid O(N^2) scans on dense pages.
+struct TextFrameYIndex {
+    /// `(child_idx, padded_top, padded_bottom)` sorted by `padded_top` ascending.
+    items: Vec<(usize, f32, f32)>,
+    /// `prefix_max_bottom[i] = max_{j <= i} items[j].2`.
+    prefix_max_bottom: Vec<f32>,
+}
+
+impl TextFrameYIndex {
+    fn from_children(children: &[ParsedChild]) -> Self {
+        let mut items: Vec<(usize, f32, f32)> = Vec::new();
+        for (idx, child) in children.iter().enumerate() {
+            let ParsedChild::Text(tf) = child else {
+                continue;
+            };
+            let b = tf.bounds_pt;
+            if b.top.is_nan() || b.bottom.is_nan() {
+                continue;
+            }
+            // Conservative vertical padding covers highlight overlaps, decoration ±5pt
+            // tolerance, and underline/strikethrough baseline offsets across font sizes.
+            let pad = b.height().abs().max(12.0) * 0.5 + 6.0;
+            items.push((idx, b.top.min(b.bottom) - pad, b.top.max(b.bottom) + pad));
+        }
+        items.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut prefix_max_bottom = Vec::with_capacity(items.len());
+        let mut cur_max = f32::NEG_INFINITY;
+        for &(_, _, bot) in &items {
+            cur_max = cur_max.max(bot);
+            prefix_max_bottom.push(cur_max);
+        }
+        Self {
+            items,
+            prefix_max_bottom,
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    #[inline]
+    fn collect_overlapping_y(&self, y_lo: f32, y_hi: f32, out: &mut Vec<usize>) {
+        out.clear();
+        if y_lo.is_nan() || y_hi.is_nan() {
+            return;
+        }
+        let top_limit = y_hi + 1e-3;
+        let bottom_limit = y_lo - 1e-3;
+        let mut i = self.items.partition_point(|&(_, top, _)| top <= top_limit);
+        while i > 0 {
+            i -= 1;
+            if self.prefix_max_bottom[i] < bottom_limit {
+                break;
+            }
+            let (idx, _, bot) = self.items[i];
+            if bot >= bottom_limit {
+                out.push(idx);
+            }
+        }
+    }
+}
+
 fn reattach_highlights_and_decorations(
     children: &mut Vec<ParsedChild>,
     highlights: &[ParsedHighlightBlock],
@@ -4425,15 +4490,35 @@ fn reattach_highlights_and_decorations(
     thin_paths: &[ThinHorizontalPath],
     raw_obstacles: &mut Vec<PageObstacle>,
 ) {
+    if highlights.is_empty() && decorations.is_empty() && thin_paths.is_empty() {
+        return;
+    }
+    let text_y_index = TextFrameYIndex::from_children(children);
+    if text_y_index.is_empty() {
+        return;
+    }
+
     let mut geom_cache: Vec<Option<FragmentGeom>> = vec![None; children.len()];
+    let mut candidate_indices: Vec<usize> = Vec::new();
+    let mut decoration_spans: HashSet<(usize, usize)> = HashSet::new();
+    if !thin_paths.is_empty() {
+        for &(idx, _, _) in &text_y_index.items {
+            if let ParsedChild::Text(tf) = &children[idx] {
+                for &sp in tf.decoration_spans.iter() {
+                    decoration_spans.insert(sp);
+                }
+            }
+        }
+    }
 
     // 1. Re-attach `/MattarHighlight` BDC..EMC blocks
     for hl in highlights {
-        for (idx, child) in children.iter_mut().enumerate() {
-            let ParsedChild::Text(tf) = child else {
-                continue;
-            };
-            for sr in &hl.sub_rects {
+        for sr in &hl.sub_rects {
+            text_y_index.collect_overlapping_y(sr.top, sr.bottom, &mut candidate_indices);
+            for &idx in &candidate_indices {
+                let ParsedChild::Text(tf) = &mut children[idx] else {
+                    continue;
+                };
                 let ox = tf.bounds_pt.right.min(sr.right) - tf.bounds_pt.left.max(sr.left);
                 let oy = tf.bounds_pt.bottom.min(sr.bottom) - tf.bounds_pt.top.max(sr.top);
                 if !(ox > 1.0 && oy > 1.0 && sr.height() <= tf.bounds_pt.height() * 2.5 + 4.0) {
@@ -4473,8 +4558,9 @@ fn reattach_highlights_and_decorations(
         let dec_cy = dec.bounds_pt.center_y();
         let mut best_idx: Option<usize> = None;
         let mut best_score = f32::INFINITY;
-        for (idx, child) in children.iter().enumerate() {
-            let ParsedChild::Text(tf) = child else {
+        text_y_index.collect_overlapping_y(dec_cy, dec_cy, &mut candidate_indices);
+        for &idx in &candidate_indices {
+            let ParsedChild::Text(tf) = &children[idx] else {
                 continue;
             };
             if dec_cy < tf.bounds_pt.top - 5.0
@@ -4492,7 +4578,7 @@ fn reattach_highlights_and_decorations(
                 continue;
             }
             let dist = (dec_cx - tf.bounds_pt.center_x()).hypot(dec_cy - tf.bounds_pt.center_y());
-            if dist < best_score {
+            if dist < best_score || (dist == best_score && best_idx.is_none_or(|b| idx < b)) {
                 best_score = dist;
                 best_idx = Some(idx);
             }
@@ -4502,6 +4588,9 @@ fn reattach_highlights_and_decorations(
                 let geom = *geom_cache[idx].get_or_insert_with(|| fragment_geom_without_clip(tf));
                 if let Some((s, e)) = char_range_overlapping_stroke(tf, dec.bounds_pt, &geom) {
                     apply_decoration_to_text_frame(tf, dec.kind, s, e, dec.span, dec.ctm_before);
+                    if !thin_paths.is_empty() {
+                        decoration_spans.insert(dec.span);
+                    }
                 }
             }
         }
@@ -4513,18 +4602,16 @@ fn reattach_highlights_and_decorations(
     for thin in thin_paths {
         let w = thin.bounds_pt.width();
         let h = thin.bounds_pt.height();
-        if w < 4.0 {
+        if w < 4.0 || decoration_spans.contains(&thin.span) {
             continue;
         }
+        let thin_cy = thin.bounds_pt.center_y();
+        text_y_index.collect_overlapping_y(thin_cy, thin_cy, &mut candidate_indices);
         let mut matches: Vec<(usize, DecorKind, usize, usize)> = Vec::new();
-        for (idx, child) in children.iter().enumerate() {
-            let ParsedChild::Text(tf) = child else {
+        for &idx in &candidate_indices {
+            let ParsedChild::Text(tf) = &children[idx] else {
                 continue;
             };
-            if tf.decoration_spans.contains(&thin.span) {
-                matches.clear();
-                break;
-            }
             let ov_w = tf.bounds_pt.right.min(thin.bounds_pt.right)
                 - tf.bounds_pt.left.max(thin.bounds_pt.left);
             if ov_w < w * 0.65 || ov_w < tf.bounds_pt.width() * 0.50 || ov_w < 4.0 {
@@ -4542,7 +4629,7 @@ fn reattach_highlights_and_decorations(
             if w > tf.bounds_pt.width() + fs * 2.5 {
                 continue;
             }
-            let dy = thin.bounds_pt.center_y() - geom.start_y;
+            let dy = thin_cy - geom.start_y;
             let kind = if dy >= 0.5 && dy >= fs * 0.05 && dy <= fs * 0.22 {
                 DecorKind::Underline
             } else if -dy >= fs * 0.18 && -dy <= fs * 0.42 {
@@ -4552,12 +4639,16 @@ fn reattach_highlights_and_decorations(
             };
             if let Some((s, e)) = char_range_overlapping_stroke(tf, thin.bounds_pt, &geom) {
                 matches.push((idx, kind, s, e));
+                if matches.len() > 1 {
+                    break;
+                }
             }
         }
         if matches.len() == 1 {
             let (idx, kind, s, e) = matches[0];
             if let ParsedChild::Text(tf) = &mut children[idx] {
                 apply_decoration_to_text_frame(tf, kind, s, e, thin.span, thin.ctm_before);
+                decoration_spans.insert(thin.span);
                 if let Some(ref vid) = thin.vector_node_id {
                     remove_vec_ids.insert(vid.clone());
                 }
@@ -4575,12 +4666,22 @@ fn reattach_highlights_and_decorations(
         });
     }
     if !remove_obs_rects.is_empty() {
+        remove_obs_rects.sort_by(|a, b| a.center_y().total_cmp(&b.center_y()));
         raw_obstacles.retain(|obs| {
-            !remove_obs_rects.iter().any(|r| {
-                (obs.bounds_pt.left - r.left).abs() < 2.0
+            let obs_cy = obs.bounds_pt.center_y();
+            let start = remove_obs_rects.partition_point(|r| r.center_y() <= obs_cy - 2.0);
+            for r in &remove_obs_rects[start..] {
+                if r.center_y() >= obs_cy + 2.0 {
+                    break;
+                }
+                if (obs.bounds_pt.left - r.left).abs() < 2.0
                     && (obs.bounds_pt.right - r.right).abs() < 2.0
-                    && (obs.bounds_pt.center_y() - r.center_y()).abs() < 2.0
-            })
+                    && (obs_cy - r.center_y()).abs() < 2.0
+                {
+                    return false;
+                }
+            }
+            true
         });
     }
 }
@@ -5400,5 +5501,65 @@ mod tests {
         assert!(Arc::ptr_eq(&f1.decoration_spans, &f2.decoration_spans));
         assert!(Arc::ptr_eq(&f1.graphic_span_ctms, &f2.graphic_span_ctms));
         assert!(Arc::ptr_eq(&f1.original_lines, &f2.original_lines));
+    }
+
+    #[test]
+    fn reattach_highlights_decorations_and_thin_paths_indexed_semantics_and_scaling() {
+        let mut stream = String::new();
+        let line_count = 300usize;
+        for i in 0..line_count {
+            let y = 760.0 - (i as f32) * 2.4;
+            let text_y = y;
+            let underline_y = text_y - 1.4;
+            // Draw text line and matching thin underline stroke underneath
+            stream.push_str(&format!(
+                "BT /F1 10 Tf 1 0 0 1 72 {text_y:.2} Tm (Line {i:03} sample text) Tj ET\n"
+            ));
+            stream.push_str(&format!(
+                "0.8 w 72 {underline_y:.2} m 168 {underline_y:.2} l S\n"
+            ));
+        }
+
+        let pdf_bytes = build_flate_single_page_pdf(stream.as_bytes());
+        let mut session = PdfSession::open(Arc::new(pdf_bytes), None).expect("open dense pdf");
+        let scene = session.ensure_page_scene(0).expect("parse dense page");
+
+        let mut underlined_frames = 0usize;
+        fn count_underlined(node: &SceneNode, count: &mut usize) {
+            match node {
+                SceneNode::TextFrame(tf) => {
+                    if tf.runs.iter().any(|r| r.is_underline) {
+                        *count += 1;
+                    }
+                }
+                SceneNode::Group(g) => {
+                    for ch in &g.children {
+                        count_underlined(ch, count);
+                    }
+                }
+                _ => {}
+            }
+        }
+        count_underlined(
+            &SceneNode::Group(scene.root.clone()),
+            &mut underlined_frames,
+        );
+        assert!(
+            underlined_frames > 0,
+            "thin underline strokes must re-attach to text frames via Y-interval index"
+        );
+
+        // Verify early exit when there are no highlight/decoration/thin-path candidates
+        let mut empty_children: Vec<ParsedChild> = Vec::new();
+        let mut empty_obstacles: Vec<PageObstacle> = Vec::new();
+        reattach_highlights_and_decorations(
+            &mut empty_children,
+            &[],
+            &[],
+            &[],
+            &mut empty_obstacles,
+        );
+        assert!(empty_children.is_empty());
+        assert!(empty_obstacles.is_empty());
     }
 }
