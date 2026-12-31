@@ -568,13 +568,13 @@ fun RemoveDocumentsDialog(
             Text(
                 text = if (isSingle) {
                     stringResource(
-                        R.string.components_remove_single_document_body,
+                        R.string.components_move_single_to_trash_body,
                         documents.first().name,
                         formatBytes(totalBytes),
                     )
                 } else {
                     stringResource(
-                        R.string.components_remove_multiple_documents_body,
+                        R.string.components_move_multiple_to_trash_body,
                         documents.size,
                         formatBytes(totalBytes),
                     )
@@ -584,7 +584,7 @@ fun RemoveDocumentsDialog(
         },
         confirmButton = {
             MattarDestructiveDialogButton(
-                label = "Remove",
+                label = stringResource(R.string.components_move_to_trash_action),
                 onClick = onConfirm,
                 modifier = Modifier.testTag(confirmButtonTestTag),
             )

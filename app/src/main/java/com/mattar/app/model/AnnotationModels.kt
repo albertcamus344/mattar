@@ -219,6 +219,9 @@ data class AcroFormFieldInfo(
     val isChoice: Boolean
         get() = fieldKind == AcroFormFieldKind.DROPDOWN || fieldKind == AcroFormFieldKind.LIST
 
+    val isSignature: Boolean
+        get() = fieldKind == AcroFormFieldKind.SIGNATURE
+
     val isEditableInQuickDialog: Boolean
         get() = fieldKind != AcroFormFieldKind.SIGNATURE && fieldKind != AcroFormFieldKind.BUTTON
 }

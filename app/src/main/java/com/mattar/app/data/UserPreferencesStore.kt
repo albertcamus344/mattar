@@ -140,18 +140,38 @@ class UserPreferencesStore(
             fitToWidthLocked = prefs.getBoolean("fit_to_width_locked", false),
             reduceMotion = prefs.getBoolean("reduce_motion", false),
             keepScreenOnWhileReading = prefs.getBoolean("keep_screen_on_while_reading", false),
+            scanExportPageSize = prefs.getString(KEY_SCAN_EXPORT_PAGE_SIZE, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            scanExportQuality = prefs.getString(KEY_SCAN_EXPORT_QUALITY, ScanPdfQuality.STANDARD.name)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: ScanPdfQuality.STANDARD.name,
+            scanEmbedOcrText = prefs.getBoolean(KEY_SCAN_EMBED_OCR_TEXT, false),
         )
     }
 
     fun updateProfile(transform: (UserProfilePreferences) -> UserProfilePreferences) {
         ensureInitialized()
         val updated = transform(_profile.value)
+        val normalizedScanPageSize = updated.scanExportPageSize
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { key ->
+                ScanPdfPageSize.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }?.name
+            }
+        val normalizedScanQuality = ScanPdfQuality.entries
+            .firstOrNull { it.name.equals(updated.scanExportQuality.trim(), ignoreCase = true) }
+            ?.name
+            ?: ScanPdfQuality.STANDARD.name
         val trimmed = updated.copy(
             displayName = updated.displayName.trim(),
             email = updated.email.trim(),
             organization = updated.organization.trim(),
             pdfPageColorTheme = PdfPageColorTheme.fromKey(updated.pdfPageColorTheme).key,
             pdfViewLayoutMode = PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode).key,
+            scanExportPageSize = normalizedScanPageSize,
+            scanExportQuality = normalizedScanQuality,
         )
         prefs.edit {
             putString("display_name", trimmed.displayName)
@@ -168,6 +188,13 @@ class UserPreferencesStore(
             putBoolean("fit_to_width_locked", trimmed.fitToWidthLocked)
             putBoolean("reduce_motion", trimmed.reduceMotion)
             putBoolean("keep_screen_on_while_reading", trimmed.keepScreenOnWhileReading)
+            if (trimmed.scanExportPageSize != null) {
+                putString(KEY_SCAN_EXPORT_PAGE_SIZE, trimmed.scanExportPageSize)
+            } else {
+                remove(KEY_SCAN_EXPORT_PAGE_SIZE)
+            }
+            putString(KEY_SCAN_EXPORT_QUALITY, trimmed.scanExportQuality)
+            putBoolean(KEY_SCAN_EMBED_OCR_TEXT, trimmed.scanEmbedOcrText)
         }
         _profile.value = trimmed
     }
@@ -195,6 +222,34 @@ class UserPreferencesStore(
         val current = _folders.value
         if (current.any { it.equals(clean, ignoreCase = true) }) return false
         val updated = current + clean
+        saveFolders(updated)
+        return true
+    }
+
+    fun renameFolder(oldName: String, newName: String): Boolean {
+        ensureInitialized()
+        val cleanOld = oldName.trim()
+        val cleanNew = newName.trim()
+        if (cleanOld.isEmpty() || cleanNew.isEmpty()) return false
+        val current = _folders.value
+        val idx = current.indexOfFirst { it.equals(cleanOld, ignoreCase = true) }
+        if (idx < 0) return false
+        if (current.indices.any { i -> i != idx && current[i].equals(cleanNew, ignoreCase = true) }) {
+            return false
+        }
+        val updated = current.toMutableList()
+        updated[idx] = cleanNew
+        saveFolders(updated)
+        return true
+    }
+
+    fun deleteFolder(name: String): Boolean {
+        ensureInitialized()
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val current = _folders.value
+        val updated = current.filterNot { it.equals(clean, ignoreCase = true) }
+        if (updated.size == current.size) return false
         saveFolders(updated)
         return true
     }
@@ -237,5 +292,8 @@ class UserPreferencesStore(
         const val KEY_FILES_SORT_ASCENDING = "files_sort_ascending"
         const val KEY_NOTIFICATION_PROMPT_SHOWN = "notification_prompt_shown"
         const val KEY_AUTO_SAVE_ENABLED = "auto_save_enabled_v2"
+        const val KEY_SCAN_EXPORT_PAGE_SIZE = "scan_export_page_size"
+        const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
+        const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"
     }
 }

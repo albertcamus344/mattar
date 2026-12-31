@@ -38,8 +38,10 @@ data class PdfDocument(
     val hasLocalEdits: Boolean = false,
     val lastReadPage: Int = 0,
     val lastReadScrollOffset: Int = 0,
+    val trashedAt: Long? = null,
 ) {
     val file: File get() = File(filePath)
+    val isTrashed: Boolean get() = trashedAt != null
 }
 
 data class DeepSearchHit(

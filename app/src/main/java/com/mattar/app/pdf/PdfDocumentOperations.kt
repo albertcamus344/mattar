@@ -1977,12 +1977,22 @@ class PdfDocumentOperations(
                 for (page in doc.pages) {
                     for (annot in page.annotations) {
                         if (annot.cosObject.getString(COSName.T) == fieldName) {
+                            val ownFt = annot.cosObject.getNameAsString(COSName.FT)
+                            val parentFt = (annot.cosObject.getDictionaryObject(COSName.PARENT) as? COSDictionary)
+                                ?.getNameAsString(COSName.FT)
+                            if (ownFt == COSName.SIG.name || parentFt == COSName.SIG.name) {
+                                continue
+                            }
                             annot.cosObject.setString(COSName.V, value)
                             found = true
                         }
                     }
                 }
                 return@editDocument found
+            }
+
+            if (field is PDSignatureField) {
+                return@editDocument false
             }
 
             when (field) {

@@ -42,6 +42,7 @@ internal object ToolDocumentPickerCatalog {
             unlockActionLabel = "scan text",
         ),
         "protect" to ToolDocumentPickerSpec(title = "Select file to protect"),
+        "unlock" to ToolDocumentPickerSpec(title = "Select file to unlock"),
         "redact" to ToolDocumentPickerSpec(
             title = "Select file to redact",
             requiresUnlock = true,
@@ -135,6 +136,13 @@ internal fun ToolDocumentPickerHost(
                     }
                     "protect" -> {
                         if (vm != null) toolboxHostState.openProtect(first) else onOpenDocumentWithMode(first, EditorMode.Edit)
+                    }
+                    "unlock" -> {
+                        if (vm != null) {
+                            vm.removePasswordFromDocumentAsync(first)
+                        } else {
+                            onOpenDocumentWithMode(first, EditorMode.Read)
+                        }
                     }
                     "redact" -> {
                         if (vm != null) {

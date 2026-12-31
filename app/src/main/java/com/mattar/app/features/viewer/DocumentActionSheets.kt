@@ -50,7 +50,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -115,12 +114,12 @@ import com.mattar.app.designsystem.components.MattarSelectableOptionRow
 import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
-import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.features.tools.SaveDestinationSection
+import com.mattar.app.features.tools.ToolboxSheetProgressSection
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.DocumentMetadata
@@ -1263,7 +1262,9 @@ fun ProtectDocumentSheet(
     isAlreadyProtected: Boolean = false,
     onRemovePassword: (() -> Unit)? = null,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
@@ -1278,7 +1279,9 @@ fun ProtectDocumentSheet(
             isAlreadyProtected = isAlreadyProtected,
             onRemovePassword = onRemovePassword,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -1292,7 +1295,9 @@ internal fun ProtectDocumentSheetContent(
     isAlreadyProtected: Boolean = false,
     onRemovePassword: (() -> Unit)? = null,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1499,40 +1504,35 @@ internal fun ProtectDocumentSheetContent(
 
         Spacer(Modifier.height(18.dp))
 
-        MattarSheetPrimaryButton(
-            onClick = {
-                attemptedSubmit = true
-                when {
-                    userPassword.isBlank() -> passwordFocusRequester.requestFocus()
-                    userPassword != confirmPassword -> confirmFocusRequester.requestFocus()
-                    else -> {
-                        if (dismissOnSubmit) onDismiss()
-                        onProtect(
-                            EncryptionConfig(
-                                userPassword = userPassword,
-                                canPrint = canPrint,
-                                canExtractContent = canExtract,
-                                canModify = canModify,
-                            ),
-                            saveAsCopy,
-                        )
+        if (isSubmitting) {
+            ToolboxSheetProgressSection(
+                statusLabel = stringResource(R.string.viewer_protect_locking),
+                progress = progress,
+                onCancel = onCancel,
+            )
+        } else {
+            MattarSheetPrimaryButton(
+                onClick = {
+                    attemptedSubmit = true
+                    when {
+                        userPassword.isBlank() -> passwordFocusRequester.requestFocus()
+                        userPassword != confirmPassword -> confirmFocusRequester.requestFocus()
+                        else -> {
+                            if (dismissOnSubmit) onDismiss()
+                            onProtect(
+                                EncryptionConfig(
+                                    userPassword = userPassword,
+                                    canPrint = canPrint,
+                                    canExtractContent = canExtract,
+                                    canModify = canModify,
+                                ),
+                                saveAsCopy,
+                            )
+                        }
                     }
-                }
-            },
-            enabled = isValid && !isSubmitting,
-        ) {
-            if (isSubmitting) {
-                MiniLoader(
-                    size = 18.dp,
-                    primaryColor = LocalContentColor.current,
-                    containerColor = Color.Transparent,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.viewer_protect_locking),
-                    fontWeight = FontWeight.Bold,
-                )
-            } else {
+                },
+                enabled = isValid,
+            ) {
                 Icon(
                     imageVector = MaterialSymbols.Lock,
                     contentDescription = null,
@@ -1546,27 +1546,26 @@ internal fun ProtectDocumentSheetContent(
                     fontWeight = FontWeight.Bold,
                 )
             }
-        }
 
-        if (isAlreadyProtected && onRemovePassword != null) {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(12.dp))
-            MattarSheetSecondaryButton(
-                onClick = { showRemovePasswordConfirm = true },
-                enabled = !isSubmitting,
-                isDestructive = true,
-            ) {
-                Icon(
-                    imageVector = MaterialSymbols.LockOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.viewer_protect_remove_password),
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (isAlreadyProtected && onRemovePassword != null) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(12.dp))
+                MattarSheetSecondaryButton(
+                    onClick = { showRemovePasswordConfirm = true },
+                    isDestructive = true,
+                ) {
+                    Icon(
+                        imageVector = MaterialSymbols.LockOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.viewer_protect_remove_password),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }

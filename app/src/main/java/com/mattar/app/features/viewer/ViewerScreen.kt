@@ -243,6 +243,7 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var showMetadata by mutableStateOf(false)
     var pendingExternalLinkUri by mutableStateOf<String?>(null)
     var activePlacedSignature by mutableStateOf<Bitmap?>(null)
+    var pendingSignatureField by mutableStateOf<AcroFormFieldInfo?>(null)
     var pendingNotePage by mutableStateOf<Int?>(null)
     var pendingNotePosition by mutableStateOf<Pair<Float, Float>?>(null)
     var pendingStampPage by mutableStateOf<Int?>(null)
@@ -664,6 +665,9 @@ fun ViewerScreen(
         if (uri == null) {
             uiState.pendingReplace = null
             uiState.pendingAddImage = false
+            if (uiState.pendingImportSignatureImage) {
+                uiState.pendingSignatureField = null
+            }
             uiState.pendingImportSignatureImage = false
             return@rememberLauncherForActivityResult
         }
@@ -672,7 +676,29 @@ fun ViewerScreen(
             uiState.pendingImportSignatureImage = false
             vm.importSignatureFromUri(uri, uiState.isDrawingInitials) { bmp ->
                 if (bmp != null) {
-                    uiState.activePlacedSignature = bmp
+                    val targetField = uiState.pendingSignatureField
+                    if (targetField != null) {
+                        uiState.pendingSignatureField = null
+                        uiState.showFillSignPicker = false
+                        val rect = computeSignatureFieldPlacementRect(targetField, bmp.width, bmp.height)
+                        scope.launch {
+                            val newId = vm.addSignaturePlacementAwait(
+                                pageIndex = targetField.pageIndex,
+                                bitmap = bmp,
+                                x = rect.left,
+                                y = rect.top,
+                                width = rect.width(),
+                                height = rect.height(),
+                            )
+                            if (newId != null) {
+                                uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
+                            }
+                        }
+                    } else {
+                        uiState.activePlacedSignature = bmp
+                    }
+                } else {
+                    uiState.pendingSignatureField = null
                 }
             }
         } else if (replace != null) {
@@ -1506,14 +1532,22 @@ fun ViewerScreen(
                 if (activeFormField != null && activeFormField.fullyQualifiedName != field.fullyQualifiedName) {
                     commitActiveFormFieldIfDirty()
                 }
-                uiState.activeFormFieldName = field.fullyQualifiedName
-                uiState.activeFormDraftText = field.value
-                if (!field.isCheckbox && !field.isRadio && !field.isChoice) {
-                    val pageWidthPt = session.pageInfo(field.pageIndex)?.widthPt?.coerceAtLeast(1f) ?: 612f
-                    val estHeightDp = field.height * (screenWidthDpForForm / pageWidthPt)
-                    if (shouldAutoZoomForFormField(estHeightDp, viewportController.zoomState.value)) {
-                        viewportController.animateZoom(2.2f)
-                        viewportController.animateScrollToPage(field.pageIndex)
+                if (field.isSignature) {
+                    uiState.activeFormFieldName = null
+                    uiState.activeFormDraftText = ""
+                    uiState.pendingSignatureField = field
+                    uiState.fillSignInitialIsInitials = false
+                    uiState.showFillSignPicker = true
+                } else {
+                    uiState.activeFormFieldName = field.fullyQualifiedName
+                    uiState.activeFormDraftText = field.value
+                    if (!field.isCheckbox && !field.isRadio && !field.isChoice) {
+                        val pageWidthPt = session.pageInfo(field.pageIndex)?.widthPt?.coerceAtLeast(1f) ?: 612f
+                        val estHeightDp = field.height * (screenWidthDpForForm / pageWidthPt)
+                        if (shouldAutoZoomForFormField(estHeightDp, viewportController.zoomState.value)) {
+                            viewportController.animateZoom(2.2f)
+                            viewportController.animateScrollToPage(field.pageIndex)
+                        }
                     }
                 }
             }
@@ -3543,10 +3577,34 @@ fun ViewerScreen(
     if (uiState.showSignaturePad) {
         SignaturePadSheet(
             isInitials = uiState.isDrawingInitials,
-            onDismiss = { uiState.showSignaturePad = false },
+            onDismiss = {
+                uiState.showSignaturePad = false
+                uiState.pendingSignatureField = null
+            },
             onConfirm = { bitmap, save ->
                 if (save) vm.saveSignatureToLibrary(bitmap, uiState.isDrawingInitials)
-                uiState.activePlacedSignature = bitmap
+                val targetField = uiState.pendingSignatureField
+                if (targetField != null) {
+                    uiState.pendingSignatureField = null
+                    uiState.showFillSignPicker = false
+                    uiState.showSignaturePad = false
+                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
+                    scope.launch {
+                        val newId = vm.addSignaturePlacementAwait(
+                            pageIndex = targetField.pageIndex,
+                            bitmap = bitmap,
+                            x = rect.left,
+                            y = rect.top,
+                            width = rect.width(),
+                            height = rect.height(),
+                        )
+                        if (newId != null) {
+                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
+                        }
+                    }
+                } else {
+                    uiState.activePlacedSignature = bitmap
+                }
             },
         )
     }
@@ -3557,7 +3615,12 @@ fun ViewerScreen(
             initialIsInitials = uiState.fillSignInitialIsInitials,
             getCachedBitmap = { vm.sigStore.getCachedBitmap(it) },
             loadBitmapAsync = { vm.sigStore.loadBitmapAsync(it) },
-            onDismiss = { uiState.showFillSignPicker = false },
+            onDismiss = {
+                uiState.showFillSignPicker = false
+                if (!uiState.showSignaturePad && !uiState.pendingImportSignatureImage) {
+                    uiState.pendingSignatureField = null
+                }
+            },
             onDrawNew = { isInit ->
                 uiState.isDrawingInitials = isInit
                 uiState.showSignaturePad = true
@@ -3570,7 +3633,27 @@ fun ViewerScreen(
                 imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             onSelectSignature = { bitmap ->
-                uiState.activePlacedSignature = bitmap
+                val targetField = uiState.pendingSignatureField
+                if (targetField != null) {
+                    uiState.pendingSignatureField = null
+                    uiState.showFillSignPicker = false
+                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
+                    scope.launch {
+                        val newId = vm.addSignaturePlacementAwait(
+                            pageIndex = targetField.pageIndex,
+                            bitmap = bitmap,
+                            x = rect.left,
+                            y = rect.top,
+                            width = rect.width(),
+                            height = rect.height(),
+                        )
+                        if (newId != null) {
+                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
+                        }
+                    }
+                } else {
+                    uiState.activePlacedSignature = bitmap
+                }
             },
             onDeleteSignature = { vm.deleteSignatureFromLibrary(it) },
         )

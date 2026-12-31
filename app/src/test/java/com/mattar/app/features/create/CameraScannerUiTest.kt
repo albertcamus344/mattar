@@ -1390,6 +1390,42 @@ class CameraScannerUiTest {
     }
 
     @Test
+    fun scanExportOptionsDialog_saveAsDefaultInvokesCallbackOnlyWhenEnabled() {
+        var confirmed: ScanExportOptions? = null
+        var savedDefault: ScanExportOptions? = null
+
+        composeRule.setContent {
+            MattarTheme(themeMode = "light") {
+                ScanExportOptionsDialog(
+                    options = ScanExportOptions(
+                        pageSize = ScanPdfPageSize.A4,
+                        quality = ScanPdfQuality.STANDARD,
+                        embedOcrText = false,
+                    ),
+                    onDismiss = {},
+                    onSaveAsDefault = { savedDefault = it },
+                    onConfirm = { confirmed = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("High").performClick()
+        composeRule.onNodeWithText("Searchable PDF").performClick()
+        composeRule.onNodeWithTag("scan_export_save_as_default_switch").performClick()
+        composeRule.onNodeWithText("Apply").performClick()
+        composeRule.waitForIdle()
+
+        val expected = ScanExportOptions(
+            pageSize = ScanPdfPageSize.A4,
+            quality = ScanPdfQuality.HIGH,
+            embedOcrText = true,
+        )
+        assertEquals(expected, confirmed)
+        assertEquals(expected, savedDefault)
+    }
+
+    @Test
     fun studioToolbar_displaysExportBadgeOnlyWhenOptionsDifferFromDefaults() {
         composeRule.setContent {
             MattarTheme(themeMode = "light") {

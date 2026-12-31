@@ -105,6 +105,7 @@ data class DocumentRowActions(
     val onDelete: (PdfDocument) -> Unit,
     val onShare: (PdfDocument) -> Unit,
     val onRename: ((PdfDocument) -> Unit)? = null,
+    val onMoveToFolder: ((PdfDocument) -> Unit)? = null,
     val onExportAs: ((PdfDocument) -> Unit)? = null,
     val onCompress: ((PdfDocument) -> Unit)? = null,
     val onProtect: ((PdfDocument) -> Unit)? = null,
@@ -157,6 +158,7 @@ fun DocumentBrowseTabBar(
     onSelectTab: (String) -> Unit,
     modifier: Modifier = Modifier,
     animationLabelPrefix: String = tabTestTagPrefix,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -191,79 +193,87 @@ fun DocumentBrowseTabBar(
             thickness = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(tabScrollState)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.BottomStart,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(tabScrollState)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.BottomStart,
             ) {
-                tabItems.forEachIndexed { index, (key, label) ->
-                    val isSelected = selectedTabKey == key
-                    val textColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                        label = "${animationLabelPrefix}_color_$label",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 64.dp)
-                            .onGloballyPositioned { coords ->
-                                tabBounds[index] = coords.positionInParent().x to coords.size.width.toFloat()
-                            }
-                            .testTag("${tabTestTagPrefix}_${label.lowercase()}")
-                            .clip(MaterialTheme.shapes.small)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.Tab,
-                                onClick = {
-                                    val nextKey = if (isSelected && key.startsWith("Folder: ")) "All" else key
-                                    val nextIdx = if (nextKey == "All") 0 else index
-                                    onSelectTab(nextKey)
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(
-                                            page = nextIdx,
-                                            animationSpec = pagerScrollSpec,
-                                        )
-                                        if (pagerState.currentPageOffsetFraction != 0f) {
-                                            pagerState.scrollToPage(nextIdx)
-                                        }
-                                    }
-                                },
-                            )
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = textColor,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 1,
+                Row(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabItems.forEachIndexed { index, (key, label) ->
+                        val isSelected = selectedTabKey == key
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "${animationLabelPrefix}_color_$label",
                         )
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 64.dp)
+                                .onGloballyPositioned { coords ->
+                                    tabBounds[index] = coords.positionInParent().x to coords.size.width.toFloat()
+                                }
+                                .testTag("${tabTestTagPrefix}_${label.lowercase()}")
+                                .clip(MaterialTheme.shapes.small)
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.Tab,
+                                    onClick = {
+                                        val nextKey = if (isSelected && key.startsWith("Folder: ")) "All" else key
+                                        val nextIdx = if (nextKey == "All") 0 else index
+                                        onSelectTab(nextKey)
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(
+                                                page = nextIdx,
+                                                animationSpec = pagerScrollSpec,
+                                            )
+                                            if (pagerState.currentPageOffsetFraction != 0f) {
+                                                pagerState.scrollToPage(nextIdx)
+                                            }
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = textColor,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
-            }
 
-            if (activeTabBounds != null && tabIndicatorWidth > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(tabIndicatorOffset.roundToPx(), 0) }
-                        .width(tabIndicatorWidth)
-                        .height(3.5.dp)
-                        .clip(
-                            MaterialTheme.shapes.extraSmall.copy(
-                                bottomStart = CornerSize(0.dp),
-                                bottomEnd = CornerSize(0.dp),
-                            ),
-                        )
-                        .background(MaterialTheme.colorScheme.primary),
-                )
+                if (activeTabBounds != null && tabIndicatorWidth > 0.dp) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(tabIndicatorOffset.roundToPx(), 0) }
+                            .width(tabIndicatorWidth)
+                            .height(3.5.dp)
+                            .clip(
+                                MaterialTheme.shapes.extraSmall.copy(
+                                    bottomStart = CornerSize(0.dp),
+                                    bottomEnd = CornerSize(0.dp),
+                                ),
+                            )
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+            if (trailingAction != null) {
+                trailingAction()
             }
         }
     }

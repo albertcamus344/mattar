@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,7 +28,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
+import com.mattar.app.data.DocumentStore
+import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCard
@@ -54,7 +67,12 @@ import com.mattar.app.designsystem.components.DocumentRowActions
 import com.mattar.app.designsystem.components.DocumentRowSkeleton
 import com.mattar.app.designsystem.components.DocumentSortViewBar
 import com.mattar.app.designsystem.components.EmptyDocuments
+import com.mattar.app.designsystem.components.ManageFoldersSheet
+import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarAlertDialog
+import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarTopAppBar
+import com.mattar.app.designsystem.components.MoveToFolderSheet
 import com.mattar.app.designsystem.components.RemoveDocumentsDialog
 import com.mattar.app.designsystem.components.RenameDocumentDialog
 import com.mattar.app.designsystem.components.TrackDocumentGridScrollElevation
@@ -68,8 +86,12 @@ import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.TAB_KEY_TRASH
 import com.mattar.app.model.buildDocumentBrowseTabs
 import com.mattar.app.model.filterAndSortDocuments
+import com.mattar.app.model.formatBytes
+import kotlin.math.ceil
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 
 @Composable
 fun FilesScreen(
@@ -134,8 +156,25 @@ fun FilesScreen(
         }
     }
 
-    val tabItems = remember(documents) {
-        buildDocumentBrowseTabs(documents)
+    val trashedDocuments = if (vm != null) {
+        val state by vm.trashedDocuments.collectAsStateWithLifecycle()
+        state
+    } else {
+        emptyList()
+    }
+    val customFolders = if (vm != null) {
+        val state by vm.customFolders.collectAsStateWithLifecycle()
+        state
+    } else {
+        emptyList()
+    }
+
+    val tabItems = remember(documents, customFolders) {
+        buildDocumentBrowseTabs(
+            documents = documents,
+            customFolders = customFolders,
+            includeTrash = true,
+        )
     }
 
     val deviceFilePickerLauncher = rememberLauncherForActivityResult(
@@ -208,6 +247,10 @@ fun FilesScreen(
     val toolboxHostState = rememberToolboxSheetHostState()
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
+    var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
+    var showManageFolders by remember { mutableStateOf(false) }
+    var showEmptyTrashConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteForeverDoc by remember { mutableStateOf<PdfDocument?>(null) }
     val documentRowActions = remember(
         onOpenDocument,
         onToggleFavorite,
@@ -223,6 +266,11 @@ fun FilesScreen(
             onDelete = { doc -> pendingRemoveDocs = listOf(doc) },
             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
             onRename = { doc -> renameTarget = doc },
+            onMoveToFolder = if (vm != null) {
+                { doc -> moveToFolderTargets = listOf(doc) }
+            } else {
+                null
+            },
             onExportAs = if (vm != null) {
                 { doc -> toolboxHostState.openConvert(doc) }
             } else {
@@ -241,7 +289,8 @@ fun FilesScreen(
         )
     }
 
-    val shouldShowFab = !isSelectMode
+    val isTrashTab = filter == TAB_KEY_TRASH
+    val shouldShowFab = !isSelectMode && !isTrashTab
     val launchImport = remember(deviceFilePickerLauncher) {
         {
             runCatching {
@@ -297,6 +346,15 @@ fun FilesScreen(
                         shareMultiplePdfs(context, selectedDocs)
                         selectionState.clear()
                     },
+                    onMoveSelected = if (vm != null) {
+                        {
+                            if (selectedDocs.isNotEmpty()) {
+                                moveToFolderTargets = selectedDocs
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onDeleteSelected = {
                         if (selectedDocs.isNotEmpty()) {
                             pendingRemoveDocs = selectedDocs
@@ -320,25 +378,42 @@ fun FilesScreen(
                     pagerState = pagerState,
                     tabTestTagPrefix = "files_tab",
                     onSelectTab = { filter = it },
+                    trailingAction = if (vm != null) {
+                        {
+                            AccessibleIconAction(
+                                icon = MaterialSymbols.FolderOpen,
+                                contentDescription = stringResource(R.string.folders_manage_title),
+                                onClick = { showManageFolders = true },
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .testTag("files_manage_folders_button"),
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 )
 
-                // Sorting (Left) & M3 Grouped View Toggle (Right)
-                Spacer(Modifier.height(8.dp))
-                DocumentSortViewBar(
-                    sortField = sortField,
-                    sortAscending = sortAscending,
-                    isGridView = grid,
-                    onSortOrderChange = ::updateSortOrder,
-                    onToggleGridView = { setGridMode(it) },
-                    listButtonTestTag = "files_view_list_button",
-                    gridButtonTestTag = "files_view_grid_button",
-                    arrowRotationLabel = "sort_arrow_rotation",
-                    showViewToggle = true,
-                )
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                if (!isTrashTab) {
+                    // Sorting (Left) & M3 Grouped View Toggle (Right)
+                    Spacer(Modifier.height(8.dp))
+                    DocumentSortViewBar(
+                        sortField = sortField,
+                        sortAscending = sortAscending,
+                        isGridView = grid,
+                        onSortOrderChange = ::updateSortOrder,
+                        onToggleGridView = { setGridMode(it) },
+                        listButtonTestTag = "files_view_list_button",
+                        gridButtonTestTag = "files_view_grid_button",
+                        arrowRotationLabel = "sort_arrow_rotation",
+                        showViewToggle = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
 
-                // Slideable HorizontalPager across All and detected source folders
+                // Slideable HorizontalPager across All, custom folders, and Trash
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
@@ -348,6 +423,15 @@ fun FilesScreen(
                     key = { page -> tabItems[page].first },
                 ) { pageIndex ->
                     val pageTabKey = tabItems[pageIndex].first
+                    if (pageTabKey == TAB_KEY_TRASH) {
+                        FilesTrashTabContent(
+                            trashedDocuments = trashedDocuments,
+                            onRestore = { doc -> vm?.restoreFromTrash(doc) },
+                            onDeleteForever = { doc -> pendingDeleteForeverDoc = doc },
+                            onEmptyTrash = { showEmptyTrashConfirm = true },
+                        )
+                        return@HorizontalPager
+                    }
                     val pageDocs = docsByTab[pageTabKey].orEmpty()
                     AnimatedContent(
                         targetState = grid,
@@ -496,7 +580,13 @@ fun FilesScreen(
                 val targets = removeDocs
                 pendingRemoveDocs = null
                 selectionState.clear()
-                if (targets.size == 1) {
+                if (vm != null) {
+                    if (targets.size == 1) {
+                        vm.moveToTrash(targets.first())
+                    } else {
+                        vm.moveToTrashBatch(targets)
+                    }
+                } else if (targets.size == 1) {
                     onPermanentlyDelete(targets.first())
                 } else {
                     onPermanentlyDeleteBatch(targets)
@@ -507,12 +597,231 @@ fun FilesScreen(
         )
     }
 
+    val folderTargets = moveToFolderTargets
+    if (!folderTargets.isNullOrEmpty() && vm != null) {
+        MoveToFolderSheet(
+            targetDocuments = folderTargets,
+            allDocuments = documents,
+            customFolders = customFolders,
+            onSelectFolder = { folderName ->
+                if (folderTargets.size == 1) {
+                    vm.moveDocumentToFolder(folderTargets.first(), folderName)
+                } else {
+                    vm.moveDocumentsToFolder(folderTargets, folderName)
+                }
+                selectionState.clear()
+                moveToFolderTargets = null
+            },
+            onCreateFolder = { name -> vm.addFolder(name) },
+            onDismiss = { moveToFolderTargets = null },
+        )
+    }
+
+    if (showManageFolders && vm != null) {
+        ManageFoldersSheet(
+            allDocuments = documents,
+            customFolders = customFolders,
+            onAddFolder = { name -> vm.addFolder(name) },
+            onRenameFolder = { oldName, newName ->
+                val ok = vm.renameFolder(oldName, newName)
+                if (ok && filter == "Folder: $oldName") {
+                    filter = "Folder: ${newName.trim()}"
+                }
+                ok
+            },
+            onDeleteFolder = { name ->
+                vm.deleteFolder(name)
+                if (filter == "Folder: $name") {
+                    filter = "All"
+                }
+            },
+            onDismiss = { showManageFolders = false },
+        )
+    }
+
+    if (showEmptyTrashConfirm && vm != null) {
+        MattarAlertDialog(
+            onDismissRequest = { showEmptyTrashConfirm = false },
+            paneTitle = stringResource(R.string.trash_empty_confirm_title),
+            title = {
+                Text(
+                    text = stringResource(R.string.trash_empty_confirm_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.trash_empty_confirm_body,
+                        trashedDocuments.size,
+                        trashedDocuments.size,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                MattarDestructiveDialogButton(
+                    label = stringResource(R.string.trash_empty_button),
+                    onClick = {
+                        showEmptyTrashConfirm = false
+                        vm.emptyTrash()
+                    },
+                    modifier = Modifier.testTag("confirm_empty_trash_button"),
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyTrashConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    val deleteForeverDoc = pendingDeleteForeverDoc
+    if (deleteForeverDoc != null && vm != null) {
+        MattarAlertDialog(
+            onDismissRequest = { pendingDeleteForeverDoc = null },
+            paneTitle = stringResource(R.string.trash_delete_forever_title),
+            title = {
+                Text(
+                    text = stringResource(R.string.trash_delete_forever_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.trash_delete_forever_body, deleteForeverDoc.name),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                MattarDestructiveDialogButton(
+                    label = stringResource(R.string.trash_delete_forever),
+                    onClick = {
+                        val target = deleteForeverDoc
+                        pendingDeleteForeverDoc = null
+                        vm.permanentlyDeleteDocument(target)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_forever_button"),
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteForeverDoc = null }) {
+                    Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
     ToolboxSheetHost(
         state = toolboxHostState,
         vm = vm,
         documents = documents,
         onOpenDocument = onOpenDocument,
     )
+}
+
+@Composable
+private fun FilesTrashTabContent(
+    trashedDocuments: List<PdfDocument>,
+    onRestore: (PdfDocument) -> Unit,
+    onDeleteForever: (PdfDocument) -> Unit,
+    onEmptyTrash: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val nowMs = remember(trashedDocuments) { System.currentTimeMillis() }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = scheme.surfaceContainerLow,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.trash_banner_message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (trashedDocuments.isNotEmpty()) {
+                    TextButton(
+                        onClick = onEmptyTrash,
+                        modifier = Modifier.testTag("trash_empty_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trash_empty_button),
+                            color = scheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (trashedDocuments.isEmpty()) {
+            EmptyDocuments(
+                title = stringResource(R.string.trash_empty_title),
+                subtitle = stringResource(R.string.trash_empty_subtitle),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("files_trash_list"),
+                contentPadding = PaddingValues(bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                lazyColumnItems(trashedDocuments, key = { it.id }) { doc ->
+                    val elapsedMs = (nowMs - (doc.trashedAt ?: nowMs)).coerceAtLeast(0L)
+                    val remainingMs = (DocumentStore.TRASH_RETENTION_MILLIS - elapsedMs).coerceAtLeast(0L)
+                    val remainingDays = ceil(remainingMs.toDouble() / (24L * 60L * 60L * 1000L)).toInt()
+                    val expiryText = if (remainingDays <= 0) {
+                        stringResource(R.string.trash_expiring_today)
+                    } else {
+                        pluralStringResource(R.plurals.trash_days_remaining, remainingDays, remainingDays)
+                    }
+                    DocumentRow(
+                        doc = doc,
+                        onOpen = {},
+                        showDivider = true,
+                        subtitleOverride = "${formatBytes(doc.sizeBytes)} · $expiryText",
+                        trailingActions = {
+                            TextButton(
+                                onClick = { onRestore(doc) },
+                                modifier = Modifier.testTag("trash_restore_${doc.id}"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.common_restore),
+                                    color = scheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteForever(doc) },
+                                modifier = Modifier.testTag("trash_delete_forever_${doc.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = MaterialSymbols.Delete,
+                                    contentDescription = stringResource(R.string.trash_delete_forever),
+                                    tint = scheme.error,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

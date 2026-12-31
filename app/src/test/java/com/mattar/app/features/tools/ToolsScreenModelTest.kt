@@ -17,8 +17,8 @@ class ToolsScreenModelTest {
     }
 
     @Test
-    fun catalogSize_exactlyThirteenTools() {
-        assertEquals(13, ToolsCatalog.items.size)
+    fun catalogSize_exactlyFourteenTools() {
+        assertEquals(14, ToolsCatalog.items.size)
     }
 
     @Test
@@ -80,8 +80,9 @@ class ToolsScreenModelTest {
     @Test
     fun searchFiltering_byCategory() {
         val result = filterTools("Security")
-        assertEquals(3, result.size)
+        assertEquals(4, result.size)
         assertTrue(result.all { it.category == "Security" })
+        assertTrue(result.any { it.key == "unlock" })
     }
 
     @Test

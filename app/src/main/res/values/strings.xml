@@ -850,10 +850,6 @@
         <item quantity="one">Remove document?</item>
         <item quantity="other">Remove %1$d documents?</item>
     </plurals>
-    <!-- %1$s is document name; %2$s is formatted total file size -->
-    <string name="components_remove_single_document_body">\"%1$s\" (%2$s) will be removed from your library. This cannot be undone.</string>
-    <!-- %1$d is selected document count; %2$s is formatted total file size -->
-    <string name="components_remove_multiple_documents_body" tools:ignore="PluralsCandidate">%1$d selected documents (%2$s) will be removed from your library. This cannot be undone.</string>
     <string name="components_delete_saved_initials_body">This removes the saved initials from your device. Documents already signed are not affected.</string>
     <string name="components_delete_saved_signature_body">This removes the saved signature from your device. Documents already signed are not affected.</string>
 
@@ -922,4 +918,97 @@
     <string name="scanner_crop_nudge">Nudge</string>
     <string name="scanner_add">Add</string>
     <string name="scanner_retake">Retake</string>
+    <string name="scanner_searchable_pdf_title">Searchable PDF</string>
+    <string name="scanner_searchable_pdf_subtitle">Add searchable text</string>
+    <string name="scanner_save_as_default_title">Save as default</string>
+    <string name="scanner_save_as_default_subtitle">Use these settings for future scans</string>
+    <string name="settings_scan_searchable_pdf_title">Searchable PDF by default</string>
+    <string name="settings_scan_searchable_pdf_subtitle">Run text recognition automatically on scanned PDFs</string>
+    <string name="settings_scan_export_quality_title">Scan export quality</string>
+    <string name="settings_scan_quality_compact">Compact</string>
+    <string name="settings_scan_quality_standard">Standard</string>
+    <string name="settings_scan_quality_high">High</string>
+    <!-- %1$s is document name -->
+    <string name="vm_document_not_password_protected">%1$s is not password-protected</string>
+    <string name="common_undo">Undo</string>
+    <!-- %1$s is document name -->
+    <string name="vm_moved_to_trash">Moved %1$s to Trash</string>
+    <!-- Number of PDFs moved to Trash -->
+    <plurals name="vm_moved_files_to_trash">
+        <item quantity="one">Moved %1$d file to Trash</item>
+        <item quantity="other">Moved %1$d files to Trash</item>
+    </plurals>
+    <!-- %1$s is document name -->
+    <string name="vm_restored_from_trash">Restored %1$s</string>
+    <!-- Number of PDFs restored from Trash -->
+    <plurals name="vm_restored_files_from_trash">
+        <item quantity="one">Restored %1$d file</item>
+        <item quantity="other">Restored %1$d files</item>
+    </plurals>
+    <!-- Number of PDFs permanently deleted when emptying Trash -->
+    <plurals name="vm_emptied_trash_count">
+        <item quantity="one">Permanently deleted %1$d file</item>
+        <item quantity="other">Permanently deleted %1$d files</item>
+    </plurals>
+    <!-- %1$s is document name; %2$s is folder name -->
+    <string name="vm_moved_document_to_folder">Moved %1$s to %2$s</string>
+    <!-- %1$s is document name -->
+    <string name="vm_removed_document_from_folder">Moved %1$s to Unfiled</string>
+    <!-- %1$d is file count; %2$s is folder name -->
+    <plurals name="vm_moved_files_to_folder">
+        <item quantity="one">Moved %1$d file to %2$s</item>
+        <item quantity="other">Moved %1$d files to %2$s</item>
+    </plurals>
+    <!-- %1$d is file count -->
+    <plurals name="vm_removed_files_from_folder">
+        <item quantity="one">Moved %1$d file to Unfiled</item>
+        <item quantity="other">Moved %1$d files to Unfiled</item>
+    </plurals>
+
+    <!-- Soft-delete / Trash UI -->
+    <string name="trash_banner_message">Items in Trash are permanently deleted after 30 days.</string>
+    <string name="trash_empty_button">Empty Trash</string>
+    <string name="trash_empty_title">Trash is empty</string>
+    <string name="trash_empty_subtitle">Deleted PDFs stay here for 30 days before they are permanently removed.</string>
+    <string name="trash_delete_forever">Delete forever</string>
+    <string name="trash_empty_confirm_title">Empty Trash?</string>
+    <!-- Number of files that will be permanently deleted when emptying Trash -->
+    <plurals name="trash_empty_confirm_body">
+        <item quantity="one">Permanently delete %1$d file in Trash? This cannot be undone.</item>
+        <item quantity="other">Permanently delete %1$d files in Trash? This cannot be undone.</item>
+    </plurals>
+    <string name="trash_delete_forever_title">Delete forever?</string>
+    <!-- %1$s is document name -->
+    <string name="trash_delete_forever_body">%1$s will be permanently deleted and cannot be restored.</string>
+    <!-- Number of days remaining before automatic deletion from Trash -->
+    <plurals name="trash_days_remaining">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="trash_expiring_today">Deletes today</string>
+    <string name="components_move_to_trash_action">Move to Trash</string>
+    <!-- %1$s is document name; %2$s is formatted file size -->
+    <string name="components_move_single_to_trash_body">%1$s (%2$s) will be moved to Trash and permanently deleted after 30 days.</string>
+    <!-- %1$d is document count; %2$s is formatted total file size -->
+    <string name="components_move_multiple_to_trash_body" tools:ignore="PluralsCandidate">%1$d documents (%2$s) will be moved to Trash and permanently deleted after 30 days.</string>
+
+    <!-- Custom folders & Move to folder UI -->
+    <string name="folders_move_to_folder">Move to folder</string>
+    <string name="folders_unfiled_all">Unfiled (All)</string>
+    <string name="folders_new_folder">New folder</string>
+    <string name="folders_folder_name_label">Folder name</string>
+    <string name="folders_create_action">Create</string>
+    <string name="folders_manage_title">Manage folders</string>
+    <string name="folders_manage_empty">No custom folders yet. Create one to organize your PDFs.</string>
+    <string name="folders_rename_title">Rename folder</string>
+    <string name="folders_delete_title">Delete folder?</string>
+    <!-- %1$s is folder name -->
+    <string name="folders_delete_body">Remove folder “%1$s”? Your PDFs will stay in All and will not be deleted.</string>
+    <string name="folders_duplicate_error">A folder with that name already exists.</string>
+    <string name="folders_blank_error">Enter a folder name.</string>
+    <!-- Number of files inside a folder -->
+    <plurals name="folders_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 </resources>

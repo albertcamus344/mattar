@@ -249,17 +249,32 @@ fun ToolboxSheetHost(
                 onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) },
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onConfirmMerge = { ordered, title ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.mergeDocumentsConfigured(
+                    activeJob = vm.mergeDocumentsConfigured(
                         docs = ordered,
                         outputTitle = title,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { mergedDoc ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (mergedDoc != null) {
                             state.dismiss()
                         } else {
@@ -277,18 +292,33 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onSplitRanges = { ranges, single ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.splitDocumentByRanges(
+                    activeJob = vm.splitDocumentByRanges(
                         doc = sheet.doc,
                         ranges = ranges,
                         extractIntoSingleDoc = single,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { created ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         val firstCreated = created.firstOrNull()
                         if (firstCreated != null) {
                             state.dismiss()
@@ -525,20 +555,60 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.Protect -> {
             ProtectDocumentSheet(
                 docName = sheet.doc.name,
+                isAlreadyProtected = sheet.doc.isEncrypted,
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
+                onRemovePassword = {
+                    isSubmitting = true
+                    progress = null
+                    errorMessage = null
+                    activeJob = vm.removePasswordFromDocumentAsync(
+                        doc = sheet.doc,
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
+                        onComplete = { updated ->
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                            if (updated != null) {
+                                state.dismiss()
+                                onProtectCompleted?.invoke(updated)
+                            } else {
+                                errorMessage = resources.getString(R.string.vm_password_remove_failed)
+                            }
+                        },
+                    )
+                },
                 onProtect = { config, saveAsCopy ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.protectDocumentAsync(
+                    activeJob = vm.protectDocumentAsync(
                         doc = sheet.doc,
                         config = config,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
-                        onComplete = { updated ->
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
                             isSubmitting = false
+                            progress = null
+                        },
+                        onComplete = { updated ->
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
                             if (updated != null) {
                                 state.dismiss()
                                 onProtectCompleted?.invoke(updated)
@@ -557,18 +627,33 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onCertifyDocumentWithCopy = { certConfig, saveAsCopy ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.signDocumentWithCertAsync(
+                    activeJob = vm.signDocumentWithCertAsync(
                         doc = sheet.doc,
                         config = certConfig,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { updated ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -638,18 +723,33 @@ fun ToolboxSheetHost(
                 activeSession = activeCropSession,
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isApplying = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.cropDocumentPerPage(
+                    activeJob = vm.cropDocumentPerPage(
                         doc = sheet.doc,
                         cropBoxesByPage = cropBoxesByPage,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { updated ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -668,20 +768,35 @@ fun ToolboxSheetHost(
                 extractBlocks = { vm.extractRedactionTextBlocksForDocument(sheet.doc) },
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onScrubPatternsWithPrecomputed = { regexes, query, saveAsCopy, precomputedMatches ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.redactDocumentByPatternsAsync(
+                    activeJob = vm.redactDocumentByPatternsAsync(
                         doc = sheet.doc,
                         regexes = regexes,
                         customQuery = query,
                         saveAsCopy = saveAsCopy,
                         precomputedMatches = precomputedMatches,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { count, updated ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (count > 0 && updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -705,18 +820,33 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onApplyWatermarkWithCopy = { wmConfig, saveAsCopy ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.applyWatermarkAsync(
+                    activeJob = vm.applyWatermarkAsync(
                         doc = sheet.doc,
                         config = wmConfig,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { updated ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -727,14 +857,22 @@ fun ToolboxSheetHost(
                 },
                 onApplyBatesWithCopy = { batesConfig, saveAsCopy ->
                     isSubmitting = true
+                    progress = null
                     errorMessage = null
-                    vm.applyBatesToDocument(
+                    activeJob = vm.applyBatesToDocument(
                         doc = sheet.doc,
                         config = batesConfig,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
                     ) { updated ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)

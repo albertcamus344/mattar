@@ -136,6 +136,13 @@ internal object ToolsCatalog {
                 category = CATEGORY_SECURITY,
             ),
             ToolItem(
+                key = "unlock",
+                title = "Unlock",
+                subtitle = "Remove password protection",
+                icon = MaterialSymbols.LockOpen,
+                category = CATEGORY_SECURITY,
+            ),
+            ToolItem(
                 key = "redact",
                 title = "Redact",
                 subtitle = "Permanently remove private text",

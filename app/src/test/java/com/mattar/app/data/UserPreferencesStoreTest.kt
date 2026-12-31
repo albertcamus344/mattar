@@ -2,7 +2,11 @@ package com.mattar.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.TAB_KEY_TRASH
+import com.mattar.app.model.buildDocumentBrowseTabs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +67,57 @@ class UserPreferencesStoreTest {
             listOf("Work", "Contracts", "Receipts", "Personal", "Clients"),
             afterRestart.folders.value,
         )
+
+        // Rename and delete folder with case-insensitive uniqueness
+        assertFalse(afterRestart.renameFolder("Work", "   "))
+        assertFalse(afterRestart.renameFolder("Work", "contracts"))
+        assertTrue(afterRestart.renameFolder("Work", "Projects"))
+        assertTrue(afterRestart.deleteFolder("Receipts"))
+
+        val afterMutate = UserPreferencesStore(context)
+        assertEquals(
+            listOf("Projects", "Contracts", "Personal", "Clients"),
+            afterMutate.folders.value,
+        )
+
+        // buildDocumentBrowseTabs merges empty custom folders, document folders, and optional Trash
+        val docs = listOf(
+            PdfDocument(
+                id = "1",
+                name = "Invoice.pdf",
+                filePath = "/tmp/Invoice.pdf",
+                sizeBytes = 100L,
+                pageCount = 1,
+                addedAt = 1L,
+                modifiedAt = 1L,
+                folderName = "projects",
+            ),
+            PdfDocument(
+                id = "2",
+                name = "Tax.pdf",
+                filePath = "/tmp/Tax.pdf",
+                sizeBytes = 100L,
+                pageCount = 1,
+                addedAt = 1L,
+                modifiedAt = 1L,
+                folderName = "Taxes",
+            ),
+        )
+        val tabs = buildDocumentBrowseTabs(
+            documents = docs,
+            customFolders = listOf("Projects", "EmptyFolder"),
+            includeTrash = true,
+        )
+        assertEquals(
+            listOf(
+                "All" to "All",
+                "Folder: Projects" to "Projects",
+                "Folder: EmptyFolder" to "EmptyFolder",
+                "Folder: Taxes" to "Taxes",
+                TAB_KEY_TRASH to "Trash",
+            ),
+            tabs,
+        )
     }
 
     @Test
@@ -77,5 +132,59 @@ class UserPreferencesStoreTest {
 
         val afterRestart = UserPreferencesStore(context)
         assertEquals(true, afterRestart.profile.value.reduceMotion)
+    }
+
+    @Test
+    fun scanExportDefaultsPersistAndFallbackSafely() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("mattar_user_preferences", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val initial = UserPreferencesStore(context)
+        assertEquals(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.A4,
+                quality = ScanPdfQuality.STANDARD,
+                embedOcrText = false,
+            ),
+            initial.profile.value.resolveScanExportOptions(),
+        )
+
+        // When scanExportPageSize is null, defaultPageSize drives page size resolution.
+        initial.updateProfile { it.copy(defaultPageSize = "US Letter", scanExportPageSize = null) }
+        assertEquals(ScanPdfPageSize.LETTER, initial.profile.value.resolveScanExportOptions().pageSize)
+
+        // Explicit scan export defaults persist across restarts.
+        initial.updateProfile {
+            it.copy(
+                scanExportPageSize = ScanPdfPageSize.FIT_SCAN.name,
+                scanExportQuality = ScanPdfQuality.HIGH.name,
+                scanEmbedOcrText = true,
+            )
+        }
+        val afterRestart = UserPreferencesStore(context)
+        assertEquals(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.FIT_SCAN,
+                quality = ScanPdfQuality.HIGH,
+                embedOcrText = true,
+            ),
+            afterRestart.profile.value.resolveScanExportOptions(),
+        )
+
+        // Corrupt stored enum strings fall back safely to defaultPageSize / STANDARD.
+        prefs.edit()
+            .putString("scan_export_page_size", "NOT_A_SIZE")
+            .putString("scan_export_quality", "NOT_A_QUALITY")
+            .commit()
+        val recovered = UserPreferencesStore(context)
+        assertEquals(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.LETTER,
+                quality = ScanPdfQuality.STANDARD,
+                embedOcrText = true,
+            ),
+            recovered.profile.value.resolveScanExportOptions(),
+        )
     }
 }

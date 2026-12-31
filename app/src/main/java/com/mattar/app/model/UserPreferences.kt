@@ -1,5 +1,9 @@
 package com.mattar.app.model
 
+import com.mattar.app.data.ScanExportOptions
+import com.mattar.app.data.ScanPdfPageSize
+import com.mattar.app.data.ScanPdfQuality
+
 enum class ThemeMode(val key: String, val label: String) {
     SYSTEM("SYSTEM", "System"),
     LIGHT("LIGHT", "Light"),
@@ -71,4 +75,29 @@ data class UserProfilePreferences(
     val fitToWidthLocked: Boolean = false,
     val reduceMotion: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
-)
+    val scanExportPageSize: String? = null,
+    val scanExportQuality: String = ScanPdfQuality.STANDARD.name,
+    val scanEmbedOcrText: Boolean = false,
+) {
+    fun resolveScanExportOptions(): ScanExportOptions {
+        val resolvedPageSize = scanExportPageSize
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { key ->
+                ScanPdfPageSize.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+            }
+            ?: when {
+                defaultPageSize.equals("US Letter", ignoreCase = true) ||
+                    defaultPageSize.equals("LETTER", ignoreCase = true) -> ScanPdfPageSize.LETTER
+                else -> ScanPdfPageSize.A4
+            }
+        val resolvedQuality = ScanPdfQuality.entries
+            .firstOrNull { it.name.equals(scanExportQuality.trim(), ignoreCase = true) }
+            ?: ScanPdfQuality.STANDARD
+        return ScanExportOptions(
+            pageSize = resolvedPageSize,
+            quality = resolvedQuality,
+            embedOcrText = scanEmbedOcrText,
+        )
+    }
+}

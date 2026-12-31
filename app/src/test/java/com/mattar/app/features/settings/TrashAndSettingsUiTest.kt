@@ -41,7 +41,7 @@ class TrashAndSettingsUiTest {
     )
 
     @Test
-    fun filesScreen_removesDocumentAfterConfirmationAndHidesTrashTab() {
+    fun filesScreen_removesDocumentAfterConfirmationAndShowsTrashTab() {
         var removedId: String? = null
 
         composeRule.setContent {
@@ -57,7 +57,7 @@ class TrashAndSettingsUiTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Trash").assertDoesNotExist()
+        composeRule.onNodeWithText("Trash").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("More actions for Old_Draft.pdf").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Remove").assertIsDisplayed().performClick()

@@ -2,14 +2,21 @@ package com.mattar.app
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.mattar.app.features.viewer.computeSignatureFieldPlacementRect
 import com.mattar.app.features.viewer.orderedAcroFormFields
 import com.mattar.app.features.viewer.resolveRadioToggleValue
 import com.mattar.app.features.viewer.shouldAutoZoomForFormField
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
+import com.mattar.app.pdf.PdfDocumentOperations
 import com.mattar.app.pdf.TileKey
 import com.mattar.app.pdf.TiledPageBitmapCache
 import com.mattar.app.pdf.TiledPageLayout
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class AcroFormsAndTiledRenderingTest {
@@ -131,5 +139,62 @@ class AcroFormsAndTiledRenderingTest {
         assertNull(cache.get(k2))
         assertNull(cache.get(k3))
         assertNotNull(cache.get(kV2))
+    }
+
+    @Test
+    fun signatureField_isDetected_rectFitsAspectRatio_andFillAcroFormFieldRejectsSignature() {
+        val sigField = AcroFormFieldInfo(
+            fullyQualifiedName = "ApplicantSig",
+            partialName = "Applicant Signature",
+            fieldType = "PDSignatureField",
+            value = "",
+            pageIndex = 0,
+            x = 100f,
+            y = 500f,
+            width = 200f,
+            height = 60f,
+            fieldKind = AcroFormFieldKind.SIGNATURE,
+        )
+        assertTrue(sigField.isSignature)
+
+        // Wide signature bitmap (400x100, aspect 4:1) fits inside 200x60 field preserving aspect ratio
+        val fitted = computeSignatureFieldPlacementRect(sigField, bitmapWidth = 400, bitmapHeight = 100)
+        assertTrue(fitted.left >= sigField.x)
+        assertTrue(fitted.top >= sigField.y)
+        assertTrue(fitted.right <= sigField.x + sigField.width + 0.01f)
+        assertTrue(fitted.bottom <= sigField.y + sigField.height + 0.01f)
+        assertEquals(4f, fitted.width() / fitted.height(), 0.05f)
+
+        // Degenerate zero-size signature field falls back to sensible non-empty bounds
+        val degenerate = sigField.copy(width = 0f, height = 0f)
+        val fallback = computeSignatureFieldPlacementRect(degenerate, bitmapWidth = 300, bitmapHeight = 100)
+        assertTrue(fallback.width() >= 100f)
+        assertTrue(fallback.height() >= 32f)
+        assertTrue(fallback.left >= 0f && fallback.top >= 0f)
+
+        // PdfDocumentOperations.fillAcroFormField must refuse to write text values into PDSignatureField
+        val tempPdf = File.createTempFile("sig_field_test_", ".pdf")
+        try {
+            PDDocument().use { doc ->
+                val page = PDPage(PDRectangle.LETTER)
+                doc.addPage(page)
+                val form = PDAcroForm(doc)
+                doc.documentCatalog.acroForm = form
+                val pdSig = PDSignatureField(form).apply {
+                    partialName = "ApplicantSig"
+                }
+                pdSig.widgets.first().apply {
+                    rectangle = PDRectangle(100f, 100f, 200f, 60f)
+                    this.page = page
+                    page.annotations.add(this)
+                }
+                form.fields.add(pdSig)
+                doc.save(tempPdf)
+            }
+            val pdfOps = PdfDocumentOperations(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+            assertFalse(pdfOps.fillAcroFormField(tempPdf, "ApplicantSig", "Typed Name"))
+        } finally {
+            tempPdf.delete()
+        }
     }
 }

@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.mattar.app.BuildConfig
 import com.mattar.app.R
+import com.mattar.app.data.ScanPdfPageSize
+import com.mattar.app.data.ScanPdfQuality
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -102,6 +104,7 @@ private enum class SettingsPickerSheet {
     Theme,
     AccentColor,
     PageSize,
+    ScanExportQuality,
     LibraryLayout,
     OpeningMode,
     Signatures,
@@ -288,6 +291,39 @@ fun ProfileSettingsSheet(
                             shape = itemShape,
                             testTag = "settings_page_size_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.PageSize },
+                        )
+                    },
+                    { itemShape ->
+                        val resolvedScanQuality = profile.resolveScanExportOptions().quality
+                        SettingsRowCard(
+                            icon = MaterialSymbols.Tune,
+                            title = stringResource(R.string.settings_scan_export_quality_title),
+                            trailingText = scanQualityDisplayName(resolvedScanQuality),
+                            shape = itemShape,
+                            testTag = "settings_scan_export_quality_row",
+                            onClick = { activePickerSheet = SettingsPickerSheet.ScanExportQuality },
+                        )
+                    },
+                    { itemShape ->
+                        MattarSwitchRow(
+                            title = stringResource(R.string.settings_scan_searchable_pdf_title),
+                            subtitle = stringResource(R.string.settings_scan_searchable_pdf_subtitle),
+                            checked = profile.scanEmbedOcrText,
+                            onCheckedChange = { enabled ->
+                                onUpdateProfile { it.copy(scanEmbedOcrText = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_scan_searchable_pdf_switch"),
+                            shape = itemShape,
+                            minHeight = 64.dp,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = MaterialSymbols.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
                         )
                     },
                     { itemShape ->
@@ -516,7 +552,40 @@ fun ProfileSettingsSheet(
                         selected = profile.defaultPageSize == storedValue,
                         testTag = "page_size_$tagSuffix",
                         onClick = {
-                            onUpdateProfile { it.copy(defaultPageSize = storedValue) }
+                            onUpdateProfile { current ->
+                                val clearedOverride = if (
+                                    current.scanExportPageSize.equals(ScanPdfPageSize.A4.name, ignoreCase = true) ||
+                                    current.scanExportPageSize.equals(ScanPdfPageSize.LETTER.name, ignoreCase = true)
+                                ) {
+                                    null
+                                } else {
+                                    current.scanExportPageSize
+                                }
+                                current.copy(
+                                    defaultPageSize = storedValue,
+                                    scanExportPageSize = clearedOverride,
+                                )
+                            }
+                            activePickerSheet = null
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsPickerSheet.ScanExportQuality -> {
+            val resolvedScanQuality = profile.resolveScanExportOptions().quality
+            SettingsRadioDialog(
+                title = stringResource(R.string.settings_scan_export_quality_title),
+                onDismiss = { activePickerSheet = null },
+            ) {
+                ScanPdfQuality.entries.forEach { qualityOption ->
+                    SettingsRadioOptionRow(
+                        label = scanQualityDisplayName(qualityOption),
+                        selected = resolvedScanQuality == qualityOption,
+                        testTag = "scan_quality_${qualityOption.name.lowercase()}",
+                        onClick = {
+                            onUpdateProfile { it.copy(scanExportQuality = qualityOption.name) }
                             activePickerSheet = null
                         },
                     )
@@ -986,6 +1055,15 @@ private fun themeModeDisplayName(mode: ThemeMode): String = stringResource(
         ThemeMode.LIGHT -> R.string.theme_mode_light
         ThemeMode.DARK -> R.string.theme_mode_dark
         ThemeMode.AMOLED -> R.string.theme_mode_amoled
+    },
+)
+
+@Composable
+private fun scanQualityDisplayName(quality: ScanPdfQuality): String = stringResource(
+    when (quality) {
+        ScanPdfQuality.COMPACT -> R.string.settings_scan_quality_compact
+        ScanPdfQuality.STANDARD -> R.string.settings_scan_quality_standard
+        ScanPdfQuality.HIGH -> R.string.settings_scan_quality_high
     },
 )
 

@@ -313,6 +313,9 @@ class DocumentStore private constructor(
     private val _documentsFlow = MutableStateFlow<List<PdfDocument>>(emptyList())
     val documentsFlow: StateFlow<List<PdfDocument>> = _documentsFlow.asStateFlow()
 
+    private val _trashedDocumentsFlow = MutableStateFlow<List<PdfDocument>>(emptyList())
+    val trashedDocumentsFlow: StateFlow<List<PdfDocument>> = _trashedDocumentsFlow.asStateFlow()
+
     private fun ensureDirectories() {
         if (dirsReady) return
         synchronized(metadataLock) {
@@ -528,15 +531,22 @@ class DocumentStore private constructor(
                     overlaid to mergedChanged
                 }
             }
-            validDocIds = mergedDocs.map { it.id }.toSet()
+            validDocIds = mergedDocs.filter { !it.isTrashed }.map { it.id }.toSet()
             reconciledChanged
         }
-        if (validDocIds.isNotEmpty() || maintenanceCompleted) {
-            searchIndex.retainOnly(validDocIds)
-            readingPositionStore.retainOnly(validDocIds)
+        val purgedCount = purgeExpiredTrash()
+        val finalValidIds = if (purgedCount > 0) {
+            _documentsFlow.value.map { it.id }.toSet()
+        } else {
+            validDocIds
+        }
+        if (finalValidIds.isNotEmpty() || maintenanceCompleted) {
+            searchIndex.retainOnly(finalValidIds)
+            val allKnownIds = (_documentsFlow.value + _trashedDocumentsFlow.value).map { it.id }.toSet()
+            readingPositionStore.retainOnly(allKnownIds)
         }
         scheduleLibraryIndexSync()
-        return changed
+        return changed || purgedCount > 0
     }
 
     private data class ReconciliationSnapshot(
@@ -643,8 +653,14 @@ class DocumentStore private constructor(
     }
 
     private fun publishSnapshotLocked(allExistingDocs: List<PdfDocument>): DocumentLibrarySnapshot {
-        val active = allExistingDocs.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
+        val active = allExistingDocs
+            .filter { !it.isTrashed }
+            .sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
+        val trashed = allExistingDocs
+            .filter { it.isTrashed }
+            .sortedByDescending { it.trashedAt ?: 0L }
         _documentsFlow.value = active
+        _trashedDocumentsFlow.value = trashed
         return DocumentLibrarySnapshot(documents = active)
     }
 
@@ -681,6 +697,8 @@ class DocumentStore private constructor(
     internal companion object {
         internal const val THUMBNAIL_MAX_WIDTH = 220
         internal const val THUMBNAIL_MAX_HEIGHT = 440
+        internal const val TRASH_RETENTION_DAYS = 30
+        internal const val TRASH_RETENTION_MILLIS = TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
 
         // Stores share the same directories. Deferred startup cleanup can overlap active writes/imports.
         private val activeTempNames = ConcurrentHashMap.newKeySet<String>()
@@ -734,8 +752,14 @@ class DocumentStore private constructor(
     }
 
     private fun listDocumentsInternalLocked(): List<PdfDocument> {
-        return overlayReadingPositions(ensureCacheLoadedLocked().values.toList())
+        return overlayReadingPositions(ensureCacheLoadedLocked().values.filter { !it.isTrashed })
             .sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
+    }
+
+    fun listTrashedDocuments(): List<PdfDocument> = synchronized(metadataLock) {
+        ensureDirectoriesLocked()
+        overlayReadingPositions(ensureCacheLoadedLocked().values.filter { it.isTrashed })
+            .sortedByDescending { it.trashedAt ?: 0L }
     }
 
     fun getDocument(id: String): PdfDocument? = synchronized(metadataLock) {
@@ -2074,6 +2098,110 @@ class DocumentStore private constructor(
 
     fun permanentlyDeleteDocument(id: String): Boolean = permanentlyDeleteDocuments(setOf(id)) > 0
 
+    fun moveToTrash(id: String, nowMillis: Long = System.currentTimeMillis()): PdfDocument? {
+        val trashed = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            val cache = ensureCacheLoadedLocked()
+            val existing = cache[id] ?: return@synchronized null
+            if (existing.isTrashed) return@synchronized existing
+            val updated = existing.copy(trashedAt = nowMillis)
+            cache[id] = updated
+            persistCacheLocked(cache)
+            updated
+        }
+        if (trashed != null) {
+            searchIndex.deleteDocument(id)
+        }
+        return trashed
+    }
+
+    fun moveToTrash(ids: Collection<String>, nowMillis: Long = System.currentTimeMillis()): Int {
+        if (ids.isEmpty()) return 0
+        val trashedIds = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            val cache = ensureCacheLoadedLocked()
+            val moved = mutableListOf<String>()
+            for (id in ids) {
+                val existing = cache[id] ?: continue
+                if (existing.isTrashed) continue
+                cache[id] = existing.copy(trashedAt = nowMillis)
+                moved.add(id)
+            }
+            if (moved.isNotEmpty()) {
+                persistCacheLocked(cache)
+            }
+            moved
+        }
+        if (trashedIds.isNotEmpty()) {
+            searchIndex.deleteDocuments(trashedIds)
+        }
+        return trashedIds.size
+    }
+
+    fun restoreFromTrash(id: String): PdfDocument? {
+        val restored = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            val cache = ensureCacheLoadedLocked()
+            val existing = cache[id] ?: return@synchronized null
+            if (!existing.isTrashed) return@synchronized existing
+            val updated = existing.copy(trashedAt = null)
+            cache[id] = updated
+            persistCacheLocked(cache)
+            updated
+        }
+        if (restored != null) {
+            scheduleBackgroundIndex(restored)
+        }
+        return restored
+    }
+
+    fun restoreFromTrash(ids: Collection<String>): Int {
+        if (ids.isEmpty()) return 0
+        val restoredDocs = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            val cache = ensureCacheLoadedLocked()
+            val restored = mutableListOf<PdfDocument>()
+            for (id in ids) {
+                val existing = cache[id] ?: continue
+                if (!existing.isTrashed) continue
+                val updated = existing.copy(trashedAt = null)
+                cache[id] = updated
+                restored.add(updated)
+            }
+            if (restored.isNotEmpty()) {
+                persistCacheLocked(cache)
+            }
+            restored
+        }
+        restoredDocs.forEach { scheduleBackgroundIndex(it) }
+        return restoredDocs.size
+    }
+
+    fun emptyTrash(): Int {
+        val trashedIds = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            ensureCacheLoadedLocked().values.filter { it.isTrashed }.map { it.id }.toSet()
+        }
+        return permanentlyDeleteDocuments(trashedIds)
+    }
+
+    fun purgeExpiredTrash(
+        nowMillis: Long = System.currentTimeMillis(),
+        retentionMillis: Long = TRASH_RETENTION_MILLIS,
+    ): Int {
+        val expiredIds = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            ensureCacheLoadedLocked().values
+                .filter { doc ->
+                    val trashedAt = doc.trashedAt
+                    trashedAt != null && (nowMillis - trashedAt) >= retentionMillis
+                }
+                .map { it.id }
+                .toSet()
+        }
+        return permanentlyDeleteDocuments(expiredIds)
+    }
+
     fun permanentlyDeleteDocuments(ids: Set<String>): Int {
         if (ids.isEmpty()) return 0
         val deletedIds = synchronized(metadataLock) {
@@ -2761,6 +2889,8 @@ class DocumentStore private constructor(
         val legacyTrashed = ArrayList<PdfDocument>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
+            val parsedTrashedAt = obj.optLong("trashedAt", 0L).takeIf { it > 0L }
+                ?: if (obj.optBoolean("isTrashed", false)) System.currentTimeMillis() else null
             val doc = PdfDocument(
                 id = obj.optString("id"),
                 name = SafeFilePaths.sanitizeDocumentName(obj.optString("name")),
@@ -2784,12 +2914,9 @@ class DocumentStore private constructor(
                 lastReadPage = obj.optInt("lastReadPage", 0).coerceAtLeast(0),
                 lastReadScrollOffset = obj.optInt("lastReadScrollOffset", 0).coerceAtLeast(0),
                 bookmarks = parseBookmarksArray(obj.optJSONArray("bookmarks")),
+                trashedAt = parsedTrashedAt,
             )
-            if (obj.optBoolean("isTrashed", false)) {
-                legacyTrashed.add(doc)
-            } else {
-                active.add(doc)
-            }
+            active.add(doc)
         }
         return MetadataLoadResult(docs = active, legacyTrashedDocs = legacyTrashed)
     }
@@ -2838,6 +2965,9 @@ class DocumentStore private constructor(
                     put("hasLocalEdits", doc.hasLocalEdits)
                     put("lastReadPage", doc.lastReadPage)
                     put("lastReadScrollOffset", doc.lastReadScrollOffset)
+                    if (doc.trashedAt != null) {
+                        put("trashedAt", doc.trashedAt)
+                    }
                     put(
                         "bookmarks",
                         JSONArray().apply {

@@ -56,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -344,7 +343,9 @@ fun CropToolFullScreenDialog(
     onApplyPerPage: ((cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>, saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isApplying: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val appContext = LocalContext.current.applicationContext
@@ -428,7 +429,9 @@ fun CropToolFullScreenDialog(
             onApplyPerPage = onApplyPerPage,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isApplying = isApplying,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -455,7 +458,9 @@ internal fun CropToolFullScreenContent(
     onApplyPerPage: ((cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>, saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isApplying: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -993,13 +998,21 @@ internal fun CropToolFullScreenContent(
 
             @Composable
             fun DockActionButtons() {
+                if (isApplying) {
+                    ToolboxSheetProgressSection(
+                        statusLabel = stringResource(R.string.crop_applying),
+                        progress = progress,
+                        onCancel = onCancel,
+                    )
+                    return
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     MattarSheetSecondaryButton(
                         onClick = ::requestDismiss,
-                        enabled = !isApplying,
+                        enabled = true,
                         fillMaxWidth = false,
                         minHeight = 52.dp,
                         modifier = Modifier.weight(1f),
@@ -1019,36 +1032,22 @@ internal fun CropToolFullScreenContent(
                                 submitCrop(true)
                             }
                         },
-                        enabled = hasAnyCrop && !isApplying,
+                        enabled = hasAnyCrop,
                         fillMaxWidth = false,
                         modifier = Modifier.weight(1.4f),
                     ) {
-                        if (isApplying) {
-                            MiniLoader(
-                                size = 18.dp,
-                                primaryColor = LocalContentColor.current,
-                                containerColor = Color.Transparent,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.crop_applying),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = MaterialSymbols.Crop,
-                                contentDescription = null,
-                                tint = LocalContentColor.current,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.editor_apply_crop),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        Icon(
+                            imageVector = MaterialSymbols.Crop,
+                            contentDescription = null,
+                            tint = LocalContentColor.current,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.editor_apply_crop),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

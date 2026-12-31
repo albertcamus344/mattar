@@ -1,5 +1,6 @@
 package com.mattar.app.features.viewer
 
+import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,6 +114,42 @@ internal fun shouldAutoZoomForFormField(fieldHeightDp: Float, currentZoom: Float
     fieldHeightDp < 24f && currentZoom < 2.0f
 
 /**
+ * Computes an aspect-ratio-preserving PDF-point placement rectangle for a signature bitmap
+ * inside an AcroForm signature field, falling back to a default signature box when the
+ * field rectangle is degenerate.
+ */
+internal fun computeSignatureFieldPlacementRect(
+    field: AcroFormFieldInfo,
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+): RectF {
+    val safeBmpW = bitmapWidth.coerceAtLeast(1).toFloat()
+    val safeBmpH = bitmapHeight.coerceAtLeast(1).toFloat()
+    val aspect = (safeBmpW / safeBmpH).coerceIn(0.25f, 8f)
+
+    if (field.width < 8f || field.height < 8f) {
+        val fallbackW = 160f
+        val fallbackH = (fallbackW / aspect).coerceIn(32f, 90f)
+        val left = (field.x - fallbackW / 2f).coerceAtLeast(0f)
+        val top = (field.y - fallbackH / 2f).coerceAtLeast(0f)
+        return RectF(left, top, left + fallbackW, top + fallbackH)
+    }
+
+    val pad = minOf(field.width, field.height) * 0.06f
+    val availW = (field.width - 2f * pad).coerceAtLeast(4f)
+    val availH = (field.height - 2f * pad).coerceAtLeast(4f)
+    val boxAspect = availW / availH
+    val (drawW, drawH) = if (aspect >= boxAspect) {
+        availW to (availW / aspect)
+    } else {
+        (availH * aspect) to availH
+    }
+    val left = field.x + (field.width - drawW) / 2f
+    val top = field.y + (field.height - drawH) / 2f
+    return RectF(left, top, left + drawW, top + drawH)
+}
+
+/**
  * Pure in-place AcroForm field overlay used in Read mode (and Sign mode).
  *
  * - Checkboxes and radio buttons toggle immediately on tap (respecting radio group mutual exclusion).
@@ -139,6 +176,7 @@ fun InPlaceAcroFormFieldOverlay(
     val isCheckbox = field.isCheckbox
     val isRadio = field.isRadio
     val isChoice = field.isChoice
+    val isSignature = field.isSignature
     val isChecked = isAcroFormCheckboxChecked(field.value)
     val primaryColor = MaterialTheme.colorScheme.primary
     val checkboxDefaultLabel = stringResource(R.string.checkbox_default_label)
@@ -146,8 +184,8 @@ fun InPlaceAcroFormFieldOverlay(
     var dropdownExpanded by remember(field.fullyQualifiedName) { mutableStateOf(false) }
 
     val focusRequester = remember(field.fullyQualifiedName) { FocusRequester() }
-    LaunchedEffect(isActive, isChoice, isCheckbox, isRadio) {
-        if (isActive && !isCheckbox && !isRadio) {
+    LaunchedEffect(isActive, isChoice, isCheckbox, isRadio, isSignature) {
+        if (isActive && !isCheckbox && !isRadio && !isSignature) {
             if (isChoice) {
                 dropdownExpanded = true
             } else {
@@ -174,7 +212,7 @@ fun InPlaceAcroFormFieldOverlay(
             .testTag("acroform_field_${field.fullyQualifiedName}")
             .drawBehind {
                 val radius = CornerRadius(2.dp.toPx())
-                if (isActive && !isCheckbox && !isRadio && !isChoice) {
+                if (isActive && !isCheckbox && !isRadio && !isChoice && !isSignature) {
                     // Mask underlying rendered PDF text while inline BasicTextField is active.
                     drawRoundRect(
                         color = activeFieldBackdrop,
@@ -298,6 +336,14 @@ fun InPlaceAcroFormFieldOverlay(
                         )
                     }
                 }
+            }
+            isSignature -> {
+                Icon(
+                    imageVector = MaterialSymbols.Draw,
+                    contentDescription = null,
+                    tint = primaryColor.copy(alpha = 0.75f),
+                    modifier = Modifier.size(16.dp),
+                )
             }
             isActive -> {
                 val targetFontSp = (field.height * hostScope.scaleFactor * 0.56f)

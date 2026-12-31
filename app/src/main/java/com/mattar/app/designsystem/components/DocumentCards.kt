@@ -114,6 +114,7 @@ fun DocumentRow(
     onDelete: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
+    onMoveToFolder: (() -> Unit)? = null,
     onExportAs: (() -> Unit)? = null,
     onCompress: (() -> Unit)? = null,
     onProtect: (() -> Unit)? = null,
@@ -130,6 +131,7 @@ fun DocumentRow(
     val hasMenuActions = hasDocumentMenuActions(
         onToggleFavorite = onToggleFavorite,
         onRename = onRename,
+        onMoveToFolder = onMoveToFolder,
         onExportAs = onExportAs,
         onCompress = onCompress,
         onProtect = onProtect,
@@ -286,6 +288,7 @@ fun DocumentRow(
                     doc = doc,
                     onToggleFavorite = onToggleFavorite,
                     onRename = onRename,
+                    onMoveToFolder = onMoveToFolder,
                     onExportAs = onExportAs,
                     onCompress = onCompress,
                     onProtect = onProtect,
@@ -429,6 +432,7 @@ fun DocumentRow(
         onDelete = { actions.onDelete(doc) },
         onShare = { actions.onShare(doc) },
         onRename = actions.onRename?.let { handler -> { handler(doc) } },
+        onMoveToFolder = actions.onMoveToFolder?.let { handler -> { handler(doc) } },
         onExportAs = actions.onExportAs?.let { handler -> { handler(doc) } },
         onCompress = actions.onCompress?.let { handler -> { handler(doc) } },
         onProtect = actions.onProtect?.let { handler -> { handler(doc) } },
@@ -714,6 +718,7 @@ fun DocumentGridCard(
     onDelete: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
+    onMoveToFolder: (() -> Unit)? = null,
     onExportAs: (() -> Unit)? = null,
     onCompress: (() -> Unit)? = null,
     onProtect: (() -> Unit)? = null,
@@ -722,6 +727,7 @@ fun DocumentGridCard(
     val hasMenuActions = hasDocumentMenuActions(
         onToggleFavorite = onToggleFavorite,
         onRename = onRename,
+        onMoveToFolder = onMoveToFolder,
         onExportAs = onExportAs,
         onCompress = onCompress,
         onProtect = onProtect,
@@ -871,6 +877,7 @@ fun DocumentGridCard(
                     deleteDividerTestTag = "grid_card_delete_divider_${doc.id}",
                     onToggleFavorite = onToggleFavorite,
                     onRename = onRename,
+                    onMoveToFolder = onMoveToFolder,
                     onExportAs = onExportAs,
                     onCompress = onCompress,
                     onProtect = onProtect,
@@ -912,6 +919,7 @@ fun DocumentGridCard(
         onDelete = { actions.onDelete(doc) },
         onShare = { actions.onShare(doc) },
         onRename = actions.onRename?.let { handler -> { handler(doc) } },
+        onMoveToFolder = actions.onMoveToFolder?.let { handler -> { handler(doc) } },
         onExportAs = actions.onExportAs?.let { handler -> { handler(doc) } },
         onCompress = actions.onCompress?.let { handler -> { handler(doc) } },
         onProtect = actions.onProtect?.let { handler -> { handler(doc) } },
@@ -921,6 +929,7 @@ fun DocumentGridCard(
 private fun hasDocumentNonDestructiveMenuActions(
     onToggleFavorite: (() -> Unit)?,
     onRename: (() -> Unit)?,
+    onMoveToFolder: (() -> Unit)?,
     onExportAs: (() -> Unit)?,
     onCompress: (() -> Unit)?,
     onProtect: (() -> Unit)?,
@@ -928,6 +937,7 @@ private fun hasDocumentNonDestructiveMenuActions(
     onShare: (() -> Unit)?,
 ): Boolean = onToggleFavorite != null ||
     onRename != null ||
+    onMoveToFolder != null ||
     onExportAs != null ||
     onCompress != null ||
     onProtect != null ||
@@ -937,6 +947,7 @@ private fun hasDocumentNonDestructiveMenuActions(
 private fun hasDocumentMenuActions(
     onToggleFavorite: (() -> Unit)?,
     onRename: (() -> Unit)?,
+    onMoveToFolder: (() -> Unit)?,
     onExportAs: (() -> Unit)?,
     onCompress: (() -> Unit)?,
     onProtect: (() -> Unit)?,
@@ -946,6 +957,7 @@ private fun hasDocumentMenuActions(
 ): Boolean = hasDocumentNonDestructiveMenuActions(
     onToggleFavorite = onToggleFavorite,
     onRename = onRename,
+    onMoveToFolder = onMoveToFolder,
     onExportAs = onExportAs,
     onCompress = onCompress,
     onProtect = onProtect,
@@ -961,6 +973,7 @@ private fun DocumentOverflowMenu(
     deleteDividerTestTag: String? = null,
     onToggleFavorite: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
+    onMoveToFolder: (() -> Unit)? = null,
     onExportAs: (() -> Unit)? = null,
     onCompress: (() -> Unit)? = null,
     onProtect: (() -> Unit)? = null,
@@ -973,6 +986,7 @@ private fun DocumentOverflowMenu(
     val hasNonDestructiveActions = hasDocumentNonDestructiveMenuActions(
         onToggleFavorite = onToggleFavorite,
         onRename = onRename,
+        onMoveToFolder = onMoveToFolder,
         onExportAs = onExportAs,
         onCompress = onCompress,
         onProtect = onProtect,
@@ -1023,6 +1037,15 @@ private fun DocumentOverflowMenu(
                     onClick = {
                         menuOpen = false
                         onRename()
+                    },
+                )
+            }
+            if (onMoveToFolder != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.folders_move_to_folder), color = scheme.onSurface) },
+                    onClick = {
+                        menuOpen = false
+                        onMoveToFolder()
                     },
                 )
             }

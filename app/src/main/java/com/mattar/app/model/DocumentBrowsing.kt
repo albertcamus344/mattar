@@ -38,13 +38,29 @@ enum class DocumentSortField(
     }
 }
 
+const val TAB_KEY_TRASH = "Trash"
+
 fun buildDocumentBrowseTabs(
     documents: List<PdfDocument>,
     includeRecentAndStarred: Boolean = false,
+    customFolders: List<String> = emptyList(),
+    includeTrash: Boolean = false,
 ): List<Pair<String, String>> {
-    val folders = documents
-        .mapNotNull { it.folderName?.trim()?.takeIf(String::isNotEmpty) }
-        .distinctBy { it.lowercase() }
+    val seenLower = LinkedHashSet<String>()
+    val folders = buildList {
+        customFolders.forEach { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isNotEmpty() && seenLower.add(trimmed.lowercase())) {
+                add(trimmed)
+            }
+        }
+        documents.forEach { doc ->
+            val trimmed = doc.folderName?.trim()?.takeIf(String::isNotEmpty) ?: return@forEach
+            if (seenLower.add(trimmed.lowercase())) {
+                add(trimmed)
+            }
+        }
+    }
 
     return buildList {
         add("All" to "All")
@@ -54,6 +70,9 @@ fun buildDocumentBrowseTabs(
         }
         folders.forEach { folder ->
             add("Folder: $folder" to folder)
+        }
+        if (includeTrash) {
+            add(TAB_KEY_TRASH to "Trash")
         }
     }
 }

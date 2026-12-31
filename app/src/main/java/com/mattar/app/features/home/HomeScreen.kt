@@ -68,6 +68,7 @@ import com.mattar.app.designsystem.components.DocumentRowSkeleton
 import com.mattar.app.designsystem.components.EmptyDocuments
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarTopAppBar
+import com.mattar.app.designsystem.components.MoveToFolderSheet
 import com.mattar.app.designsystem.components.RemoveDocumentsDialog
 import com.mattar.app.designsystem.components.RenameDocumentDialog
 import com.mattar.app.designsystem.components.SectionHeader
@@ -145,7 +146,14 @@ fun HomeScreen(
             localGridView = grid
         }
     }
+    val customFolders = if (vm != null) {
+        val state by vm.customFolders.collectAsStateWithLifecycle()
+        state
+    } else {
+        emptyList()
+    }
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
+    var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
     val selectionState = rememberDocumentSelectionState()
     val isSelectMode = selectionState.isSelectMode
     val context = LocalContext.current
@@ -228,6 +236,11 @@ fun HomeScreen(
             } else {
                 null
             },
+            onMoveToFolder = if (vm != null) {
+                { doc -> moveToFolderTargets = listOf(doc) }
+            } else {
+                null
+            },
             onExportAs = if (vm != null) {
                 { doc -> toolboxHostState.openConvert(doc) }
             } else {
@@ -303,6 +316,15 @@ fun HomeScreen(
                 if (selectedDocs.isEmpty()) return@HomeTopBar
                 shareMultiplePdfs(context, selectedDocs)
                 selectionState.clear()
+            },
+            onMoveSelected = if (vm != null) {
+                { selectedDocs ->
+                    if (selectedDocs.isNotEmpty()) {
+                        moveToFolderTargets = selectedDocs
+                    }
+                }
+            } else {
+                null
             },
             onDeleteSelected = { selectedDocs ->
                 if (selectedDocs.isNotEmpty()) {
@@ -485,13 +507,33 @@ fun HomeScreen(
                 pendingRemoveDocs = null
                 selectionState.clear()
                 if (vm != null) {
-                    if (targets.size == 1) vm.permanentlyDeleteDocument(targets.first()) else vm.permanentlyDeleteBatch(targets)
+                    if (targets.size == 1) vm.moveToTrash(targets.first()) else vm.moveToTrashBatch(targets)
                 } else {
                     targets.forEach(onDelete)
                 }
             },
             onDismiss = { pendingRemoveDocs = null },
             confirmButtonTestTag = "home_confirm_remove_documents_button",
+        )
+    }
+
+    val folderTargets = moveToFolderTargets
+    if (!folderTargets.isNullOrEmpty() && vm != null) {
+        MoveToFolderSheet(
+            targetDocuments = folderTargets,
+            allDocuments = documents,
+            customFolders = customFolders,
+            onSelectFolder = { folderName ->
+                if (folderTargets.size == 1) {
+                    vm.moveDocumentToFolder(folderTargets.first(), folderName)
+                } else {
+                    vm.moveDocumentsToFolder(folderTargets, folderName)
+                }
+                selectionState.clear()
+                moveToFolderTargets = null
+            },
+            onCreateFolder = { name -> vm.addFolder(name) },
+            onDismiss = { moveToFolderTargets = null },
         )
     }
 }
@@ -507,6 +549,7 @@ private fun HomeTopBar(
     onSelectAll: () -> Unit,
     onMergeSelected: (List<PdfDocument>) -> Unit,
     onShareSelected: (List<PdfDocument>) -> Unit,
+    onMoveSelected: ((List<PdfDocument>) -> Unit)?,
     onDeleteSelected: (List<PdfDocument>) -> Unit,
     onSearchClick: (() -> Unit)?,
     onProfileClick: (() -> Unit)?,
@@ -526,6 +569,7 @@ private fun HomeTopBar(
             onSelectAll = onSelectAll,
             onMergeSelected = { onMergeSelected(selectedDocs) },
             onShareSelected = { onShareSelected(selectedDocs) },
+            onMoveSelected = onMoveSelected?.let { handler -> { handler(selectedDocs) } },
             onDeleteSelected = { onDeleteSelected(selectedDocs) },
         )
     } else {

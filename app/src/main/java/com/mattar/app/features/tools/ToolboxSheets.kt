@@ -301,7 +301,9 @@ fun MergeOrderToolboxSheet(
     onDismiss: () -> Unit,
     onConfirmMerge: (orderedDocs: List<PdfDocument>, outputTitle: String) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
@@ -315,7 +317,9 @@ fun MergeOrderToolboxSheet(
             onDismiss = onDismiss,
             onConfirmMerge = onConfirmMerge,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -334,7 +338,9 @@ internal fun MergeOrderToolboxSheetContent(
     onDismiss: () -> Unit,
     onConfirmMerge: (orderedDocs: List<PdfDocument>, outputTitle: String) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     var nextUid by remember(initialDocs) { mutableLongStateOf(initialDocs.size.toLong()) }
@@ -367,19 +373,21 @@ internal fun MergeOrderToolboxSheetContent(
         footer = {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             Spacer(Modifier.height(12.dp))
-            MattarSheetPrimaryButton(
-                onClick = {
-                    val list = ordered.map { it.doc }
-                    if (dismissOnSubmit) onDismiss()
-                    onConfirmMerge(list, outputTitle)
-                },
-                enabled = ordered.size >= 2 && !isSubmitting,
-            ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_merge_submitting), fontWeight = FontWeight.Bold)
-                } else {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(R.string.tools_merge_submitting),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        val list = ordered.map { it.doc }
+                        if (dismissOnSubmit) onDismiss()
+                        onConfirmMerge(list, outputTitle)
+                    },
+                    enabled = ordered.size >= 2,
+                ) {
                     Icon(MaterialSymbols.MergeType, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     val pagesLabel = pluralStringResource(R.plurals.tools_page_count, totalPages, totalPages)
@@ -738,7 +746,9 @@ fun SplitExtractToolboxSheet(
     onDismiss: () -> Unit,
     onSplitRanges: (ranges: List<IntRange>, extractIntoSingleDoc: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     startWithPagePicker: Boolean = false,
     password: String? = null,
@@ -811,20 +821,22 @@ fun SplitExtractToolboxSheet(
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         errorMessage = errorMessage,
         footer = {
-            MattarSheetPrimaryButton(
-                onClick = {
-                    if (canSplit) {
-                        if (dismissOnSubmit) onDismiss()
-                        onSplitRanges(activeRanges, extractSingle)
-                    }
-                },
-                enabled = canSplit,
-            ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_split_submitting), fontWeight = FontWeight.Bold)
-                } else {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(R.string.tools_split_submitting),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (canSplit) {
+                            if (dismissOnSubmit) onDismiss()
+                            onSplitRanges(activeRanges, extractSingle)
+                        }
+                    },
+                    enabled = canSplit,
+                ) {
                     Icon(MaterialSymbols.CallSplit, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -925,7 +937,7 @@ fun SplitExtractToolboxSheet(
 // =================================================================================================
 
 @Composable
-private fun ToolboxSheetProgressSection(
+internal fun ToolboxSheetProgressSection(
     statusLabel: String,
     progress: Float?,
     onCancel: (() -> Unit)?,
@@ -937,8 +949,8 @@ private fun ToolboxSheetProgressSection(
             .testTag("toolbox_sheet_progress_section"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val clampedProgress = (progress ?: 0f).coerceIn(0f, 1f)
-        val percent = (clampedProgress * 100f).toInt()
+        val clampedProgress = progress?.coerceIn(0f, 1f)
+        val percent = ((clampedProgress ?: 0f) * 100f).toInt()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -951,7 +963,7 @@ private fun ToolboxSheetProgressSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            if (progress != null) {
+            if (clampedProgress != null) {
                 Text(
                     text = "$percent%",
                     style = MaterialTheme.typography.labelLarge,
@@ -2417,7 +2429,9 @@ fun RedactToolboxSheet(
     extractBlocks: (suspend () -> List<PdfTextBlock>)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     var redactEmails by remember { mutableStateOf(true) }
@@ -2525,7 +2539,9 @@ fun RedactToolboxSheet(
             onOpenInteractiveRedact = onOpenInteractiveRedact,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
         )
     }
 }
@@ -2551,7 +2567,9 @@ internal fun RedactToolboxSheetContent(
     onConfirmScrubWithCopy: ((saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
 ) {
     var showRedactConfirm by remember { mutableStateOf(false) }
     var saveAsCopy by remember { mutableStateOf(true) }
@@ -2591,19 +2609,18 @@ internal fun RedactToolboxSheetContent(
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         errorMessage = errorMessage,
         footer = {
-            MattarSheetPrimaryButton(
-                onClick = { showRedactConfirm = true },
-                enabled = hasMatches && !isSubmitting,
-                isDestructive = true,
-            ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.tools_redact_submitting),
-                        fontWeight = FontWeight.Bold,
-                    )
-                } else {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(R.string.tools_redact_submitting),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = { showRedactConfirm = true },
+                    enabled = hasMatches,
+                    isDestructive = true,
+                ) {
                     Icon(
                         imageVector = MaterialSymbols.InkEraser,
                         contentDescription = null,
@@ -2897,7 +2914,9 @@ fun WatermarkBatesToolboxSheet(
     onApplyBatesWithCopy: ((BatesNumberingConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     password: String? = null,
 ) {
@@ -2929,7 +2948,9 @@ fun WatermarkBatesToolboxSheet(
             onApplyBatesWithCopy = onApplyBatesWithCopy,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -2946,7 +2967,9 @@ internal fun WatermarkBatesToolboxSheetContent(
     onApplyBatesWithCopy: ((BatesNumberingConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -3009,7 +3032,15 @@ internal fun WatermarkBatesToolboxSheetContent(
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         errorMessage = errorMessage,
         footer = {
-            if (selectedTab == 0) {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(
+                        if (selectedTab == 0) R.string.tools_watermark_submitting else R.string.tools_bates_submitting,
+                    ),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else if (selectedTab == 0) {
                 MattarSheetPrimaryButton(
                     onClick = {
                         if (wmText.isNotBlank()) {
@@ -3020,17 +3051,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                             }
                         }
                     },
-                    enabled = wmText.isNotBlank() && !isSubmitting,
+                    enabled = wmText.isNotBlank(),
                 ) {
-                    if (isSubmitting) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_watermark_submitting), fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_watermark_apply_action), fontWeight = FontWeight.Bold)
-                    }
+                    Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.tools_watermark_apply_action), fontWeight = FontWeight.Bold)
                 }
             } else {
                 MattarSheetPrimaryButton(
@@ -3041,17 +3066,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                             submitBates(saveAsCopy)
                         }
                     },
-                    enabled = !isSubmitting,
+                    enabled = true,
                 ) {
-                    if (isSubmitting) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_bates_submitting), fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_bates_add_action, previewBates), fontWeight = FontWeight.Bold)
-                    }
+                    Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.tools_bates_add_action, previewBates), fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -3414,7 +3433,9 @@ fun DigitalSignToolboxSheet(
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     password: String? = null,
 ) {
@@ -3446,7 +3467,9 @@ fun DigitalSignToolboxSheet(
             onCertifyDocumentWithCopy = onCertifyDocumentWithCopy,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
             pageWidthPt = pageDimensions.first,
             pageHeightPt = pageDimensions.second,
@@ -3464,7 +3487,9 @@ internal fun DigitalSignSheetContent(
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     pageWidthPt: Float = 612f,
     pageHeightPt: Float = 792f,
@@ -3617,25 +3642,23 @@ internal fun DigitalSignSheetContent(
         bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
         errorMessage = errorMessage,
         footer = {
-            MattarSheetPrimaryButton(
-                onClick = {
-                    if (showSaveDestinationToggle && !saveAsCopy) {
-                        showOverwriteConfirm = true
-                    } else {
-                        submitSignature(saveAsCopy)
-                    }
-                },
-                enabled = canCertify && !isSubmitting,
-            ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.tools_sign_submitting),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                } else {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(R.string.tools_sign_submitting),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (showSaveDestinationToggle && !saveAsCopy) {
+                            showOverwriteConfirm = true
+                        } else {
+                            submitSignature(saveAsCopy)
+                        }
+                    },
+                    enabled = canCertify,
+                ) {
                     Icon(
                         imageVector = MaterialSymbols.VerifiedUser,
                         contentDescription = null,

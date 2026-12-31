@@ -851,6 +851,16 @@ fun MattarApp(
                                                 }
                                             },
                                             onCancelScannedPdfExport = { vm.cancelScannedDocumentExport() },
+                                            initialExportOptions = userProfile.resolveScanExportOptions(),
+                                            onSaveExportDefaults = { opts ->
+                                                vm.prefsStore.updateProfile {
+                                                    it.copy(
+                                                        scanExportPageSize = opts.pageSize.name,
+                                                        scanExportQuality = opts.quality.name,
+                                                        scanEmbedOcrText = opts.embedOcrText,
+                                                    )
+                                                }
+                                            },
                                         )
                                     }
                                 }

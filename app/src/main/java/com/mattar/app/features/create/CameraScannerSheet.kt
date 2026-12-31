@@ -274,6 +274,8 @@ fun CameraScannerSheet(
     )? = null,
     onStageGalleryUri: ((android.net.Uri, File) -> Bitmap?)? = null,
     onCancelScannedPdfExport: (() -> Unit)? = null,
+    initialExportOptions: ScanExportOptions = ScanExportOptions(),
+    onSaveExportDefaults: ((ScanExportOptions) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -303,7 +305,8 @@ fun CameraScannerSheet(
     var activeExportSource by remember { mutableStateOf<ScannedPageSource?>(null) }
     var exportProgress by remember { mutableStateOf<ScanExportProgress?>(null) }
     var captureFlashAlpha by remember { mutableFloatStateOf(0f) }
-    var exportOptions by remember { mutableStateOf(ScanExportOptions()) }
+    var sessionDefaultExportOptions by remember { mutableStateOf(initialExportOptions) }
+    var exportOptions by remember { mutableStateOf(initialExportOptions) }
     var showExportOptionsDialog by remember { mutableStateOf(false) }
 
     val pages = remember { mutableStateListOf<ScannedPageItem>() }
@@ -1437,6 +1440,14 @@ fun CameraScannerSheet(
         ScanExportOptionsDialog(
             options = exportOptions,
             onDismiss = { showExportOptionsDialog = false },
+            onSaveAsDefault = if (onSaveExportDefaults != null) {
+                { updated ->
+                    sessionDefaultExportOptions = updated
+                    onSaveExportDefaults(updated)
+                }
+            } else {
+                null
+            },
             onConfirm = { updated ->
                 exportOptions = updated
                 showExportOptionsDialog = false
@@ -2793,7 +2804,7 @@ fun CameraScannerSheet(
                                     )
                                 }
 
-                                val hasCustomExportOptions = exportOptions != ScanExportOptions()
+                                val hasCustomExportOptions = exportOptions != sessionDefaultExportOptions
                                 Surface(
                                     modifier = Modifier
                                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -4483,10 +4494,12 @@ internal fun ScanExportOptionsDialog(
     options: ScanExportOptions,
     onDismiss: () -> Unit,
     onConfirm: (ScanExportOptions) -> Unit,
+    onSaveAsDefault: ((ScanExportOptions) -> Unit)? = null,
 ) {
     var pageSize by remember(options) { mutableStateOf(options.pageSize) }
     var quality by remember(options) { mutableStateOf(options.quality) }
     var embedOcr by remember(options) { mutableStateOf(options.embedOcrText) }
+    var saveAsDefault by remember(options) { mutableStateOf(false) }
 
     val pageSizes = ScanPdfPageSize.entries
     val qualities = ScanPdfQuality.entries
@@ -4543,26 +4556,41 @@ internal fun ScanExportOptionsDialog(
                 }
 
                 MattarSwitchRow(
-                    title = "Searchable PDF",
-                    subtitle = "Add searchable text",
+                    title = stringResource(R.string.scanner_searchable_pdf_title),
+                    subtitle = stringResource(R.string.scanner_searchable_pdf_subtitle),
                     checked = embedOcr,
                     onCheckedChange = { embedOcr = it },
                     titleStyle = MaterialTheme.typography.labelLarge,
                     titleFontWeight = FontWeight.SemiBold,
                     contentPadding = PaddingValues(vertical = 4.dp),
                 )
+
+                if (onSaveAsDefault != null) {
+                    MattarSwitchRow(
+                        title = stringResource(R.string.scanner_save_as_default_title),
+                        subtitle = stringResource(R.string.scanner_save_as_default_subtitle),
+                        checked = saveAsDefault,
+                        onCheckedChange = { saveAsDefault = it },
+                        modifier = Modifier.testTag("scan_export_save_as_default_switch"),
+                        titleStyle = MaterialTheme.typography.labelLarge,
+                        titleFontWeight = FontWeight.SemiBold,
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(
-                        ScanExportOptions(
-                            pageSize = pageSize,
-                            quality = quality,
-                            embedOcrText = embedOcr,
-                        ),
+                    val updated = ScanExportOptions(
+                        pageSize = pageSize,
+                        quality = quality,
+                        embedOcrText = embedOcr,
                     )
+                    if (saveAsDefault) {
+                        onSaveAsDefault?.invoke(updated)
+                    }
+                    onConfirm(updated)
                 },
                 shape = CircleShape,
                 modifier = Modifier.heightIn(min = 48.dp),

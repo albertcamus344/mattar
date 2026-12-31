@@ -164,6 +164,8 @@ class AppViewModel internal constructor(
 
     private val _documents = MutableStateFlow<List<PdfDocument>>(emptyList())
     val documents: StateFlow<List<PdfDocument>> = _documents.asStateFlow()
+    val trashedDocuments: StateFlow<List<PdfDocument>> = store.trashedDocumentsFlow
+    val customFolders: StateFlow<List<String>> = prefsStore.folders
 
     private val _thumbnailPaths = MutableStateFlow<Map<String, String>>(emptyMap())
     val thumbnailPaths: StateFlow<Map<String, String>> = _thumbnailPaths.asStateFlow()
@@ -1703,7 +1705,171 @@ class AppViewModel internal constructor(
     }
 
     fun deleteDocument(doc: PdfDocument) {
-        permanentlyDeleteDocument(doc)
+        moveToTrash(doc)
+    }
+
+    fun moveToTrash(doc: PdfDocument) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val trashed = store.moveToTrash(doc.id)
+            refresh()
+            if (trashed != null) {
+                notify(
+                    message = UiText.StringResource(R.string.vm_moved_to_trash, doc.name),
+                    actionLabel = UiText.StringResource(R.string.common_undo),
+                    onAction = { restoreFromTrash(trashed) },
+                )
+            } else {
+                notify(UiText.StringResource(R.string.vm_remove_document_failed, doc.name))
+            }
+        }
+    }
+
+    fun moveToTrashBatch(docs: List<PdfDocument>) {
+        if (docs.isEmpty()) return
+        if (docs.size == 1) {
+            moveToTrash(docs.first())
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ids = docs.map { it.id }
+            val count = store.moveToTrash(ids)
+            refresh()
+            if (count > 0) {
+                notify(
+                    message = UiText.PluralResource(R.plurals.vm_moved_files_to_trash, count, count),
+                    actionLabel = UiText.StringResource(R.string.common_undo),
+                    onAction = { restoreFromTrashBatch(docs) },
+                )
+            } else {
+                notify(UiText.StringResource(R.string.vm_remove_selected_files_failed))
+            }
+        }
+    }
+
+    fun restoreFromTrash(doc: PdfDocument) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val restored = store.restoreFromTrash(doc.id)
+            refresh()
+            if (restored != null) {
+                notify(UiText.StringResource(R.string.vm_restored_from_trash, restored.name))
+            }
+        }
+    }
+
+    fun restoreFromTrashBatch(docs: List<PdfDocument>) {
+        if (docs.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = store.restoreFromTrash(docs.map { it.id })
+            refresh()
+            if (count > 0) {
+                notify(UiText.PluralResource(R.plurals.vm_restored_files_from_trash, count, count))
+            }
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val trashedIds = store.trashedDocumentsFlow.value.map { it.id }
+            val count = store.emptyTrash()
+            trashedIds.forEach { id ->
+                sessionPasswords.remove(id)
+                sessionEncryptionPolicies.remove(id)
+            }
+            refresh()
+            if (count > 0) {
+                notify(UiText.PluralResource(R.plurals.vm_emptied_trash_count, count, count))
+            }
+        }
+    }
+
+    fun addFolder(name: String): Boolean = prefsStore.addFolder(name)
+
+    fun renameFolder(oldName: String, newName: String): Boolean {
+        val cleanOld = oldName.trim()
+        val cleanNew = newName.trim()
+        if (cleanOld.isEmpty() || cleanNew.isEmpty()) return false
+        val currentFolders = prefsStore.folders.value
+        val existsInPrefs = currentFolders.any { it.equals(cleanOld, ignoreCase = true) }
+        val updated = if (existsInPrefs) {
+            prefsStore.renameFolder(cleanOld, cleanNew)
+        } else {
+            if (currentFolders.any { it.equals(cleanNew, ignoreCase = true) }) {
+                false
+            } else {
+                prefsStore.addFolder(cleanNew)
+            }
+        }
+        if (!updated) return false
+        viewModelScope.launch(Dispatchers.IO) {
+            val affectedIds = store.listDocuments()
+                .filter { it.folderName.equals(cleanOld, ignoreCase = true) }
+                .map { it.id }
+            if (affectedIds.isNotEmpty()) {
+                store.setDocumentsFolder(affectedIds, cleanNew)
+            }
+            refresh()
+        }
+        return true
+    }
+
+    fun deleteFolder(folderName: String) {
+        val clean = folderName.trim()
+        if (clean.isEmpty()) return
+        prefsStore.deleteFolder(clean)
+        viewModelScope.launch(Dispatchers.IO) {
+            val affectedIds = store.listDocuments()
+                .filter { it.folderName.equals(clean, ignoreCase = true) }
+                .map { it.id }
+            if (affectedIds.isNotEmpty()) {
+                store.setDocumentsFolder(affectedIds, null)
+            }
+            refresh()
+        }
+    }
+
+    fun moveDocumentToFolder(doc: PdfDocument, folderName: String?) {
+        val normalized = folderName?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null) {
+            prefsStore.addFolder(normalized)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.setDocumentFolder(doc.id, normalized)
+            refresh()
+            if (updated != null) {
+                notify(
+                    if (normalized != null) {
+                        UiText.StringResource(R.string.vm_moved_document_to_folder, doc.name, normalized)
+                    } else {
+                        UiText.StringResource(R.string.vm_removed_document_from_folder, doc.name)
+                    },
+                )
+            }
+        }
+    }
+
+    fun moveDocumentsToFolder(docs: List<PdfDocument>, folderName: String?) {
+        if (docs.isEmpty()) return
+        if (docs.size == 1) {
+            moveDocumentToFolder(docs.first(), folderName)
+            return
+        }
+        val normalized = folderName?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null) {
+            prefsStore.addFolder(normalized)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = store.setDocumentsFolder(docs.map { it.id }, normalized)
+            refresh()
+            if (count > 0) {
+                notify(
+                    if (normalized != null) {
+                        UiText.PluralResource(R.plurals.vm_moved_files_to_folder, count, count, normalized)
+                    } else {
+                        UiText.PluralResource(R.plurals.vm_removed_files_from_folder, count, count)
+                    },
+                )
+            }
+        }
     }
 
     fun permanentlyDeleteDocument(doc: PdfDocument) {
@@ -5255,168 +5421,252 @@ class AppViewModel internal constructor(
         doc: PdfDocument,
         ranges: List<IntRange>,
         extractIntoSingleDoc: Boolean = false,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((List<PdfDocument>) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "Split",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(emptyList()) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(emptyList())
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
                 val created = mutableListOf<PdfDocument>()
-                withBusy("Splitting ${doc.name} by page ranges…") {
-                    if (extractIntoSingleDoc) {
-                        val indices = ranges.flatMap { it.toList() }.distinct().sorted()
-                        val res = extractPagesToNewDocument(doc, indices, promptSystemSave = false)
-                        if (res != null) created.add(res)
-                    } else {
-                        val tempSplitDir = File(workDir, "split_${UUID.randomUUID()}").apply { mkdirs() }
-                        try {
-                            val files = pdfOps.splitDocument(
-                                file = doc.file,
-                                splitRanges = ranges,
-                                outputDirectory = tempSplitDir,
-                                password = sessionPasswords[doc.id],
-                            )
-                            val baseName = SafeFilePaths.sanitizeFileSegment(doc.name.removeSuffix(".pdf"), "Document")
-                            val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
-                            files.forEachIndexed { idx, partFile ->
-                                val id = UUID.randomUUID().toString()
-                                val r = ranges.getOrNull(idx)
-                                val rangeLabel = if (r != null) {
-                                    if (r.first == r.last) "p${r.first + 1}" else "p${r.first + 1}-${r.last + 1}"
-                                } else {
-                                    "part_${idx + 1}"
+                try {
+                    reportProgress(0.1f)
+                    withBusy("Splitting ${doc.name} by page ranges…") {
+                        if (extractIntoSingleDoc) {
+                            val indices = ranges.flatMap { it.toList() }.distinct().sorted()
+                            reportProgress(0.4f)
+                            val res = extractPagesToNewDocument(doc, indices, promptSystemSave = false)
+                            if (res != null) created.add(res)
+                            reportProgress(0.95f)
+                        } else {
+                            val tempSplitDir = File(workDir, "split_${UUID.randomUUID()}").apply { mkdirs() }
+                            try {
+                                val files = pdfOps.splitDocument(
+                                    file = doc.file,
+                                    splitRanges = ranges,
+                                    outputDirectory = tempSplitDir,
+                                    password = sessionPasswords[doc.id],
+                                )
+                                if (!operationJob.isActive) throw CancellationException()
+                                val baseName = SafeFilePaths.sanitizeFileSegment(doc.name.removeSuffix(".pdf"), "Document")
+                                val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                                val totalFiles = files.size.coerceAtLeast(1)
+                                files.forEachIndexed { idx, partFile ->
+                                    if (!operationJob.isActive) throw CancellationException()
+                                    val id = UUID.randomUUID().toString()
+                                    val r = ranges.getOrNull(idx)
+                                    val rangeLabel = if (r != null) {
+                                        if (r.first == r.last) "p${r.first + 1}" else "p${r.first + 1}-${r.last + 1}"
+                                    } else {
+                                        "part_${idx + 1}"
+                                    }
+                                    val name = SafeFilePaths.sanitizeDocumentName("$baseName ($rangeLabel).pdf", "Split.pdf")
+                                    val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Split.pdf")
+                                    val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                                    partFile.copyTo(dest, overwrite = true)
+                                    partFile.delete()
+                                    store.registerNewDocument(id, name, dest)?.let { created.add(it) }
+                                    reportProgress(0.3f + 0.65f * ((idx + 1).toFloat() / totalFiles.toFloat()))
                                 }
-                                val name = SafeFilePaths.sanitizeDocumentName("$baseName ($rangeLabel).pdf", "Split.pdf")
-                                val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Split.pdf")
-                                val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
-                                partFile.copyTo(dest, overwrite = true)
-                                partFile.delete()
-                                store.registerNewDocument(id, name, dest)?.let { created.add(it) }
+                            } finally {
+                                tempSplitDir.deleteRecursively()
                             }
-                        } finally {
-                            tempSplitDir.deleteRecursively()
                         }
+                        refresh()
                     }
-                    refresh()
-                }
-                if (created.isNotEmpty()) {
-                    requestSystemSave(
-                        docs = created,
-                        openAfterSave = created.first(),
-                        modeAfterSave = EditorMode.Read,
-                    )
-                    val msg = if (created.size == 1) {
-                        UiText.StringResource(R.string.vm_created_document, created.first().name)
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    if (created.isNotEmpty()) {
+                        requestSystemSave(
+                            docs = created,
+                            openAfterSave = created.first(),
+                            modeAfterSave = EditorMode.Read,
+                        )
+                        val msg = if (created.size == 1) {
+                            UiText.StringResource(R.string.vm_created_document, created.first().name)
+                        } else {
+                            UiText.PluralResource(R.plurals.vm_split_into_documents, created.size, created.size)
+                        }
+                        notify(
+                            message = msg,
+                            postSystemNotificationTitle = UiText.StringResource(R.string.vm_split_complete_title),
+                        )
                     } else {
-                        UiText.PluralResource(R.plurals.vm_split_into_documents, created.size, created.size)
+                        notify(UiText.StringResource(R.string.vm_split_document_failed, doc.name))
                     }
-                    notify(
-                        message = msg,
-                        postSystemNotificationTitle = UiText.StringResource(R.string.vm_split_complete_title),
-                    )
-                } else {
-                    notify(UiText.StringResource(R.string.vm_split_document_failed, doc.name))
+                    withContext(Dispatchers.Main) { onComplete?.invoke(created) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                withContext(Dispatchers.Main) { onComplete?.invoke(created) }
             }
         }
+        return operationJob
     }
 
     fun cropDocumentPerPage(
         doc: PdfDocument,
         cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>,
         saveAsCopy: Boolean = true,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "Crop",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val updated = withBusy("Cropping ${doc.name}…") {
-                    val tempFile = prepareEditableWorkFile(doc, "crop")
-                    try {
-                        if (tempFile != null) {
-                            val ok = pdfOps.cropPagesPerPage(
-                                file = tempFile,
-                                cropBoxesByPage = cropBoxesByPage,
-                            )
-                            if (ok) {
-                                persistMutatedPdf(
-                                    doc = doc,
-                                    mutatedFile = tempFile,
-                                    saveAsCopy = saveAsCopy,
-                                    copyPrefix = "Cropped - ",
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
+                try {
+                    reportProgress(null)
+                    val updated = withBusy("Cropping ${doc.name}…") {
+                        val tempFile = prepareEditableWorkFile(doc, "crop")
+                        try {
+                            if (tempFile != null) {
+                                if (!operationJob.isActive) throw CancellationException()
+                                val ok = pdfOps.cropPagesPerPage(
+                                    file = tempFile,
+                                    cropBoxesByPage = cropBoxesByPage,
                                 )
+                                if (!operationJob.isActive) throw CancellationException()
+                                if (ok) {
+                                    persistMutatedPdf(
+                                        doc = doc,
+                                        mutatedFile = tempFile,
+                                        saveAsCopy = saveAsCopy,
+                                        copyPrefix = "Cropped - ",
+                                    )
+                                } else {
+                                    null
+                                }
                             } else {
                                 null
                             }
-                        } else {
-                            null
+                        } finally {
+                            tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                            refresh()
                         }
-                    } finally {
-                        tempFile?.let { if (it.exists()) runCatching { it.delete() } }
-                        refresh()
                     }
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    notify(
+                        when {
+                            updated == null -> UiText.StringResource(R.string.vm_crop_failed)
+                            saveAsCopy -> UiText.StringResource(R.string.vm_crop_saved_copy, updated.name)
+                            else -> UiText.StringResource(R.string.vm_cropped_document, doc.name)
+                        },
+                    )
+                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                notify(
-                    when {
-                        updated == null -> UiText.StringResource(R.string.vm_crop_failed)
-                        saveAsCopy -> UiText.StringResource(R.string.vm_crop_saved_copy, updated.name)
-                        else -> UiText.StringResource(R.string.vm_cropped_document, doc.name)
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
             }
         }
+        return operationJob
     }
 
     fun applyBatesToDocument(
         doc: PdfDocument,
         config: BatesNumberingConfig,
         saveAsCopy: Boolean = true,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "page numbering",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val updated = withBusy("Adding page numbering…") {
-                    val tempFile = prepareEditableWorkFile(doc, "bates")
-                    try {
-                        if (tempFile != null && pdfOps.addBatesNumbering(tempFile, config)) {
-                            persistMutatedPdf(
-                                doc = doc,
-                                mutatedFile = tempFile,
-                                saveAsCopy = saveAsCopy,
-                                copyPrefix = "Numbered - ",
-                            )
-                        } else {
-                            null
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
+                try {
+                    reportProgress(null)
+                    val updated = withBusy("Adding page numbering…") {
+                        val tempFile = prepareEditableWorkFile(doc, "bates")
+                        try {
+                            if (tempFile != null && pdfOps.addBatesNumbering(tempFile, config)) {
+                                if (!operationJob.isActive) throw CancellationException()
+                                persistMutatedPdf(
+                                    doc = doc,
+                                    mutatedFile = tempFile,
+                                    saveAsCopy = saveAsCopy,
+                                    copyPrefix = "Numbered - ",
+                                )
+                            } else {
+                                null
+                            }
+                        } finally {
+                            tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                            refresh()
                         }
-                    } finally {
-                        tempFile?.let { if (it.exists()) runCatching { it.delete() } }
-                        refresh()
                     }
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    notify(
+                        when {
+                            updated == null -> UiText.StringResource(R.string.vm_page_numbering_failed)
+                            saveAsCopy -> UiText.StringResource(R.string.vm_page_numbering_saved_copy, updated.name)
+                            else -> UiText.StringResource(R.string.vm_page_numbering_added, config.prefix)
+                        },
+                    )
+                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                notify(
-                    when {
-                        updated == null -> UiText.StringResource(R.string.vm_page_numbering_failed)
-                        saveAsCopy -> UiText.StringResource(R.string.vm_page_numbering_saved_copy, updated.name)
-                        else -> UiText.StringResource(R.string.vm_page_numbering_added, config.prefix)
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
             }
         }
+        return operationJob
     }
 
     fun addBatesNumberingInEditor(config: BatesNumberingConfig) {
@@ -5432,57 +5682,104 @@ class AppViewModel internal constructor(
         doc: PdfDocument,
         config: WatermarkConfig,
         saveAsCopy: Boolean = true,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "Watermark",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val updated = withBusy("Applying watermark…") {
-                    addWatermarkToDocument(doc, config, saveAsCopy = saveAsCopy)
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
+                try {
+                    reportProgress(null)
+                    val updated = withBusy("Applying watermark…") {
+                        addWatermarkToDocument(doc, config, saveAsCopy = saveAsCopy)
+                    }
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    notify(
+                        when {
+                            updated == null -> UiText.StringResource(R.string.vm_watermark_failed)
+                            saveAsCopy -> UiText.StringResource(R.string.vm_watermark_saved_copy, updated.name)
+                            else -> UiText.StringResource(R.string.vm_watermark_applied, config.text, doc.name)
+                        },
+                    )
+                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                notify(
-                    when {
-                        updated == null -> UiText.StringResource(R.string.vm_watermark_failed)
-                        saveAsCopy -> UiText.StringResource(R.string.vm_watermark_saved_copy, updated.name)
-                        else -> UiText.StringResource(R.string.vm_watermark_applied, config.text, doc.name)
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
             }
         }
+        return operationJob
     }
 
     fun protectDocumentAsync(
         doc: PdfDocument,
         config: EncryptionConfig,
         saveAsCopy: Boolean = false,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
-    ) {
-        val isOpenInEditor = _editor.value.doc?.id == doc.id && _editor.value.workingFile?.exists() == true
-        val runProtect = {
-            viewModelScope.launch(Dispatchers.IO) {
-                val updated = withBusy("Protecting ${doc.name}…") {
-                    try {
-                        protectDocumentNow(doc, config, saveAsCopy = saveAsCopy)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
                     }
                 }
-                notify(
-                    when {
-                        updated == null -> UiText.StringResource(R.string.vm_protect_failed)
-                        saveAsCopy -> UiText.StringResource(R.string.vm_protect_saved_copy, updated.name)
-                        else -> UiText.StringResource(R.string.vm_protected_document, updated.name)
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+            }
+        }
+        val isOpenInEditor = _editor.value.doc?.id == doc.id && _editor.value.workingFile?.exists() == true
+        val runProtect = {
+            if (operationJob.isActive) {
+                viewModelScope.launch(operationJob + Dispatchers.IO) {
+                    try {
+                        reportProgress(null)
+                        val updated = withBusy("Protecting ${doc.name}…") {
+                            try {
+                                protectDocumentNow(doc, config, saveAsCopy = saveAsCopy)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        if (!operationJob.isActive) throw CancellationException()
+                        reportProgress(1f)
+                        notify(
+                            when {
+                                updated == null -> UiText.StringResource(R.string.vm_protect_failed)
+                                saveAsCopy -> UiText.StringResource(R.string.vm_protect_saved_copy, updated.name)
+                                else -> UiText.StringResource(R.string.vm_protected_document, updated.name)
+                            },
+                        )
+                        withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } finally {
+                        operationJob.complete()
+                    }
+                }
             }
         }
         if (isOpenInEditor) {
@@ -5491,8 +5788,84 @@ class AppViewModel internal constructor(
             requireUnlockedForTool(
                 listOf(doc),
                 "Protect",
-                onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+                onCancelled = {
+                    operationJob.cancel()
+                    if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+                },
             ) { runProtect() }
+        }
+        return operationJob
+    }
+
+    fun removePasswordFromDocumentAsync(
+        doc: PdfDocument,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ): Job {
+        return viewModelScope.launch {
+            val isProtected = withContext(Dispatchers.IO) {
+                doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+            }
+            if (!isProtected) {
+                notify(UiText.StringResource(R.string.vm_document_not_password_protected, doc.name))
+                onComplete?.invoke(null)
+                return@launch
+            }
+            requireUnlockedForTool(
+                docs = listOf(doc),
+                actionLabel = "Unlock",
+                onCancelled = {
+                    if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+                },
+            ) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val tempOut = File(workDir, "unlocked_${UUID.randomUUID()}.pdf")
+                    val updated = try {
+                        withBusy("Unlocking ${doc.name}…") {
+                            val activeEditor = _editor.value
+                            val activeWork = activeEditor.workingFile?.takeIf { it.exists() }
+                            val decryptedResult: Pair<File, Int?>? = if (activeEditor.doc?.id == doc.id && activeWork != null) {
+                                activeWork to (activeEditor.session?.pageCount ?: doc.pageCount.takeIf { it > 0 })
+                            } else {
+                                val password = sessionPasswords[doc.id].orEmpty()
+                                when (val decryptRes = PdfPasswordHelper.decryptToFile(doc.file, tempOut, password)) {
+                                    is PdfDecryptResult.Success -> tempOut to decryptRes.pageCount
+                                    else -> null
+                                }
+                            }
+                            if (decryptedResult != null) {
+                                val (sourceFile, knownPageCount) = decryptedResult
+                                store.replaceFile(
+                                    doc = doc,
+                                    source = sourceFile,
+                                    knownPageCount = knownPageCount,
+                                    isEncrypted = false,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        if (tempOut.exists()) runCatching { tempOut.delete() }
+                    }
+                    if (updated != null) {
+                        sessionPasswords.remove(doc.id)
+                        sessionEncryptionPolicies.remove(doc.id)
+                        if (_editor.value.doc?.id == doc.id) {
+                            _editor.value = _editor.value.copy(doc = updated, dirty = false)
+                        }
+                        _documents.value = store.documentsFlow.value
+                        notify(UiText.StringResource(R.string.vm_password_removed, updated.name))
+                    } else {
+                        notify(UiText.StringResource(R.string.vm_password_remove_failed))
+                    }
+                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                }
+            }
         }
     }
 
@@ -5500,52 +5873,79 @@ class AppViewModel internal constructor(
         doc: PdfDocument,
         config: DigitalCertConfig,
         saveAsCopy: Boolean = true,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "Sign",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val updated = withBusy("Signing ${doc.name}…") {
-                    val inputWorkFile = prepareEditableWorkFile(doc, "sign_in")
-                    val tempOut = File(workDir, "signed_${UUID.randomUUID()}.pdf")
-                    try {
-                        val ok = inputWorkFile != null && pdfOps.signDocument(inputWorkFile, tempOut, config)
-                        if (ok && tempOut.exists() && tempOut.length() > 0L) {
-                            persistMutatedPdf(
-                                doc = doc,
-                                mutatedFile = tempOut,
-                                saveAsCopy = saveAsCopy,
-                                copyPrefix = "Signed - ",
-                            )
-                        } else {
-                            null
-                        }
-                    } finally {
-                        config.certificateSource?.clearSensitiveMaterial()
-                        inputWorkFile?.let { if (it.exists()) runCatching { it.delete() } }
-                        if (tempOut.exists()) runCatching { tempOut.delete() }
-                        refresh()
-                    }
-                }
-                notify(
-                    when {
-                        updated == null -> UiText.StringResource(R.string.vm_sign_cert_failed)
-                        saveAsCopy -> UiText.StringResource(R.string.vm_sign_cert_saved_copy, updated.name)
-                        else -> {
-                            val label = config.signerName.ifBlank {
-                                app.getString(R.string.vm_selected_certificate_fallback)
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
+                try {
+                    reportProgress(null)
+                    val updated = withBusy("Signing ${doc.name}…") {
+                        val inputWorkFile = prepareEditableWorkFile(doc, "sign_in")
+                        val tempOut = File(workDir, "signed_${UUID.randomUUID()}.pdf")
+                        try {
+                            if (!operationJob.isActive) throw CancellationException()
+                            val ok = inputWorkFile != null && pdfOps.signDocument(inputWorkFile, tempOut, config)
+                            if (!operationJob.isActive) throw CancellationException()
+                            if (ok && tempOut.exists() && tempOut.length() > 0L) {
+                                persistMutatedPdf(
+                                    doc = doc,
+                                    mutatedFile = tempOut,
+                                    saveAsCopy = saveAsCopy,
+                                    copyPrefix = "Signed - ",
+                                )
+                            } else {
+                                null
                             }
-                            UiText.StringResource(R.string.vm_signed_document_with, doc.name, label)
+                        } finally {
+                            config.certificateSource?.clearSensitiveMaterial()
+                            inputWorkFile?.let { if (it.exists()) runCatching { it.delete() } }
+                            if (tempOut.exists()) runCatching { tempOut.delete() }
+                            refresh()
                         }
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                    }
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    notify(
+                        when {
+                            updated == null -> UiText.StringResource(R.string.vm_sign_cert_failed)
+                            saveAsCopy -> UiText.StringResource(R.string.vm_sign_cert_saved_copy, updated.name)
+                            else -> {
+                                val label = config.signerName.ifBlank {
+                                    app.getString(R.string.vm_selected_certificate_fallback)
+                                }
+                                UiText.StringResource(R.string.vm_signed_document_with, doc.name, label)
+                            }
+                        },
+                    )
+                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
+                }
             }
         }
+        return operationJob
     }
 
     fun redactDocumentByPatternsAsync(
@@ -5554,100 +5954,130 @@ class AppViewModel internal constructor(
         customQuery: String,
         saveAsCopy: Boolean = true,
         precomputedMatches: com.mattar.app.pdf.PrecomputedRedactionMatches? = null,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((Int, PdfDocument?) -> Unit)? = null,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
         requireUnlockedForTool(
             docs = listOf(doc),
             actionLabel = "Redact",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete?.invoke(0, null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete?.invoke(0, null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
                 var redactedCount = 0
                 var updated: PdfDocument? = null
                 var failureMessage: UiText? = null
-                withBusy("Redacting ${doc.name}…") {
-                    val backend = rustBackend
-                    if (backend == null) {
-                        failureMessage = PlainLanguageErrorMapper.mapRedactionEngineUnavailable()
-                        return@withBusy
-                    }
-                    val tempFile = prepareEditableWorkFile(doc, "redact")
-                    try {
-                        if (tempFile == null) {
-                            failureMessage = UiText.StringResource(R.string.vm_redact_prepare_failed, doc.name)
-                        } else {
-                            val verifiedPrecomputed = precomputedMatches?.takeIf { pre ->
-                                doc.file.exists() &&
-                                    doc.file.lastModified() == pre.fileLastModified &&
-                                    doc.file.length() == pre.fileLength
-                            }
-                            val matches = if (verifiedPrecomputed != null) {
-                                verifiedPrecomputed.matches.map { it.pageIndex to it.boundsPt }
-                            } else {
-                                pdfOps.findPatternMatches(tempFile, regexes, customQuery)
-                            }
-                            if (matches.isEmpty()) {
-                                updated = doc
-                            } else {
-                                val regions = matches.map { (pageIdx, rect) ->
-                                    pageIdx to com.mattar.app.model.PdfRect(rect.left, rect.top, rect.right, rect.bottom)
-                                }
-                                val result = backend.redactAreasTrue(tempFile, regions)
-                                if (result.applied) {
-                                    val savedDoc = persistMutatedPdf(
-                                        doc = doc,
-                                        mutatedFile = tempFile,
-                                        saveAsCopy = saveAsCopy,
-                                        copyPrefix = "Redacted - ",
-                                    )
-                                    if (savedDoc != null) {
-                                        updated = savedDoc
-                                        redactedCount = matches.size
-                                    } else {
-                                        failureMessage = UiText.StringResource(R.string.vm_redact_save_failed, doc.name)
-                                    }
-                                } else {
-                                    failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
-                                        docName = doc.name,
-                                        rawError = result.errorMessage,
-                                    )
-                                }
-                            }
+                try {
+                    reportProgress(0.15f)
+                    withBusy("Redacting ${doc.name}…") {
+                        val backend = rustBackend
+                        if (backend == null) {
+                            failureMessage = PlainLanguageErrorMapper.mapRedactionEngineUnavailable()
+                            return@withBusy
                         }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
-                            docName = doc.name,
-                            throwable = t,
-                        )
-                    } finally {
-                        tempFile?.let { if (it.exists()) runCatching { it.delete() } }
-                        refresh()
+                        val tempFile = prepareEditableWorkFile(doc, "redact")
+                        try {
+                            if (tempFile == null) {
+                                failureMessage = UiText.StringResource(R.string.vm_redact_prepare_failed, doc.name)
+                            } else {
+                                if (!operationJob.isActive) throw CancellationException()
+                                val verifiedPrecomputed = precomputedMatches?.takeIf { pre ->
+                                    doc.file.exists() &&
+                                        doc.file.lastModified() == pre.fileLastModified &&
+                                        doc.file.length() == pre.fileLength
+                                }
+                                val matches = if (verifiedPrecomputed != null) {
+                                    verifiedPrecomputed.matches.map { it.pageIndex to it.boundsPt }
+                                } else {
+                                    pdfOps.findPatternMatches(tempFile, regexes, customQuery)
+                                }
+                                reportProgress(0.5f)
+                                if (!operationJob.isActive) throw CancellationException()
+                                if (matches.isEmpty()) {
+                                    updated = doc
+                                } else {
+                                    val regions = matches.map { (pageIdx, rect) ->
+                                        pageIdx to com.mattar.app.model.PdfRect(rect.left, rect.top, rect.right, rect.bottom)
+                                    }
+                                    val result = backend.redactAreasTrue(tempFile, regions)
+                                    reportProgress(0.85f)
+                                    if (!operationJob.isActive) throw CancellationException()
+                                    if (result.applied) {
+                                        val savedDoc = persistMutatedPdf(
+                                            doc = doc,
+                                            mutatedFile = tempFile,
+                                            saveAsCopy = saveAsCopy,
+                                            copyPrefix = "Redacted - ",
+                                        )
+                                        if (savedDoc != null) {
+                                            updated = savedDoc
+                                            redactedCount = matches.size
+                                        } else {
+                                            failureMessage = UiText.StringResource(R.string.vm_redact_save_failed, doc.name)
+                                        }
+                                    } else {
+                                        failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
+                                            docName = doc.name,
+                                            rawError = result.errorMessage,
+                                        )
+                                    }
+                                }
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
+                                docName = doc.name,
+                                throwable = t,
+                            )
+                        } finally {
+                            tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                            refresh()
+                        }
                     }
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    notify(
+                        when {
+                            failureMessage != null -> failureMessage!!
+                            redactedCount > 0 && saveAsCopy -> UiText.PluralResource(
+                                R.plurals.vm_redacted_copy_saved,
+                                redactedCount,
+                                updated?.name ?: doc.name,
+                                redactedCount,
+                            )
+                            redactedCount > 0 -> UiText.PluralResource(
+                                R.plurals.vm_redacted_in_place,
+                                redactedCount,
+                                redactedCount,
+                                doc.name,
+                            )
+                            else -> UiText.StringResource(R.string.vm_redact_no_matches, doc.name)
+                        },
+                    )
+                    withContext(Dispatchers.Main) { onComplete?.invoke(redactedCount, updated) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                notify(
-                    when {
-                        failureMessage != null -> failureMessage!!
-                        redactedCount > 0 && saveAsCopy -> UiText.PluralResource(
-                            R.plurals.vm_redacted_copy_saved,
-                            redactedCount,
-                            updated?.name ?: doc.name,
-                            redactedCount,
-                        )
-                        redactedCount > 0 -> UiText.PluralResource(
-                            R.plurals.vm_redacted_in_place,
-                            redactedCount,
-                            redactedCount,
-                            doc.name,
-                        )
-                        else -> UiText.StringResource(R.string.vm_redact_no_matches, doc.name)
-                    },
-                )
-                withContext(Dispatchers.Main) { onComplete?.invoke(redactedCount, updated) }
             }
         }
+        return operationJob
     }
 
     fun embedOcrLayerAsync(
@@ -6125,53 +6555,79 @@ class AppViewModel internal constructor(
     fun mergeDocumentsConfigured(
         docs: List<PdfDocument>,
         outputTitle: String,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: (PdfDocument?) -> Unit,
-    ) {
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
         if (docs.isEmpty()) {
+            operationJob.complete()
             onComplete(null)
-            return
+            return operationJob
+        }
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
         }
         prefsStore.recordToolUsed("merge")
         requireUnlockedForTool(
             docs = docs,
             actionLabel = "Merge",
-            onCancelled = { if (onCancelled != null) onCancelled() else onComplete(null) },
+            onCancelled = {
+                operationJob.cancel()
+                if (onCancelled != null) onCancelled() else onComplete(null)
+            },
         ) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val merged = withBusy("Merging ${docs.size} PDF documents…") {
-                    val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
-                    val outputEncConfig = resolveMergedEncryptionConfig(docs)
-                    val res = store.mergeDocuments(
-                        docs = docs,
-                        customTitle = outputTitle,
-                        passwords = passwords,
-                        outputEncryptionConfig = outputEncConfig,
-                    )?.also { created ->
-                        if (created.isEncrypted && outputEncConfig != null) {
-                            sessionPasswords[created.id] = outputEncConfig.userPassword
-                            sessionEncryptionPolicies[created.id] = outputEncConfig
+            if (!operationJob.isActive) return@requireUnlockedForTool
+            viewModelScope.launch(operationJob + Dispatchers.IO) {
+                try {
+                    reportProgress(null)
+                    val merged = withBusy("Merging ${docs.size} PDF documents…") {
+                        val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
+                        val outputEncConfig = resolveMergedEncryptionConfig(docs)
+                        val res = store.mergeDocuments(
+                            docs = docs,
+                            customTitle = outputTitle,
+                            passwords = passwords,
+                            outputEncryptionConfig = outputEncConfig,
+                        )?.also { created ->
+                            if (created.isEncrypted && outputEncConfig != null) {
+                                sessionPasswords[created.id] = outputEncConfig.userPassword
+                                sessionEncryptionPolicies[created.id] = outputEncConfig
+                            }
                         }
+                        refresh()
+                        res
                     }
-                    refresh()
-                    res
+                    if (!operationJob.isActive) throw CancellationException()
+                    reportProgress(1f)
+                    if (merged != null) {
+                        requestSystemSave(
+                            docs = listOf(merged),
+                            openAfterSave = merged,
+                            modeAfterSave = EditorMode.Read,
+                        )
+                        notify(
+                            message = UiText.StringResource(R.string.vm_merged_pdfs_into, docs.size, merged.name),
+                            postSystemNotificationTitle = UiText.StringResource(R.string.vm_merge_complete_title),
+                        )
+                    } else {
+                        notify(UiText.StringResource(R.string.vm_merge_documents_failed))
+                    }
+                    withContext(Dispatchers.Main) { onComplete(merged) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } finally {
+                    operationJob.complete()
                 }
-                if (merged != null) {
-                    requestSystemSave(
-                        docs = listOf(merged),
-                        openAfterSave = merged,
-                        modeAfterSave = EditorMode.Read,
-                    )
-                    notify(
-                        message = UiText.StringResource(R.string.vm_merged_pdfs_into, docs.size, merged.name),
-                        postSystemNotificationTitle = UiText.StringResource(R.string.vm_merge_complete_title),
-                    )
-                } else {
-                    notify(UiText.StringResource(R.string.vm_merge_documents_failed))
-                }
-                withContext(Dispatchers.Main) { onComplete(merged) }
             }
         }
+        return operationJob
     }
 
     override fun onCleared() {

@@ -7,17 +7,17 @@ import org.junit.Test
 
 class ToolDocumentPickerCatalogTest {
     @Test
-    fun documentBackedToolKeys_coverAllTwelveDocumentBackedCatalogTools() {
+    fun documentBackedToolKeys_coverAllThirteenDocumentBackedCatalogTools() {
         val expectedKeys = ToolsCatalog.items
             .map { it.key }
             .filterNot { it == "image_pdf" }
             .toSet()
-        assertEquals(12, expectedKeys.size)
+        assertEquals(13, expectedKeys.size)
         assertEquals(expectedKeys, ToolDocumentPickerCatalog.documentBackedToolKeys)
     }
 
     @Test
-    fun specFor_returnsExpectedTitleAndMultiSelectForAllTwelveTools() {
+    fun specFor_returnsExpectedTitleAndMultiSelectForAllThirteenTools() {
         val expectedTitles = mapOf(
             "organize" to "Select file to organize",
             "crop" to "Select file to crop",
@@ -27,6 +27,7 @@ class ToolDocumentPickerCatalogTest {
             "convert" to "Select file to convert",
             "ocr" to "Select file to scan text",
             "protect" to "Select file to protect",
+            "unlock" to "Select file to unlock",
             "redact" to "Select file to redact",
             "watermark" to "Select file to watermark",
             "sign" to "Select file to sign",

@@ -61,7 +61,8 @@ class ToolboxSubmitGuardsAndLayoutTest {
         composeRule.onNodeWithText("Pick pages").assertIsNotEnabled()
         composeRule.onNodeWithText("Page ranges (1-6)").assertIsNotEnabled()
         composeRule.onNodeWithText("Merge all ranges into a single extracted PDF").assertIsNotEnabled()
-        composeRule.onNodeWithText("Splitting PDF...").assertIsNotEnabled()
+        composeRule.onNodeWithText("Splitting PDF...").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
     }
 
     @Test
@@ -332,6 +333,58 @@ class ToolboxSubmitGuardsAndLayoutTest {
 
         composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
         composeRule.onNodeWithText("65%").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_cancel_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(true, cancelled)
+    }
+
+    @Test
+    fun mergeSheet_showsProgressAndCancelWhileSubmitting() {
+        var cancelled = false
+        val secondDoc = sampleDoc.copy(id = "doc-2", name = "Appendix.pdf")
+        composeRule.setContent {
+            MattarTheme {
+                MergeOrderToolboxSheetContent(
+                    initialDocs = listOf(sampleDoc, secondDoc),
+                    onDismiss = {},
+                    onConfirmMerge = { _, _ -> },
+                    isSubmitting = true,
+                    progress = 0.5f,
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("toolbox_sheet_progress_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("50%").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_cancel_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(true, cancelled)
+    }
+
+    @Test
+    fun watermarkSheet_showsIndeterminateProgressAndCancelWhileSubmitting() {
+        var cancelled = false
+        composeRule.setContent {
+            MattarTheme {
+                WatermarkBatesToolboxSheetContent(
+                    docName = sampleDoc.name,
+                    preview = null,
+                    onDismiss = {},
+                    isSubmitting = true,
+                    progress = null,
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("toolbox_sheet_progress_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox_sheet_cancel_button")
             .assertIsDisplayed()
             .performClick()
