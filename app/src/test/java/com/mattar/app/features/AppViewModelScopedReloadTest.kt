@@ -405,6 +405,26 @@ class AppViewModelScopedReloadTest {
         )
         assertEquals(25, expectedSinglePageMethods.size)
 
+        val dispatchMatch = Regex("""fun\s+dispatchTextMarkups\s*\(""").find(source)
+        assertNotNull("Expected helper dispatchTextMarkups in AppViewModel.kt", dispatchMatch)
+        val dispatchStart = dispatchMatch!!.range.first
+        val dispatchNextFun = Regex("""\n    (private |suspend )?fun """).find(source, dispatchStart + 1)
+        val dispatchBody = source.substring(dispatchStart, dispatchNextFun?.range?.first ?: source.length)
+        val dispatchMutateStart = dispatchBody.indexOf("mutate(")
+        assertTrue("Helper dispatchTextMarkups must call mutate(...)", dispatchMutateStart >= 0)
+        val dispatchMutateHeader = dispatchBody.substring(
+            dispatchMutateStart,
+            dispatchBody.indexOf(") {", dispatchMutateStart).coerceAtLeast(dispatchMutateStart),
+        )
+        assertTrue(
+            "Helper dispatchTextMarkups must pass editedPages to mutate(...), got: $dispatchMutateHeader",
+            dispatchMutateHeader.contains("editedPages ="),
+        )
+        assertTrue(
+            "Helper dispatchTextMarkups must pass affectedDomains to mutate(...), got: $dispatchMutateHeader",
+            dispatchMutateHeader.contains("affectedDomains ="),
+        )
+
         for (methodName in expectedSinglePageMethods) {
             val fnRegex = Regex("""fun\s+$methodName\s*\(""")
             val match = fnRegex.find(source)
@@ -413,6 +433,9 @@ class AppViewModelScopedReloadTest {
             // Find the mutate(...) invocation inside this method body before the next top-level fun
             val nextFun = Regex("""\n    (private |suspend )?fun """).find(source, start + 1)
             val body = source.substring(start, nextFun?.range?.first ?: source.length)
+            if (body.contains("dispatchTextMarkups(")) {
+                continue
+            }
             val mutateStart = body.indexOf("mutate(")
             assertTrue("Method $methodName must call mutate(...)", mutateStart >= 0)
             val mutateCallHeader = body.substring(mutateStart, body.indexOf(") {", mutateStart).coerceAtLeast(mutateStart))

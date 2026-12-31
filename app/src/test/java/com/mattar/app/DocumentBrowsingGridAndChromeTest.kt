@@ -581,7 +581,7 @@ class DocumentBrowsingGridAndChromeTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Trash").assertDoesNotExist()
+        composeRule.onNodeWithTag("files_tab_trash").assertIsDisplayed()
         composeRule.onNodeWithTag("files_empty_trash_button").assertDoesNotExist()
     }
 

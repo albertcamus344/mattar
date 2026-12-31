@@ -115,8 +115,8 @@ class FilesScreenUiTest {
 
         assertTrue(openedPdf)
         assertTrue(scanned)
-        composeRule.onNodeWithTag("files_tab_trash").assertDoesNotExist()
-        composeRule.onNodeWithText("Trash").assertDoesNotExist()
+        composeRule.onNodeWithTag("files_tab_trash").assertIsDisplayed()
+        composeRule.onNodeWithText("Trash").assertIsDisplayed()
     }
 
     @Test
@@ -134,7 +134,7 @@ class FilesScreenUiTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("files_tab_trash").assertDoesNotExist()
+        composeRule.onNodeWithTag("files_tab_trash").assertIsDisplayed()
         composeRule.onNodeWithTag("files_view_list_button").assertIsDisplayed()
         composeRule.onNodeWithTag("files_view_grid_button").assertIsDisplayed()
         composeRule.onNodeWithTag("files_add_fab")

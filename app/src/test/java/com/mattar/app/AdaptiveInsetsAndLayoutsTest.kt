@@ -323,7 +323,7 @@ class AdaptiveInsetsAndLayoutsTest {
         composeRule.runOnIdle { assertEquals(ThemeMode.AMOLED.key, profile.themeMode) }
 
         // Default opening mode radio dialog -> 4-option Default opening mode displays Read/Edit/Annotate/Sign
-        composeRule.onNodeWithTag("settings_opening_mode_row").performClick()
+        composeRule.onNodeWithTag("settings_opening_mode_row").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("editor_mode_read").assertIsDisplayed()

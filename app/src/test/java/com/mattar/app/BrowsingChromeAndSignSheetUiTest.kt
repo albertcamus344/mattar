@@ -132,7 +132,7 @@ class BrowsingChromeAndSignSheetUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Trash").assertDoesNotExist()
+        composeRule.onNodeWithText("Trash").assertIsDisplayed()
         composeRule.onNodeWithText("OldReport").assertIsDisplayed()
         composeRule.onNodeWithText("OldReport").performTouchInput { longClick() }
 

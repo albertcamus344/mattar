@@ -694,14 +694,16 @@ class ScannerDecodeAndTieredCacheTest {
     @Test
     fun scannerPageCache_compressionFailureDeletesTmpFileAndSkipsDiskIndexRegistration() {
         val tempDir = Files.createTempDirectory("scanner_compress_fail_test").toFile()
+        val failFalseDir = File(tempDir, "fail_false").apply { mkdirs() }
+        val zeroByteDir = File(tempDir, "zero_byte").apply { mkdirs() }
         val failFalseCache = ScannerPageCache(
-            cacheDir = tempDir,
+            cacheDir = failFalseDir,
             maxMemoryCacheKb = 32 * 1024,
             diskWriteCompressor = { _, _, _ -> false },
             isMainThreadCheck = { false },
         )
         val zeroByteCache = ScannerPageCache(
-            cacheDir = tempDir,
+            cacheDir = zeroByteDir,
             maxMemoryCacheKb = 32 * 1024,
             diskWriteCompressor = { _, _, _ -> true },
             isMainThreadCheck = { false },
@@ -765,7 +767,7 @@ class ScannerDecodeAndTieredCacheTest {
             bmp.recycle()
             failFalseCache.clear()
             zeroByteCache.clear()
-            tempDir.deleteRecursively()
+            runCatching { tempDir.deleteRecursively() }
         }
     }
 

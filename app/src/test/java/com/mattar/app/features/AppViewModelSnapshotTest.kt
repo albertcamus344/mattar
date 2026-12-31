@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.data.SafeFilePaths
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
 import com.mattar.app.model.PdfDocument
@@ -159,7 +160,8 @@ class AppViewModelSnapshotTest {
     fun nonTextEditCreatesHardlinkedBeforeSnapshotAndLazyAfterSnapshotWithAtomicUndoRedo() {
         val pdfFile = buildSinglePagePdf("non_text_snapshot.pdf")
         val viewModel = openTestViewModel(pdfFile)
-        val snapshotDir = File(app.filesDir, "snapshots")
+        val docId = requireNotNull(viewModel.editor.value.doc).id
+        val snapshotDir = File(File(app.filesDir, "snapshots"), SafeFilePaths.sanitizeFileSegment(docId, "doc"))
         val workingFile = viewModel.editor.value.workingFile!!
 
         val preEditBytes = workingFile.readBytes()
@@ -360,17 +362,19 @@ class AppViewModelSnapshotTest {
         viewModel.redactArea(0, RectF(10f, 10f, 100f, 40f))
         awaitCondition { viewModel.editor.value.version == versionBefore + 1 }
 
+        val docId = requireNotNull(viewModel.editor.value.doc).id
+        val docSnapshotDir = File(snapshotDir, SafeFilePaths.sanitizeFileSegment(docId, "doc"))
         assertTrue("Redaction should be undoable before saving", viewModel.editor.value.canUndo)
-        val beforeSaveSnapshots = snapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
+        val beforeSaveSnapshots = docSnapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
         assertEquals("Redaction edit should create a before-snapshot prior to save", 1, beforeSaveSnapshots.size)
 
         val saved = runBlocking { viewModel.saveEditorAwait(silent = true) }
         assertTrue("Save after redaction should succeed", saved)
         assertFalse("canUndo must be false after saving a redacted document", viewModel.editor.value.canUndo)
         assertFalse("canRedo must be false after saving a redacted document", viewModel.editor.value.canRedo)
-        val remainingSnapshots = snapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
+        val remainingSnapshots = docSnapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
         assertTrue("All snapshot_before_*.pdf files must be purged on save after redaction", remainingSnapshots.isEmpty())
-        assertTrue("snapshotDir must be empty after redaction save purge", snapshotDir.listFiles().orEmpty().isEmpty())
+        assertTrue("docSnapshotDir must be empty after redaction save purge", docSnapshotDir.listFiles().orEmpty().isEmpty())
 
         viewModel.closeEditor()
         runBlocking { viewModel.deferredMaintenanceJob?.join() }

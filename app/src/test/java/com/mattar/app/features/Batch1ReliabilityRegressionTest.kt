@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.data.DocumentStore
+import com.mattar.app.data.SafeFilePaths
 import com.mattar.app.designsystem.components.LoadingOverlay
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.document.session.CommandUndoRedoJournal
@@ -425,7 +426,8 @@ class Batch1ReliabilityRegressionTest {
         onClearedMethod.invoke(vm)
 
         assertTrue("Dirty working file must survive onCleared()", workingFile.exists())
-        val recoveryInfo = CommandUndoRedoJournal(File(app.filesDir, "snapshots")).readRecoveryInfo()
+        val docSnapshotDir = File(File(app.filesDir, "snapshots"), SafeFilePaths.sanitizeFileSegment(doc.id, "doc"))
+        val recoveryInfo = CommandUndoRedoJournal(docSnapshotDir).readRecoveryInfo()
         assertNotNull("Recovery journal must survive onCleared() for dirty session", recoveryInfo)
         assertEquals(doc.id, recoveryInfo?.documentId)
         assertEquals(workingFile.absolutePath, recoveryInfo?.workingPdfPath)

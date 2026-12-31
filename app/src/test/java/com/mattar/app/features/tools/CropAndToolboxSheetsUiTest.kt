@@ -593,11 +593,12 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithTag("crop_overlay_canvas").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
 
-        // Controls are disabled while applying
+        // Controls are disabled while applying, and action buttons are replaced by in-sheet progress
         composeRule.onNodeWithContentDescription("Cancel crop").assertIsNotEnabled()
         composeRule.onNodeWithText("Reset").assertIsNotEnabled()
-        composeRule.onNodeWithText("Cancel").assertIsNotEnabled()
-        composeRule.onNodeWithText("Applying crop...").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_section").assertIsDisplayed()
+        composeRule.onNodeWithText("Applying crop...").assertIsDisplayed()
+        composeRule.onNodeWithText("Apply crop").assertDoesNotExist()
         composeRule.onNodeWithText("Apply to all pages").assertIsNotEnabled()
         composeRule.onNodeWithText("Apply to odd pages").assertIsNotEnabled()
         composeRule.onNodeWithText("Apply to even pages").assertIsNotEnabled()
