@@ -306,7 +306,8 @@ fn derive_legacy_empty_user_key(
     let o = encrypt_dict.get("O").and_then(|v| v.as_bytes())?;
     let u = encrypt_dict.get("U").and_then(|v| v.as_bytes())?;
     let p = encrypt_dict.get("P").and_then(|v| v.as_int())? as i32;
-    if o.len() < 32 || u.len() < 16 {
+    let min_u_len = if r == 2 { 32 } else { 16 };
+    if o.len() < 32 || u.len() < min_u_len {
         return None;
     }
     let v = encrypt_dict.get("V").and_then(|v| v.as_int()).unwrap_or(0);
@@ -343,7 +344,7 @@ fn derive_legacy_empty_user_key(
     // Verify against /U (Algorithm 4 for R=2, Algorithm 5 for R>=3).
     if r == 2 {
         let computed = rc4(&file_key, &PASSWORD_PADDING);
-        if computed == u[..32] {
+        if u.get(..32) == Some(computed.as_slice()) {
             return Some(file_key);
         }
     } else {
@@ -360,7 +361,7 @@ fn derive_legacy_empty_user_key(
             }
             val = rc4(&round_key, &val);
         }
-        if val == u[..16] {
+        if u.get(..16) == Some(val.as_slice()) {
             return Some(file_key);
         }
     }
@@ -1170,5 +1171,80 @@ mod tests {
         let (rks256, nr256) = aes_key_expansion(&key256);
         assert_eq!(aes_encrypt_block(&pt256, &rks256, nr256), expected256);
         assert_eq!(aes_decrypt_block(&expected256, &rks256, nr256), pt256);
+    }
+
+    fn build_r2_encrypt_dict(u_bytes: Vec<u8>) -> BTreeMap<String, CosValue> {
+        let mut dict = BTreeMap::new();
+        dict.insert("Filter".into(), CosValue::Name("Standard".into()));
+        dict.insert("V".into(), CosValue::Int(1));
+        dict.insert("R".into(), CosValue::Int(2));
+        dict.insert("P".into(), CosValue::Int(-4));
+        dict.insert("O".into(), CosValue::Str(vec![0xAB; 32]));
+        dict.insert("U".into(), CosValue::Str(u_bytes));
+        dict
+    }
+
+    fn build_minimal_r2_encrypted_pdf(u_bytes: &[u8]) -> Vec<u8> {
+        let o_hex = hex(&[0xAB; 32]);
+        let u_hex = hex(u_bytes);
+        let mut pdf = Vec::new();
+        pdf.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = Vec::new();
+
+        let objs = [
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n"
+                .to_string(),
+            format!(
+                "4 0 obj\n<< /Filter /Standard /V 1 /R 2 /P -4 /O <{o_hex}> /U <{u_hex}> >>\nendobj\n"
+            ),
+        ];
+
+        for obj in &objs {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj.as_bytes());
+        }
+
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
+        for off in &offsets {
+            pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R /Encrypt 4 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>] >>\nstartxref\n{xref_offset}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .as_bytes(),
+        );
+        pdf
+    }
+
+    #[test]
+    fn r2_short_u_entry_returns_none_without_panicking() {
+        for u_len in [16usize, 31usize] {
+            let dict = build_r2_encrypt_dict(vec![0x42; u_len]);
+            let res = PdfDecryptor::try_empty_password(&dict, Some(&[0u8; 16]), Some(4));
+            assert!(
+                matches!(res, Ok(None)),
+                "expected Ok(None) for R=2 /U of length {u_len}, got {res:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pdf_session_open_rejects_r2_short_u_entry_without_panicking() {
+        for u_len in [16usize, 31usize] {
+            let pdf = build_minimal_r2_encrypted_pdf(&vec![0x42; u_len]);
+            let res = crate::PdfSession::open(std::sync::Arc::new(pdf), None);
+            assert!(
+                matches!(res, Err(PdfError::Unsupported(_))),
+                "expected Err(PdfError::Unsupported) for R=2 /U of length {u_len}, got {:?}",
+                res.err()
+            );
+        }
     }
 }

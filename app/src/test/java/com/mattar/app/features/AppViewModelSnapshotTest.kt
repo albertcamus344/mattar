@@ -3,16 +3,27 @@ package com.mattar.app.features
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfPageInfo
+import com.mattar.app.model.PdfRect
 import com.mattar.app.pdf.PdfBoxMemory
 import com.mattar.app.pdf.PdfDocumentSession
 import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfNativeDocument
+import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
+import com.mattar.app.pdf.scene.NativePdfSession
+import com.mattar.app.pdf.scene.NativePdfSessionFactory
+import com.mattar.app.pdf.scene.NativeRedactionResult
+import com.mattar.app.pdf.scene.NativeTextNode
+import com.mattar.app.pdf.scene.NativeVectorNode
+import com.mattar.app.pdf.scene.RustPdfEditingBackend
+import com.mattar.app.pdf.scene.SaveMode
+import com.mattar.app.pdf.scene.SceneMutationResult
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -245,5 +256,160 @@ class AppViewModelSnapshotTest {
 
         viewModel.closeEditor()
         runBlocking { viewModel.deferredMaintenanceJob?.join() }
+    }
+
+    @Test
+    fun savingAfterRedactAreaClearsUndoAndPurgesSnapshotFiles() {
+        val pdfFile = buildSinglePagePdf("redaction_purge_snapshot.pdf")
+        val viewModel = openTestViewModel(pdfFile)
+        val snapshotDir = File(app.filesDir, "snapshots")
+
+        val redactedPdf = buildSinglePagePdf("redacted_output.pdf")
+        val redactedBytes = redactedPdf.readBytes()
+        viewModel.rustBackendOverride = RustPdfEditingBackend(
+            NativePdfSessionFactory {
+                object : NativePdfSession {
+                    override fun pageCount(): Int = 1
+
+                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
+
+                    override fun promoteNode(pageIndex: Int, nodeId: String) =
+                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(redactedBytes, null)
+
+                    override fun setSelection(
+                        pageIndex: Int,
+                        nodeId: String,
+                        caretIndex: Int,
+                        selectionStart: Int?,
+                        selectionEnd: Int?,
+                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun replaceText(
+                        pageIndex: Int,
+                        nodeId: String,
+                        newText: String,
+                        caretIndex: Int,
+                        selectionStart: Int?,
+                        selectionEnd: Int?,
+                        timestampMs: Long,
+                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun applyInlineStyle(
+                        pageIndex: Int,
+                        nodeId: String,
+                        startChar: Int,
+                        endChar: Int,
+                        bold: Boolean?,
+                        italic: Boolean?,
+                        underline: Boolean?,
+                        colorArgb: Int?,
+                        fontSizePt: Float?,
+                        timestampMs: Long,
+                        strikethrough: Boolean?,
+                        fontFamily: String?,
+                        highlightColorArgb: Int?,
+                        clearHighlight: Boolean,
+                        charSpacingPt: Float?,
+                        leadingPt: Float?,
+                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun transformNode(
+                        pageIndex: Int,
+                        nodeId: String,
+                        dxPt: Float,
+                        dyPt: Float,
+                        scaleX: Float,
+                        scaleY: Float,
+                        timestampMs: Long,
+                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
+                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
+
+                    override fun recolorVectorNode(
+                        pageIndex: Int,
+                        nodeId: String,
+                        fillArgb: Int?,
+                        strokeArgb: Int?,
+                        strokeWidthPt: Float?,
+                        timestampMs: Long,
+                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
+
+                    override fun redactRegion(
+                        pageIndex: Int,
+                        rectPt: PdfRect,
+                        fillColorArgb: Int,
+                        timestampMs: Long,
+                    ) = NativeRedactionResult(
+                        mutation = SceneMutationResult(1, pageIndex, 1, null, true, false, true),
+                        strippedNodeCount = 1,
+                    )
+
+                    override fun compileSave(mode: SaveMode): ByteArray = redactedBytes
+
+                    override fun close() = Unit
+                }
+            },
+        )
+
+        val versionBefore = viewModel.editor.value.version
+        viewModel.redactArea(0, RectF(10f, 10f, 100f, 40f))
+        awaitCondition { viewModel.editor.value.version == versionBefore + 1 }
+
+        assertTrue("Redaction should be undoable before saving", viewModel.editor.value.canUndo)
+        val beforeSaveSnapshots = snapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
+        assertEquals("Redaction edit should create a before-snapshot prior to save", 1, beforeSaveSnapshots.size)
+
+        val saved = runBlocking { viewModel.saveEditorAwait(silent = true) }
+        assertTrue("Save after redaction should succeed", saved)
+        assertFalse("canUndo must be false after saving a redacted document", viewModel.editor.value.canUndo)
+        assertFalse("canRedo must be false after saving a redacted document", viewModel.editor.value.canRedo)
+        val remainingSnapshots = snapshotDir.listFiles { f -> f.name.startsWith("snapshot_before_") }.orEmpty()
+        assertTrue("All snapshot_before_*.pdf files must be purged on save after redaction", remainingSnapshots.isEmpty())
+        assertTrue("snapshotDir must be empty after redaction save purge", snapshotDir.listFiles().orEmpty().isEmpty())
+
+        viewModel.closeEditor()
+        runBlocking { viewModel.deferredMaintenanceJob?.join() }
+    }
+
+    @Test
+    fun startupCleanupRemovesOrphanedSnapshotsWhenHasUnsavedChangesIsFalse() {
+        val snapshotDir = File(app.filesDir, "snapshots").apply { mkdirs() }
+        val orphanSnapshot = File(snapshotDir, "snapshot_before_orphan.pdf").apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+        val journalFile = File(snapshotDir, "journal.json").apply {
+            writeText(
+                """
+                {
+                  "updatedAt": 1700000000000,
+                  "hasUnsavedChanges": false,
+                  "documentId": "doc_old",
+                  "workingPdfPath": "/tmp/nonexistent.pdf",
+                  "undoCount": 1,
+                  "undoStack": [{"id": "orphan", "label": "Area redacted", "pageIndex": 0, "timestamp": 1700000000000}],
+                  "redoStack": []
+                }
+                """.trimIndent(),
+            )
+        }
+        val legacySnapshotDir = File(app.cacheDir, "snapshots").apply { mkdirs() }
+        val legacyOrphan = File(legacySnapshotDir, "snapshot_before_legacy.pdf").apply {
+            writeBytes(byteArrayOf(5, 6, 7, 8))
+        }
+
+        val viewModel = AppViewModel(app)
+        runBlocking {
+            viewModel.libraryLoaded.first { it }
+            viewModel.deferredMaintenanceJob?.join()
+        }
+
+        assertFalse("Orphaned snapshot in filesDir/snapshots must be removed on startup", orphanSnapshot.exists())
+        assertFalse("Stale journal.json with hasUnsavedChanges=false must be removed on startup", journalFile.exists())
+        assertFalse("Legacy orphaned snapshot in cacheDir/snapshots must be removed on startup", legacyOrphan.exists())
     }
 }

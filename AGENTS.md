@@ -32,10 +32,14 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
   - `MATTAR_REQUIRE_NATIVE_E2E=1 ./gradlew :app:testDebugUnitTest` (requires host `rust/target/debug/libmattar_ffi.so`)
   - `./gradlew :app:lintDebug` (`abortOnError = true`, `warningsAsErrors = true`)
   - `./gradlew :app:assembleDebug` / `./gradlew :app:connectedDebugAndroidTest`
+- **Script checks:**
+  - `python3 -m unittest discover -s rust/scripts -p "test_*.py" -v`
+  - `bash -n .githooks/pre-commit rust/scripts/*.sh`
+  - `shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh`
 - **16 KB alignment checks:**
   - `bash rust/scripts/check_android_apk_alignment.sh app/build/outputs/apk/debug/app-debug.apk`
   - `bash rust/scripts/check_android_aab_alignment.sh app/build/outputs/bundle/release/app-release.aab`
-- **Toolchain:** Rust `1.100.1` (`rust-toolchain.toml` pins `clippy` and `rustfmt`), JDK 21 (Java 17 compile target), Android SDK 36.1 (`targetSdk 36`, `minSdk 26`), NDK r26+, `cargo-ndk`. Cross-compilation targets are installed per platform via `rustup target add`:
+- **Toolchain:** Rust `1.100.1` (`rust-toolchain.toml` pins `clippy` and `rustfmt`), JDK 21 (Java 17 compile target), Android SDK 36.1 (`targetSdk 36`, `minSdk 26`), NDK r26+, `cargo-ndk`. Install the pinned toolchain explicitly (`rustup toolchain install 1.100.1 --no-self-update`) before adding cross-compilation targets via `rustup target add`:
   - Android: `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`
   - WebAssembly: `rustup target add wasm32-unknown-unknown`
   - Apple: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin`

@@ -103,6 +103,14 @@ MATTAR_REQUIRE_NATIVE_E2E=1 ./gradlew :app:testDebugUnitTest
 | `MATTAR_REQUIRE_NATIVE_E2E` | `app/build.gradle.kts` & native JVM tests | When `1`, fail if host `libmattar_ffi.so` is unavailable. |
 | `CARGO_TARGET_DIR` | `app/build.gradle.kts` | Overrides `rust/target` when locating host `libmattar_ffi.so`. |
 
+### Python & Shell Scripts
+
+```sh
+python3 -m unittest discover -s rust/scripts -p "test_*.py" -v
+bash -n .githooks/pre-commit rust/scripts/*.sh
+shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh
+```
+
 ### Corpus benchmark scripts
 
 `rust/scripts/run_corpus_benchmark.py`, `compare_corpus_benchmark.py`, `corpus_benchmark_common.py`, and `analyze_corpus_benchmark.py` run `rust/mattar-core/examples/corpus_bench.rs` in isolated subprocesses over a local PDF directory (private PDFs belong in ignored `corpus-local/`).
@@ -120,19 +128,20 @@ The hook blocks staged keystores, `local.properties`, `jniLibs/*.so`, and `uniff
 ## CI and release workflows
 
 - **CI (`.github/workflows/mattar-ci.yml`)** runs on pushes/PRs to `main`/`master`, weekly cron (`0 6 * * 1`), `workflow_dispatch`, and as a reusable workflow (`workflow_call`) invoked by `mattar-release.yml` (tag pushes run CI once through the release gate rather than duplicating runs):
-  1. `rust-lint` (verifies pinned 40-char Action SHAs, `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`, `cargo fmt --check`, `cargo clippy --locked -- -D warnings`).
+  1. `rust-lint` (verifies pinned 40-char Action SHAs across `.github/workflows/` and `.github/actions/`, `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`, `cargo fmt --check`, `cargo clippy --locked -- -D warnings`).
   2. `kotlin-format-check` (`:app:spotlessCheck`).
-  3. `rust-visual-rendering` (targeted Clippy, pinned `pdfium-linux-x64.tgz` `chromium/7543`, `test_editing_engine.sh`, publishes `visual_report.md` and `benchmark_trend.json`).
-  4. `corpus-benchmark` (runs `run_corpus_benchmark.py` on cached 1,000-PDF corpus on `schedule` and direct `workflow_dispatch`, excluded on `workflow_call`; compares correctness counts and perf/RSS/size against baseline).
-  5. `wasm-compile-check` (`build_wasm.sh` with `-- --locked` and verifies outputs in `rust/pkg/web`).
-  6. `android-ndk-and-unit-tests` (`build_android.sh`, unit tests with `MATTAR_REQUIRE_NATIVE_E2E=1`, `lintDebug`, debug/release/androidTest APKs, 16 KB alignment checks).
-  7. `android-editor-tests` (emulator instrumentation on API 26 4 KB and API 35 16 KB page-size targets, checks `p95_ms typing_to_bitmap=` in logcat).
-  8. `apple-xcframework-check` (`cargo check` for 5 Apple targets and Swift binding generation).
-  9. `apple-xcframework-package` (`macos-15`, runs on schedule, dispatch, or `v*` tags via `workflow_call`).
+  3. `scripts-check` (runs Python `unittest` suite under `rust/scripts/`, `bash -n`, and `shellcheck --severity=warning` on `.githooks/pre-commit` and `rust/scripts/*.sh`).
+  4. `rust-visual-rendering` (targeted Clippy, pinned `pdfium-linux-x64.tgz` `chromium/7543`, `test_editing_engine.sh`, publishes `visual_report.md` and `benchmark_trend.json`).
+  5. `corpus-benchmark` (runs `run_corpus_benchmark.py` on cached 1,000-PDF corpus on `schedule` and direct `workflow_dispatch`, excluded on `workflow_call`; verifies tarball SHA-256 and archive members; compares correctness counts and perf/RSS/size against baseline).
+  6. `wasm-compile-check` (`build_wasm.sh` with `-- --locked` and verifies outputs in `rust/pkg/web`).
+  7. `android-ndk-and-unit-tests` (`build_android.sh`, unit tests with `MATTAR_REQUIRE_NATIVE_E2E=1`, `lintDebug`, debug/release/androidTest APKs, 16 KB alignment checks).
+  8. `android-editor-tests` (emulator instrumentation on API 26 4 KB and API 35 16 KB page-size targets, checks `p95_ms typing_to_bitmap=` in logcat).
+  9. `apple-xcframework-check` (`cargo check` for 5 Apple targets and Swift binding generation).
+  10. `apple-xcframework-package` (`macos-15`, runs on schedule, dispatch, or `v*` tags via `workflow_call`).
 - **Release (`.github/workflows/mattar-release.yml`)** runs on `v*` tags or `workflow_dispatch`:
-  1. `validate-release-tag` verifies that `github.ref_name` matches `v${versionName}` in `app/build.gradle.kts` on tag pushes (skipped on `workflow_dispatch`).
+  1. `validate-release-tag` verifies that `github.ref_name` matches `v${versionName}` in `app/build.gradle.kts` on tag pushes (skipped on `workflow_dispatch`) and validates required release signing secrets on both `push` and `workflow_dispatch` before CI runs.
   2. `verify-ci` calls `./.github/workflows/mattar-ci.yml` so every release must pass the full CI verification suite (excluding `corpus-benchmark`) before signing secrets are decoded.
-  3. `build-and-verify-release` (gated on `validate-release-tag` and `verify-ci`) validates signing secrets, builds native libs, runs unit tests and lint, builds signed APK/AAB, and verifies 16 KB alignment, `apksigner verify`, and `jarsigner -verify`.
+  3. `build-and-verify-release` (gated on `validate-release-tag` and `verify-ci`) shares the warm CI Android Rust cache, builds native libs, builds signed APK/AAB, and verifies 16 KB alignment, `apksigner verify`, and `jarsigner -verify`.
   4. `publish-github-release` (on `v*` tag pushes only) publishes GitHub Release assets with `SHA256SUMS.txt` and SLSA build provenance attestations.
 
 ## Conventions

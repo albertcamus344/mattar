@@ -448,6 +448,7 @@ class AppViewModel internal constructor(
             maxSnapshotBytes = 96L * 1024L * 1024L,
         )
     }
+    private var sessionHasAppliedRedaction: Boolean = false
     private val lock = Any()
     private val undoRedoMutex = Mutex()
     private val pageTextCache = object : LruCache<CachedPageTextKey, CachedPageText>(SEARCH_CACHE_BYTES) {
@@ -680,6 +681,34 @@ class AppViewModel internal constructor(
                 }
                 if (legacyWorkingRoot.listFiles()?.isEmpty() == true) {
                     runCatching { legacyWorkingRoot.delete() }
+                }
+            }
+            synchronized(lock) {
+                if (_pendingCrashRecovery.value == null &&
+                    !_editor.value.dirty &&
+                    !undoJournal.canUndo &&
+                    !undoJournal.canRedo &&
+                    inFlightAutoSaveCount.get() == 0
+                ) {
+                    val currentSnapshotDir = File(app.filesDir, "snapshots")
+                    if (currentSnapshotDir.exists()) {
+                        currentSnapshotDir.listFiles()?.forEach { file ->
+                            runCatching {
+                                if (file.isDirectory) file.deleteRecursively() else file.delete()
+                            }
+                        }
+                    }
+                    val legacySnapshotDir = File(app.cacheDir, "snapshots")
+                    if (legacySnapshotDir.exists()) {
+                        legacySnapshotDir.listFiles()?.forEach { file ->
+                            runCatching {
+                                if (file.isDirectory) file.deleteRecursively() else file.delete()
+                            }
+                        }
+                        if (legacySnapshotDir.listFiles()?.isEmpty() == true) {
+                            runCatching { legacySnapshotDir.delete() }
+                        }
+                    }
                 }
             }
         }
@@ -2016,6 +2045,7 @@ class AppViewModel internal constructor(
         initialVersion: Int = 0,
         workingFileOwned: Boolean = true,
     ) {
+        sessionHasAppliedRedaction = false
         clearPageTextCache()
         runCatching {
             val preloadWindow = computePreloadWindow(initialPage, doc.pageCount)
@@ -2262,6 +2292,7 @@ class AppViewModel internal constructor(
                 return null
             }
             undoJournal.clear()
+            sessionHasAppliedRedaction = false
             undoJournal.setSessionContext(doc.id, candidate.absolutePath)
             snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
             _editor.value = _editor.value.copy(
@@ -2483,6 +2514,7 @@ class AppViewModel internal constructor(
         val shouldDeleteWork = !flushFailed && _editor.value.workingFileOwned && oldWork != null && oldWork != currentDocFile
         if (!flushFailed) {
             undoJournal.clear()
+            sessionHasAppliedRedaction = false
             snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
         }
         if (oldSession != null || shouldDeleteWork) {
@@ -3824,7 +3856,7 @@ class AppViewModel internal constructor(
 
     fun redactArea(pageIndex: Int, bounds: RectF) {
         viewModelScope.launch(Dispatchers.IO) {
-            mutate(
+            val ok = mutate(
                 "Area redacted",
                 editedPageIndex = pageIndex,
                 affectedDomains = EditorRefreshDomain.ALL,
@@ -3835,6 +3867,11 @@ class AppViewModel internal constructor(
                     pageIndex = pageIndex,
                     rectPt = com.mattar.app.model.PdfRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
                 ) == true
+            }
+            if (ok) {
+                synchronized(lock) {
+                    sessionHasAppliedRedaction = true
+                }
             }
         }
     }
@@ -4427,7 +4464,14 @@ class AppViewModel internal constructor(
             )
         }
 
-        undoJournal.clearRecoveryPointer()
+        val redactedInSession = sessionHasAppliedRedaction
+        if (redactedInSession) {
+            undoJournal.clear()
+            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
+            sessionHasAppliedRedaction = false
+        } else {
+            undoJournal.clearRecoveryPointer()
+        }
         var finalDoc = updated
         var savedExternally = false
         var needsSaveAsFallback = false
@@ -4466,7 +4510,14 @@ class AppViewModel internal constructor(
             externalError = "Original file is read-only. Saved in library — choose a location to save a copy."
         }
 
-        _editor.value = _editor.value.copy(doc = finalDoc, dirty = false)
+        if (redactedInSession) {
+            undoJournal.setSessionContext(finalDoc.id, work.absolutePath)
+        }
+        _editor.value = if (redactedInSession) {
+            _editor.value.copy(doc = finalDoc, dirty = false, canUndo = false, canRedo = false)
+        } else {
+            _editor.value.copy(doc = finalDoc, dirty = false)
+        }
         _documents.value = store.documentsFlow.value
         when {
             needsSaveAsFallback -> notify(externalError ?: "Saved locally; original file couldn't be updated")
@@ -5905,6 +5956,19 @@ class AppViewModel internal constructor(
         if (inFlightAutoSaveCount.get() == 0) {
             sessionPasswords.clear()
             sessionEncryptionPolicies.clear()
+            synchronized(lock) {
+                if (!_editor.value.dirty) {
+                    undoJournal.clear()
+                    val currentSnapshotDir = File(app.filesDir, "snapshots")
+                    if (currentSnapshotDir.exists()) {
+                        currentSnapshotDir.listFiles()?.forEach { file ->
+                            runCatching {
+                                if (file.isDirectory) file.deleteRecursively() else file.delete()
+                            }
+                        }
+                    }
+                }
+            }
         }
         sweepWorkDir()
         if (rustBackendDelegate.isInitialized()) {

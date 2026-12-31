@@ -1,0 +1,108 @@
+name: Setup Rust Toolchain & Cache
+description: Explicitly installs the pinned Rust toolchain from rust-toolchain.toml, optional targets/components, and configures Swatinem/rust-cache.
+
+inputs:
+  targets:
+    description: Space-separated list of Rust compilation targets to install via rustup target add
+    required: false
+    default: ''
+  components:
+    description: Space-separated list of additional rustup components to install
+    required: false
+    default: ''
+  cache-shared-key:
+    description: Shared cache key passed to Swatinem/rust-cache
+    required: true
+  cache-workspaces:
+    description: Workspace directories passed to Swatinem/rust-cache
+    required: false
+    default: 'rust'
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Rust toolchain, components, and targets
+      shell: bash
+      env:
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_COMPONENTS: ${{ inputs.components }}
+      run: |
+        set -euo pipefail
+
+        if [ ! -f rust-toolchain.toml ]; then
+          echo "::error::rust-toolchain.toml not found in repository root." >&2
+          exit 1
+        fi
+
+        toolchain_info="$(python3 - <<'PY'
+        import pathlib, re, sys
+
+        path = pathlib.Path("rust-toolchain.toml")
+        raw = path.read_bytes()
+        channel = ""
+        components = []
+        try:
+            import tomllib
+            data = tomllib.loads(raw.decode("utf-8"))
+            tc = data.get("toolchain", {})
+            channel = str(tc.get("channel", "")).strip()
+            components = [str(c).strip() for c in tc.get("components", []) if str(c).strip()]
+        except ImportError:
+            text = raw.decode("utf-8")
+            m = re.search(r'^\s*channel\s*=\s*"([^"]+)"', text, re.MULTILINE)
+            if m:
+                channel = m.group(1).strip()
+            m_comp = re.search(r'^\s*components\s*=\s*\[([^\]]*)\]', text, re.MULTILINE)
+            if m_comp:
+                components = re.findall(r'"([^"]+)"', m_comp.group(1))
+
+        if not channel:
+            print("::error::Could not determine toolchain.channel from rust-toolchain.toml", file=sys.stderr)
+            sys.exit(1)
+
+        print(channel)
+        print(" ".join(components))
+        PY
+        )"
+
+        channel="$(printf '%s\n' "$toolchain_info" | sed -n '1p')"
+        toml_components="$(printf '%s\n' "$toolchain_info" | sed -n '2p')"
+
+        # Explicitly install the pinned toolchain before invoking any other rustup/rustc/cargo command.
+        rustup toolchain install "$channel" --no-self-update
+
+        all_components="${toml_components} ${INPUT_COMPONENTS}"
+        unique_components=()
+        for comp in $all_components; do
+          seen=0
+          for existing in "${unique_components[@]+"${unique_components[@]}"}"; do
+            if [ "$existing" = "$comp" ]; then
+              seen=1
+              break
+            fi
+          done
+          if [ "$seen" -eq 0 ]; then
+            unique_components+=("$comp")
+          fi
+        done
+        if [ "${#unique_components[@]}" -gt 0 ]; then
+          rustup component add --toolchain "$channel" "${unique_components[@]}"
+        fi
+
+        targets_arr=()
+        for target in $INPUT_TARGETS; do
+          targets_arr+=("$target")
+        done
+        if [ "${#targets_arr[@]}" -gt 0 ]; then
+          rustup target add --toolchain "$channel" "${targets_arr[@]}"
+        fi
+
+        rustc --version
+        cargo --version
+
+    - name: Cache Rust workspace
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.cache-workspaces }}
+        shared-key: ${{ inputs.cache-shared-key }}
+        cache-on-failure: false

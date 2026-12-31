@@ -153,7 +153,7 @@ spotless {
     kotlin {
         target("src/**/*.kt")
         targetExclude("src/main/java/uniffi/**/*.kt", "build/**/*.kt")
-        ktlint().setEditorConfigPath(rootProject.file(".editorconfig"))
+        ktlint("1.7.1").setEditorConfigPath(rootProject.file(".editorconfig"))
     }
 }
 
