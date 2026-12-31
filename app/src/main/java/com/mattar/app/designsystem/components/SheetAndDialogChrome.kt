@@ -246,9 +246,45 @@ fun MattarErrorBanner(
 }
 
 /**
+ * Shared inline informational banner with [LiveRegionMode.Polite] semantics for neutral notices
+ * such as already-optimized PDFs.
+ */
+@Composable
+fun MattarInfoBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = MaterialSymbols.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
  * Shared 3-zone action sheet content layout (pinned [MattarSheetHeader], scrollable or custom body,
- * optional [MattarErrorBanner], and pinned footer) reusable inside [MattarActionSheetScaffold] or
- * standalone sheet content composables tested without a modal wrapper.
+ * optional [MattarErrorBanner] / [MattarInfoBanner], and pinned footer) reusable inside
+ * [MattarActionSheetScaffold] or standalone sheet content composables tested without a modal wrapper.
  */
 @Composable
 fun MattarActionSheetContent(
@@ -263,6 +299,7 @@ fun MattarActionSheetContent(
     scrollableBody: Boolean = true,
     bodyVerticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     errorMessage: String? = null,
+    infoMessage: String? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
@@ -304,6 +341,9 @@ fun MattarActionSheetContent(
         if (!errorMessage.isNullOrBlank()) {
             Spacer(Modifier.height(12.dp))
             MattarErrorBanner(message = errorMessage)
+        } else if (!infoMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            MattarInfoBanner(message = infoMessage)
         }
 
         if (footer != null) {

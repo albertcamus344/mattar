@@ -176,7 +176,7 @@ internal object WelcomePdfGenerator {
             cs.newLineAtOffset(MARGIN, y)
             cs.showText("Open a PDF from your device, scan paper pages, or create a new document.")
             cs.newLine()
-            cs.showText("Switch modes at the bottom to read, edit text, annotate, sign, or organize pages.")
+            cs.showText("Use the bottom-right split button for Edit, Annotate, or Sign; tap the title or menu for Pages.")
             cs.endText()
 
             y -= 56f
@@ -185,7 +185,7 @@ internal object WelcomePdfGenerator {
                 fonts.regular,
                 10.5f,
                 16f,
-                "Try editing the paragraph above first. Open Edit mode, select Text, and tap inside those two lines to change wording, font style, size, color, or alignment with undo.",
+                "Try editing the paragraph above first. Open Edit mode, keep Select active to tap those two lines and change wording, font style, size, color, or alignment with undo, or choose Add text to place a new text box.",
                 MARGIN,
                 y,
                 PROSE_W,
@@ -420,7 +420,7 @@ internal object WelcomePdfGenerator {
                 "Organize" to " reorders, rotates, duplicates, inserts, extracts, and deletes pages.",
                 "Crop, Merge, Split, and Compress" to " are in the Tools tab. Compress includes 300, 150, and 96 DPI presets with optional metadata removal.",
                 "Convert" to " exports to .docx, .csv, .txt, .png, .jpg, or a flattened PDF. Images combines up to 20 photos into a PDF. Scan text runs offline Latin OCR with ML Kit.",
-                "Protect" to " adds password encryption. Redact rewrites the PDF on save to strip removed content. Watermark adds text watermarks or Bates numbering. Sign applies a PKCS#12 or local self-signed certificate.",
+                "Protect" to " adds password encryption. Redact rewrites the PDF on save to strip removed content. Watermark adds text watermarks or Bates numbering. Digital certificate applies a PKCS#12 or local self-signed certificate.",
             )
             toolNotes.forEach { (lead, rest) ->
                 ty = drawLabeledParagraph(cs, fonts, 9.9f, 15f, lead, rest, MARGIN, ty, PROSE_W)

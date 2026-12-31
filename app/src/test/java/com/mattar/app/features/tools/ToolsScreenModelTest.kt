@@ -17,8 +17,8 @@ class ToolsScreenModelTest {
     }
 
     @Test
-    fun catalogSize_exactlyTwelveTools() {
-        assertEquals(12, ToolsCatalog.items.size)
+    fun catalogSize_exactlyThirteenTools() {
+        assertEquals(13, ToolsCatalog.items.size)
     }
 
     @Test

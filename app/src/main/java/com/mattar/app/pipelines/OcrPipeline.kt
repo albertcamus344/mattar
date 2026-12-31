@@ -24,7 +24,9 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.Closeable
@@ -199,8 +201,10 @@ class OcrPipeline(
             }
 
             try {
+                coroutineContext.ensureActive()
                 val totalPages = rustPageCount ?: ensurePdfBoxLoaded().numberOfPages
                 for (pageIdx in 0 until totalPages) {
+                    coroutineContext.ensureActive()
                     val pageBlocks = blocksByPage[pageIdx].orEmpty()
 
                     val lineBoxes = mutableListOf<OcrLineBox>()
@@ -322,7 +326,7 @@ class OcrPipeline(
                 totalChars = pageResults.sumOf { it.charCount },
                 scannedPagesCount = pageResults.count { it.wasRasterScanned },
             )
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -335,8 +339,10 @@ class OcrPipeline(
         ocrResult: OcrDocumentResult,
         password: String? = null,
         encryptionConfig: EncryptionConfig? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             val scratchDir = createScratchDir("ocr_inject", outputFile.parentFile ?: pdfFile.parentFile)
             try {
@@ -347,12 +353,13 @@ class OcrPipeline(
                         ocrResult = ocrResult,
                         password = password,
                         encryptionConfig = encryptionConfig,
+                        onProgress = onProgress,
                     )
                 }
             } finally {
                 if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
             }
-        }.getOrDefault(false)
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
     }
 
     /**
@@ -366,13 +373,16 @@ class OcrPipeline(
         ocrResult: OcrDocumentResult,
         password: String? = null,
         encryptionConfig: EncryptionConfig? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             outputFile.parentFile?.mkdirs()
             val temp = File(outputFile.parentFile, "${outputFile.name}.ocr_tmp")
             val reencrypted = File(outputFile.parentFile, "${outputFile.name}.ocr_reenc")
             try {
+                onProgress?.invoke(0.1f)
                 var wasEncrypted = encryptionConfig != null
                 var effectiveEncConfig = encryptionConfig
                 if (doc.isEncrypted) {
@@ -384,10 +394,18 @@ class OcrPipeline(
                 var embeddedUnicodeFont: PDFont? = null
                 var attemptedUnicodeFont = false
                 val fallbackFont: PDFont = PDType1Font.HELVETICA
+                val totalPages = ocrResult.pages.size.coerceAtLeast(1)
 
-                for (pageResult in ocrResult.pages) {
-                    if (pageResult.pageIndex !in 0 until doc.numberOfPages) continue
-                    if (!pageResult.wasRasterScanned || pageResult.lines.isEmpty()) continue
+                ocrResult.pages.forEachIndexed { idx, pageResult ->
+                    coroutineContext.ensureActive()
+                    if (pageResult.pageIndex !in 0 until doc.numberOfPages) {
+                        onProgress?.invoke(0.1f + 0.7f * ((idx + 1).toFloat() / totalPages.toFloat()))
+                        return@forEachIndexed
+                    }
+                    if (!pageResult.wasRasterScanned || pageResult.lines.isEmpty()) {
+                        onProgress?.invoke(0.1f + 0.7f * ((idx + 1).toFloat() / totalPages.toFloat()))
+                        return@forEachIndexed
+                    }
                     if (!attemptedUnicodeFont) {
                         attemptedUnicodeFont = true
                         embeddedUnicodeFont = loadUnicodeOcrFont(doc)
@@ -438,13 +456,17 @@ class OcrPipeline(
                         }
                         cs.restoreGraphicsState()
                     }
+                    onProgress?.invoke(0.1f + 0.7f * ((idx + 1).toFloat() / totalPages.toFloat()))
                 }
 
+                coroutineContext.ensureActive()
+                onProgress?.invoke(0.85f)
                 if (doc.isEncrypted) {
                     doc.isAllSecurityToBeRemoved = true
                 }
                 doc.save(temp)
 
+                coroutineContext.ensureActive()
                 val finalSource = if (wasEncrypted) {
                     val encCfg = effectiveEncConfig ?: return@runCatching false
                     val reencOk = PdfPasswordHelper.encryptFile(
@@ -461,17 +483,19 @@ class OcrPipeline(
                     temp
                 }
 
+                coroutineContext.ensureActive()
                 if (outputFile.exists()) outputFile.delete()
                 if (!finalSource.renameTo(outputFile)) {
                     finalSource.copyTo(outputFile, overwrite = true)
                     finalSource.delete()
                 }
+                onProgress?.invoke(1.0f)
                 true
             } finally {
                 if (temp.exists()) runCatching { temp.delete() }
                 if (reencrypted.exists()) runCatching { reencrypted.delete() }
             }
-        }.getOrDefault(false)
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
     }
 
     private fun createScratchDir(prefix: String, fallbackDir: File?): File {

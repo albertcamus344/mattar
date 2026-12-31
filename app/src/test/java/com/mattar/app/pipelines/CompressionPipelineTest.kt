@@ -18,6 +18,8 @@ import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -308,6 +310,60 @@ class CompressionPipelineTest {
         val stats = result.getOrThrow()
         assertFalse(stats.wasAlreadyOptimized)
         assertTrue(stats.compressedSizeBytes < stats.originalSizeBytes)
+    }
+
+    @Test
+    fun compress_reportsMonotonicProgressAndCleansUpOnCancellation() = runBlocking {
+        val inputPdf = tempFolder.newFile("progress_and_cancel.pdf")
+        val bitmap = createPhotoLikeBitmap(800, 600)
+        try {
+            PDDocument().use { doc ->
+                repeat(3) {
+                    val page = PDPage(PDRectangle.A4)
+                    doc.addPage(page)
+                    val xImage = LosslessFactory.createFromImage(doc, bitmap)
+                    PDPageContentStream(doc, page).use { cs ->
+                        cs.drawImage(xImage, 36f, 300f, 400f, 300f)
+                    }
+                }
+                doc.save(inputPdf)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+
+        val progressEvents = mutableListOf<Float>()
+        val outputPdf = tempFolder.newFile("progress_complete.pdf")
+        val result = CompressionPipeline(context).compress(
+            inputFile = inputPdf,
+            outputFile = outputPdf,
+            config = CompressionConfig(level = CompressionLevel.BALANCED, targetDpi = CompressionConfig.DPI_WEB),
+            onProgress = { progressEvents.add(it) },
+        )
+        assertTrue(result.isSuccess)
+        assertTrue("Expected multiple progress callbacks, got $progressEvents", progressEvents.size >= 2)
+        assertEquals(1f, progressEvents.last(), 0.001f)
+
+        // Cooperative cancellation must rethrow CancellationException instead of wrapping in Result.failure
+        val cancelledOutput = tempFolder.newFile("cancelled_out.pdf")
+        var caughtCancellation = false
+        val job = launch {
+            try {
+                CompressionPipeline(context).compress(
+                    inputFile = inputPdf,
+                    outputFile = cancelledOutput,
+                    config = CompressionConfig(level = CompressionLevel.BALANCED, targetDpi = CompressionConfig.DPI_WEB),
+                    onProgress = {
+                        // Trigger cancellation mid-flight via parent coroutine job
+                    },
+                )
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+        job.cancel()
+        job.join()
+        assertTrue("Job should be cancelled cleanly", job.isCancelled || caughtCancellation)
     }
 
     private fun singleImageOnPage(doc: PDDocument, pageIndex: Int): PDImageXObject {

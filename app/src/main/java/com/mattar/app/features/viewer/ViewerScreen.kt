@@ -75,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -179,6 +180,7 @@ import com.mattar.app.model.formatSignDate
 import com.mattar.app.pdf.printPdfDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -3275,6 +3277,16 @@ fun ViewerScreen(
     )
 
     if (uiState.showConvertSheet) {
+        var convertSubmitting by remember(doc.id) { mutableStateOf(false) }
+        var convertProgress by remember(doc.id) { mutableStateOf<Float?>(null) }
+        var convertError by remember(doc.id) { mutableStateOf<String?>(null) }
+        var convertJob by remember(doc.id) { mutableStateOf<Job?>(null) }
+        DisposableEffect(doc.id) {
+            onDispose {
+                convertJob?.cancel()
+                convertJob = null
+            }
+        }
         val previewPdfFile by androidx.compose.runtime.produceState<java.io.File?>(
             initialValue = null,
             key1 = editor.workingFile,
@@ -3286,22 +3298,52 @@ fun ViewerScreen(
         }
         ConvertToolboxSheet(
             doc = doc,
-            onDismiss = { uiState.showConvertSheet = false },
+            onDismiss = { if (!convertSubmitting) uiState.showConvertSheet = false },
             showFlattenCopyToggle = false,
             currentPageIndex = viewportController.currentPage,
             password = vm.getCachedPassword(doc.id),
             previewPdfFile = previewPdfFile,
+            isSubmitting = convertSubmitting,
+            progress = convertProgress,
+            errorMessage = convertError,
+            onCancel = {
+                convertJob?.cancel()
+                convertJob = null
+                convertSubmitting = false
+                convertProgress = null
+            },
+            dismissOnSubmit = false,
             onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
                 if (formatKey == "flatten") {
+                    uiState.showConvertSheet = false
                     vm.flattenCurrentDocument()
                 } else {
-                    vm.convertDocumentAsync(
+                    convertSubmitting = true
+                    convertProgress = 0f
+                    convertError = null
+                    convertJob = vm.convertDocumentAsync(
                         doc = doc,
                         formatKey = formatKey,
                         dpi = dpi,
                         saveAsCopy = saveAsCopy,
                         pageIndices = pageIndices,
+                        onProgress = { convertProgress = it },
+                        onCancelled = {
+                            convertJob = null
+                            convertSubmitting = false
+                            convertProgress = null
+                        },
+                        onError = { err ->
+                            convertJob = null
+                            convertSubmitting = false
+                            convertProgress = null
+                            convertError = err
+                        },
                     ) { files, mime ->
+                        convertJob = null
+                        convertSubmitting = false
+                        convertProgress = null
+                        uiState.showConvertSheet = false
                         saveConvertedFiles(files, mime)
                     }
                 }

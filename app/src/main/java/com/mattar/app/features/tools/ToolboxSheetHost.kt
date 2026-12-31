@@ -2,6 +2,7 @@ package com.mattar.app.features.tools
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -13,11 +14,13 @@ import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.features.AppViewModel
+import com.mattar.app.features.CompressionOutcome
 import com.mattar.app.features.rememberConvertedFilesSaver
 import com.mattar.app.features.viewer.ProtectDocumentSheet
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
+import kotlinx.coroutines.Job
 
 sealed interface ActiveToolboxSheet {
     data class Merge(val initialDocs: List<PdfDocument>) : ActiveToolboxSheet
@@ -217,7 +220,17 @@ fun ToolboxSheetHost(
     if (vm == null) return
 
     var isSubmitting by remember(sheet) { mutableStateOf(false) }
+    var progress by remember(sheet) { mutableStateOf<Float?>(null) }
+    var infoMessage by remember(sheet) { mutableStateOf<String?>(null) }
     var errorMessage by remember(sheet) { mutableStateOf<String?>(null) }
+    var activeJob by remember(sheet) { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(sheet) {
+        onDispose {
+            activeJob?.cancel()
+            activeJob = null
+        }
+    }
 
     when (sheet) {
         is ActiveToolboxSheet.Merge -> {
@@ -283,23 +296,47 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
+                infoMessage = infoMessage,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onCompress = { config, saveAsCopy ->
                     isSubmitting = true
+                    progress = 0f
+                    infoMessage = null
                     errorMessage = null
-                    vm.compressDocumentWithConfig(
+                    activeJob = vm.compressDocumentWithConfig(
                         doc = sheet.doc,
                         config = config,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { isSubmitting = false },
-                        onComplete = { updated ->
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
                             isSubmitting = false
-                            if (updated != null) {
-                                state.dismiss()
-                                onCompressCompleted?.invoke(updated)
-                            } else {
-                                errorMessage = "Compression failed. Check available storage and try again."
+                            progress = null
+                        },
+                        onOutcome = { outcome ->
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                            when (outcome) {
+                                is CompressionOutcome.Compressed -> {
+                                    state.dismiss()
+                                    onCompressCompleted?.invoke(outcome.document)
+                                }
+                                is CompressionOutcome.AlreadyOptimized -> {
+                                    infoMessage = outcome.message
+                                }
+                                CompressionOutcome.Cancelled -> Unit
+                                is CompressionOutcome.Failed -> {
+                                    errorMessage = outcome.message
+                                }
                             }
                         },
                     )
@@ -315,18 +352,37 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE) state.dismiss() },
                 submittingAction = ocrSubmittingAction,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    if (ocrSubmittingAction != OcrSubmitAction.NONE) {
+                        activeJob?.cancel()
+                        activeJob = null
+                        ocrSubmittingAction = OcrSubmitAction.NONE
+                        progress = null
+                    } else {
+                        state.dismiss()
+                    }
+                },
                 dismissOnSubmit = false,
                 onEmbedSearchablePdfWithCopy = { res, saveAsCopy ->
                     ocrSubmittingAction = OcrSubmitAction.EMBED_PDF
+                    progress = 0f
                     errorMessage = null
-                    vm.embedOcrLayerAsync(
+                    activeJob = vm.embedOcrLayerAsync(
                         doc = sheet.doc,
                         ocrResult = res,
                         saveAsCopy = saveAsCopy,
-                        onCancelled = { ocrSubmittingAction = OcrSubmitAction.NONE },
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
+                        },
                     ) { updated ->
+                        activeJob = null
                         ocrSubmittingAction = OcrSubmitAction.NONE
+                        progress = null
                         if (updated != null) {
                             state.dismiss()
                             onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -337,36 +393,58 @@ fun ToolboxSheetHost(
                 },
                 onExportDocxResultWithSaveOption = { res, _ ->
                     ocrSubmittingAction = OcrSubmitAction.EXPORT_DOCX
+                    progress = 0f
                     errorMessage = null
-                    vm.exportOcrResultAsync(
+                    activeJob = vm.exportOcrResultAsync(
                         doc = sheet.doc,
                         ocrResult = res,
                         formatKey = "docx",
-                        onExportReady = { files, mime ->
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
                             ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
+                        },
+                        onExportReady = { files, mime ->
+                            activeJob = null
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
                             state.dismiss()
                             saveConvertedFiles(files, mime)
                         },
                         onError = { err ->
+                            activeJob = null
                             ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
                             errorMessage = err
                         },
                     )
                 },
                 onExportTxtResultWithSaveOption = { res, _ ->
                     ocrSubmittingAction = OcrSubmitAction.EXPORT_TXT
+                    progress = 0f
                     errorMessage = null
-                    vm.exportOcrResultAsync(
+                    activeJob = vm.exportOcrResultAsync(
                         doc = sheet.doc,
                         ocrResult = res,
                         formatKey = "txt",
-                        onExportReady = { files, mime ->
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
                             ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
+                        },
+                        onExportReady = { files, mime ->
+                            activeJob = null
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
                             state.dismiss()
                             saveConvertedFiles(files, mime)
                         },
                         onError = { err ->
+                            activeJob = null
                             ocrSubmittingAction = OcrSubmitAction.NONE
+                            progress = null
                             errorMessage = err
                         },
                     )
@@ -381,25 +459,42 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
                     isSubmitting = true
+                    progress = 0f
                     errorMessage = null
-                    vm.convertDocumentAsync(
+                    activeJob = vm.convertDocumentAsync(
                         doc = sheet.doc,
                         formatKey = formatKey,
                         dpi = dpi,
                         saveAsCopy = saveAsCopy,
                         pageIndices = pageIndices,
-                        onCancelled = { isSubmitting = false },
-                        onExportReady = { files, mime ->
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
                             isSubmitting = false
+                            progress = null
+                        },
+                        onExportReady = { files, mime ->
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
                             state.dismiss()
                             saveConvertedFiles(files, mime)
                         },
                         onFlattenComplete = { updated ->
+                            activeJob = null
                             isSubmitting = false
+                            progress = null
                             if (updated != null) {
                                 state.dismiss()
                                 onOpenDocumentWithMode(updated, EditorMode.Read)
@@ -408,7 +503,9 @@ fun ToolboxSheetHost(
                             }
                         },
                         onError = { err ->
+                            activeJob = null
                             isSubmitting = false
+                            progress = null
                             errorMessage = err
                         },
                     )
@@ -471,9 +568,6 @@ fun ToolboxSheetHost(
                         }
                     }
                 },
-                onOpenInteractiveSign = {
-                    onOpenDocumentWithMode(sheet.doc, EditorMode.Sign)
-                },
             )
         }
 
@@ -482,13 +576,34 @@ fun ToolboxSheetHost(
                 initialUris = sheet.initialUris,
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
+                progress = progress,
                 errorMessage = errorMessage,
+                onCancel = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isSubmitting = false
+                    progress = null
+                },
                 dismissOnSubmit = false,
                 onCreatePdfFromImages = { uris, title, preset, marginPt ->
                     isSubmitting = true
+                    progress = 0f
                     errorMessage = null
-                    vm.createPdfFromImagesConfigured(uris, title, preset.rectangle, marginPt) { newDoc ->
+                    activeJob = vm.createPdfFromImagesConfigured(
+                        uris = uris,
+                        title = title,
+                        pageSize = preset.rectangle,
+                        marginPt = marginPt,
+                        onProgress = { progress = it },
+                        onCancelled = {
+                            activeJob = null
+                            isSubmitting = false
+                            progress = null
+                        },
+                    ) { newDoc ->
+                        activeJob = null
                         isSubmitting = false
+                        progress = null
                         if (newDoc != null) {
                             state.dismiss()
                         } else {

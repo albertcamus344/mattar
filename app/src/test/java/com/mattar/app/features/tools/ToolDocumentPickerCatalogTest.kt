@@ -7,17 +7,17 @@ import org.junit.Test
 
 class ToolDocumentPickerCatalogTest {
     @Test
-    fun documentBackedToolKeys_coverAllElevenDocumentBackedCatalogTools() {
+    fun documentBackedToolKeys_coverAllTwelveDocumentBackedCatalogTools() {
         val expectedKeys = ToolsCatalog.items
             .map { it.key }
             .filterNot { it == "image_pdf" }
             .toSet()
-        assertEquals(11, expectedKeys.size)
+        assertEquals(12, expectedKeys.size)
         assertEquals(expectedKeys, ToolDocumentPickerCatalog.documentBackedToolKeys)
     }
 
     @Test
-    fun specFor_returnsExpectedTitleAndMultiSelectForAllElevenTools() {
+    fun specFor_returnsExpectedTitleAndMultiSelectForAllTwelveTools() {
         val expectedTitles = mapOf(
             "organize" to "Select file to organize",
             "crop" to "Select file to crop",
@@ -30,6 +30,7 @@ class ToolDocumentPickerCatalogTest {
             "redact" to "Select file to redact",
             "watermark" to "Select file to watermark",
             "sign" to "Select file to sign",
+            "digital_sign" to "Select file to certify",
         )
 
         expectedTitles.forEach { (key, expectedTitle) ->
@@ -41,6 +42,8 @@ class ToolDocumentPickerCatalogTest {
                 assertFalse("Expected multiSelect=false for '$key'", spec.multiSelect)
             }
         }
+        assertFalse("Interactive 'sign' opens in viewer without pre-unlock guard", ToolDocumentPickerCatalog.specFor("sign").requiresUnlock)
+        assertTrue("'digital_sign' must require unlock before opening certificate sheet", ToolDocumentPickerCatalog.specFor("digital_sign").requiresUnlock)
     }
 
     @Test

@@ -14,7 +14,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Collections
@@ -85,10 +87,12 @@ class CompressionPipeline(private val context: Context? = null) {
             val effectiveTargetDpi = config.targetDpi.coerceAtLeast(72)
 
             try {
+                coroutineContext.ensureActive()
                 var wasEncrypted = encryptionConfig != null
                 var effectiveEncConfig = encryptionConfig
                 val loadedDoc = PdfBoxMemory.load(inputFile, password, tempDir = scratchDir)
                 loadedDoc.use { doc ->
+                    coroutineContext.ensureActive()
                     if (doc.isEncrypted) {
                         wasEncrypted = true
                         if (effectiveEncConfig == null && !password.isNullOrEmpty()) {
@@ -113,6 +117,7 @@ class CompressionPipeline(private val context: Context? = null) {
                         val streamMaxDimensions = IdentityHashMap<COSStream, MaxPixelDimensions>()
 
                         val pageBounds = Array(pageCount) { pageIdx ->
+                            coroutineContext.ensureActive()
                             val page = doc.getPage(pageIdx)
                             val pageBox = page.cropBox ?: page.mediaBox
                             val dpiMaxW = if (pageBox != null && pageBox.width > 0f) {
@@ -129,6 +134,7 @@ class CompressionPipeline(private val context: Context? = null) {
                         }
 
                         for (pageIdx in 0 until pageCount) {
+                            coroutineContext.ensureActive()
                             val resources = doc.getPage(pageIdx).resources ?: continue
                             val pageVisitedForms: MutableSet<COSStream> =
                                 Collections.newSetFromMap(IdentityHashMap<COSStream, Boolean>())
@@ -141,6 +147,7 @@ class CompressionPipeline(private val context: Context? = null) {
                         }
 
                         for (pageIdx in 0 until pageCount) {
+                            coroutineContext.ensureActive()
                             val page = doc.getPage(pageIdx)
                             val resources = page.resources ?: continue
                             val bounds = pageBounds[pageIdx]
@@ -159,6 +166,7 @@ class CompressionPipeline(private val context: Context? = null) {
                         }
                     }
 
+                    coroutineContext.ensureActive()
                     onProgress?.invoke(0.85f)
                     if (doc.isEncrypted) {
                         doc.isAllSecurityToBeRemoved = true
@@ -166,6 +174,7 @@ class CompressionPipeline(private val context: Context? = null) {
                     doc.save(tempOutput)
                 }
 
+                coroutineContext.ensureActive()
                 val finalCandidate = if (wasEncrypted) {
                     val encCfg = effectiveEncConfig
                         ?: throw IllegalStateException("Cannot preserve encryption without encryption config")
@@ -229,7 +238,7 @@ class CompressionPipeline(private val context: Context? = null) {
                     runCatching { scratchDir.deleteRecursively() }
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun collectStreamMaxDimensions(

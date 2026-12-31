@@ -183,4 +183,72 @@ class AppViewModelCompressTest {
             capturedMessages.any { it.contains("Saved ") },
         )
     }
+
+    @Test
+    fun compressDocumentWithConfig_emitsAlreadyOptimizedOutcomeAndProgress() = runBlocking {
+        val doc = registerVectorOnlyPdf("AlreadyCompact.pdf")
+        val latch = CountDownLatch(1)
+        val outcomeRef = AtomicReference<CompressionOutcome?>(null)
+        val progressValues = Collections.synchronizedList(mutableListOf<Float>())
+
+        val job = vm.compressDocumentWithConfig(
+            doc = doc,
+            config = CompressionConfig(level = CompressionLevel.BALANCED, targetDpi = CompressionConfig.DPI_WEB),
+            saveAsCopy = true,
+            onProgress = { progressValues.add(it) },
+            onOutcome = { outcome ->
+                outcomeRef.set(outcome)
+                latch.countDown()
+            },
+        )
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (latch.count > 0 && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            delay(25)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        job.join()
+
+        assertTrue("onOutcome should be invoked", latch.await(1, TimeUnit.SECONDS))
+        val outcome = outcomeRef.get()
+        assertTrue(
+            "Expected CompressionOutcome.AlreadyOptimized, got: $outcome",
+            outcome is CompressionOutcome.AlreadyOptimized,
+        )
+        assertTrue("Progress callbacks should be emitted", progressValues.isNotEmpty())
+        assertTrue("Progress values should stay within 0..1", progressValues.all { it in 0f..1f })
+    }
+
+    @Test
+    fun compressDocumentWithConfig_cancellingReturnedJobSuppressesErrorAndEmitsCancelledOutcome() = runBlocking {
+        val doc = registerLosslessImagePdf("CancelTarget.pdf")
+        val capturedMessages = Collections.synchronizedList(mutableListOf<String>())
+        val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            vm.snackbarEvents.collect { capturedMessages.add(it.message) }
+        }
+
+        val outcomeRef = AtomicReference<CompressionOutcome?>(null)
+        val job = vm.compressDocumentWithConfig(
+            doc = doc,
+            config = CompressionConfig(level = CompressionLevel.STRONG, targetDpi = CompressionConfig.DPI_WEB),
+            saveAsCopy = true,
+            onOutcome = { outcome -> outcomeRef.set(outcome) },
+        )
+        job.cancel()
+        job.join()
+        shadowOf(Looper.getMainLooper()).idle()
+        collectJob.cancel()
+
+        assertTrue("Job must be cancelled", job.isCancelled)
+        assertTrue(
+            "Cancelling compression should not emit an error toast, got: $capturedMessages",
+            capturedMessages.none { it.contains("Couldn't compress") },
+        )
+        val outcome = outcomeRef.get()
+        assertTrue(
+            "Outcome should either be null (cancelled before launch) or Cancelled, got: $outcome",
+            outcome == null || outcome is CompressionOutcome.Cancelled,
+        )
+    }
 }

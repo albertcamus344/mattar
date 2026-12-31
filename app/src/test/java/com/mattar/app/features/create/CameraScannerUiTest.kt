@@ -1871,4 +1871,47 @@ class CameraScannerUiTest {
         composeRule.onNodeWithText("Save PDF").assertIsDisplayed()
         composeRule.onNodeWithText("Couldn't save PDF. Please try again.").assertDoesNotExist()
     }
+
+    @Test
+    fun studioHudStrip_sitsAbovePreviewAndShowsLabeledActionControlsAndLazyFilters() {
+        composeRule.setContent {
+            MattarTheme(themeMode = "light") {
+                CameraScannerSheet(
+                    onDismiss = {},
+                    onDecodeUri = { null },
+                    onSaveScannedPdf = { _, _, cb -> cb(true) },
+                )
+            }
+        }
+        composeRule.onNodeWithText("Sample scan").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Save PDF")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val hudBounds = composeRule.onNodeWithTag("scan_preview_hud_strip")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val previewBounds = composeRule.onNodeWithTag("scan_preview_canvas_box")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "HUD strip bottom (${hudBounds.bottom}) must sit above preview canvas top (${previewBounds.top})",
+            hudBounds.bottom <= previewBounds.top,
+        )
+
+        composeRule.onNodeWithTag("scan_filter_lazy_row")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+
+        listOf(
+            "Options" to composeRule.onNodeWithContentDescription("PDF export settings"),
+            "Retake" to composeRule.onNodeWithContentDescription("Retake page"),
+            "Delete" to composeRule.onNodeWithContentDescription("Delete page"),
+        ).forEach { (label, node) ->
+            composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val bounds = node.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$label touch target width (${bounds.width}) must be >= 48dp", bounds.width >= 48.dp)
+            assertTrue("$label touch target height (${bounds.height}) must be >= 48dp", bounds.height >= 48.dp)
+        }
+    }
 }

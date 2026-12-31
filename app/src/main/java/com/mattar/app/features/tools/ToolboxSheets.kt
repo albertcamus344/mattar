@@ -914,6 +914,59 @@ fun SplitExtractToolboxSheet(
 // 3. CompressToolboxSheet
 // =================================================================================================
 
+@Composable
+private fun ToolboxSheetProgressSection(
+    statusLabel: String,
+    progress: Float?,
+    onCancel: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("toolbox_sheet_progress_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val clampedProgress = (progress ?: 0f).coerceIn(0f, 1f)
+        val percent = (clampedProgress * 100f).toInt()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (progress != null) {
+                Text(
+                    text = "$percent%",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        MattarProgressBar(
+            progress = clampedProgress,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("toolbox_sheet_progress_bar"),
+        )
+        if (onCancel != null) {
+            MattarSheetSecondaryButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("toolbox_sheet_cancel_button"),
+            ) {
+                Text("Cancel", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompressToolboxSheet(
@@ -921,7 +974,10 @@ fun CompressToolboxSheet(
     onDismiss: () -> Unit,
     onCompress: (config: CompressionConfig, saveAsCopy: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
@@ -933,7 +989,10 @@ fun CompressToolboxSheet(
             onDismiss = onDismiss,
             onCompress = onCompress,
             isSubmitting = isSubmitting,
+            progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -945,7 +1004,10 @@ internal fun CompressToolboxSheetContent(
     onDismiss: () -> Unit,
     onCompress: (config: CompressionConfig, saveAsCopy: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     var targetDpi by remember { mutableIntStateOf(CompressionConfig.DEFAULT_TARGET_DPI) }
@@ -977,8 +1039,17 @@ internal fun CompressToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = "Compressing PDF…",
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             MattarSheetPrimaryButton(
                 onClick = {
                     if (!saveAsCopy) {
@@ -1115,7 +1186,9 @@ fun OcrToolboxSheet(
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
     submittingAction: OcrSubmitAction = OcrSubmitAction.NONE,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     var scanning by remember { mutableStateOf(true) }
@@ -1163,7 +1236,9 @@ fun OcrToolboxSheet(
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
             submittingAction = submittingAction,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -1190,7 +1265,9 @@ internal fun OcrToolboxSheetContent(
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
     submittingAction: OcrSubmitAction = OcrSubmitAction.NONE,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val clipboard = LocalClipboard.current
@@ -1232,6 +1309,19 @@ internal fun OcrToolboxSheetContent(
         footer = if (readyResult != null) {
             {
                 val hasRecognizedText = readyResult.totalWords > 0
+                if (isAnySubmitting) {
+                    val statusLabel = when (effectiveSubmittingAction) {
+                        OcrSubmitAction.EXPORT_TXT -> "Exporting text…"
+                        OcrSubmitAction.EXPORT_DOCX -> "Exporting Word…"
+                        else -> "Making PDF searchable…"
+                    }
+                    ToolboxSheetProgressSection(
+                        statusLabel = statusLabel,
+                        progress = progress,
+                        onCancel = onCancel,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
                 Text(
                     text = "Export text or Word",
                     style = MaterialTheme.typography.labelLarge,
@@ -1329,8 +1419,19 @@ internal fun OcrToolboxSheetContent(
                     Spacer(Modifier.height(14.dp))
                     MattarProgressBar(
                         progress = (progressPage.toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth(0.8f),
+                        modifier = Modifier
+                            .fillMaxWidth(0.8f)
+                            .testTag("toolbox_sheet_progress_bar"),
                     )
+                    Spacer(Modifier.height(16.dp))
+                    MattarSheetSecondaryButton(
+                        onClick = onCancel ?: onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .testTag("toolbox_sheet_cancel_button"),
+                    ) {
+                        Text("Cancel", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         } else {
@@ -1563,7 +1664,9 @@ fun ConvertToolboxSheet(
     password: String? = null,
     previewPdfFile: java.io.File? = null,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
@@ -1581,7 +1684,9 @@ fun ConvertToolboxSheet(
             password = password,
             previewPdfFile = previewPdfFile,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -1599,7 +1704,9 @@ internal fun ConvertToolboxSheetContent(
     password: String? = null,
     previewPdfFile: java.io.File? = null,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val totalPages = doc.pageCount.coerceAtLeast(1)
@@ -1667,6 +1774,14 @@ internal fun ConvertToolboxSheetContent(
         errorMessage = errorMessage,
         footer = {
             val needsPageSelection = isImageFormat && imagePageMode == 2 && resolvedImagePages.isNullOrEmpty()
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = "Converting…",
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             MattarSheetPrimaryButton(
                 onClick = {
                     if (isFlatten && showFlattenCopyToggle && !saveAsCopy) {
@@ -1854,7 +1969,9 @@ fun ImagePdfToolboxSheet(
     onDismiss: () -> Unit,
     onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
@@ -1866,7 +1983,9 @@ fun ImagePdfToolboxSheet(
             onDismiss = onDismiss,
             onCreatePdfFromImages = onCreatePdfFromImages,
             isSubmitting = isSubmitting,
+            progress = progress,
             errorMessage = errorMessage,
+            onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
         )
     }
@@ -1878,7 +1997,9 @@ internal fun ImagePdfToolboxSheetContent(
     onDismiss: () -> Unit,
     onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
     isSubmitting: Boolean = false,
+    progress: Float? = null,
     errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val context = LocalContext.current
@@ -2004,6 +2125,14 @@ internal fun ImagePdfToolboxSheetContent(
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         errorMessage = errorMessage,
         footer = {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = "Creating PDF…",
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             MattarSheetPrimaryButton(
                 onClick = {
                     val list = pickedEntries.map { it.uri }
@@ -3232,7 +3361,6 @@ fun DigitalSignToolboxSheet(
     doc: PdfDocument,
     onDismiss: () -> Unit,
     onCertifyDocument: (DigitalCertConfig) -> Unit = {},
-    onOpenInteractiveSign: () -> Unit,
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
@@ -3259,13 +3387,12 @@ fun DigitalSignToolboxSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Sign",
+        paneTitle = "Digital certificate",
     ) {
         DigitalSignSheetContent(
             docName = doc.name,
             onDismiss = onDismiss,
             onCertifyDocument = onCertifyDocument,
-            onOpenInteractiveSign = onOpenInteractiveSign,
             onCertifyDocumentWithCopy = onCertifyDocumentWithCopy,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
@@ -3282,7 +3409,6 @@ internal fun DigitalSignSheetContent(
     docName: String,
     onDismiss: () -> Unit,
     onCertifyDocument: (DigitalCertConfig) -> Unit = {},
-    onOpenInteractiveSign: () -> Unit,
     initialPkcs12Bytes: ByteArray? = null,
     initialPkcs12FileName: String? = null,
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
@@ -3427,12 +3553,12 @@ internal fun DigitalSignSheetContent(
     }
 
     MattarActionSheetContent(
-        title = "Sign",
+        title = "Digital certificate",
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
             Icon(
-                imageVector = MaterialSymbols.InkPen,
+                imageVector = MaterialSymbols.VerifiedUser,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp),
@@ -3475,37 +3601,6 @@ internal fun DigitalSignSheetContent(
             }
         },
     ) {
-        MattarSheetSecondaryButton(
-            onClick = {
-                onDismiss()
-                onOpenInteractiveSign()
-            },
-            enabled = !isSubmitting,
-        ) {
-            Text(
-                text = "Open interactive Fill and Sign",
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        // Thin Divider with Label
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "Verified digital signature",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
-        }
-
         // Two-Segment Switch
         ConnectedButtonGroup(
             options = listOf("Import certificate", "On-device signature"),

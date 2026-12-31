@@ -54,8 +54,11 @@ internal object ToolDocumentPickerCatalog {
         ),
         "sign" to ToolDocumentPickerSpec(
             title = "Select file to sign",
+        ),
+        "digital_sign" to ToolDocumentPickerSpec(
+            title = "Select file to certify",
             requiresUnlock = true,
-            unlockActionLabel = "sign",
+            unlockActionLabel = "certify",
         ),
     )
 
@@ -147,7 +150,8 @@ internal fun ToolDocumentPickerHost(
                             onOpenDocumentWithMode(first, EditorMode.Edit)
                         }
                     }
-                    "sign" -> {
+                    "sign" -> onOpenDocumentWithMode(first, EditorMode.Sign)
+                    "digital_sign" -> {
                         if (vm != null) toolboxHostState.openSign(first) else onOpenDocumentWithMode(first, EditorMode.Sign)
                     }
                 }

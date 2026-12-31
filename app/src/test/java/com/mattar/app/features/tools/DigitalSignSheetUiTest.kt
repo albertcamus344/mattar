@@ -40,12 +40,12 @@ class DigitalSignSheetUiTest {
                     docName = "Contract_2026.pdf",
                     onDismiss = {},
                     onCertifyDocument = {},
-                    onOpenInteractiveSign = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText("Sign").assertIsDisplayed()
+        composeRule.onNodeWithText("Digital certificate").assertIsDisplayed()
+        composeRule.onNodeWithText("Open interactive Fill and Sign").assertDoesNotExist()
         composeRule.onNodeWithText("No certificate selected").assertIsDisplayed()
         composeRule.onNodeWithText("Sign and certify PDF").assertIsNotEnabled()
     }
@@ -65,7 +65,6 @@ class DigitalSignSheetUiTest {
                     docName = "Contract_2026.pdf",
                     onDismiss = {},
                     onCertifyDocument = { capturedConfig = it },
-                    onOpenInteractiveSign = {},
                     initialPkcs12Bytes = testP12,
                     initialPkcs12FileName = "jane_doe_2026.p12",
                 )
@@ -113,7 +112,6 @@ class DigitalSignSheetUiTest {
                     docName = "Contract_2026.pdf",
                     onDismiss = {},
                     onCertifyDocument = { capturedConfig = it },
-                    onOpenInteractiveSign = {},
                 )
             }
         }
@@ -156,7 +154,6 @@ class DigitalSignSheetUiTest {
                         docName = "Contract_2026.pdf",
                         onDismiss = { showSheet = false },
                         onCertifyDocumentWithCopy = { cfg, _ -> capturedConfigs.add(cfg) },
-                        onOpenInteractiveSign = {},
                         initialPkcs12Bytes = testP12,
                         initialPkcs12FileName = "jane_doe_2026.p12",
                         isSubmitting = isSubmitting,
@@ -184,7 +181,7 @@ class DigitalSignSheetUiTest {
         // Simulate submission in progress -> Close disabled
         isSubmitting = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Close Sign").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Close Digital certificate").assertIsNotEnabled()
 
         // Simulate failure -> sheet stays open with credentials intact for retry
         isSubmitting = false

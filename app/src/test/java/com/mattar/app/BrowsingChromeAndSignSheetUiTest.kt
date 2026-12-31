@@ -151,12 +151,11 @@ class BrowsingChromeAndSignSheetUiTest {
                 DigitalSignToolboxSheet(
                     doc = doc,
                     onDismiss = {},
-                    onOpenInteractiveSign = {},
                 )
             }
         }
 
-        composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Sign"))
+        composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Digital certificate"))
             .assertExists()
 
         // Visual stamp row is a single toggleable Checkbox node that flips state on click
@@ -178,7 +177,6 @@ class BrowsingChromeAndSignSheetUiTest {
                 DigitalSignSheetContent(
                     docName = "Contract.pdf",
                     onDismiss = {},
-                    onOpenInteractiveSign = {},
                 )
             }
         }

@@ -153,8 +153,15 @@ internal object ToolsCatalog {
             ToolItem(
                 key = "sign",
                 title = "Sign",
-                subtitle = "Sign documents",
+                subtitle = "Fill forms and place signatures",
                 icon = MaterialSymbols.InkPen,
+                category = CATEGORY_SIGN,
+            ),
+            ToolItem(
+                key = "digital_sign",
+                title = "Digital certificate",
+                subtitle = "Certify with a PKCS#12 or device key",
+                icon = MaterialSymbols.VerifiedUser,
                 category = CATEGORY_SIGN,
             ),
         )

@@ -238,29 +238,20 @@ class ToolboxSubmitGuardsAndLayoutTest {
     }
 
     @Test
-    fun digitalSignSheet_disablesShortcutAndControlsWhileSubmitting() {
-        var dismissCount = 0
-        var interactiveSignCount = 0
-
+    fun digitalSignSheet_disablesControlsWhileSubmitting() {
         composeRule.setContent {
             MattarTheme {
                 DigitalSignSheetContent(
                     docName = sampleDoc.name,
-                    onDismiss = { dismissCount++ },
+                    onDismiss = {},
                     onCertifyDocument = {},
-                    onOpenInteractiveSign = { interactiveSignCount++ },
                     isSubmitting = true,
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Open interactive Fill and Sign")
-            .assertIsNotEnabled()
-            .performClick()
-        assertEquals(0, dismissCount)
-        assertEquals(0, interactiveSignCount)
-
+        composeRule.onNodeWithText("Open interactive Fill and Sign").assertDoesNotExist()
         composeRule.onNodeWithText("Import certificate").assertIsNotEnabled()
         composeRule.onNodeWithText("On-device signature").assertIsNotEnabled()
         composeRule.onNodeWithText("Choose").assertIsNotEnabled()
@@ -293,5 +284,57 @@ class ToolboxSubmitGuardsAndLayoutTest {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         assertEquals(true, confirmed)
+    }
+
+    @Test
+    fun compressSheet_showsNeutralInfoBannerWithoutErrorAndProgressCancelControls() {
+        var cancelled = false
+        composeRule.setContent {
+            MattarTheme {
+                CompressToolboxSheetContent(
+                    doc = sampleDoc,
+                    onDismiss = {},
+                    onCompress = { _, _ -> },
+                    isSubmitting = true,
+                    progress = 0.42f,
+                    infoMessage = "Already optimized: no smaller file produced",
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Already optimized: no smaller file produced").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("42%").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_cancel_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(true, cancelled)
+    }
+
+    @Test
+    fun convertSheet_showsDeterminateProgressAndCancelWhileSubmitting() {
+        var cancelled = false
+        composeRule.setContent {
+            MattarTheme {
+                ConvertToolboxSheetContent(
+                    doc = sampleDoc,
+                    onDismiss = {},
+                    isSubmitting = true,
+                    progress = 0.65f,
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("65%").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox_sheet_cancel_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(true, cancelled)
     }
 }

@@ -30,7 +30,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImage
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.rendering.PDFRenderer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -117,30 +119,36 @@ class FormatConverter(
                     pageIndices.filter { it in 0 until totalPages }.distinct().sorted()
                 }
                 val totalToExport = targetPages.size
-                targetPages.forEachIndexed { exportedIdx, pageIndex ->
-                    val bitmap = rasterizer.renderPageAtScale(
-                        pageIndex = pageIndex,
-                        requestedScale = requestedScale,
-                        maxWidthPx = PdfBoxRenderBounds.EXPORT_MAX_WIDTH,
-                        maxHeightPx = PdfBoxRenderBounds.EXPORT_MAX_HEIGHT,
-                        maxPixels = PdfBoxRenderBounds.EXPORT_MAX_PIXELS,
-                    ) ?: throw IllegalArgumentException("Page ${pageIndex + 1} has invalid dimensions or export DPI")
-                    val outFile = File(outputDirectory, "${baseName}_page_${pageIndex + 1}.${format.extension}")
+                try {
+                    targetPages.forEachIndexed { exportedIdx, pageIndex ->
+                        coroutineContext.ensureActive()
+                        val bitmap = rasterizer.renderPageAtScale(
+                            pageIndex = pageIndex,
+                            requestedScale = requestedScale,
+                            maxWidthPx = PdfBoxRenderBounds.EXPORT_MAX_WIDTH,
+                            maxHeightPx = PdfBoxRenderBounds.EXPORT_MAX_HEIGHT,
+                            maxPixels = PdfBoxRenderBounds.EXPORT_MAX_PIXELS,
+                        ) ?: throw IllegalArgumentException("Page ${pageIndex + 1} has invalid dimensions or export DPI")
+                        val outFile = File(outputDirectory, "${baseName}_page_${pageIndex + 1}.${format.extension}")
 
-                    try {
-                        FileOutputStream(outFile).use { fos ->
-                            bitmap.compress(format.compressFormat, 92, fos)
+                        try {
+                            FileOutputStream(outFile).use { fos ->
+                                bitmap.compress(format.compressFormat, 92, fos)
+                            }
+                        } finally {
+                            recycleBitmap(bitmap)
                         }
-                    } finally {
-                        recycleBitmap(bitmap)
+                        exportedFiles.add(outFile)
+                        onProgress?.invoke(exportedIdx + 1, totalToExport)
                     }
-                    exportedFiles.add(outFile)
-                    onProgress?.invoke(exportedIdx + 1, totalToExport)
+                } catch (ce: CancellationException) {
+                    exportedFiles.forEach { if (it.exists()) runCatching { it.delete() } }
+                    throw ce
                 }
             }
 
             exportedFiles
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun extractEmbeddedImages(
@@ -148,8 +156,10 @@ class FormatConverter(
         outputDirectory: File,
         format: ExportImageFormat = ExportImageFormat.PNG,
         password: String? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<List<File>> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             outputDirectory.mkdirs()
@@ -164,6 +174,7 @@ class FormatConverter(
             fun extractFromResources(resources: PDResources?, depth: Int) {
                 if (resources == null || depth > 4) return
                 for (name in resources.xObjectNames) {
+                    coroutineContext.ensureActive()
                     runCatching {
                         val xObj = resources.getXObject(name)
                         when (xObj) {
@@ -196,28 +207,44 @@ class FormatConverter(
                                 }
                             }
                         }
-                    }
+                    }.onFailure { if (it is CancellationException) throw it }
                 }
             }
 
             val scratchDir = createScratchDir("extract_images", pdfFile.parentFile)
             try {
                 PdfBoxMemory.load(pdfFile, password, tempDir = scratchDir).use { doc ->
+                    val pageCount = doc.numberOfPages.coerceAtLeast(1)
                     for (i in 0 until doc.numberOfPages) {
+                        coroutineContext.ensureActive()
                         extractFromResources(doc.getPage(i).resources, 0)
+                        onProgress?.invoke(((i + 1).toFloat() / pageCount.toFloat()).coerceIn(0f, 0.95f))
                     }
                 }
+            } catch (ce: CancellationException) {
+                extracted.forEach { if (it.exists()) runCatching { it.delete() } }
+                throw ce
             } finally {
                 if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
             }
 
             if (extracted.isEmpty() && !skippedOversizedImage) {
                 // Fallback to page rendering if the PDF has no standalone embedded raster XObjects
-                return@runCatching exportPagesToImages(pdfFile, outputDirectory, format, 150f, password = password).getOrThrow()
+                return@runCatching exportPagesToImages(
+                    pdfFile = pdfFile,
+                    outputDirectory = outputDirectory,
+                    format = format,
+                    dpi = 150f,
+                    onProgress = { cur, tot ->
+                        onProgress?.invoke((cur.toFloat() / tot.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f))
+                    },
+                    password = password,
+                ).getOrThrow()
             }
 
+            onProgress?.invoke(1.0f)
             extracted
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun exportToPlainText(
@@ -225,30 +252,38 @@ class FormatConverter(
         outputFile: File,
         includePageHeaders: Boolean = true,
         password: String? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
+            onProgress?.invoke(0.15f)
 
             val backend = checkNotNull(textBackend) { "Native Rust PDF engine is unavailable" }
             val tempDir = context?.cacheDir ?: outputFile.parentFile ?: pdfFile.parentFile ?: File(".")
             val pages = PdfPasswordHelper.withDecryptedTempFile(pdfFile, password, tempDir) { readableFile ->
                 backend.openIsolatedSession(readableFile).use { it.extractAllText() }
             }
+            val totalPages = pages.size.coerceAtLeast(1)
             val text = buildString {
                 pages.forEachIndexed { index, page ->
+                    coroutineContext.ensureActive()
                     if (includePageHeaders) {
                         append("--- Page ${index + 1} of ${pages.size} ---\n\n")
                     }
                     append(page.trim())
                     append("\n\n")
+                    onProgress?.invoke(0.2f + 0.7f * ((index + 1).toFloat() / totalPages.toFloat()))
                 }
             }
+            coroutineContext.ensureActive()
             outputFile.writeText(text)
+            onProgress?.invoke(1.0f)
 
             outputFile
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private data class DocxMediaEntry(
@@ -286,12 +321,15 @@ class FormatConverter(
         pdfFile: File,
         outputFile: File,
         password: String? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
+            onProgress?.invoke(0.1f)
 
             val tempDir = context?.cacheDir ?: outputFile.parentFile ?: pdfFile.parentFile ?: File(".")
             val extractedText = textBackend?.let { backend ->
@@ -361,6 +399,7 @@ class FormatConverter(
                     val mediaByStream = java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSStream, Triple<DocxMediaEntry, Int, Int>>()
 
                     for (pageIdx in 0 until totalPages) {
+                        coroutineContext.ensureActive()
                         val pageBlocks = blocksByPage[pageIdx].orEmpty()
                         val page = if (loadedPdDoc != null && pageIdx in 0 until loadedPdDoc.numberOfPages) loadedPdDoc.getPage(pageIdx) else null
                         val pageImages = if (page != null) {
@@ -511,6 +550,7 @@ class FormatConverter(
                         if (pageIdx < totalPages - 1) {
                             bodyXml.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
                         }
+                        onProgress?.invoke(0.15f + 0.75f * ((pageIdx + 1).toFloat() / totalPages.coerceAtLeast(1).toFloat()))
                     }
                 } finally {
                     runCatching { loadedPdDoc?.close() }
@@ -520,9 +560,11 @@ class FormatConverter(
                 if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
             }
 
+            coroutineContext.ensureActive()
             writeOpenXmlDocxZip(outputFile, bodyXml.toString(), mediaEntries)
+            onProgress?.invoke(1.0f)
             outputFile
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun extractPlacedPageImagesForDocx(
@@ -610,34 +652,44 @@ class FormatConverter(
         ocrResult: OcrDocumentResult,
         outputFile: File,
         includePageHeaders: Boolean = true,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
-            val totalPages = ocrResult.pages.size
+            val totalPages = ocrResult.pages.size.coerceAtLeast(1)
             val text = buildString {
                 ocrResult.pages.forEachIndexed { index, page ->
+                    coroutineContext.ensureActive()
                     if (includePageHeaders) {
-                        append("--- Page ${page.pageIndex + 1} of $totalPages ---\n\n")
+                        append("--- Page ${page.pageIndex + 1} of ${ocrResult.pages.size} ---\n\n")
                     }
                     append(page.text.trim())
                     append("\n\n")
+                    onProgress?.invoke(0.1f + 0.8f * ((index + 1).toFloat() / totalPages.toFloat()))
                 }
             }
+            coroutineContext.ensureActive()
             outputFile.writeText(text, Charsets.UTF_8)
+            onProgress?.invoke(1.0f)
             outputFile
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun exportOcrResultToDocx(
         ocrResult: OcrDocumentResult,
         outputFile: File,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
+            val totalPages = ocrResult.pages.size.coerceAtLeast(1)
             val bodyXml = StringBuilder()
             ocrResult.pages.forEachIndexed { idx, page ->
+                coroutineContext.ensureActive()
                 val lines = if (page.lines.isNotEmpty()) {
                     page.lines.map { it.text }
                 } else {
@@ -656,10 +708,13 @@ class FormatConverter(
                 if (idx < ocrResult.pages.lastIndex) {
                     bodyXml.append("""<w:p><w:r><w:br w:type="page"/></w:r></w:p>""")
                 }
+                onProgress?.invoke(0.1f + 0.8f * ((idx + 1).toFloat() / totalPages.toFloat()))
             }
+            coroutineContext.ensureActive()
             writeOpenXmlDocxZip(outputFile, bodyXml.toString())
+            onProgress?.invoke(1.0f)
             outputFile
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -670,11 +725,14 @@ class FormatConverter(
         pdfFile: File,
         outputFile: File,
         password: String? = null,
+        onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            coroutineContext.ensureActive()
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
+            onProgress?.invoke(0.15f)
 
             val backend = checkNotNull(textBackend) { "Native Rust PDF engine is unavailable" }
             val tempDir = context?.cacheDir ?: outputFile.parentFile ?: pdfFile.parentFile ?: File(".")
@@ -689,6 +747,7 @@ class FormatConverter(
             val csvBuilder = StringBuilder()
 
             for (pageIdx in 0 until totalPages) {
+                coroutineContext.ensureActive()
                 val pageBlocks = blocksByPage[pageIdx].orEmpty()
                 if (pageBlocks.isNotEmpty()) {
                     // Expand individual lines from blocks for fine-grained row clustering
@@ -723,11 +782,14 @@ class FormatConverter(
                         }
                     }
                 }
+                onProgress?.invoke(0.2f + 0.7f * ((pageIdx + 1).toFloat() / totalPages.coerceAtLeast(1).toFloat()))
             }
 
+            coroutineContext.ensureActive()
             outputFile.writeText(csvBuilder.toString())
+            onProgress?.invoke(1.0f)
             outputFile
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -756,9 +818,11 @@ class FormatConverter(
             val scratchDir = createScratchDir("image_uris_to_pdf", outputFile.parentFile)
             var embeddedPages = 0
             try {
+                coroutineContext.ensureActive()
                 PdfBoxMemory.createDocument(tempDir = scratchDir).use { doc ->
                     val itemScratchFile = File(scratchDir, "uri_item.tmp")
                     for ((index, uri) in imageUris.withIndex()) {
+                        coroutineContext.ensureActive()
                         if (!ImportUriValidator.isAllowedExternalUri(ctx, uri)) continue
                         try {
                             val copiedBytes = runCatching {
@@ -771,6 +835,7 @@ class FormatConverter(
                             if (copiedBytes <= 0L || !itemScratchFile.exists() || itemScratchFile.length() <= 0L) {
                                 continue
                             }
+                            coroutineContext.ensureActive()
                             val prepared = prepareImageForPdf(doc, itemScratchFile) ?: continue
                             embedPreparedImagePage(doc, prepared, pageSize, marginPt)
                             embeddedPages++
@@ -782,15 +847,19 @@ class FormatConverter(
                         }
                     }
 
+                    coroutineContext.ensureActive()
                     require(embeddedPages > 0) { "No valid image URIs found" }
                     doc.save(outputFile)
                 }
+            } catch (ce: CancellationException) {
+                if (outputFile.exists()) runCatching { outputFile.delete() }
+                throw ce
             } finally {
                 if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
             }
 
             CreatedImagePdfResult(file = outputFile, pageCount = embeddedPages)
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun embedPreparedImagePage(

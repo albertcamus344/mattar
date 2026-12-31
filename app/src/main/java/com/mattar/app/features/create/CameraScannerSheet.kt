@@ -73,6 +73,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -118,7 +119,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -241,6 +244,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Size as ComposeSize
 
 private data class ScanRenderRequest(
     val page: ScannedPageItem,
@@ -2765,30 +2769,52 @@ fun CameraScannerSheet(
                                 }
 
                                 val hasCustomExportOptions = exportOptions != ScanExportOptions()
-                                IconButton(
-                                    onClick = { showExportOptionsDialog = true },
-                                    enabled = !isSavingPdf,
+                                Surface(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .semantics {
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "PDF export settings"
                                             if (hasCustomExportOptions) {
                                                 stateDescription = "Custom export settings active"
                                             }
-                                        },
+                                        }
+                                        .clickable(
+                                            enabled = !isSavingPdf,
+                                            role = Role.Button,
+                                            onClick = { showExportOptionsDialog = true },
+                                        ),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = Color.Transparent,
                                 ) {
-                                    BadgedBox(
-                                        badge = {
-                                            if (hasCustomExportOptions) {
-                                                Badge(
-                                                    modifier = Modifier.testTag("export_options_active_badge"),
-                                                )
-                                            }
-                                        },
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = MaterialSymbols.Tune,
-                                            contentDescription = "PDF export settings",
-                                            modifier = Modifier.size(22.dp),
+                                        BadgedBox(
+                                            badge = {
+                                                if (hasCustomExportOptions) {
+                                                    Badge(
+                                                        modifier = Modifier.testTag("export_options_active_badge"),
+                                                    )
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = MaterialSymbols.Tune,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = "Options",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -2933,11 +2959,57 @@ fun CameraScannerSheet(
                                         isCompactHeight -> 4.dp
                                         else -> 10.dp
                                     }
+                                    val stageHorizontalPadding = if (showLeadingPageStrip) 8.dp else 16.dp
+                                    if (activeTool != ScanEditorTool.CROP) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = stageHorizontalPadding)
+                                                .testTag("scan_preview_hud_strip"),
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        ) {
+                                            ScanPreviewTopHud(
+                                                statusLabel = if (isComparingOriginal) {
+                                                    null
+                                                } else {
+                                                    buildScanStatusBadgeLabel(
+                                                        page = currentPage,
+                                                        dewarpApplied = dewarpApplied,
+                                                        fingersDetected = fingerReport.fingersDetected,
+                                                    )
+                                                },
+                                                compareOriginal = isComparingOriginal,
+                                                onToggleCompare = {
+                                                    holdCompareJob?.cancel()
+                                                    holdCompareJob = null
+                                                    holdCompareOriginal = false
+                                                    compareOriginal = !compareOriginal
+                                                },
+                                                onRotateLeft = {
+                                                    updatePageById(currentPage.id) {
+                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg - 90))
+                                                    }
+                                                },
+                                                onRotateRight = {
+                                                    updatePageById(currentPage.id) {
+                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg + 90))
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                    }
+
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f)
-                                            .padding(horizontal = if (showLeadingPageStrip) 8.dp else 16.dp)
+                                            .padding(horizontal = stageHorizontalPadding)
+                                            .testTag("scan_preview_canvas_box")
                                             .clip(MaterialTheme.shapes.large)
                                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                                             .onSizeChanged { stageSize = it }
@@ -3148,40 +3220,6 @@ fun CameraScannerSheet(
                                                     }
                                                 }
                                             }
-
-                                            // Non-overlapping top HUD row: concise status badge + quick rotate + Compare pill
-                                            ScanPreviewTopHud(
-                                                statusLabel = if (isComparingOriginal) {
-                                                    null
-                                                } else {
-                                                    buildScanStatusBadgeLabel(
-                                                        page = currentPage,
-                                                        dewarpApplied = dewarpApplied,
-                                                        fingersDetected = fingerReport.fingersDetected,
-                                                    )
-                                                },
-                                                compareOriginal = isComparingOriginal,
-                                                onToggleCompare = {
-                                                    holdCompareJob?.cancel()
-                                                    holdCompareJob = null
-                                                    holdCompareOriginal = false
-                                                    compareOriginal = !compareOriginal
-                                                },
-                                                onRotateLeft = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg - 90))
-                                                    }
-                                                },
-                                                onRotateRight = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg + 90))
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopCenter)
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
                                         }
                                     }
 
@@ -3289,13 +3327,46 @@ fun CameraScannerSheet(
                                                             }
                                                         }
                                                         Spacer(Modifier.height(6.dp))
-                                                        Row(
+                                                        val filterRowState = rememberLazyListState()
+                                                        val filterCardBg = MaterialTheme.colorScheme.surfaceContainerLow
+                                                        LazyRow(
+                                                            state = filterRowState,
+                                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
-                                                                .horizontalScroll(rememberScrollState()),
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                                .testTag("scan_filter_lazy_row")
+                                                                .drawWithContent {
+                                                                    drawContent()
+                                                                    val fadeWidth = 24.dp.toPx().coerceAtMost(size.width * 0.2f)
+                                                                    if (filterRowState.canScrollBackward && fadeWidth > 0f) {
+                                                                        drawRect(
+                                                                            brush = Brush.horizontalGradient(
+                                                                                colors = listOf(filterCardBg, Color.Transparent),
+                                                                                startX = 0f,
+                                                                                endX = fadeWidth,
+                                                                            ),
+                                                                            topLeft = Offset.Zero,
+                                                                            size = ComposeSize(fadeWidth, size.height),
+                                                                        )
+                                                                    }
+                                                                    if (filterRowState.canScrollForward && fadeWidth > 0f) {
+                                                                        drawRect(
+                                                                            brush = Brush.horizontalGradient(
+                                                                                colors = listOf(Color.Transparent, filterCardBg),
+                                                                                startX = size.width - fadeWidth,
+                                                                                endX = size.width,
+                                                                            ),
+                                                                            topLeft = Offset(size.width - fadeWidth, 0f),
+                                                                            size = ComposeSize(fadeWidth, size.height),
+                                                                        )
+                                                                    }
+                                                                },
                                                         ) {
-                                                            ScanFilterPreset.entries.forEach { preset ->
+                                                            items(
+                                                                items = ScanFilterPreset.entries,
+                                                                key = { it.name },
+                                                            ) { preset ->
                                                                 MattarFilterChip(
                                                                     selected = currentPage.filter == preset,
                                                                     onClick = {
@@ -3939,13 +4010,13 @@ internal fun ScanPreviewTopHud(
                     Surface(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         shape = CircleShape,
-                        color = LocalMattarExtendedColors.current.mediaOverlayScrim,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(
                             text = statusLabel,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = LocalMattarExtendedColors.current.onMediaOverlay,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -3962,13 +4033,13 @@ internal fun ScanPreviewTopHud(
                 Surface(
                     modifier = Modifier.size(34.dp),
                     shape = CircleShape,
-                    color = LocalMattarExtendedColors.current.mediaOverlayScrim,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = MaterialSymbols.RotateLeft,
                             contentDescription = "Rotate left 90 degrees",
-                            tint = LocalMattarExtendedColors.current.onMediaOverlay,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -3981,13 +4052,13 @@ internal fun ScanPreviewTopHud(
                 Surface(
                     modifier = Modifier.size(34.dp),
                     shape = CircleShape,
-                    color = LocalMattarExtendedColors.current.mediaOverlayScrim,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = MaterialSymbols.RotateRight,
                             contentDescription = "Rotate right 90 degrees",
-                            tint = LocalMattarExtendedColors.current.onMediaOverlay,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -4012,7 +4083,7 @@ internal fun ScanPreviewTopHud(
                 color = if (compareOriginal) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    LocalMattarExtendedColors.current.mediaOverlayScrim
+                    MaterialTheme.colorScheme.surfaceContainerHighest
                 },
             ) {
                 Row(
@@ -4023,14 +4094,22 @@ internal fun ScanPreviewTopHud(
                     Icon(
                         MaterialSymbols.Compare,
                         contentDescription = null,
-                        tint = if (compareOriginal) MaterialTheme.colorScheme.onPrimaryContainer else LocalMattarExtendedColors.current.onMediaOverlay,
+                        tint = if (compareOriginal) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
                         text = if (compareOriginal) "Original" else "Compare",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (compareOriginal) MaterialTheme.colorScheme.onPrimaryContainer else LocalMattarExtendedColors.current.onMediaOverlay,
+                        color = if (compareOriginal) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 1,
                     )
                 }
@@ -5122,30 +5201,79 @@ private fun FilmstripActionDock(
             }
 
             if (hasPages && onRetakePage != null) {
-                IconButton(
-                    onClick = onRetakePage,
+                Surface(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("scan_retake_page_button"),
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .testTag("scan_retake_page_button")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Retake page"
+                        }
+                        .springClick(role = Role.Button, onClick = onRetakePage),
+                    shape = MaterialTheme.shapes.small,
+                    color = Color.Transparent,
                 ) {
-                    Icon(
-                        MaterialSymbols.Refresh,
-                        contentDescription = "Retake page",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = 6.dp,
+                            vertical = if (isVertical) 4.dp else 6.dp,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            MaterialSymbols.Refresh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "Retake",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
             if (hasPages) {
-                IconButton(
-                    onClick = onDeletePage,
-                    modifier = Modifier.size(48.dp),
+                Surface(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Delete page"
+                        }
+                        .springClick(role = Role.Button, onClick = onDeletePage),
+                    shape = MaterialTheme.shapes.small,
+                    color = Color.Transparent,
                 ) {
-                    Icon(
-                        MaterialSymbols.Delete,
-                        contentDescription = "Delete page",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = 6.dp,
+                            vertical = if (isVertical) 4.dp else 6.dp,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            MaterialSymbols.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "Delete",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
