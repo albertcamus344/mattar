@@ -574,7 +574,7 @@ class ViewerAndSheetsAccessibilityTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Bookmarks")
+        composeRule.onNodeWithText("Contents")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         composeRule.onNodeWithContentDescription("Close")
             .assertMinTouchTarget48dp()
@@ -586,6 +586,8 @@ class ViewerAndSheetsAccessibilityTest {
         composeRule.onNodeWithText("Bookmarks (1)").performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText("Bookmarks")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         composeRule.onNodeWithContentDescription("Rename bookmark")
             .assertMinTouchTarget48dp()
         composeRule.onNodeWithContentDescription("Delete bookmark")

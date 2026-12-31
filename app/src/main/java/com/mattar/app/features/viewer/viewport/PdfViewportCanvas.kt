@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -33,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +68,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.designsystem.theme.contrastInkFor
@@ -115,8 +120,13 @@ fun PdfViewportCanvas(
     pageColorTheme: PdfPageColorTheme = PdfPageColorTheme.DAY,
     reflowFontSizeSp: Float = UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP,
     reflowLineSpacing: ReflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
+    onReflowFontSizeChange: ((Float) -> Unit)? = null,
     onLoadReflowPageBlocks: (suspend (Int) -> List<PdfTextBlock>)? = null,
     onViewOriginalPage: ((Int) -> Unit)? = null,
+    searchQuery: String = "",
+    searchMatchCase: Boolean = false,
+    activeSearchPageIndex: Int = -1,
+    activeSearchOrdinalOnPage: Int = -1,
     onPageTap: ((Int) -> Unit)? = null,
     onDoubleTap: ((Int) -> Unit)? = null,
     pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
@@ -152,9 +162,14 @@ fun PdfViewportCanvas(
     val resetZoomLabel = stringResource(R.string.reset_zoom_cd)
     val nextPageLabel = stringResource(R.string.next_page_cd)
     val prevPageLabel = stringResource(R.string.previous_page_cd)
-    val pageZoomControlsLabel = stringResource(R.string.page_and_zoom_controls_cd)
-
     val isReflow = layoutMode == PdfViewLayoutMode.REFLOW && isReadMode && onLoadReflowPageBlocks != null
+    val pageZoomControlsLabel = stringResource(
+        if (isReflow && onReflowFontSizeChange != null) {
+            R.string.page_and_text_size_controls_cd
+        } else {
+            R.string.page_and_zoom_controls_cd
+        },
+    )
     val isHorizontal = !isReflow && layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
     val pagerState = rememberPagerState(
         initialPage = initialPagerPage(controller, pageCount),
@@ -211,29 +226,31 @@ fun PdfViewportCanvas(
                 val activeZoom = controller.zoomState.value
                 val activePage = controller.currentPageState.value
                 customActions = buildList {
-                    if (activeZoom < 7.95f) {
-                        add(
-                            CustomAccessibilityAction(zoomInLabel) {
-                                zoomInAction()
-                                true
-                            },
-                        )
-                    }
-                    if (activeZoom > 1.05f) {
-                        add(
-                            CustomAccessibilityAction(zoomOutLabel) {
-                                zoomOutAction()
-                                true
-                            },
-                        )
-                    }
-                    if (abs(activeZoom - 1f) > 0.05f) {
-                        add(
-                            CustomAccessibilityAction(resetZoomLabel) {
-                                resetZoomAction()
-                                true
-                            },
-                        )
+                    if (!isReflow) {
+                        if (activeZoom < 7.95f) {
+                            add(
+                                CustomAccessibilityAction(zoomInLabel) {
+                                    zoomInAction()
+                                    true
+                                },
+                            )
+                        }
+                        if (activeZoom > 1.05f) {
+                            add(
+                                CustomAccessibilityAction(zoomOutLabel) {
+                                    zoomOutAction()
+                                    true
+                                },
+                            )
+                        }
+                        if (abs(activeZoom - 1f) > 0.05f) {
+                            add(
+                                CustomAccessibilityAction(resetZoomLabel) {
+                                    resetZoomAction()
+                                    true
+                                },
+                            )
+                        }
                     }
                     if (activePage < pageCount - 1) {
                         add(
@@ -295,6 +312,10 @@ fun PdfViewportCanvas(
                 contentPadding = contentPadding,
                 onLoadReflowPageBlocks = onLoadReflowPageBlocks,
                 onViewOriginalPage = onViewOriginalPage,
+                searchQuery = searchQuery,
+                searchMatchCase = searchMatchCase,
+                activeSearchPageIndex = activeSearchPageIndex,
+                activeSearchOrdinalOnPage = activeSearchOrdinalOnPage,
                 onPageTap = onPageTap,
             )
         } else if (isHorizontal) {
@@ -365,9 +386,35 @@ fun PdfViewportCanvas(
                 pageCount = pageCount,
                 isHorizontal = isHorizontal,
                 scrubberBottomInset = scrubberBottomInset,
-                onZoomIn = zoomInAction,
-                onZoomOut = zoomOutAction,
-                onResetZoom = resetZoomAction,
+                onZoomIn = if (isReflow) null else zoomInAction,
+                onZoomOut = if (isReflow) null else zoomOutAction,
+                onResetZoom = if (isReflow) null else resetZoomAction,
+                reflowFontSizeSp = if (isReflow && onReflowFontSizeChange != null) reflowFontSizeSp else null,
+                onDecreaseReflowFontSize = if (isReflow && onReflowFontSizeChange != null) {
+                    {
+                        onReflowFontSizeChange(
+                            UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp - 2f),
+                        )
+                    }
+                } else {
+                    null
+                },
+                onIncreaseReflowFontSize = if (isReflow && onReflowFontSizeChange != null) {
+                    {
+                        onReflowFontSizeChange(
+                            UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp + 2f),
+                        )
+                    }
+                } else {
+                    null
+                },
+                onResetReflowFontSize = if (isReflow && onReflowFontSizeChange != null) {
+                    {
+                        onReflowFontSizeChange(UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP)
+                    }
+                } else {
+                    null
+                },
                 showPageZoomPopover = popoverVisible,
                 onTogglePageZoomPopover = setPopoverVisible,
                 onPageIndicatorClick = onPageIndicatorClick,
@@ -391,6 +438,10 @@ internal fun ReflowPdfPageViewport(
     contentPadding: PaddingValues,
     onLoadReflowPageBlocks: suspend (Int) -> List<PdfTextBlock>,
     onViewOriginalPage: ((Int) -> Unit)? = null,
+    searchQuery: String = "",
+    searchMatchCase: Boolean = false,
+    activeSearchPageIndex: Int = -1,
+    activeSearchOrdinalOnPage: Int = -1,
     onPageTap: ((Int) -> Unit)? = null,
 ) {
     val tokens = PdfPageThemeTokens.forTheme(pageColorTheme)
@@ -514,15 +565,14 @@ internal fun ReflowPdfPageViewport(
                                     )
                                     if (onViewOriginalPage != null) {
                                         Spacer(Modifier.height(4.dp))
-                                        OutlinedButton(
+                                        MattarSheetSecondaryButton(
                                             onClick = { onViewOriginalPage(pageIndex) },
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("reflow_view_original_button_$pageIndex"),
+                                            fillMaxWidth = false,
+                                            modifier = Modifier.testTag("reflow_view_original_button_$pageIndex"),
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.viewer_reflow_view_original_page),
-                                                color = inkColor,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
                                         }
                                     }
@@ -530,16 +580,50 @@ internal fun ReflowPdfPageViewport(
                             }
                         }
                         else -> {
+                            val trimmedQuery = searchQuery.trim()
+                            val activeOrdinalOnThisPage = if (activeSearchPageIndex == pageIndex) {
+                                activeSearchOrdinalOnPage
+                            } else {
+                                -1
+                            }
+                            val highlightedParagraphs = remember(
+                                content.paragraphs,
+                                trimmedQuery,
+                                searchMatchCase,
+                                activeOrdinalOnThisPage,
+                                pageColorTheme,
+                            ) {
+                                buildReflowHighlightedParagraphs(
+                                    paragraphs = content.paragraphs,
+                                    query = trimmedQuery,
+                                    matchCase = searchMatchCase,
+                                    activeOrdinalOnPage = activeOrdinalOnThisPage,
+                                    pageColorTheme = pageColorTheme,
+                                )
+                            }
                             content.paragraphs.forEachIndexed { paraIdx, paragraph ->
                                 val isHeading = paragraph.kind == ReflowParagraphKind.HEADING
+                                val highlightResult = highlightedParagraphs[paraIdx]
+                                val bringIntoViewRequester = remember(pageIndex, paraIdx) { BringIntoViewRequester() }
+                                LaunchedEffect(
+                                    activeSearchPageIndex,
+                                    activeSearchOrdinalOnPage,
+                                    trimmedQuery,
+                                    highlightResult.containsActiveMatch,
+                                ) {
+                                    if (highlightResult.containsActiveMatch) {
+                                        runCatching { bringIntoViewRequester.bringIntoView() }
+                                    }
+                                }
                                 Text(
-                                    text = paragraph.text,
+                                    text = highlightResult.annotatedText,
                                     fontSize = if (isHeading) headingFontSp.sp else clampedFontSp.sp,
                                     lineHeight = if (isHeading) headingLineHeightSp else bodyLineHeightSp,
                                     fontWeight = if (isHeading) FontWeight.Bold else FontWeight.Normal,
                                     color = inkColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .bringIntoViewRequester(bringIntoViewRequester)
                                         .testTag("reflow_paragraph_${pageIndex}_$paraIdx"),
                                 )
                             }
@@ -875,13 +959,17 @@ private fun FastScrollScrubberOverlay(
     pageCount: Int,
     isHorizontal: Boolean,
     scrubberBottomInset: Dp,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onResetZoom: () -> Unit,
+    onZoomIn: (() -> Unit)?,
+    onZoomOut: (() -> Unit)?,
+    onResetZoom: (() -> Unit)?,
     showPageZoomPopover: Boolean,
     onTogglePageZoomPopover: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onPageIndicatorClick: (() -> Unit)? = null,
+    reflowFontSizeSp: Float? = null,
+    onDecreaseReflowFontSize: (() -> Unit)? = null,
+    onIncreaseReflowFontSize: (() -> Unit)? = null,
+    onResetReflowFontSize: (() -> Unit)? = null,
 ) {
     val currentPage by controller.currentPageState.collectAsStateWithLifecycle()
     val zoom by controller.zoomState.collectAsStateWithLifecycle()
@@ -902,6 +990,10 @@ private fun FastScrollScrubberOverlay(
         onZoomIn = onZoomIn,
         onZoomOut = onZoomOut,
         onResetZoom = onResetZoom,
+        reflowFontSizeSp = reflowFontSizeSp,
+        onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+        onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+        onResetReflowFontSize = onResetReflowFontSize,
         showPageZoomPopover = showPageZoomPopover,
         onTogglePageZoomPopover = onTogglePageZoomPopover,
         onPageIndicatorClick = onPageIndicatorClick,
@@ -1006,3 +1098,79 @@ private fun initialPagerPage(
     controller: PdfViewportController,
     pageCount: Int,
 ): Int = controller.currentPageState.value.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+
+internal data class ReflowHighlightedParagraph(
+    val annotatedText: AnnotatedString,
+    val matchCount: Int,
+    val containsActiveMatch: Boolean,
+)
+
+internal fun buildReflowHighlightedParagraphs(
+    paragraphs: List<ReflowParagraph>,
+    query: String,
+    matchCase: Boolean,
+    activeOrdinalOnPage: Int,
+    pageColorTheme: PdfPageColorTheme,
+): List<ReflowHighlightedParagraph> {
+    if (query.isEmpty() || paragraphs.isEmpty()) {
+        return paragraphs.map {
+            ReflowHighlightedParagraph(
+                annotatedText = AnnotatedString(it.text),
+                matchCount = 0,
+                containsActiveMatch = false,
+            )
+        }
+    }
+    val (matchBg, matchFg, activeBg, activeFg) = when (pageColorTheme) {
+        PdfPageColorTheme.NIGHT_INVERT -> listOf(
+            androidx.compose.ui.graphics.Color(0xFF6B5B1A),
+            androidx.compose.ui.graphics.Color(0xFFFFF8E1),
+            androidx.compose.ui.graphics.Color(0xFFFFB300),
+            androidx.compose.ui.graphics.Color(0xFF1A1400),
+        )
+        PdfPageColorTheme.SEPIA -> listOf(
+            androidx.compose.ui.graphics.Color(0xFFFFE082),
+            androidx.compose.ui.graphics.Color(0xFF2B2118),
+            androidx.compose.ui.graphics.Color(0xFFFB8C00),
+            androidx.compose.ui.graphics.Color(0xFF1B1208),
+        )
+        PdfPageColorTheme.DAY -> listOf(
+            androidx.compose.ui.graphics.Color(0xFFFFF176),
+            androidx.compose.ui.graphics.Color(0xFF1A1A1A),
+            androidx.compose.ui.graphics.Color(0xFFFF9800),
+            androidx.compose.ui.graphics.Color(0xFF1A1A1A),
+        )
+    }
+    val normalStyle = SpanStyle(background = matchBg, color = matchFg)
+    val activeStyle = SpanStyle(background = activeBg, color = activeFg, fontWeight = FontWeight.Bold)
+
+    var runningOrdinal = 0
+    return paragraphs.map { paragraph ->
+        val text = paragraph.text
+        var localMatches = 0
+        var hasActive = false
+        val annotated = buildAnnotatedString {
+            append(text)
+            var searchFrom = 0
+            while (searchFrom <= text.length - query.length) {
+                val idx = text.indexOf(query, startIndex = searchFrom, ignoreCase = !matchCase)
+                if (idx < 0) break
+                val isActive = runningOrdinal == activeOrdinalOnPage
+                if (isActive) hasActive = true
+                addStyle(
+                    style = if (isActive) activeStyle else normalStyle,
+                    start = idx,
+                    end = idx + query.length,
+                )
+                runningOrdinal++
+                localMatches++
+                searchFrom = idx + query.length.coerceAtLeast(1)
+            }
+        }
+        ReflowHighlightedParagraph(
+            annotatedText = annotated,
+            matchCount = localMatches,
+            containsActiveMatch = hasActive,
+        )
+    }
+}

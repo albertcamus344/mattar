@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +108,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -228,8 +231,10 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var inlineSearchQuery by mutableStateOf("")
     var inlineSearchMatchCase by mutableStateOf(false)
     var appliedInitialPageDocId by mutableStateOf<String?>(null)
+    var consumedInitialPageRoute by mutableStateOf(false)
+    var consumedInitialSearchRoute by mutableStateOf(false)
     var showUnsaved by mutableStateOf(false)
-    var pendingCloseFromUnsaved by mutableStateOf(false)
+    var pendingUnsavedAction by mutableStateOf<PendingUnsavedAction>(PendingUnsavedAction.ExitReadMode)
     var showConvertSheet by mutableStateOf(false)
     var pendingReplace by mutableStateOf<PdfImageBlock?>(null)
     var pendingAddImage by mutableStateOf(false)
@@ -279,6 +284,14 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var dismissReadOnlyBanner by mutableStateOf(false)
     var pendingExportIsFallback by mutableStateOf(false)
     var pendingCloseAfterExport by mutableStateOf(false)
+}
+
+internal sealed interface PendingUnsavedAction {
+    data object ExitReadMode : PendingUnsavedAction
+
+    data class CloseSingleTab(val docId: String, val docName: String, val isLastTab: Boolean) : PendingUnsavedAction
+
+    data class CloseViewer(val dirtyTabDocIds: List<String>) : PendingUnsavedAction
 }
 
 internal fun shouldPromptDestinationOnSave(
@@ -440,6 +453,7 @@ fun ViewerScreen(
     openOrganizerOnStart: Boolean = false,
     initialPage: Int = -1,
     initialSearchQuery: String = "",
+    initialDocId: String? = null,
     onOpenDocument: (com.mattar.app.model.PdfDocument, EditorMode, Int) -> Unit = { _, _, _ -> },
 ) {
     val editor by vm.editor.collectAsStateWithLifecycle()
@@ -833,6 +847,7 @@ fun ViewerScreen(
 
     // Automatically exit Reflow back to the last fixed layout mode when entering Edit,
     // Annotate, Sign, or Organize mode.
+    val reflowExitedNotice = stringResource(R.string.viewer_reflow_exited_notice)
     LaunchedEffect(editor.mode, uiState.showPages, profile.pdfViewLayoutMode) {
         val currentLayout = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode)
         val effectiveMode = if (uiState.showPages) EditorMode.Organize else editor.mode
@@ -844,12 +859,13 @@ fun ViewerScreen(
         )
         if (resolved != currentLayout) {
             vm.prefsStore.updateProfile { it.copy(pdfViewLayoutMode = resolved.key) }
+            vm.notify(reflowExitedNotice)
         }
     }
 
     // Restore explicit initialPage, parked tab viewport state (page/offset/zoom/scroll),
     // or saved last-read page and vertical scroll offset.
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, initialPage, editor.initialPage, editor.restoredZoom, editor.restoredHorizontalScroll) {
+    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, initialPage, initialDocId, editor.initialPage, editor.restoredZoom, editor.restoredHorizontalScroll) {
         val targetDoc = doc ?: return@LaunchedEffect
         val targetDocId = targetDoc.id
         if (!editor.isLoading &&
@@ -862,14 +878,20 @@ fun ViewerScreen(
                 zoom = editor.restoredZoom,
                 horizontalScrollPx = editor.restoredHorizontalScroll,
             )
+            val useRouteInitialPage = initialPage >= 0 &&
+                !uiState.consumedInitialPageRoute &&
+                (initialDocId == null || targetDocId == initialDocId)
+            if (useRouteInitialPage) {
+                uiState.consumedInitialPageRoute = true
+            }
             val targetPage = when {
-                initialPage >= 0 -> initialPage.coerceIn(0, editor.pageCount - 1)
+                useRouteInitialPage -> initialPage.coerceIn(0, editor.pageCount - 1)
                 editor.initialPage > 0 || editor.restoredScrollOffset > 0 ->
                     editor.initialPage.coerceIn(0, editor.pageCount - 1)
                 else -> -1
             }
             if (targetPage >= 0) {
-                val offset = if (initialPage >= 0) 0 else editor.restoredScrollOffset.coerceAtLeast(0)
+                val offset = if (useRouteInitialPage) 0 else editor.restoredScrollOffset.coerceAtLeast(0)
                 if (offset > 0) {
                     listState.scrollToItem(targetPage, offset)
                 } else {
@@ -970,11 +992,17 @@ fun ViewerScreen(
         }
     }
 
-    // Pre-fill inline Find bar when launched from global search
-    LaunchedEffect(doc?.id, initialSearchQuery) {
+    // Pre-fill inline Find bar when launched from global search (only for the initial route document)
+    LaunchedEffect(doc?.id, initialSearchQuery, initialDocId) {
         val targetDocId = doc?.id ?: return@LaunchedEffect
         val trimmedQuery = initialSearchQuery.trim()
-        if (trimmedQuery.isNotEmpty() && uiState.appliedInitialSearchDocId != "$targetDocId|$trimmedQuery") {
+        val matchesRouteDoc = initialDocId == null || targetDocId == initialDocId
+        if (trimmedQuery.isNotEmpty() &&
+            matchesRouteDoc &&
+            !uiState.consumedInitialSearchRoute &&
+            uiState.appliedInitialSearchDocId != "$targetDocId|$trimmedQuery"
+        ) {
+            uiState.consumedInitialSearchRoute = true
             uiState.appliedInitialSearchDocId = "$targetDocId|$trimmedQuery"
             uiState.inlineSearchQuery = trimmedQuery
             uiState.showInlineSearch = true
@@ -993,7 +1021,8 @@ fun ViewerScreen(
     var focusedGlobalSearchKey by remember { mutableStateOf<String?>(null) }
     val pendingGlobalSearchKey = doc?.id?.let { id ->
         val q = initialSearchQuery.trim()
-        if (q.isNotEmpty() && initialPage >= 0) "$id|$q|$initialPage" else null
+        val matchesRouteDoc = initialDocId == null || id == initialDocId
+        if (matchesRouteDoc && q.isNotEmpty() && initialPage >= 0) "$id|$q|$initialPage" else null
     }
     LaunchedEffect(doc?.id, initialSearchQuery, initialPage, inlineHits, inlineSearch.loading, inlineSearch.page.hasMore) {
         val key = pendingGlobalSearchKey ?: return@LaunchedEffect
@@ -1010,12 +1039,19 @@ fun ViewerScreen(
         }
     }
     val activeMatch = inlineHits.getOrNull(inlineSearch.activeIndex)
-    LaunchedEffect(activeMatch, pendingGlobalSearchKey, focusedGlobalSearchKey) {
+    LaunchedEffect(activeMatch, pendingGlobalSearchKey, focusedGlobalSearchKey, profile.pdfViewLayoutMode, editor.mode) {
         if (pendingGlobalSearchKey != null && focusedGlobalSearchKey != pendingGlobalSearchKey) {
             // Wait for the target page hit from Global Search instead of yanking back to page 1.
             return@LaunchedEffect
         }
         activeMatch?.let { hit ->
+            val isReflow = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
+                com.mattar.app.model.PdfViewLayoutMode.REFLOW &&
+                editor.mode == EditorMode.Read
+            if (isReflow) {
+                viewportController.scrollToPage(hit.pageIndex)
+                return@let
+            }
             val firstRect = hit.matchBounds.firstOrNull()
             val pageInfo = editor.session?.pageInfo(hit.pageIndex)
             if (firstRect != null && pageInfo != null && pageInfo.heightPt > 0f) {
@@ -1108,15 +1144,108 @@ fun ViewerScreen(
         }
     }
 
-    fun requestClose() {
+    fun dirtyTabDocIds(): List<String> {
+        val activeId = vm.editor.value.doc?.id
         val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
-        if (
+        val activeDirty = shouldGuardViewerClose(
+            dirty = vm.editor.value.dirty,
+            hasUnsavedCoordinatorChanges = contentEditingCoordinator.hasUnsavedChanges(),
+            hasUnsavedDraft = hasUnsavedDraft,
+        )
+        val tabs = vm.openTabs.value
+        if (tabs.isEmpty()) {
+            return if (activeDirty && activeId != null) listOf(activeId) else emptyList()
+        }
+        return tabs.mapNotNull { tab ->
+            val isTabDirty = if (tab.docId == activeId) activeDirty else tab.dirty
+            tab.docId.takeIf { isTabDirty }
+        }
+    }
+
+    fun requestCloseTab(tabDocId: String) {
+        val tabs = vm.openTabs.value
+        val tab = tabs.firstOrNull { it.docId == tabDocId }
+        val isLastTab = tabs.size <= 1
+        val isActive = tabDocId == vm.editor.value.doc?.id
+        val hasUnsavedDraft = isActive && (uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft())
+        val tabDirty = if (isActive) {
             shouldGuardViewerClose(
                 dirty = vm.editor.value.dirty,
                 hasUnsavedCoordinatorChanges = contentEditingCoordinator.hasUnsavedChanges(),
                 hasUnsavedDraft = hasUnsavedDraft,
             )
+        } else {
+            tab?.dirty == true
+        }
+        if (!tabDirty) {
+            scope.launch {
+                saveMutex.withLock {
+                    val closed = vm.closeTabAwait(tabDocId, flushAutoSave = false)
+                    if (closed && isLastTab) {
+                        keyboardController?.hide()
+                        onBack()
+                    }
+                }
+            }
+            return
+        }
+        val tabName = tab?.doc?.name ?: vm.editor.value.doc?.name.orEmpty()
+        if (latestAutoSaveEnabled) {
+            scope.launch {
+                saveMutex.withLock {
+                    uiState.isSaving = true
+                    try {
+                        val preOk = if (isActive) {
+                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                            val draftOk = commitNewTextDraftIfPresentAwait()
+                            val editOk = contentEditingCoordinator.finishEditing().await()
+                            formOk && draftOk && editOk
+                        } else {
+                            true
+                        }
+                        val saveOk = preOk && vm.saveTabAwait(tabDocId).savedLocally
+                        if (saveOk) {
+                            val closed = vm.closeTabAwait(tabDocId, flushAutoSave = false)
+                            if (closed && isLastTab) {
+                                keyboardController?.hide()
+                                onBack()
+                            }
+                        } else {
+                            uiState.pendingUnsavedAction = PendingUnsavedAction.CloseSingleTab(
+                                docId = tabDocId,
+                                docName = tabName,
+                                isLastTab = isLastTab,
+                            )
+                            uiState.showUnsaved = true
+                        }
+                    } finally {
+                        uiState.isSaving = false
+                    }
+                }
+            }
+        } else {
+            uiState.pendingUnsavedAction = PendingUnsavedAction.CloseSingleTab(
+                docId = tabDocId,
+                docName = tabName,
+                isLastTab = isLastTab,
+            )
+            uiState.showUnsaved = true
+        }
+    }
+
+    fun requestClose() {
+        val activeId = vm.editor.value.doc?.id
+        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
+        val hasDirtyParkedTabs = vm.openTabs.value.any { it.docId != activeId && it.dirty }
+        if (
+            shouldGuardViewerClose(
+                dirty = vm.editor.value.dirty,
+                hasUnsavedCoordinatorChanges = contentEditingCoordinator.hasUnsavedChanges(),
+                hasUnsavedDraft = hasUnsavedDraft,
+                hasDirtyParkedTabs = hasDirtyParkedTabs,
+            )
         ) {
+            val dirtyIds = dirtyTabDocIds()
             if (latestAutoSaveEnabled) {
                 scope.launch {
                     saveMutex.withLock {
@@ -1125,20 +1254,25 @@ fun ViewerScreen(
                             val formOk = flushActiveFormFieldAwait(clearSelection = true)
                             val draftOk = commitNewTextDraftIfPresentAwait()
                             val editOk = contentEditingCoordinator.finishEditing().await()
-                            val saveOk = if (formOk && draftOk && editOk) {
-                                if (vm.editor.value.dirty) vm.saveEditorAwait(silent = true) else true
+                            val batchResult = if (formOk && draftOk && editOk) {
+                                vm.saveAllDirtyTabsAwait()
                             } else {
-                                false
+                                com.mattar.app.features.BatchSaveTabsResult(
+                                    failedDocErrors = mapOf((activeId ?: "") to "Couldn't apply pending edits"),
+                                )
                             }
-                            if (saveOk) {
+                            if (batchResult.allSaved) {
                                 keyboardController?.hide()
                                 vm.closeEditor(flushAutoSave = false)
                                 onBack()
                             } else {
-                                if (vm.editor.value.mode == EditorMode.Read) {
+                                val remainingDirty = dirtyTabDocIds().ifEmpty {
+                                    batchResult.failedDocErrors.keys.filter { it.isNotEmpty() }
+                                }
+                                if (vm.editor.value.mode == EditorMode.Read && activeId in remainingDirty) {
                                     applyModeTransition(EditorMode.Edit)
                                 }
-                                uiState.pendingCloseFromUnsaved = true
+                                uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(remainingDirty)
                                 uiState.showUnsaved = true
                             }
                         } finally {
@@ -1147,10 +1281,10 @@ fun ViewerScreen(
                     }
                 }
             } else {
-                if (vm.editor.value.mode == EditorMode.Read) {
+                if (vm.editor.value.mode == EditorMode.Read && activeId in dirtyIds) {
                     applyModeTransition(EditorMode.Edit)
                 }
-                uiState.pendingCloseFromUnsaved = true
+                uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(dirtyIds)
                 uiState.showUnsaved = true
             }
         } else {
@@ -1208,7 +1342,7 @@ fun ViewerScreen(
                                 keyboardController?.hide()
                                 applyModeTransition(EditorMode.Read)
                             } else {
-                                uiState.pendingCloseFromUnsaved = false
+                                uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
                                 uiState.showUnsaved = true
                             }
                         } finally {
@@ -1217,7 +1351,7 @@ fun ViewerScreen(
                     }
                 }
             } else {
-                uiState.pendingCloseFromUnsaved = false
+                uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
                 uiState.showUnsaved = true
             }
         } else {
@@ -1740,6 +1874,17 @@ fun ViewerScreen(
                 pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
                 reflowFontSizeSp = profile.reflowFontSizeSp,
                 reflowLineSpacing = com.mattar.app.model.ReflowLineSpacing.fromKey(profile.reflowLineSpacing),
+                onReflowFontSizeChange = { sizeSp ->
+                    vm.prefsStore.updateProfile { it.copy(reflowFontSizeSp = sizeSp) }
+                },
+                searchQuery = if (uiState.showInlineSearch) uiState.inlineSearchQuery else "",
+                searchMatchCase = uiState.inlineSearchMatchCase,
+                activeSearchPageIndex = activeMatch?.pageIndex ?: -1,
+                activeSearchOrdinalOnPage = if (activeMatch != null) {
+                    inlineHits.take(inlineSearch.activeIndex).count { it.pageIndex == activeMatch.pageIndex }
+                } else {
+                    -1
+                },
                 onLoadReflowPageBlocks = vm::loadReflowTextBlocksForPage,
                 onViewOriginalPage = { targetPage ->
                     val fixedMode = com.mattar.app.model.PdfViewLayoutMode.fixedFromKey(
@@ -2718,11 +2863,7 @@ fun ViewerScreen(
                                     }
                                 },
                                 onCloseTab = { tabDocId ->
-                                    val closingLast = openTabs.size <= 1
-                                    vm.closeTab(tabDocId, flushAutoSave = true)
-                                    if (closingLast) {
-                                        onBack()
-                                    }
+                                    requestCloseTab(tabDocId)
                                 },
                                 onAddTab = { uiState.showOpenInNewTabPicker = true },
                             )
@@ -2825,7 +2966,7 @@ fun ViewerScreen(
                         IconButton(
                             onClick = { uiState.dismissReadOnlyBanner = true },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .testTag("viewer_readonly_dismiss"),
                         ) {
                             Icon(
@@ -3102,30 +3243,42 @@ fun ViewerScreen(
                         enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                         exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
-                            shadowElevation = 2.dp,
+                        val stylusIndicatorCd = stringResource(R.string.viewer_stylus_only_indicator_cd)
+                        Box(
                             modifier = Modifier
-                                .padding(bottom = 6.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stylusIndicatorCd,
+                                    onClick = { uiState.showStylePopover = true },
+                                )
+                                .semantics { contentDescription = stylusIndicatorCd }
                                 .testTag("viewer_stylus_only_indicator"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.secondaryContainer,
+                                contentColor = scheme.onSecondaryContainer,
+                                shadowElevation = 2.dp,
                             ) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Draw,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.editor_stylus_only),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Draw,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.editor_stylus_only),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -3163,6 +3316,7 @@ fun ViewerScreen(
                         AnnotateTool.Pen,
                         AnnotateTool.Underline,
                         AnnotateTool.Strikeout,
+                        AnnotateTool.Eraser,
                         AnnotateTool.Shape,
                         AnnotateTool.Rectangle,
                         AnnotateTool.Circle,
@@ -3197,6 +3351,7 @@ fun ViewerScreen(
                                 val toolbarFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                                 AnimatedContent(
                                     targetState = editor.mode,
+                                    modifier = Modifier.weight(1f, fill = false),
                                     transitionSpec = {
                                         fadeIn(animationSpec = toolbarFadeSpec) togetherWith
                                             fadeOut(animationSpec = toolbarFadeSpec)
@@ -3787,6 +3942,7 @@ fun ViewerScreen(
         ViewSettingsSheet(
             pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
             layoutMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode),
+            reflowAvailable = editor.mode == EditorMode.Read && !uiState.showPages,
             fitToWidthLocked = profile.fitToWidthLocked,
             keepScreenOnWhileReading = profile.keepScreenOnWhileReading,
             reflowFontSizeSp = profile.reflowFontSizeSp,
@@ -4115,69 +4271,195 @@ fun ViewerScreen(
     }
 
     if (uiState.showUnsaved) {
-        val isClosingViewer = uiState.pendingCloseFromUnsaved
+        val resources = LocalResources.current
+        val pendingAction = uiState.pendingUnsavedAction
+        val isMultiTabClose = pendingAction is PendingUnsavedAction.CloseViewer && pendingAction.dirtyTabDocIds.size > 1
+        val dialogTitle = if (isMultiTabClose) {
+            stringResource(R.string.viewer_save_all_changes_title)
+        } else {
+            stringResource(R.string.viewer_save_changes_title)
+        }
+        val dialogMessage = when (pendingAction) {
+            PendingUnsavedAction.ExitReadMode -> stringResource(R.string.viewer_save_changes_before_leaving)
+            is PendingUnsavedAction.CloseSingleTab -> stringResource(R.string.viewer_save_tab_changes_message, pendingAction.docName)
+            is PendingUnsavedAction.CloseViewer -> {
+                if (pendingAction.dirtyTabDocIds.size > 1) {
+                    pluralStringResource(
+                        R.plurals.viewer_save_all_changes_message,
+                        pendingAction.dirtyTabDocIds.size,
+                        pendingAction.dirtyTabDocIds.size,
+                    )
+                } else {
+                    stringResource(R.string.viewer_save_changes_before_closing)
+                }
+            }
+        }
+        val confirmLabel = if (isMultiTabClose) {
+            stringResource(R.string.viewer_action_save_all)
+        } else {
+            stringResource(R.string.common_save)
+        }
+        val discardLabel = if (isMultiTabClose) {
+            stringResource(R.string.viewer_action_discard_all)
+        } else {
+            stringResource(R.string.common_discard)
+        }
         MattarAlertDialog(
             onDismissRequest = {
                 uiState.showUnsaved = false
-                uiState.pendingCloseFromUnsaved = false
+                uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
             },
-            paneTitle = "Save your changes?",
-            title = { Text(stringResource(R.string.viewer_save_changes_title), color = MaterialTheme.colorScheme.onSurface) },
+            paneTitle = dialogTitle,
+            title = { Text(dialogTitle, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    stringResource(
-                        if (isClosingViewer) {
-                            R.string.viewer_save_changes_before_closing
-                        } else {
-                            R.string.viewer_save_changes_before_leaving
-                        },
-                    ),
+                    dialogMessage,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val closeAfter = uiState.pendingCloseFromUnsaved
+                    val action = uiState.pendingUnsavedAction
                     uiState.showUnsaved = false
-                    uiState.pendingCloseFromUnsaved = false
-                    performOrderedSave(
-                        exitToReadMode = !closeAfter,
-                        closeAfterSave = closeAfter,
-                        forceSaveEvenIfClean = true,
-                    )
+                    uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
+                    when (action) {
+                        PendingUnsavedAction.ExitReadMode -> {
+                            performOrderedSave(
+                                exitToReadMode = true,
+                                closeAfterSave = false,
+                                forceSaveEvenIfClean = true,
+                            )
+                        }
+                        is PendingUnsavedAction.CloseSingleTab -> {
+                            scope.launch {
+                                saveMutex.withLock {
+                                    uiState.isSaving = true
+                                    try {
+                                        val isActive = action.docId == vm.editor.value.doc?.id
+                                        val preOk = if (isActive) {
+                                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                                            val draftOk = commitNewTextDraftIfPresentAwait()
+                                            val editOk = contentEditingCoordinator.finishEditing().await()
+                                            formOk && draftOk && editOk
+                                        } else {
+                                            true
+                                        }
+                                        val saveRes = if (preOk) vm.saveTabAwait(action.docId) else com.mattar.app.features.SaveEditorResult(savedLocally = false)
+                                        if (saveRes.savedLocally) {
+                                            val closed = vm.closeTabAwait(action.docId, flushAutoSave = false)
+                                            if (closed && action.isLastTab) {
+                                                keyboardController?.hide()
+                                                onBack()
+                                            }
+                                        } else if (saveRes.errorMessage != null) {
+                                            vm.notify(saveRes.errorMessage)
+                                        }
+                                    } finally {
+                                        uiState.isSaving = false
+                                    }
+                                }
+                            }
+                        }
+                        is PendingUnsavedAction.CloseViewer -> {
+                            val activeId = vm.editor.value.doc?.id
+                            val onlyActiveDirty = action.dirtyTabDocIds.size <= 1 &&
+                                (action.dirtyTabDocIds.isEmpty() || action.dirtyTabDocIds.first() == activeId)
+                            if (onlyActiveDirty) {
+                                performOrderedSave(
+                                    exitToReadMode = false,
+                                    closeAfterSave = true,
+                                    forceSaveEvenIfClean = true,
+                                )
+                            } else {
+                                scope.launch {
+                                    saveMutex.withLock {
+                                        uiState.isSaving = true
+                                        try {
+                                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                                            val draftOk = commitNewTextDraftIfPresentAwait()
+                                            val editOk = contentEditingCoordinator.finishEditing().await()
+                                            val batchResult = if (formOk && draftOk && editOk) {
+                                                vm.saveAllDirtyTabsAwait()
+                                            } else {
+                                                com.mattar.app.features.BatchSaveTabsResult(
+                                                    failedDocErrors = mapOf((activeId ?: "") to "Couldn't apply pending edits"),
+                                                )
+                                            }
+                                            if (batchResult.allSaved) {
+                                                keyboardController?.hide()
+                                                vm.closeEditor(flushAutoSave = false)
+                                                onBack()
+                                            } else {
+                                                val failedCount = batchResult.failedDocErrors.size
+                                                vm.notify(
+                                                    resources.getQuantityString(
+                                                        R.plurals.viewer_save_tabs_failed,
+                                                        failedCount,
+                                                        failedCount,
+                                                    ),
+                                                )
+                                            }
+                                        } finally {
+                                            uiState.isSaving = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }) {
-                    Text(stringResource(R.string.common_save), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(confirmLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        val closeAfter = uiState.pendingCloseFromUnsaved
+                        val action = uiState.pendingUnsavedAction
                         uiState.showUnsaved = false
-                        uiState.pendingCloseFromUnsaved = false
+                        uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
                         keyboardController?.hide()
-                        if (closeAfter) {
-                            vm.closeEditor(flushAutoSave = false)
-                            onBack()
-                        } else {
-                            scope.launch {
-                                saveMutex.withLock {
-                                    contentEditingCoordinator.discardEditing()
-                                    uiState.newTextDraft = null
-                                    uiState.selectedText = null
-                                    uiState.selectedImage = null
-                                    contentEditingCoordinator.selectImage(null)
-                                    applyModeTransition(EditorMode.Read)
-                                    vm.discardChangesToReadModeAwait(viewportController.currentPageState.value)
+                        when (action) {
+                            PendingUnsavedAction.ExitReadMode -> {
+                                scope.launch {
+                                    saveMutex.withLock {
+                                        contentEditingCoordinator.discardEditing()
+                                        uiState.newTextDraft = null
+                                        uiState.selectedText = null
+                                        uiState.selectedImage = null
+                                        contentEditingCoordinator.selectImage(null)
+                                        applyModeTransition(EditorMode.Read)
+                                        vm.discardChangesToReadModeAwait(viewportController.currentPageState.value)
+                                    }
                                 }
+                            }
+                            is PendingUnsavedAction.CloseSingleTab -> {
+                                scope.launch {
+                                    saveMutex.withLock {
+                                        if (action.docId == vm.editor.value.doc?.id) {
+                                            contentEditingCoordinator.discardEditing()
+                                            uiState.newTextDraft = null
+                                            uiState.selectedText = null
+                                            uiState.selectedImage = null
+                                            contentEditingCoordinator.selectImage(null)
+                                        }
+                                        val closed = vm.closeTabAwait(action.docId, flushAutoSave = false)
+                                        if (closed && action.isLastTab) {
+                                            onBack()
+                                        }
+                                    }
+                                }
+                            }
+                            is PendingUnsavedAction.CloseViewer -> {
+                                vm.closeEditor(flushAutoSave = false)
+                                onBack()
                             }
                         }
                     }) {
-                        Text(stringResource(R.string.common_discard), color = MaterialTheme.colorScheme.error)
+                        Text(discardLabel, color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = {
                         uiState.showUnsaved = false
-                        uiState.pendingCloseFromUnsaved = false
+                        uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
                     }) {
                         Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -4311,7 +4593,7 @@ internal fun AnnotateToolStrip(
             contentDescription = stringResource(R.string.viewer_tool_eraser),
             selected = activeTool == AnnotateTool.Eraser,
             tag = "tool_annotate_eraser",
-            onClick = { onSelectTool(AnnotateTool.Eraser, false) },
+            onClick = { onSelectTool(AnnotateTool.Eraser, true) },
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.Category,
@@ -4492,7 +4774,9 @@ internal fun DocumentTabStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.lazy.LazyRow(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -4520,7 +4804,8 @@ internal fun DocumentTabStrip(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .widthIn(min = 48.dp)
-                                    .clickable(
+                                    .selectable(
+                                        selected = isSelected,
                                         role = Role.Tab,
                                         onClick = { onSelectTab(tab.docId) },
                                     )
@@ -4679,6 +4964,19 @@ internal fun EditorTopBar(
                             onClick = action,
                         )
                     }
+                    MattarMenuDivider()
+                }
+                if (mode != EditorMode.Read && autoSaveEnabled) {
+                    MenuActionItem(
+                        label = stringResource(R.string.common_save),
+                        enabled = !isSaving && !isAutoSaving,
+                        onClick = onSaveOnly,
+                    )
+                    MenuActionItem(
+                        label = stringResource(R.string.viewer_menu_save_as_copy),
+                        enabled = !isSaving && !isAutoSaving,
+                        onClick = onExport,
+                    )
                     MattarMenuDivider()
                 }
                 if (mode != EditorMode.Read) {
@@ -4858,29 +5156,9 @@ internal fun EditorTopBar(
                         )
                     }
 
-                    val showDynamicSave = dirty || isSaving
-                    val topBarSaveFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    AnimatedVisibility(
-                        visible = showDynamicSave,
-                        enter = fadeIn(animationSpec = topBarSaveFadeSpec) +
-                            androidx.compose.animation.expandHorizontally(expandFrom = Alignment.Start),
-                        exit = fadeOut(animationSpec = topBarSaveFadeSpec) +
-                            androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.Start),
-                    ) {
-                        SaveSplitButton(
-                            isSaving = isSaving,
-                            emphasized = true,
-                            isSourceLinked = isSourceLinked,
-                            isSourceWritable = isSourceWritable,
-                            onSave = onSaveOnly,
-                            onSaveCopy = onExport,
-                            modifier = Modifier.padding(start = 2.dp),
-                        )
-                    }
-
                     if (autoSaveEnabled) {
-                        val showSavingStatus = isSaving || isAutoSaving || dirty
-                        val showSavedStatus = !showSavingStatus && hasAutoSavedInSession
+                        val showSavingStatus = isSaving || isAutoSaving
+                        val showSavedStatus = !showSavingStatus && !dirty && hasAutoSavedInSession
                         if (showSavingStatus || showSavedStatus) {
                             Row(
                                 modifier = Modifier
@@ -4911,6 +5189,26 @@ internal fun EditorTopBar(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    } else {
+                        val showDynamicSave = dirty || isSaving
+                        val topBarSaveFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        AnimatedVisibility(
+                            visible = showDynamicSave,
+                            enter = fadeIn(animationSpec = topBarSaveFadeSpec) +
+                                androidx.compose.animation.expandHorizontally(expandFrom = Alignment.Start),
+                            exit = fadeOut(animationSpec = topBarSaveFadeSpec) +
+                                androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.Start),
+                        ) {
+                            SaveSplitButton(
+                                isSaving = isSaving,
+                                emphasized = true,
+                                isSourceLinked = isSourceLinked,
+                                isSourceWritable = isSourceWritable,
+                                onSave = onSaveOnly,
+                                onSaveCopy = onExport,
+                                modifier = Modifier.padding(start = 2.dp),
+                            )
                         }
                     }
 
@@ -6309,7 +6607,8 @@ internal fun shouldGuardViewerClose(
     dirty: Boolean,
     hasUnsavedCoordinatorChanges: Boolean,
     hasUnsavedDraft: Boolean,
-): Boolean = dirty || hasUnsavedCoordinatorChanges || hasUnsavedDraft
+    hasDirtyParkedTabs: Boolean = false,
+): Boolean = dirty || hasUnsavedCoordinatorChanges || hasUnsavedDraft || hasDirtyParkedTabs
 
 /**
  * Normalizes and validates an external PDF link URI before opening it in an external browser/app.

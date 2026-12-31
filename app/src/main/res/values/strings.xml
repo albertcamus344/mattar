@@ -1083,4 +1083,44 @@
     <string name="viewer_tab_close_cd">Close tab %1$s</string>
     <!-- %1$s is document name -->
     <string name="viewer_tab_dirty_cd">%1$s has unsaved changes</string>
+    <string name="viewer_tab_limit_all_dirty">All open tabs have unsaved changes. Save or close a tab first.</string>
+    <!-- %1$s is document name -->
+    <string name="viewer_save_tab_changes_message">Save changes to %1$s before closing this tab?</string>
+    <string name="viewer_save_all_changes_title">Save unsaved changes?</string>
+    <!-- %1$d is count of open tabs with unsaved changes -->
+    <plurals name="viewer_save_all_changes_message">
+        <item quantity="one">You have unsaved changes in %1$d open tab. Save before closing?</item>
+        <item quantity="other">You have unsaved changes in %1$d open tabs. Save all before closing?</item>
+    </plurals>
+    <string name="viewer_action_save_all">Save all</string>
+    <string name="viewer_action_discard_all">Discard all</string>
+    <!-- %1$d is number of tabs that failed to save -->
+    <plurals name="viewer_save_tabs_failed">
+        <item quantity="one">Couldn\'t save %1$d tab. Kept open to protect your changes.</item>
+        <item quantity="other">Couldn\'t save %1$d tabs. Kept open to protect your changes.</item>
+    </plurals>
+
+    <!-- Batch 11 UI/UX coherency -->
+    <string name="viewer_menu_save_as_copy">Save as copy</string>
+    <string name="editor_reflow_read_mode_only">Reflow is available in Read mode only.</string>
+    <string name="viewer_reflow_exited_notice">Switched out of Reflow mode for editing.</string>
+    <string name="viewer_reflow_decrease_font_cd">Decrease text size</string>
+    <string name="viewer_reflow_increase_font_cd">Increase text size</string>
+    <!-- %1$d is reflow font size in sp -->
+    <string name="viewer_reflow_reset_font_cd">Reset text size from %1$d sp</string>
+    <string name="page_and_text_size_controls_cd">Page and text size controls</string>
+    <string name="editor_contents_title">Contents</string>
+    <string name="editor_bookmarks_title">Bookmarks</string>
+    <string name="viewer_stylus_only_indicator_cd">Stylus only mode enabled. Tap to adjust tool settings</string>
+    <string name="action_resize_width_cd">Resize text box width</string>
+    <string name="action_widen_text_box">Widen text box</string>
+    <string name="action_narrow_text_box">Narrow text box</string>
+    <string name="action_crop_expand_left">Expand crop left</string>
+    <string name="action_crop_shrink_left">Shrink crop left</string>
+    <string name="action_crop_expand_right">Expand crop right</string>
+    <string name="action_crop_shrink_right">Shrink crop right</string>
+    <string name="action_crop_expand_top">Expand crop top</string>
+    <string name="action_crop_shrink_top">Shrink crop top</string>
+    <string name="action_crop_expand_bottom">Expand crop bottom</string>
+    <string name="action_crop_shrink_bottom">Shrink crop bottom</string>
 </resources>

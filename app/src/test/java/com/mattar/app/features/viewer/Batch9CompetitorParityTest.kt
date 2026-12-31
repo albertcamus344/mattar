@@ -237,6 +237,7 @@ class Batch9CompetitorParityTest {
     fun editorTopBar_showsAutoSaveStatusAndOverflowToggle() {
         var autoSaveEnabled by mutableStateOf(true)
         var dirty by mutableStateOf(true)
+        var isAutoSaving by mutableStateOf(true)
         var hasAutoSaved by mutableStateOf(false)
         var moreExpanded by mutableStateOf(false)
 
@@ -253,7 +254,7 @@ class Batch9CompetitorParityTest {
                     canRedo = false,
                     moreExpanded = moreExpanded,
                     autoSaveEnabled = autoSaveEnabled,
-                    isAutoSaving = false,
+                    isAutoSaving = isAutoSaving,
                     hasAutoSavedInSession = hasAutoSaved,
                     onToggleAutoSave = { autoSaveEnabled = it },
                     onBack = {},
@@ -279,11 +280,12 @@ class Batch9CompetitorParityTest {
             }
         }
 
-        // Dirty with auto-save enabled -> shows Saving…
+        // Actively auto-saving -> shows Saving…
         composeRule.onNodeWithTag("viewer_autosave_status").assertIsDisplayed()
         composeRule.onNodeWithText("Saving…").assertIsDisplayed()
 
         // Clean after auto-save -> shows Saved
+        isAutoSaving = false
         dirty = false
         hasAutoSaved = true
         composeRule.waitForIdle()

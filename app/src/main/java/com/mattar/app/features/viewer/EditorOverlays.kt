@@ -138,6 +138,98 @@ import kotlin.math.sqrt
 import androidx.compose.foundation.Canvas as ComposeCanvas
 
 // =================================================================================================
+// 0. Shared Overlay Keyboard Navigation
+// =================================================================================================
+
+internal fun Modifier.overlayKeyboardNavigation(
+    enabled: Boolean = true,
+    canTransform: Boolean = true,
+    onMove: (dxPt: Float, dyPt: Float) -> Unit,
+    onResize: ((scaleFactor: Float) -> Unit)? = null,
+    onConfirmOrToggle: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    stepPt: Float = 12f,
+): Modifier = onKeyEvent { event ->
+    if (!enabled || event.type != KeyEventType.KeyUp) return@onKeyEvent false
+    when (event.key) {
+        Key.Enter, Key.NumPadEnter -> {
+            if (onConfirmOrToggle != null) {
+                onConfirmOrToggle()
+                true
+            } else {
+                false
+            }
+        }
+        Key.DirectionUp -> {
+            if (canTransform) {
+                onMove(0f, -stepPt)
+                true
+            } else {
+                false
+            }
+        }
+        Key.DirectionDown -> {
+            if (canTransform) {
+                onMove(0f, stepPt)
+                true
+            } else {
+                false
+            }
+        }
+        Key.DirectionLeft -> {
+            if (canTransform) {
+                onMove(-stepPt, 0f)
+                true
+            } else {
+                false
+            }
+        }
+        Key.DirectionRight -> {
+            if (canTransform) {
+                onMove(stepPt, 0f)
+                true
+            } else {
+                false
+            }
+        }
+        Key.Equals, Key.Plus, Key.NumPadAdd -> {
+            if (canTransform && onResize != null) {
+                onResize(1.15f)
+                true
+            } else {
+                false
+            }
+        }
+        Key.Minus, Key.NumPadSubtract -> {
+            if (canTransform && onResize != null) {
+                onResize(0.85f)
+                true
+            } else {
+                false
+            }
+        }
+        Key.Escape -> {
+            if (canTransform && onDismiss != null) {
+                onDismiss()
+                true
+            } else {
+                false
+            }
+        }
+        Key.Delete, Key.Backspace -> {
+            if (canTransform && onDelete != null) {
+                onDelete()
+                true
+            } else {
+                false
+            }
+        }
+        else -> false
+    }
+}
+
+// =================================================================================================
 // 1. Live In-Place New Text Draft + On-Canvas Overlay
 // =================================================================================================
 
@@ -242,11 +334,92 @@ fun LiveAddTextOverlay(
     val moveRightLabel = stringResource(R.string.action_move_right)
     val growLabel = stringResource(R.string.action_grow)
     val shrinkLabel = stringResource(R.string.action_shrink)
+    val resizeWidthCd = stringResource(R.string.action_resize_width_cd)
+    val widenLabel = stringResource(R.string.action_widen_text_box)
+    val narrowLabel = stringResource(R.string.action_narrow_text_box)
+
+    val placeHandleAbove = boxTopDp >= 52.dp
+    val containerTopDp = if (placeHandleAbove) boxTopDp - 52.dp else boxTopDp
+
+    @Composable
+    fun MoveHandle() {
+        // Compact circular move-arrows badge with 48dp hit target and non-gesture customActions
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .focusable()
+                .semantics {
+                    contentDescription = "Move text box"
+                    role = Role.Button
+                    customActions = listOf(
+                        CustomAccessibilityAction(moveUpLabel) {
+                            val cur = latestDraft
+                            latestOnDraftChange(cur.copy(yPt = (cur.yPt - 12f).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))))
+                            true
+                        },
+                        CustomAccessibilityAction(moveDownLabel) {
+                            val cur = latestDraft
+                            latestOnDraftChange(cur.copy(yPt = (cur.yPt + 12f).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))))
+                            true
+                        },
+                        CustomAccessibilityAction(moveLeftLabel) {
+                            val cur = latestDraft
+                            latestOnDraftChange(cur.copy(xPt = (cur.xPt - 12f).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))))
+                            true
+                        },
+                        CustomAccessibilityAction(moveRightLabel) {
+                            val cur = latestDraft
+                            latestOnDraftChange(cur.copy(xPt = (cur.xPt + 12f).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))))
+                            true
+                        },
+                        CustomAccessibilityAction(growLabel) {
+                            val cur = latestDraft
+                            val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
+                            latestOnDraftChange(cur.copy(widthPt = (cur.widthPt + 24f).coerceIn(72f, maxW)))
+                            true
+                        },
+                        CustomAccessibilityAction(shrinkLabel) {
+                            val cur = latestDraft
+                            val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
+                            latestOnDraftChange(cur.copy(widthPt = (cur.widthPt - 24f).coerceIn(72f, maxW)))
+                            true
+                        },
+                    )
+                }
+                .pointerInput(draft.id, s) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val cur = latestDraft
+                        val nx = (cur.xPt + dragAmount.x / s).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))
+                        val ny = (cur.yPt + dragAmount.y / s).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))
+                        latestOnDraftChange(cur.copy(xPt = nx, yPt = ny))
+                    }
+                }
+                .testTag("live_add_text_move_handle"),
+            contentAlignment = if (placeHandleAbove) Alignment.BottomStart else Alignment.TopStart,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = scheme.primary,
+                contentColor = scheme.onPrimary,
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(28.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = MaterialSymbols.OpenWith,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .zIndex(35f)
-            .offset(x = boxLeftDp, y = (boxTopDp - 48.dp).coerceAtLeast(0.dp))
+            .offset(x = boxLeftDp, y = containerTopDp)
             .width(boxWidthDp + 48.dp)
             .padding(bottom = 44.dp)
             .bringIntoViewRequester(bringIntoViewRequester)
@@ -256,78 +429,10 @@ fun LiveAddTextOverlay(
             },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Compact circular move-arrows badge with 48dp hit target and non-gesture customActions
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .focusable()
-                    .semantics {
-                        contentDescription = "Move text box"
-                        role = Role.Button
-                        customActions = listOf(
-                            CustomAccessibilityAction(moveUpLabel) {
-                                val cur = latestDraft
-                                latestOnDraftChange(cur.copy(yPt = (cur.yPt - 12f).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))))
-                                true
-                            },
-                            CustomAccessibilityAction(moveDownLabel) {
-                                val cur = latestDraft
-                                latestOnDraftChange(cur.copy(yPt = (cur.yPt + 12f).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))))
-                                true
-                            },
-                            CustomAccessibilityAction(moveLeftLabel) {
-                                val cur = latestDraft
-                                latestOnDraftChange(cur.copy(xPt = (cur.xPt - 12f).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))))
-                                true
-                            },
-                            CustomAccessibilityAction(moveRightLabel) {
-                                val cur = latestDraft
-                                latestOnDraftChange(cur.copy(xPt = (cur.xPt + 12f).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))))
-                                true
-                            },
-                            CustomAccessibilityAction(growLabel) {
-                                val cur = latestDraft
-                                val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
-                                latestOnDraftChange(cur.copy(widthPt = (cur.widthPt + 24f).coerceIn(72f, maxW)))
-                                true
-                            },
-                            CustomAccessibilityAction(shrinkLabel) {
-                                val cur = latestDraft
-                                val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
-                                latestOnDraftChange(cur.copy(widthPt = (cur.widthPt - 24f).coerceIn(72f, maxW)))
-                                true
-                            },
-                        )
-                    }
-                    .pointerInput(draft.id, s) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val cur = latestDraft
-                            val nx = (cur.xPt + dragAmount.x / s).coerceIn(12f, (pageW - 60f).coerceAtLeast(12f))
-                            val ny = (cur.yPt + dragAmount.y / s).coerceIn(12f, (pageH - 24f).coerceAtLeast(12f))
-                            latestOnDraftChange(cur.copy(xPt = nx, yPt = ny))
-                        }
-                    },
-                contentAlignment = Alignment.BottomStart,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = MaterialSymbols.OpenWith,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+            if (placeHandleAbove) {
+                MoveHandle()
+                Spacer(Modifier.height(4.dp))
             }
-
-            Spacer(Modifier.height(4.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -385,6 +490,25 @@ fun LiveAddTextOverlay(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .focusable()
+                        .semantics {
+                            contentDescription = resizeWidthCd
+                            role = Role.Button
+                            customActions = listOf(
+                                CustomAccessibilityAction(widenLabel) {
+                                    val cur = latestDraft
+                                    val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
+                                    latestOnDraftChange(cur.copy(widthPt = (cur.widthPt + 24f).coerceIn(72f, maxW)))
+                                    true
+                                },
+                                CustomAccessibilityAction(narrowLabel) {
+                                    val cur = latestDraft
+                                    val maxW = (pageW - cur.xPt - 12f).coerceAtLeast(72f)
+                                    latestOnDraftChange(cur.copy(widthPt = (cur.widthPt - 24f).coerceIn(72f, maxW)))
+                                    true
+                                },
+                            )
+                        }
                         .testTag("live_add_text_width_handle")
                         .pointerInput(draft.id, s) {
                             detectDragGestures { change, dragAmount ->
@@ -404,6 +528,11 @@ fun LiveAddTextOverlay(
                             .background(scheme.primary),
                     )
                 }
+            }
+
+            if (!placeHandleAbove) {
+                Spacer(Modifier.height(4.dp))
+                MoveHandle()
             }
         }
     }
@@ -679,6 +808,8 @@ private fun EditableRectBoxOverlay(
     if (!interactiveSelection && !isSelected) return
     val scheme = MaterialTheme.colorScheme
     val s = hostScope.scaleFactor
+    val pageW = hostScope.geometry.widthPt
+    val pageH = hostScope.geometry.heightPt
     val padPt = 8f
     var focused by remember(id) { mutableStateOf(false) }
 
@@ -688,6 +819,7 @@ private fun EditableRectBoxOverlay(
     val moveRightLabel = stringResource(R.string.action_move_right)
     val growLabel = stringResource(R.string.action_grow)
     val shrinkLabel = stringResource(R.string.action_shrink)
+    val rotate90Label = stringResource(R.string.action_rotate_90)
     val deleteLabel = stringResource(R.string.action_delete)
 
     var dragHandle by remember(id) { mutableStateOf<InkHandle?>(null) }
@@ -766,55 +898,112 @@ private fun EditableRectBoxOverlay(
                     latestOnSelect(if (isSelected) null else id)
                     true
                 }
-                customActions = listOf(
-                    CustomAccessibilityAction(moveUpLabel) {
+                customActions = buildList {
+                    fun commitClampedMove(dxPt: Float, dyPt: Float) {
                         val b = latestBounds
-                        latestOnBoundsCommitted(b, RectF(b.left, b.top - 12f, b.right, b.bottom - 12f), true)
-                        true
-                    },
-                    CustomAccessibilityAction(moveDownLabel) {
+                        val moved = OverlayBoundsGeometry.clampMove(
+                            rect = OverlayRectPt(b.left, b.top, b.right, b.bottom),
+                            dxPt = dxPt,
+                            dyPt = dyPt,
+                            pageWidthPt = pageW,
+                            pageHeightPt = pageH,
+                        )
+                        latestOnBoundsCommitted(b, RectF(moved.left, moved.top, moved.right, moved.bottom), true)
+                    }
+
+                    fun commitClampedScale(scaleFactor: Float) {
                         val b = latestBounds
-                        latestOnBoundsCommitted(b, RectF(b.left, b.top + 12f, b.right, b.bottom + 12f), true)
-                        true
-                    },
-                    CustomAccessibilityAction(moveLeftLabel) {
-                        val b = latestBounds
-                        latestOnBoundsCommitted(b, RectF(b.left - 12f, b.top, b.right - 12f, b.bottom), true)
-                        true
-                    },
-                    CustomAccessibilityAction(moveRightLabel) {
-                        val b = latestBounds
-                        latestOnBoundsCommitted(b, RectF(b.left + 12f, b.top, b.right + 12f, b.bottom), true)
-                        true
-                    },
-                    CustomAccessibilityAction(growLabel) {
-                        val b = latestBounds
-                        val dw = max(b.width() * 0.15f, 12f)
-                        val dh = max(b.height() * 0.15f, 12f)
-                        latestOnBoundsCommitted(b, RectF(b.left, b.top, b.right + dw, b.bottom + dh), false)
-                        true
-                    },
-                    CustomAccessibilityAction(shrinkLabel) {
-                        val b = latestBounds
-                        val nw = max(b.width() * 0.85f, 16f)
-                        val nh = max(b.height() * 0.85f, 16f)
-                        latestOnBoundsCommitted(b, RectF(b.left, b.top, b.left + nw, b.top + nh), false)
-                        true
-                    },
-                    CustomAccessibilityAction(deleteLabel) {
-                        latestOnDelete()
-                        true
-                    },
-                )
-            }
-            .onKeyEvent {
-                if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
-                    latestOnSelect(if (isSelected) null else id)
-                    true
-                } else {
-                    false
+                        val scaled = OverlayBoundsGeometry.scaleFromTopLeft(
+                            rect = OverlayRectPt(b.left, b.top, b.right, b.bottom),
+                            scaleFactor = scaleFactor,
+                            pageWidthPt = pageW,
+                            pageHeightPt = pageH,
+                            aspectLocked = false,
+                            minSpanPt = 16f,
+                        )
+                        latestOnBoundsCommitted(b, RectF(scaled.left, scaled.top, scaled.right, scaled.bottom), false)
+                    }
+                    add(
+                        CustomAccessibilityAction(moveUpLabel) {
+                            commitClampedMove(0f, -12f)
+                            true
+                        },
+                    )
+                    add(
+                        CustomAccessibilityAction(moveDownLabel) {
+                            commitClampedMove(0f, 12f)
+                            true
+                        },
+                    )
+                    add(
+                        CustomAccessibilityAction(moveLeftLabel) {
+                            commitClampedMove(-12f, 0f)
+                            true
+                        },
+                    )
+                    add(
+                        CustomAccessibilityAction(moveRightLabel) {
+                            commitClampedMove(12f, 0f)
+                            true
+                        },
+                    )
+                    add(
+                        CustomAccessibilityAction(growLabel) {
+                            commitClampedScale(1.15f)
+                            true
+                        },
+                    )
+                    add(
+                        CustomAccessibilityAction(shrinkLabel) {
+                            commitClampedScale(0.85f)
+                            true
+                        },
+                    )
+                    if (latestOnRotationCommitted != null) {
+                        add(
+                            CustomAccessibilityAction(rotate90Label) {
+                                latestOnRotationCommitted?.invoke(normalizeFreeRotationDegrees(latestRotation + 90f))
+                                true
+                            },
+                        )
+                    }
+                    add(
+                        CustomAccessibilityAction(deleteLabel) {
+                            latestOnDelete()
+                            true
+                        },
+                    )
                 }
             }
+            .overlayKeyboardNavigation(
+                canTransform = isSelected,
+                onMove = { dxPt, dyPt ->
+                    val b = latestBounds
+                    val moved = OverlayBoundsGeometry.clampMove(
+                        rect = OverlayRectPt(b.left, b.top, b.right, b.bottom),
+                        dxPt = dxPt,
+                        dyPt = dyPt,
+                        pageWidthPt = pageW,
+                        pageHeightPt = pageH,
+                    )
+                    latestOnBoundsCommitted(b, RectF(moved.left, moved.top, moved.right, moved.bottom), true)
+                },
+                onResize = { scaleFactor ->
+                    val b = latestBounds
+                    val scaled = OverlayBoundsGeometry.scaleFromTopLeft(
+                        rect = OverlayRectPt(b.left, b.top, b.right, b.bottom),
+                        scaleFactor = scaleFactor,
+                        pageWidthPt = pageW,
+                        pageHeightPt = pageH,
+                        aspectLocked = false,
+                        minSpanPt = 16f,
+                    )
+                    latestOnBoundsCommitted(b, RectF(scaled.left, scaled.top, scaled.right, scaled.bottom), false)
+                },
+                onConfirmOrToggle = { latestOnSelect(if (isSelected) null else id) },
+                onDismiss = { latestOnSelect(null) },
+                onDelete = { latestOnDelete() },
+            )
             .focusable()
             .then(
                 if (isSelected) {
@@ -909,10 +1098,17 @@ private fun EditableRectBoxOverlay(
                                         val sinA = kotlin.math.sin(rad).toFloat()
                                         val pageDx = (amount.x * cosA - amount.y * sinA) / s
                                         val pageDy = (amount.x * sinA + amount.y * cosA) / s
-                                        dragLeftPt += pageDx
-                                        dragRightPt += pageDx
-                                        dragTopPt += pageDy
-                                        dragBottomPt += pageDy
+                                        val clamped = OverlayBoundsGeometry.clampMove(
+                                            rect = OverlayRectPt(dragLeftPt, dragTopPt, dragRightPt, dragBottomPt),
+                                            dxPt = pageDx,
+                                            dyPt = pageDy,
+                                            pageWidthPt = pageW,
+                                            pageHeightPt = pageH,
+                                        )
+                                        dragLeftPt = clamped.left
+                                        dragRightPt = clamped.right
+                                        dragTopPt = clamped.top
+                                        dragBottomPt = clamped.bottom
                                     }
                                     InkHandle.TopLeft,
                                     InkHandle.TopRight,
@@ -944,10 +1140,21 @@ private fun EditableRectBoxOverlay(
                                         val sinA = kotlin.math.sin(rad).toFloat()
                                         val newCx = oldCx + (localShiftX * cosA - localShiftY * sinA)
                                         val newCy = oldCy + (localShiftX * sinA + localShiftY * cosA)
-                                        dragLeftPt = newCx - newW / 2f
-                                        dragRightPt = newCx + newW / 2f
-                                        dragTopPt = newCy - newH / 2f
-                                        dragBottomPt = newCy + newH / 2f
+                                        val clamped = OverlayBoundsGeometry.clampResize(
+                                            rect = OverlayRectPt(
+                                                left = newCx - newW / 2f,
+                                                top = newCy - newH / 2f,
+                                                right = newCx + newW / 2f,
+                                                bottom = newCy + newH / 2f,
+                                            ),
+                                            pageWidthPt = pageW,
+                                            pageHeightPt = pageH,
+                                            minSpanPt = minSpan,
+                                        )
+                                        dragLeftPt = clamped.left
+                                        dragRightPt = clamped.right
+                                        dragTopPt = clamped.top
+                                        dragBottomPt = clamped.bottom
                                     }
                                     null -> Unit
                                 }
@@ -1431,6 +1638,56 @@ fun InteractiveImageOverlay(
     val growLabel = stringResource(R.string.action_grow)
     val shrinkLabel = stringResource(R.string.action_shrink)
     val rotate90Label = stringResource(R.string.action_rotate_90)
+    val cropInsetLeftLabel = stringResource(R.string.action_crop_shrink_left)
+    val cropExpandLeftLabel = stringResource(R.string.action_crop_expand_left)
+    val cropInsetRightLabel = stringResource(R.string.action_crop_shrink_right)
+    val cropExpandRightLabel = stringResource(R.string.action_crop_expand_right)
+    val cropInsetTopLabel = stringResource(R.string.action_crop_shrink_top)
+    val cropExpandTopLabel = stringResource(R.string.action_crop_expand_top)
+    val cropInsetBottomLabel = stringResource(R.string.action_crop_shrink_bottom)
+    val cropExpandBottomLabel = stringResource(R.string.action_crop_expand_bottom)
+
+    fun nudgeImageClamped(dxPt: Float, dyPt: Float) {
+        val cur = latestBlock
+        val (clampedDx, clampedDy) = OverlayBoundsGeometry.clampMoveDelta(
+            rect = OverlayRectPt(cur.x, cur.y, cur.x + cur.width, cur.y + cur.height),
+            dxPt = dxPt,
+            dyPt = dyPt,
+            pageWidthPt = pageW,
+            pageHeightPt = pageH,
+        )
+        if (abs(clampedDx) > 0.01f || abs(clampedDy) > 0.01f) {
+            latestOnMoved(clampedDx, clampedDy)
+        }
+    }
+
+    fun scaleImageClamped(scaleFactor: Float) {
+        val cur = latestBlock
+        val scaled = OverlayBoundsGeometry.scaleFromTopLeft(
+            rect = OverlayRectPt(cur.x, cur.y, cur.x + cur.width, cur.y + cur.height),
+            scaleFactor = scaleFactor,
+            pageWidthPt = pageW,
+            pageHeightPt = pageH,
+            aspectLocked = latestAspectLocked,
+            minSpanPt = 16f,
+        )
+        latestOnResized(scaled.left, scaled.top, scaled.width, scaled.height)
+    }
+
+    fun adjustCropEdge(dLeft: Float = 0f, dTop: Float = 0f, dRight: Float = 0f, dBottom: Float = 0f) {
+        val curBlock = latestBlock
+        val curCrop = latestCropRect
+        val minSpan = 16f.coerceAtMost(min(curBlock.width, curBlock.height) * 0.45f).coerceAtLeast(2f)
+        val bL = curBlock.x
+        val bT = curBlock.y
+        val bR = curBlock.x + curBlock.width
+        val bB = curBlock.y + curBlock.height
+        val nextLeft = (curCrop.left + dLeft).coerceIn(bL, (curCrop.right - minSpan).coerceAtLeast(bL))
+        val nextRight = (curCrop.right + dRight).coerceIn((nextLeft + minSpan).coerceAtMost(bR), bR)
+        val nextTop = (curCrop.top + dTop).coerceIn(bT, (curCrop.bottom - minSpan).coerceAtLeast(bT))
+        val nextBottom = (curCrop.bottom + dBottom).coerceIn((nextTop + minSpan).coerceAtMost(bB), bB)
+        latestOnCropRectChanged(RectF(nextLeft, nextTop, nextRight, nextBottom))
+    }
 
     Box(
         modifier = Modifier
@@ -1461,51 +1718,83 @@ fun InteractiveImageOverlay(
                     if (!cropMode) onTap()
                     true
                 }
-                if (!cropMode) {
+                if (cropMode) {
+                    val stepPt = 12f
+                    customActions = listOf(
+                        CustomAccessibilityAction(cropInsetLeftLabel) {
+                            adjustCropEdge(dLeft = stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropExpandLeftLabel) {
+                            adjustCropEdge(dLeft = -stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropInsetRightLabel) {
+                            adjustCropEdge(dRight = -stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropExpandRightLabel) {
+                            adjustCropEdge(dRight = stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropInsetTopLabel) {
+                            adjustCropEdge(dTop = stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropExpandTopLabel) {
+                            adjustCropEdge(dTop = -stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropInsetBottomLabel) {
+                            adjustCropEdge(dBottom = -stepPt)
+                            true
+                        },
+                        CustomAccessibilityAction(cropExpandBottomLabel) {
+                            adjustCropEdge(dBottom = stepPt)
+                            true
+                        },
+                    )
+                } else {
                     customActions = listOf(
                         CustomAccessibilityAction(moveUpLabel) {
-                            onMoved(0f, -12f)
+                            nudgeImageClamped(0f, -12f)
                             true
                         },
                         CustomAccessibilityAction(moveDownLabel) {
-                            onMoved(0f, 12f)
+                            nudgeImageClamped(0f, 12f)
                             true
                         },
                         CustomAccessibilityAction(moveLeftLabel) {
-                            onMoved(-12f, 0f)
+                            nudgeImageClamped(-12f, 0f)
                             true
                         },
                         CustomAccessibilityAction(moveRightLabel) {
-                            onMoved(12f, 0f)
+                            nudgeImageClamped(12f, 0f)
                             true
                         },
                         CustomAccessibilityAction(growLabel) {
-                            val nw = (block.width * 1.15f).coerceIn(16f, pageW)
-                            val nh = if (aspectLocked) (nw / aspect).coerceIn(16f, pageH) else (block.height * 1.15f).coerceIn(16f, pageH)
-                            onResized(block.x, block.y, nw, nh)
+                            scaleImageClamped(1.15f)
                             true
                         },
                         CustomAccessibilityAction(shrinkLabel) {
-                            val nw = (block.width * 0.85f).coerceIn(16f, pageW)
-                            val nh = if (aspectLocked) (nw / aspect).coerceIn(16f, pageH) else (block.height * 0.85f).coerceIn(16f, pageH)
-                            onResized(block.x, block.y, nw, nh)
+                            scaleImageClamped(0.85f)
                             true
                         },
                         CustomAccessibilityAction(rotate90Label) {
-                            onRotated(90f)
+                            latestOnRotated(90f)
                             true
                         },
                     )
                 }
             }
-            .onKeyEvent {
-                if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.NumPadEnter) && !cropMode) {
-                    onTap()
-                    true
-                } else {
-                    false
-                }
-            }
+            .overlayKeyboardNavigation(
+                enabled = !cropMode,
+                canTransform = selected && !cropMode,
+                onMove = { dxPt, dyPt -> nudgeImageClamped(dxPt, dyPt) },
+                onResize = { scaleFactor -> scaleImageClamped(scaleFactor) },
+                onConfirmOrToggle = { latestOnTap() },
+                onDismiss = { if (selected) latestOnTap() },
+            )
             .focusable()
             .pointerInput(block.id, selected, cropMode, s) {
                 if (!cropMode) {
@@ -1633,10 +1922,17 @@ fun InteractiveImageOverlay(
                         } else {
                             when (handle) {
                                 ImageDragHandle.Move -> {
-                                    draftLeft += dxPt
-                                    draftRight += dxPt
-                                    draftTop += dyPt
-                                    draftBottom += dyPt
+                                    val moved = OverlayBoundsGeometry.clampMove(
+                                        rect = OverlayRectPt(draftLeft, draftTop, draftRight, draftBottom),
+                                        dxPt = dxPt,
+                                        dyPt = dyPt,
+                                        pageWidthPt = pageW,
+                                        pageHeightPt = pageH,
+                                    )
+                                    draftLeft = moved.left
+                                    draftRight = moved.right
+                                    draftTop = moved.top
+                                    draftBottom = moved.bottom
                                 }
                                 ImageDragHandle.Rotate -> {
                                     val topOffsetPx = rotStemDp.toPx()
@@ -1650,82 +1946,30 @@ fun InteractiveImageOverlay(
                                     val snapped = listOf(-180f, -90f, 0f, 90f, 180f).firstOrNull { abs(deg - it) <= 4f }
                                     draftRotateDeg = snapped ?: deg
                                 }
-                                ImageDragHandle.TopLeft -> {
-                                    if (locked) {
-                                        val drivenDx = if (abs(dxPt) >= abs(dyPt) * curAspect) dxPt else dyPt * curAspect
-                                        val maxW = draftRight.coerceAtLeast(0f)
-                                        val maxH = draftBottom.coerceAtLeast(0f)
-                                        val maxAspectW = minOf(maxW, maxH * curAspect)
-                                        val minAspectW = minOf(maxAspectW, maxOf(minSpan, minSpan * curAspect))
-                                        val nextLeft = (draftLeft + drivenDx).coerceIn(draftRight - maxAspectW, draftRight - minAspectW)
-                                        val w = (draftRight - nextLeft).coerceIn(minAspectW, maxAspectW)
-                                        val h = (w / curAspect).coerceIn(0f, maxH)
-                                        draftLeft = (draftRight - w).coerceIn(0f, draftRight)
-                                        draftTop = (draftBottom - h).coerceIn(0f, draftBottom)
-                                    } else {
-                                        draftLeft = (draftLeft + dxPt).coerceIn(0f, draftRight - minSpan)
-                                        draftTop = (draftTop + dyPt).coerceIn(0f, draftBottom - minSpan)
-                                    }
-                                }
-                                ImageDragHandle.TopRight -> {
-                                    if (locked) {
-                                        val drivenDx = if (abs(dxPt) >= abs(dyPt) * curAspect) dxPt else -dyPt * curAspect
-                                        val maxW = (pageW - draftLeft).coerceAtLeast(0f)
-                                        val maxH = draftBottom.coerceAtLeast(0f)
-                                        val maxAspectW = minOf(maxW, maxH * curAspect)
-                                        val minAspectW = minOf(maxAspectW, maxOf(minSpan, minSpan * curAspect))
-                                        val w = (draftRight + drivenDx - draftLeft).coerceIn(minAspectW, maxAspectW)
-                                        val h = (w / curAspect).coerceIn(0f, maxH)
-                                        draftRight = (draftLeft + w).coerceIn(draftLeft, pageW)
-                                        draftTop = (draftBottom - h).coerceIn(0f, draftBottom)
-                                    } else {
-                                        draftRight = (draftRight + dxPt).coerceIn(draftLeft + minSpan, pageW)
-                                        draftTop = (draftTop + dyPt).coerceIn(0f, draftBottom - minSpan)
-                                    }
-                                }
-                                ImageDragHandle.BottomLeft -> {
-                                    if (locked) {
-                                        val drivenDx = if (abs(dxPt) >= abs(dyPt) * curAspect) dxPt else -dyPt * curAspect
-                                        val maxW = draftRight.coerceAtLeast(0f)
-                                        val maxH = (pageH - draftTop).coerceAtLeast(0f)
-                                        val maxAspectW = minOf(maxW, maxH * curAspect)
-                                        val minAspectW = minOf(maxAspectW, maxOf(minSpan, minSpan * curAspect))
-                                        val w = (draftRight - (draftLeft + drivenDx)).coerceIn(minAspectW, maxAspectW)
-                                        val h = (w / curAspect).coerceIn(0f, maxH)
-                                        draftLeft = (draftRight - w).coerceIn(0f, draftRight)
-                                        draftBottom = (draftTop + h).coerceIn(draftTop, pageH)
-                                    } else {
-                                        draftLeft = (draftLeft + dxPt).coerceIn(0f, draftRight - minSpan)
-                                        draftBottom = (draftBottom + dyPt).coerceIn(draftTop + minSpan, pageH)
-                                    }
-                                }
-                                ImageDragHandle.BottomRight -> {
-                                    if (locked) {
-                                        val drivenDx = if (abs(dxPt) >= abs(dyPt) * curAspect) dxPt else dyPt * curAspect
-                                        val maxW = (pageW - draftLeft).coerceAtLeast(0f)
-                                        val maxH = (pageH - draftTop).coerceAtLeast(0f)
-                                        val maxAspectW = minOf(maxW, maxH * curAspect)
-                                        val minAspectW = minOf(maxAspectW, maxOf(minSpan, minSpan * curAspect))
-                                        val w = (draftRight + drivenDx - draftLeft).coerceIn(minAspectW, maxAspectW)
-                                        val h = (w / curAspect).coerceIn(0f, maxH)
-                                        draftRight = (draftLeft + w).coerceIn(draftLeft, pageW)
-                                        draftBottom = (draftTop + h).coerceIn(draftTop, pageH)
-                                    } else {
-                                        draftRight = (draftRight + dxPt).coerceIn(draftLeft + minSpan, pageW)
-                                        draftBottom = (draftBottom + dyPt).coerceIn(draftTop + minSpan, pageH)
-                                    }
-                                }
-                                ImageDragHandle.TopCenter -> {
-                                    draftTop = (draftTop + dyPt).coerceIn(0f, draftBottom - minSpan)
-                                }
-                                ImageDragHandle.BottomCenter -> {
-                                    draftBottom = (draftBottom + dyPt).coerceIn(draftTop + minSpan, pageH)
-                                }
-                                ImageDragHandle.MidLeft -> {
-                                    draftLeft = (draftLeft + dxPt).coerceIn(0f, draftRight - minSpan)
-                                }
-                                ImageDragHandle.MidRight -> {
-                                    draftRight = (draftRight + dxPt).coerceIn(draftLeft + minSpan, pageW)
+                                ImageDragHandle.TopLeft,
+                                ImageDragHandle.TopRight,
+                                ImageDragHandle.BottomLeft,
+                                ImageDragHandle.BottomRight,
+                                ImageDragHandle.TopCenter,
+                                ImageDragHandle.BottomCenter,
+                                ImageDragHandle.MidLeft,
+                                ImageDragHandle.MidRight,
+                                -> {
+                                    val resized = OverlayBoundsGeometry.resizeHandle(
+                                        rect = OverlayRectPt(draftLeft, draftTop, draftRight, draftBottom),
+                                        handle = handle,
+                                        dxPt = dxPt,
+                                        dyPt = dyPt,
+                                        pageWidthPt = pageW,
+                                        pageHeightPt = pageH,
+                                        aspectLocked = locked,
+                                        aspect = curAspect,
+                                        minSpanPt = minSpan,
+                                    )
+                                    draftLeft = resized.left
+                                    draftTop = resized.top
+                                    draftRight = resized.right
+                                    draftBottom = resized.bottom
                                 }
                             }
                         }
@@ -2215,44 +2459,13 @@ fun SignatureDraftOverlay(
                         },
                     )
                 }
-                .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
-                    when (event.key) {
-                        Key.DirectionUp -> {
-                            nudgeDraft(0f, -12f)
-                            true
-                        }
-                        Key.DirectionDown -> {
-                            nudgeDraft(0f, 12f)
-                            true
-                        }
-                        Key.DirectionLeft -> {
-                            nudgeDraft(-12f, 0f)
-                            true
-                        }
-                        Key.DirectionRight -> {
-                            nudgeDraft(12f, 0f)
-                            true
-                        }
-                        Key.Equals, Key.Plus, Key.NumPadAdd -> {
-                            resizeDraft(1.15f)
-                            true
-                        }
-                        Key.Minus, Key.NumPadSubtract -> {
-                            resizeDraft(0.85f)
-                            true
-                        }
-                        Key.Enter, Key.NumPadEnter -> {
-                            latestOnConfirm(latestDraft)
-                            true
-                        }
-                        Key.Escape, Key.Delete, Key.Backspace -> {
-                            latestOnCancel()
-                            true
-                        }
-                        else -> false
-                    }
-                }
+                .overlayKeyboardNavigation(
+                    onMove = { dxPt, dyPt -> nudgeDraft(dxPt, dyPt) },
+                    onResize = { scaleFactor -> resizeDraft(scaleFactor) },
+                    onConfirmOrToggle = { latestOnConfirm(latestDraft) },
+                    onDismiss = { latestOnCancel() },
+                    onDelete = { latestOnCancel() },
+                )
                 .focusable()
                 .pointerInput(draft.id, s) {
                     detectDragGestures { change, dragAmount ->
@@ -2384,6 +2597,7 @@ fun AnnotateStylePopover(
     val isFreehandHighlighter = tool == AnnotateTool.Highlighter
     val isHighlighter = isTextHighlight || isFreehandHighlighter
     val isPen = tool == AnnotateTool.Pen
+    val isEraser = tool == AnnotateTool.Eraser
     val isShape = tool in listOf(AnnotateTool.Shape, AnnotateTool.Rectangle, AnnotateTool.Circle, AnnotateTool.Arrow, AnnotateTool.Line)
     val supportsStrokeControls = isPen || isFreehandHighlighter || isShape
 
@@ -2391,6 +2605,7 @@ fun AnnotateStylePopover(
         isTextHighlight -> "Text highlight"
         isFreehandHighlighter -> "Freehand highlight"
         isPen -> "Pen"
+        isEraser -> stringResource(R.string.viewer_tool_eraser)
         tool == AnnotateTool.Underline -> "Underline color"
         tool == AnnotateTool.Strikeout -> "Strikethrough color"
         isShape -> "Shape style"
@@ -2476,26 +2691,28 @@ fun AnnotateStylePopover(
             }
         }
 
-        // Color swatches
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            swatches.forEach { (argb, name) ->
-                val selected = (activeColor and 0x00FFFFFF) == (argb and 0x00FFFFFF)
-                AccessibleColorSwatch(
-                    color = Color(argb or (0xFF shl 24)),
-                    selected = selected,
-                    contentDescription = stringResource(R.string.color_swatch_cd, name),
-                    onClick = { onPickColor(argb) },
-                    visualSize = 30.dp,
-                    unselectedVisualSize = 24.dp,
-                    modifier = Modifier.testTag("annotate_color_${name.lowercase()}"),
-                )
+        // Color swatches (hidden for Eraser which only exposes Stylus-only mode)
+        if (!isEraser) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                swatches.forEach { (argb, name) ->
+                    val selected = (activeColor and 0x00FFFFFF) == (argb and 0x00FFFFFF)
+                    AccessibleColorSwatch(
+                        color = Color(argb or (0xFF shl 24)),
+                        selected = selected,
+                        contentDescription = stringResource(R.string.color_swatch_cd, name),
+                        onClick = { onPickColor(argb) },
+                        visualSize = 30.dp,
+                        unselectedVisualSize = 24.dp,
+                        modifier = Modifier.testTag("annotate_color_${name.lowercase()}"),
+                    )
+                }
             }
         }
 
@@ -2610,32 +2827,17 @@ fun AnnotateStylePopover(
             }
         }
 
-        if ((isPen || isFreehandHighlighter) && onStylusOnlyModeChange != null) {
-            Row(
+        if ((isPen || isFreehandHighlighter || isEraser) && onStylusOnlyModeChange != null) {
+            com.mattar.app.designsystem.components.MattarSwitchRow(
+                title = stringResource(R.string.editor_stylus_only),
+                subtitle = stringResource(R.string.editor_stylus_only_subtitle),
+                checked = stylusOnlyMode,
+                onCheckedChange = onStylusOnlyModeChange,
+                titleStyle = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.editor_stylus_only),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.editor_stylus_only_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                com.mattar.app.designsystem.components.MattarSwitch(
-                    checked = stylusOnlyMode,
-                    onCheckedChange = onStylusOnlyModeChange,
-                    modifier = Modifier.testTag("annotate_stylus_only_switch"),
-                )
-            }
+                    .padding(top = 4.dp)
+                    .testTag("annotate_stylus_only_switch"),
+            )
         }
     }
 }

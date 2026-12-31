@@ -129,8 +129,21 @@ class PdfBoxContentEngine(private val context: Context? = null) {
 
     fun moveImage(file: File, block: PdfImageBlock, deltaXPt: Float, deltaYPt: Float): Boolean {
         if (abs(deltaXPt) < 0.01f && abs(deltaYPt) < 0.01f) return false
-        return editImage(file, block) { editor ->
-            editor.rewrite(newResourceName = null, deltaX = deltaXPt, deltaY = deltaYPt)
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (block.pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(block.pageIndex)
+            val pageBox = page.cropBox ?: page.mediaBox
+            val pageW = (pageBox?.width ?: 612f).coerceAtLeast(1f)
+            val pageH = (pageBox?.height ?: 792f).coerceAtLeast(1f)
+            val maxX = (pageW - block.width).coerceAtLeast(0f)
+            val maxY = (pageH - block.height).coerceAtLeast(0f)
+            val clampedX = (block.x + deltaXPt).coerceIn(0f, maxX)
+            val clampedY = (block.y + deltaYPt).coerceIn(0f, maxY)
+            val clampedDx = clampedX - block.x
+            val clampedDy = clampedY - block.y
+            if (abs(clampedDx) < 0.01f && abs(clampedDy) < 0.01f) return@editDocument false
+            val editor = PdfImageTransformEditor(doc, page, block.resourceName, block.occurrence)
+            editor.rewrite(newResourceName = null, deltaX = clampedDx, deltaY = clampedDy)
         }
     }
 

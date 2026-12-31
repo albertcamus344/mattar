@@ -49,7 +49,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenuItem
@@ -116,6 +115,7 @@ import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
+import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
@@ -1628,7 +1628,11 @@ fun OutlineAndBookmarksSheet(
         bookmarks.firstOrNull { it.pageIndex == currentPage }
     }
 
-    val sheetTitle = "Bookmarks"
+    val sheetTitle = if (selectedTab == 0) {
+        stringResource(R.string.editor_contents_title)
+    } else {
+        stringResource(R.string.editor_bookmarks_title)
+    }
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = false,
@@ -1766,38 +1770,38 @@ fun OutlineAndBookmarksSheet(
                     }
                 }
             } else {
-                Button(
-                    onClick = {
-                        if (currentPageBookmark != null) {
-                            onDeleteBookmark(currentPageBookmark.id)
-                        } else {
-                            onAddBookmark(currentPage, "Page ${currentPage + 1}")
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("bookmark_current_page_button"),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (currentPageBookmark != null) scheme.secondaryContainer else scheme.primary,
-                        contentColor = if (currentPageBookmark != null) scheme.onSecondaryContainer else scheme.onPrimary,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = if (currentPageBookmark != null) MaterialSymbols.StarFilled else MaterialSymbols.Star,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (currentPageBookmark != null) {
-                            stringResource(R.string.editor_remove_bookmark_on_page, currentPage + 1)
-                        } else {
-                            stringResource(R.string.editor_bookmark_page, currentPage + 1)
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                if (currentPageBookmark != null) {
+                    MattarSheetSecondaryButton(
+                        onClick = { onDeleteBookmark(currentPageBookmark.id) },
+                        modifier = Modifier.testTag("bookmark_current_page_button"),
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.StarFilled,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.editor_remove_bookmark_on_page, currentPage + 1),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else {
+                    MattarSheetPrimaryButton(
+                        onClick = { onAddBookmark(currentPage, "Page ${currentPage + 1}") },
+                        modifier = Modifier.testTag("bookmark_current_page_button"),
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.editor_bookmark_page, currentPage + 1),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -1960,6 +1964,7 @@ fun ViewSettingsSheet(
     reflowLineSpacing: ReflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
     onReflowFontSizeChange: ((Float) -> Unit)? = null,
     onReflowLineSpacingChange: ((ReflowLineSpacing) -> Unit)? = null,
+    reflowAvailable: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     MattarModalBottomSheet(
@@ -2068,7 +2073,17 @@ fun ViewSettingsSheet(
                         else -> "view_layout_continuous"
                     }
                 },
+                itemEnabled = { idx, _ -> idx != 2 || reflowAvailable },
             )
+            if (!reflowAvailable) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.editor_reflow_read_mode_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("view_layout_reflow_unavailable_caption"),
+                )
+            }
 
             if (layoutMode == PdfViewLayoutMode.REFLOW) {
                 Spacer(Modifier.height(14.dp))
@@ -2145,16 +2160,18 @@ fun ViewSettingsSheet(
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
             Spacer(Modifier.height(6.dp))
 
-            MattarSwitchRow(
-                title = "Fit to width lock",
-                subtitle = "Prevent horizontal panning while reading",
-                checked = fitToWidthLocked,
-                onCheckedChange = onFitToWidthLockedChange,
-                modifier = Modifier.testTag("view_fit_width_switch"),
-                titleStyle = MaterialTheme.typography.bodyMedium,
-                titleFontWeight = FontWeight.SemiBold,
-                contentPadding = PaddingValues(vertical = 8.dp),
-            )
+            if (layoutMode != PdfViewLayoutMode.REFLOW) {
+                MattarSwitchRow(
+                    title = "Fit to width lock",
+                    subtitle = "Prevent horizontal panning while reading",
+                    checked = fitToWidthLocked,
+                    onCheckedChange = onFitToWidthLockedChange,
+                    modifier = Modifier.testTag("view_fit_width_switch"),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
+                    titleFontWeight = FontWeight.SemiBold,
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                )
+            }
             if (onKeepScreenOnWhileReadingChange != null) {
                 MattarSwitchRow(
                     title = "Keep screen on",

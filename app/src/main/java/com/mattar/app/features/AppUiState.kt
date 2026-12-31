@@ -143,6 +143,13 @@ data class SaveEditorResult(
     val errorMessage: String? = null,
 )
 
+data class BatchSaveTabsResult(
+    val savedDocIds: List<String> = emptyList(),
+    val failedDocErrors: Map<String, String> = emptyMap(),
+) {
+    val allSaved: Boolean get() = failedDocErrors.isEmpty()
+}
+
 data class PendingSystemSaveRequest(
     val documents: List<PdfDocument>,
     val openAfterSave: PdfDocument? = null,

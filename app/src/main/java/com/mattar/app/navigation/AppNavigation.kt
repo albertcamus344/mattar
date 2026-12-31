@@ -916,6 +916,7 @@ fun MattarApp(
                                             else -> ViewerScreen(
                                                 vm = vm,
                                                 openOrganizerOnStart = mode == EditorMode.Organize,
+                                                initialDocId = docId,
                                                 initialPage = initialPage,
                                                 initialSearchQuery = initialSearchQuery,
                                                 onBack = { nav.popBackStack() },

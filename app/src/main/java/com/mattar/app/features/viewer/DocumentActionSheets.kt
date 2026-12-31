@@ -1223,147 +1223,148 @@ fun CommentsSheet(
     ) {
         val commentsListState = rememberLazyListState()
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    MattarSheetHeader(
-                        title = "Comments",
-                        subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
-                        onDismiss = onDismiss,
-                    )
-                }
-                if (allEntries.isNotEmpty() && onExportAnnotations != null) {
-                    TextButton(
-                        onClick = { showExportDialog = true },
-                        modifier = Modifier.testTag("comments_export_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.viewer_comments_export_action),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.primary,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            MattarOutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.viewer_comments_search_placeholder),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = MaterialSymbols.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = scheme.onSurfaceVariant,
-                    )
-                },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
+            MattarSheetHeader(
+                title = "Comments",
+                subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
+                onDismiss = onDismiss,
+                trailingAction = if (allEntries.isNotEmpty() && onExportAnnotations != null) {
                     {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.testTag("comments_search_clear"),
+                        TextButton(
+                            onClick = { showExportDialog = true },
+                            modifier = Modifier.testTag("comments_export_button"),
                         ) {
-                            Icon(
-                                imageVector = MaterialSymbols.Close,
-                                contentDescription = stringResource(R.string.viewer_comments_search_clear_cd),
-                                modifier = Modifier.size(18.dp),
+                            Text(
+                                text = stringResource(R.string.viewer_comments_export_action),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.primary,
                             )
                         }
                     }
                 } else {
                     null
                 },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("comments_search_field"),
             )
 
             Spacer(Modifier.height(10.dp))
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyColumn(
+                state = commentsListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .alwaysVerticalStretchOverscroll {
+                        commentsListState.canScrollForward || commentsListState.canScrollBackward
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(CommentTypeFilter.entries) { filter ->
-                    MattarFilterChip(
-                        label = stringResource(filter.labelRes),
-                        selected = typeFilter == filter,
-                        onClick = { typeFilter = filter },
-                    )
-                }
-            }
-
-            if (distinctColors.size > 1) {
-                Spacer(Modifier.height(8.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    item {
-                        MattarFilterChip(
-                            label = "All colors",
-                            selected = colorFilter == null,
-                            onClick = { colorFilter = null },
-                        )
-                    }
-                    items(distinctColors) { argb ->
-                        val selected = colorFilter == argb
-                        val colorHex = String.format(java.util.Locale.US, "#%06X", argb and 0xFFFFFF)
-                        AccessibleColorSwatch(
-                            color = Color(argb),
-                            selected = selected,
-                            contentDescription = "Filter by color $colorHex",
-                            onClick = { colorFilter = if (selected) null else argb },
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            if (filteredEntries.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(scheme.surfaceContainerLow),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (allEntries.isEmpty()) {
-                                R.string.viewer_comments_empty
-                            } else {
-                                R.string.viewer_comments_empty_filtered
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = commentsListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .alwaysVerticalStretchOverscroll {
-                            commentsListState.canScrollForward || commentsListState.canScrollBackward
+                item(key = "comments_search_header") {
+                    MattarOutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.viewer_comments_search_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                         },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                        leadingIcon = {
+                            Icon(
+                                imageVector = MaterialSymbols.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = scheme.onSurfaceVariant,
+                            )
+                        },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("comments_search_clear"),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Close,
+                                        contentDescription = stringResource(R.string.viewer_comments_search_clear_cd),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comments_search_field"),
+                    )
+                }
+
+                item(key = "comments_type_filters") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(CommentTypeFilter.entries) { filter ->
+                            MattarFilterChip(
+                                label = stringResource(filter.labelRes),
+                                selected = typeFilter == filter,
+                                onClick = { typeFilter = filter },
+                            )
+                        }
+                    }
+                }
+
+                if (distinctColors.size > 1) {
+                    item(key = "comments_color_filters") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item {
+                                MattarFilterChip(
+                                    label = "All colors",
+                                    selected = colorFilter == null,
+                                    onClick = { colorFilter = null },
+                                )
+                            }
+                            items(distinctColors) { argb ->
+                                val selected = colorFilter == argb
+                                val colorHex = String.format(java.util.Locale.US, "#%06X", argb and 0xFFFFFF)
+                                AccessibleColorSwatch(
+                                    color = Color(argb),
+                                    selected = selected,
+                                    contentDescription = "Filter by color $colorHex",
+                                    onClick = { colorFilter = if (selected) null else argb },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredEntries.isEmpty()) {
+                    item(key = "comments_empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .height(120.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(scheme.surfaceContainerLow),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (allEntries.isEmpty()) {
+                                        R.string.viewer_comments_empty
+                                    } else {
+                                        R.string.viewer_comments_empty_filtered
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
                     items(filteredEntries, key = { it.id }) { entry ->
                         val title = when (entry) {
                             is CommentEntry.Note -> "Sticky note"

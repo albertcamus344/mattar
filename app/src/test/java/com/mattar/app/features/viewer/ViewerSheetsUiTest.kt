@@ -325,7 +325,7 @@ class ViewerSheetsUiTest {
             }
         }
         composeRule.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bookmarks"),
+            SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Contents"),
         ).assertExists()
         composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
         composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(14)
@@ -333,6 +333,9 @@ class ViewerSheetsUiTest {
 
         composeRule.onNodeWithText("Bookmarks (12)").performClick()
         composeRule.waitForIdle()
+        composeRule.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bookmarks"),
+        ).assertExists()
         composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(11)
         composeRule.onNodeWithText("Bookmark 12").assertIsDisplayed()
     }

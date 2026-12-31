@@ -110,6 +110,10 @@ fun FastScrollScrubber(
     onPageIndicatorClick: (() -> Unit)? = null,
     progressOverride: Float? = null,
     isHorizontal: Boolean = false,
+    reflowFontSizeSp: Float? = null,
+    onDecreaseReflowFontSize: (() -> Unit)? = null,
+    onIncreaseReflowFontSize: (() -> Unit)? = null,
+    onResetReflowFontSize: (() -> Unit)? = null,
 ) {
     if (pageCount <= 1) return
 
@@ -183,7 +187,15 @@ fun FastScrollScrubber(
     val zoomInLabel = stringResource(R.string.zoom_in_cd)
     val zoomOutLabel = stringResource(R.string.zoom_out_cd)
     val resetZoomLabel = stringResource(R.string.reset_zoom_cd)
-    val popoverControlsLabel = stringResource(R.string.page_and_zoom_controls_cd)
+    val hasReflowFontControls = reflowFontSizeSp != null &&
+        (onDecreaseReflowFontSize != null || onIncreaseReflowFontSize != null || onResetReflowFontSize != null)
+    val popoverControlsLabel = stringResource(
+        if (hasReflowFontControls && onZoomIn == null && onZoomOut == null) {
+            R.string.page_and_text_size_controls_cd
+        } else {
+            R.string.page_and_zoom_controls_cd
+        },
+    )
 
     val scrubberCustomActions = remember(
         displayPage,
@@ -232,6 +244,10 @@ fun FastScrollScrubber(
             onZoomIn = onZoomIn,
             onZoomOut = onZoomOut,
             onResetZoom = onResetZoom,
+            reflowFontSizeSp = reflowFontSizeSp,
+            onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+            onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+            onResetReflowFontSize = onResetReflowFontSize,
             showPageZoomPopover = showPageZoomPopover,
             onTogglePageZoomPopover = onTogglePageZoomPopover,
             onPageIndicatorClick = onPageIndicatorClick,
@@ -494,9 +510,13 @@ fun FastScrollScrubber(
                 pageCount = pageCount,
                 zoom = zoom,
                 onScrubToPage = onScrubToPage,
-                onZoomIn = { onZoomIn?.invoke() },
-                onZoomOut = { onZoomOut?.invoke() },
-                onResetZoom = { onResetZoom?.invoke() },
+                onZoomIn = onZoomIn,
+                onZoomOut = onZoomOut,
+                onResetZoom = onResetZoom,
+                reflowFontSizeSp = reflowFontSizeSp,
+                onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+                onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+                onResetReflowFontSize = onResetReflowFontSize,
                 onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
                     {
                         onTogglePageZoomPopover?.invoke(false)
@@ -518,11 +538,15 @@ fun PageZoomPopover(
     pageCount: Int,
     zoom: Float,
     onScrubToPage: (Int) -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onResetZoom: () -> Unit,
+    onZoomIn: (() -> Unit)?,
+    onZoomOut: (() -> Unit)?,
+    onResetZoom: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onPageIndicatorClick: (() -> Unit)? = null,
+    reflowFontSizeSp: Float? = null,
+    onDecreaseReflowFontSize: (() -> Unit)? = null,
+    onIncreaseReflowFontSize: (() -> Unit)? = null,
+    onResetReflowFontSize: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val zoomPercent = (zoom * 100f).roundToInt().coerceAtLeast(1)
@@ -627,60 +651,138 @@ fun PageZoomPopover(
                 )
             }
 
-            // Row 2: Segmented zoom pill (- | 100% | +)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+            // Row 2: Segmented zoom pill (- | 100% | +) or Reflow text-size stepper (- | 18 sp | +)
+            val hasZoomControls = onZoomIn != null || onZoomOut != null || onResetZoom != null
+            val hasReflowFontControls = reflowFontSizeSp != null &&
+                (onDecreaseReflowFontSize != null || onIncreaseReflowFontSize != null || onResetReflowFontSize != null)
+            if (hasReflowFontControls && !hasZoomControls) {
+                val clampedSp = com.mattar.app.model.UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp!!)
+                val roundedSp = clampedSp.roundToInt()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
                     ) {
-                        AccessibleIconAction(
-                            icon = MaterialSymbols.Remove,
-                            contentDescription = stringResource(R.string.zoom_out_cd),
-                            onClick = onZoomOut,
-                            enabled = zoom > 1.01f,
-                            modifier = Modifier.testTag("popover_zoom_out"),
-                        )
-                        val resetDesc = stringResource(R.string.reset_zoom_from_cd, zoomPercent)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .widthIn(min = 56.dp)
-                                .clip(CircleShape)
-                                .testTag("popover_zoom_reset")
-                                .clickable(role = Role.Button, onClick = onResetZoom)
-                                .clearAndSetSemantics {
-                                    contentDescription = resetDesc
-                                    role = Role.Button
-                                    onClick {
-                                        onResetZoom()
-                                        true
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "$zoomPercent%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.onSurface,
-                                maxLines = 1,
+                            AccessibleIconAction(
+                                icon = MaterialSymbols.Remove,
+                                contentDescription = stringResource(R.string.viewer_reflow_decrease_font_cd),
+                                onClick = { onDecreaseReflowFontSize?.invoke() },
+                                enabled = onDecreaseReflowFontSize != null &&
+                                    clampedSp > com.mattar.app.model.UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP + 0.01f,
+                                modifier = Modifier.testTag("popover_reflow_font_decrease"),
+                            )
+                            val resetFontDesc = stringResource(R.string.viewer_reflow_reset_font_cd, roundedSp)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .widthIn(min = 64.dp)
+                                    .clip(CircleShape)
+                                    .testTag("popover_reflow_font_reset")
+                                    .clickable(
+                                        enabled = onResetReflowFontSize != null,
+                                        role = Role.Button,
+                                        onClick = { onResetReflowFontSize?.invoke() },
+                                    )
+                                    .clearAndSetSemantics {
+                                        contentDescription = resetFontDesc
+                                        role = Role.Button
+                                        if (onResetReflowFontSize != null) {
+                                            onClick {
+                                                onResetReflowFontSize()
+                                                true
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.editor_reflow_font_size_value, roundedSp),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            AccessibleIconAction(
+                                icon = MaterialSymbols.Add,
+                                contentDescription = stringResource(R.string.viewer_reflow_increase_font_cd),
+                                onClick = { onIncreaseReflowFontSize?.invoke() },
+                                enabled = onIncreaseReflowFontSize != null &&
+                                    clampedSp < com.mattar.app.model.UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP - 0.01f,
+                                modifier = Modifier.testTag("popover_reflow_font_increase"),
                             )
                         }
-                        AccessibleIconAction(
-                            icon = MaterialSymbols.Add,
-                            contentDescription = stringResource(R.string.zoom_in_cd),
-                            onClick = onZoomIn,
-                            enabled = zoom < 7.99f,
-                            modifier = Modifier.testTag("popover_zoom_in"),
-                        )
+                    }
+                }
+            } else if (hasZoomControls) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AccessibleIconAction(
+                                icon = MaterialSymbols.Remove,
+                                contentDescription = stringResource(R.string.zoom_out_cd),
+                                onClick = { onZoomOut?.invoke() },
+                                enabled = onZoomOut != null && zoom > 1.01f,
+                                modifier = Modifier.testTag("popover_zoom_out"),
+                            )
+                            val resetDesc = stringResource(R.string.reset_zoom_from_cd, zoomPercent)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .widthIn(min = 56.dp)
+                                    .clip(CircleShape)
+                                    .testTag("popover_zoom_reset")
+                                    .clickable(
+                                        enabled = onResetZoom != null,
+                                        role = Role.Button,
+                                        onClick = { onResetZoom?.invoke() },
+                                    )
+                                    .clearAndSetSemantics {
+                                        contentDescription = resetDesc
+                                        role = Role.Button
+                                        if (onResetZoom != null) {
+                                            onClick {
+                                                onResetZoom()
+                                                true
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "$zoomPercent%",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            AccessibleIconAction(
+                                icon = MaterialSymbols.Add,
+                                contentDescription = stringResource(R.string.zoom_in_cd),
+                                onClick = { onZoomIn?.invoke() },
+                                enabled = onZoomIn != null && zoom < 7.99f,
+                                modifier = Modifier.testTag("popover_zoom_in"),
+                            )
+                        }
                     }
                 }
             }
@@ -841,6 +943,10 @@ private fun HorizontalFastScrollScrubber(
     onTapProgress: (fraction: Float) -> Unit,
     onJumpPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    reflowFontSizeSp: Float? = null,
+    onDecreaseReflowFontSize: (() -> Unit)? = null,
+    onIncreaseReflowFontSize: (() -> Unit)? = null,
+    onResetReflowFontSize: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val trackWidthPxState = remember { mutableIntStateOf(0) }
@@ -874,9 +980,13 @@ private fun HorizontalFastScrollScrubber(
                 pageCount = pageCount,
                 zoom = zoom,
                 onScrubToPage = onJumpPage,
-                onZoomIn = { onZoomIn?.invoke() },
-                onZoomOut = { onZoomOut?.invoke() },
-                onResetZoom = { onResetZoom?.invoke() },
+                onZoomIn = onZoomIn,
+                onZoomOut = onZoomOut,
+                onResetZoom = onResetZoom,
+                reflowFontSizeSp = reflowFontSizeSp,
+                onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+                onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+                onResetReflowFontSize = onResetReflowFontSize,
                 onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
                     {
                         onTogglePageZoomPopover?.invoke(false)

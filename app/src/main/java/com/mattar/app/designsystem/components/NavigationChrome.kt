@@ -333,6 +333,7 @@ fun <T> ConnectedButtonGroup(
     itemModifier: (Int, T) -> Modifier = { _, _ -> Modifier },
     itemLabel: (Int, T) -> String = { idx, item -> item.toString().ifBlank { "Option ${idx + 1}" } },
     enabled: Boolean = true,
+    itemEnabled: (Int, T) -> Boolean = { _, _ -> true },
     itemContent: @Composable RowScope.(index: Int, item: T, selected: Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -354,6 +355,7 @@ fun <T> ConnectedButtonGroup(
     ) {
         items.forEachIndexed { index, item ->
             val selected = index == selectedIndex
+            val effectiveEnabled = enabled && itemEnabled(index, item)
             val shapes = when {
                 items.size == 1 -> leadingShapes
                 index == 0 -> leadingShapes
@@ -372,9 +374,9 @@ fun <T> ConnectedButtonGroup(
                     }
                     ToggleButton(
                         checked = selected,
-                        onCheckedChange = { if (enabled) onSelect(index) },
+                        onCheckedChange = { if (effectiveEnabled) onSelect(index) },
                         modifier = baseModifier.semantics { this.selected = selected }.then(itemModifier(index, item)),
-                        enabled = enabled,
+                        enabled = effectiveEnabled,
                         shapes = shapes,
                         colors = toggleColors,
                         contentPadding = itemContentPadding,
@@ -386,12 +388,12 @@ fun <T> ConnectedButtonGroup(
                     DropdownMenuItem(
                         text = { Text(label) },
                         onClick = {
-                            if (enabled) {
+                            if (effectiveEnabled) {
                                 onSelect(index)
                             }
                             state.dismiss()
                         },
-                        enabled = enabled,
+                        enabled = effectiveEnabled,
                     )
                 },
             )
@@ -410,6 +412,7 @@ fun ConnectedButtonGroup(
     modifier: Modifier = Modifier,
     itemTestTag: ((Int, String) -> String)? = null,
     enabled: Boolean = true,
+    itemEnabled: ((Int, String) -> Boolean)? = null,
 ) {
     ConnectedButtonGroup(
         items = options,
@@ -423,6 +426,7 @@ fun ConnectedButtonGroup(
         },
         itemLabel = { _, label -> label },
         enabled = enabled,
+        itemEnabled = { index, label -> itemEnabled?.invoke(index, label) ?: true },
     ) { _, label, selected ->
         Text(
             text = label,
