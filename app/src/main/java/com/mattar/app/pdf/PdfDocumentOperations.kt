@@ -2695,13 +2695,18 @@ class PdfDocumentOperations(
         return File(base, ".tmp_${prefix}_scratch_${UUID.randomUUID()}").apply { mkdirs() }
     }
 
-    fun splitDocument(file: File, splitRanges: List<IntRange>, outputDirectory: File): List<File> {
+    fun splitDocument(
+        file: File,
+        splitRanges: List<IntRange>,
+        outputDirectory: File,
+        password: String? = null,
+    ): List<File> {
         val result = mutableListOf<File>()
         runCatching { outputDirectory.mkdirs() }
         val scratchDir = createScratchDir("split", outputDirectory)
         try {
             runCatching {
-                PdfBoxMemory.load(file, tempDir = scratchDir).use { source ->
+                PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
                     for ((idx, range) in splitRanges.withIndex()) {
                         PdfBoxMemory.createDocument(tempDir = scratchDir).use { subDoc ->
                             for (p in range) {
@@ -2724,12 +2729,17 @@ class PdfDocumentOperations(
         return result
     }
 
-    fun extractPages(file: File, pageIndices: List<Int>, destination: File): Boolean {
+    fun extractPages(
+        file: File,
+        pageIndices: List<Int>,
+        destination: File,
+        password: String? = null,
+    ): Boolean {
         if (pageIndices.isEmpty()) return false
         val scratchDir = createScratchDir("extract", destination.parentFile ?: file.parentFile)
         return try {
             runCatching {
-                PdfBoxMemory.load(file, tempDir = scratchDir).use { source ->
+                PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
                     PdfBoxMemory.createDocument(tempDir = scratchDir).use { output ->
                         pageIndices.sorted().forEach { idx ->
                             if (idx in 0 until source.numberOfPages) {

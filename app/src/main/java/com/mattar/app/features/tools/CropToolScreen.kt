@@ -477,6 +477,10 @@ internal fun CropToolFullScreenContent(
         cropRectsByPage.count { !it.value.isFullPage }
     }
 
+    var activeHandle by remember { mutableStateOf<CropHandle?>(null) }
+    var batchFeedback by remember { mutableStateOf<String?>(null) }
+    var saveAsCopy by remember { mutableStateOf(true) }
+
     fun updateCropMap(nextMap: Map<Int, CropRectState>) {
         if (onCropRectsByPageChange != null) {
             onCropRectsByPageChange(nextMap)
@@ -486,6 +490,7 @@ internal fun CropToolFullScreenContent(
     }
 
     fun updateCropRect(next: CropRectState) {
+        batchFeedback = null
         if (onCropRectChange != null) {
             onCropRectChange(next)
         } else {
@@ -495,16 +500,25 @@ internal fun CropToolFullScreenContent(
         }
     }
 
+    fun resetAllCrops() {
+        batchFeedback = null
+        if (onCropRectChange != null && onCropRectsByPageChange == null) {
+            onCropRectChange(CropRectState())
+        } else {
+            updateCropMap(emptyMap())
+        }
+    }
+
+    LaunchedEffect(currentPageIndex) {
+        batchFeedback = null
+    }
+
     var internalShowDiscard by remember(doc.id) { mutableStateOf(false) }
     val showDiscardConfirm = showDiscardConfirmExternal ?: internalShowDiscard
 
     fun setShowDiscardConfirm(show: Boolean) {
         if (onShowDiscardConfirmChange != null) onShowDiscardConfirmChange(show) else internalShowDiscard = show
     }
-
-    var activeHandle by remember { mutableStateOf<CropHandle?>(null) }
-    var batchFeedback by remember { mutableStateOf<String?>(null) }
-    var saveAsCopy by remember { mutableStateOf(true) }
 
     LaunchedEffect(isApplying) {
         if (isApplying) {
@@ -1068,6 +1082,20 @@ internal fun CropToolFullScreenContent(
                                 color = scheme.onSurface,
                                 maxLines = 1,
                             )
+                        }
+                        if (croppedPageCount > 1 || (croppedPageCount == 1 && cropRect.isFullPage)) {
+                            TextButton(
+                                onClick = ::resetAllCrops,
+                                enabled = !isApplying,
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("crop_reset_all_button"),
+                            ) {
+                                Text(
+                                    text = "Reset all",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         TextButton(
                             onClick = { updateCropRect(CropRectState()) },

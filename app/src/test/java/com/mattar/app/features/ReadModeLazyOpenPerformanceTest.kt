@@ -63,8 +63,8 @@ class ReadModeLazyOpenPerformanceTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         PDFBoxResourceLoader.init(app)
-        File(app.cacheDir, "working").deleteRecursively()
-        File(app.cacheDir, "snapshots").deleteRecursively()
+        File(app.filesDir, "working").deleteRecursively()
+        File(app.filesDir, "snapshots").deleteRecursively()
     }
 
     private class CountingFakePdfNativeBackend(private val pageCount: Int) : PdfNativeBackend {
@@ -276,7 +276,7 @@ class ReadModeLazyOpenPerformanceTest {
     }
 
     private fun workingFilesInCache(): List<File> {
-        val root = File(app.cacheDir, "working")
+        val root = File(app.filesDir, "working")
         if (!root.exists()) return emptyList()
         return root.walkTopDown().filter { it.isFile }.toList()
     }

@@ -101,6 +101,7 @@ data class PendingExternalShare(
     val uris: List<Uri>,
     val items: List<com.mattar.app.data.SharedPdfPreview>,
     val isLoadingPreviews: Boolean = false,
+    val writableByUri: Map<Uri, Boolean> = emptyMap(),
 )
 
 data class PendingCrashRecovery(

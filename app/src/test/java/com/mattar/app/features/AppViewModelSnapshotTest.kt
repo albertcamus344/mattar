@@ -53,7 +53,7 @@ class AppViewModelSnapshotTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         PDFBoxResourceLoader.init(app)
-        File(app.cacheDir, "snapshots").deleteRecursively()
+        File(app.filesDir, "snapshots").deleteRecursively()
     }
 
     private class FakePdfBackend : PdfNativeBackend {
@@ -148,7 +148,7 @@ class AppViewModelSnapshotTest {
     fun nonTextEditCreatesHardlinkedBeforeSnapshotAndLazyAfterSnapshotWithAtomicUndoRedo() {
         val pdfFile = buildSinglePagePdf("non_text_snapshot.pdf")
         val viewModel = openTestViewModel(pdfFile)
-        val snapshotDir = File(app.cacheDir, "snapshots")
+        val snapshotDir = File(app.filesDir, "snapshots")
         val workingFile = viewModel.editor.value.workingFile!!
 
         val preEditBytes = workingFile.readBytes()
@@ -221,7 +221,7 @@ class AppViewModelSnapshotTest {
     fun failedEditRollsBackWorkingPdfAndCleansUpTempBeforeSnapshot() {
         val pdfFile = buildSinglePagePdf("rollback_snapshot.pdf")
         val viewModel = openTestViewModel(pdfFile)
-        val snapshotDir = File(app.cacheDir, "snapshots")
+        val snapshotDir = File(app.filesDir, "snapshots")
         val workingFile = viewModel.editor.value.workingFile!!
 
         val preEditBytes = workingFile.readBytes()

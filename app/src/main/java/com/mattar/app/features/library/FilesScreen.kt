@@ -141,7 +141,10 @@ fun FilesScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isNotEmpty() && vm != null) {
-            vm.importExternalUris(uris) { importedDocs ->
+            val writableByUri = uris.associateWith { uri ->
+                com.mattar.app.MainActivity.takePersistableUriPermissionAndCheckWritable(context, uri)
+            }
+            vm.importExternalUris(uris = uris, writableByUri = writableByUri) { importedDocs ->
                 if (importedDocs.size == 1) {
                     onOpenDocument(importedDocs.first())
                 }
@@ -478,7 +481,7 @@ fun FilesScreen(
             multiSelect = false,
             onDismiss = { showFullFilePicker = false },
             onImportExternalUris = if (vm != null) {
-                { uris, cb -> vm.importExternalUris(uris, cb) }
+                { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) }
             } else {
                 null
             },

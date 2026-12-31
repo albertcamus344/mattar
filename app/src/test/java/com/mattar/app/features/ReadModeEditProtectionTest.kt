@@ -48,7 +48,7 @@ class ReadModeEditProtectionTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         PDFBoxResourceLoader.init(app)
-        File(app.cacheDir, "snapshots").deleteRecursively()
+        File(app.filesDir, "snapshots").deleteRecursively()
     }
 
     private class FakePdfBackend : PdfNativeBackend {

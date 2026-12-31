@@ -7,8 +7,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.rememberConvertedFilesSaver
@@ -41,28 +43,33 @@ sealed interface ActiveToolboxSheet {
     data class Watermark(val doc: PdfDocument) : ActiveToolboxSheet
 }
 
-internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): ArrayList<String>? {
+internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): List<String>? {
     return when (sheet) {
         null -> null
-        is ActiveToolboxSheet.Merge -> ArrayList<String>().apply {
+        is ActiveToolboxSheet.Merge -> buildList {
             add("merge")
             sheet.initialDocs.forEach { add(it.id) }
         }
-        is ActiveToolboxSheet.Split -> arrayListOf("split", sheet.doc.id, sheet.startWithPagePicker.toString())
-        is ActiveToolboxSheet.Compress -> arrayListOf("compress", sheet.doc.id)
-        is ActiveToolboxSheet.Ocr -> arrayListOf("ocr", sheet.doc.id)
-        is ActiveToolboxSheet.Convert -> arrayListOf("convert", sheet.doc.id)
-        is ActiveToolboxSheet.Protect -> arrayListOf("protect", sheet.doc.id)
-        is ActiveToolboxSheet.Sign -> arrayListOf("sign", sheet.doc.id)
-        is ActiveToolboxSheet.ImagePdf -> ArrayList<String>().apply {
+        is ActiveToolboxSheet.Split -> listOf("split", sheet.doc.id, sheet.startWithPagePicker.toString())
+        is ActiveToolboxSheet.Compress -> listOf("compress", sheet.doc.id)
+        is ActiveToolboxSheet.Ocr -> listOf("ocr", sheet.doc.id)
+        is ActiveToolboxSheet.Convert -> listOf("convert", sheet.doc.id)
+        is ActiveToolboxSheet.Protect -> listOf("protect", sheet.doc.id)
+        is ActiveToolboxSheet.Sign -> listOf("sign", sheet.doc.id)
+        is ActiveToolboxSheet.ImagePdf -> buildList {
             add("image_pdf")
             sheet.initialUris.forEach { add(it.toString()) }
         }
-        is ActiveToolboxSheet.Crop -> arrayListOf("crop", sheet.doc.id)
-        is ActiveToolboxSheet.Redact -> arrayListOf("redact", sheet.doc.id)
-        is ActiveToolboxSheet.Watermark -> arrayListOf("watermark", sheet.doc.id)
+        is ActiveToolboxSheet.Crop -> listOf("crop", sheet.doc.id)
+        is ActiveToolboxSheet.Redact -> listOf("redact", sheet.doc.id)
+        is ActiveToolboxSheet.Watermark -> listOf("watermark", sheet.doc.id)
     }
 }
+
+private val ToolboxPayloadSaver: Saver<List<String>?, ArrayList<String>> = Saver(
+    save = { payload -> payload?.let(::ArrayList) },
+    restore = { saved -> saved.toList() },
+)
 
 internal fun restoreActiveToolboxSheet(
     payload: List<String>?,
@@ -85,7 +92,7 @@ internal fun restoreActiveToolboxSheet(
         "convert" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Convert(it) }
         "protect" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Protect(it) }
         "sign" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Sign(it) }
-        "image_pdf" -> ActiveToolboxSheet.ImagePdf(payload.drop(1).map { Uri.parse(it) })
+        "image_pdf" -> ActiveToolboxSheet.ImagePdf(payload.drop(1).map { it.toUri() })
         "crop" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Crop(it) }
         "redact" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Redact(it) }
         "watermark" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Watermark(it) }
@@ -164,7 +171,9 @@ fun rememberToolboxSheetHostState(
     documents: List<PdfDocument> = emptyList(),
     libraryLoaded: Boolean = true,
 ): ToolboxSheetHostState {
-    var savedPayload by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var savedPayload by rememberSaveable(stateSaver = ToolboxPayloadSaver) {
+        mutableStateOf<List<String>?>(null)
+    }
     val state = remember {
         ToolboxSheetHostState(
             initialSheet = restoreActiveToolboxSheet(savedPayload, documents),
@@ -215,7 +224,7 @@ fun ToolboxSheetHost(
             MergeOrderToolboxSheet(
                 initialDocs = sheet.initialDocs,
                 allLibraryDocs = documents,
-                onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris, cb) },
+                onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) },
                 onDismiss = { if (!isSubmitting) state.dismiss() },
                 isSubmitting = isSubmitting,
                 errorMessage = errorMessage,
@@ -223,7 +232,11 @@ fun ToolboxSheetHost(
                 onConfirmMerge = { ordered, title ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.mergeDocumentsConfigured(ordered, title) { mergedDoc ->
+                    vm.mergeDocumentsConfigured(
+                        docs = ordered,
+                        outputTitle = title,
+                        onCancelled = { isSubmitting = false },
+                    ) { mergedDoc ->
                         isSubmitting = false
                         if (mergedDoc != null) {
                             state.dismiss()
@@ -247,7 +260,12 @@ fun ToolboxSheetHost(
                 onSplitRanges = { ranges, single ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.splitDocumentByRanges(sheet.doc, ranges, single) { created ->
+                    vm.splitDocumentByRanges(
+                        doc = sheet.doc,
+                        ranges = ranges,
+                        extractIntoSingleDoc = single,
+                        onCancelled = { isSubmitting = false },
+                    ) { created ->
                         isSubmitting = false
                         val firstCreated = created.firstOrNull()
                         if (firstCreated != null) {
@@ -274,6 +292,7 @@ fun ToolboxSheetHost(
                         doc = sheet.doc,
                         config = config,
                         saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
                         onComplete = { updated ->
                             isSubmitting = false
                             if (updated != null) {
@@ -301,7 +320,12 @@ fun ToolboxSheetHost(
                 onEmbedSearchablePdfWithCopy = { res, saveAsCopy ->
                     ocrSubmittingAction = OcrSubmitAction.EMBED_PDF
                     errorMessage = null
-                    vm.embedOcrLayerAsync(sheet.doc, res, saveAsCopy = saveAsCopy) { updated ->
+                    vm.embedOcrLayerAsync(
+                        doc = sheet.doc,
+                        ocrResult = res,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { ocrSubmittingAction = OcrSubmitAction.NONE },
+                    ) { updated ->
                         ocrSubmittingAction = OcrSubmitAction.NONE
                         if (updated != null) {
                             state.dismiss()
@@ -368,6 +392,7 @@ fun ToolboxSheetHost(
                         dpi = dpi,
                         saveAsCopy = saveAsCopy,
                         pageIndices = pageIndices,
+                        onCancelled = { isSubmitting = false },
                         onExportReady = { files, mime ->
                             isSubmitting = false
                             state.dismiss()
@@ -431,7 +456,12 @@ fun ToolboxSheetHost(
                 onCertifyDocumentWithCopy = { certConfig, saveAsCopy ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.signDocumentWithCertAsync(sheet.doc, certConfig, saveAsCopy = saveAsCopy) { updated ->
+                    vm.signDocumentWithCertAsync(
+                        doc = sheet.doc,
+                        config = certConfig,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
+                    ) { updated ->
                         isSubmitting = false
                         if (updated != null) {
                             state.dismiss()
@@ -489,7 +519,12 @@ fun ToolboxSheetHost(
                 onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.cropDocumentPerPage(sheet.doc, cropBoxesByPage, saveAsCopy = saveAsCopy) { updated ->
+                    vm.cropDocumentPerPage(
+                        doc = sheet.doc,
+                        cropBoxesByPage = cropBoxesByPage,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
+                    ) { updated ->
                         isSubmitting = false
                         if (updated != null) {
                             state.dismiss()
@@ -520,6 +555,7 @@ fun ToolboxSheetHost(
                         customQuery = query,
                         saveAsCopy = saveAsCopy,
                         precomputedMatches = precomputedMatches,
+                        onCancelled = { isSubmitting = false },
                     ) { count, updated ->
                         isSubmitting = false
                         if (count > 0 && updated != null) {
@@ -550,7 +586,12 @@ fun ToolboxSheetHost(
                 onApplyWatermarkWithCopy = { wmConfig, saveAsCopy ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.applyWatermarkAsync(sheet.doc, wmConfig, saveAsCopy = saveAsCopy) { updated ->
+                    vm.applyWatermarkAsync(
+                        doc = sheet.doc,
+                        config = wmConfig,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
+                    ) { updated ->
                         isSubmitting = false
                         if (updated != null) {
                             state.dismiss()
@@ -563,7 +604,12 @@ fun ToolboxSheetHost(
                 onApplyBatesWithCopy = { batesConfig, saveAsCopy ->
                     isSubmitting = true
                     errorMessage = null
-                    vm.applyBatesToDocument(sheet.doc, batesConfig, saveAsCopy = saveAsCopy) { updated ->
+                    vm.applyBatesToDocument(
+                        doc = sheet.doc,
+                        config = batesConfig,
+                        saveAsCopy = saveAsCopy,
+                        onCancelled = { isSubmitting = false },
+                    ) { updated ->
                         isSubmitting = false
                         if (updated != null) {
                             state.dismiss()

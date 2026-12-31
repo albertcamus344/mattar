@@ -278,9 +278,9 @@ class StartupBootstrapPerformanceTest {
         val store = DocumentStore(app)
         val previous = requireNotNull(store.createTemplateDocument(name = "Previous.pdf", template = PageTemplate.BLANK))
         val current = requireNotNull(store.createTemplateDocument(name = "Current.pdf", template = PageTemplate.BLANK))
-        val work = File(app.cacheDir, "working/old-session/unsaved.pdf")
+        val work = File(app.filesDir, "working/old-session/unsaved.pdf")
         writeValidPdf(work, pageCount = 2)
-        val snapshots = File(app.cacheDir, "snapshots").apply { mkdirs() }
+        val snapshots = File(app.filesDir, "snapshots").apply { mkdirs() }
         val journal = CommandUndoRedoJournal(snapshots)
         journal.setSessionContext(previous.id, work.absolutePath)
         journal.pushCommand(

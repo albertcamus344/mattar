@@ -120,4 +120,36 @@ class ToolboxSheetHostStateTest {
         state.dismiss()
         assertNull(state.activeSheet)
     }
+
+    @Test
+    fun serializeAndRestore_roundTripsAllSheetTypesIncludingImagePdfUris() {
+        val docA = sampleDoc("doc-a")
+        val docB = sampleDoc("doc-b")
+        val docs = listOf(docA, docB)
+        val uris = listOf(
+            Uri.parse("content://media/external/images/media/42"),
+            Uri.parse("content://media/external/images/media/99"),
+        )
+        val sheets = listOf(
+            ActiveToolboxSheet.Merge(docs),
+            ActiveToolboxSheet.Split(docA, startWithPagePicker = true),
+            ActiveToolboxSheet.Compress(docA),
+            ActiveToolboxSheet.Ocr(docA),
+            ActiveToolboxSheet.Convert(docA),
+            ActiveToolboxSheet.Protect(docA),
+            ActiveToolboxSheet.Sign(docA),
+            ActiveToolboxSheet.ImagePdf(uris),
+            ActiveToolboxSheet.Crop(docA),
+            ActiveToolboxSheet.Redact(docB),
+            ActiveToolboxSheet.Watermark(docA),
+        )
+
+        for (sheet in sheets) {
+            val serialized = serializeActiveToolboxSheet(sheet)
+            val restored = restoreActiveToolboxSheet(serialized, docs)
+            assertEquals("Round-trip failed for $sheet", sheet, restored)
+        }
+        assertNull(serializeActiveToolboxSheet(null))
+        assertNull(restoreActiveToolboxSheet(null, docs))
+    }
 }

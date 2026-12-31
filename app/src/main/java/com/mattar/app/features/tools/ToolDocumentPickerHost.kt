@@ -89,7 +89,7 @@ internal fun ToolDocumentPickerHost(
         multiSelect = spec.multiSelect,
         onDismiss = onDismiss,
         onImportExternalUris = if (vm != null) {
-            { uris, cb -> vm.importExternalUris(uris, cb) }
+            { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) }
         } else {
             null
         },

@@ -96,4 +96,25 @@ class CommandUndoRedoJournalTest {
         assertEquals("Step 3", u3?.label)
         assertNull(journal.undo(workingPdf))
     }
+
+    @Test
+    fun testReadRecoveryInfoPopulatesLastEditLabel() = runBlocking {
+        val sessionDir = tempFolder.newFolder("session_recovery_label")
+        val workingPdf = tempFolder.newFile("working_recovery.pdf")
+        val journal = CommandUndoRedoJournal(sessionDir, maxSteps = 10)
+        journal.setSessionContext("doc-recovery-1", workingPdf.absolutePath)
+
+        // Empty undo stack returns null
+        assertNull(journal.readRecoveryInfo())
+
+        journal.pushCommand(MockCommand("Highlight text"))
+        journal.pushCommand(MockCommand("Crop page 2"))
+
+        val info = journal.readRecoveryInfo()
+        assertNotNull(info)
+        assertEquals("doc-recovery-1", info?.documentId)
+        assertEquals(workingPdf.absolutePath, info?.workingPdfPath)
+        assertEquals(2, info?.editCount)
+        assertEquals("Crop page 2", info?.lastEditLabel)
+    }
 }

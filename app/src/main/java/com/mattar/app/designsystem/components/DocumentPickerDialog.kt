@@ -119,10 +119,14 @@ fun DocumentPickerDialog(
         }
     }
 
+    val pickerContext = androidx.compose.ui.platform.LocalContext.current
     val externalLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isNotEmpty() && onImportExternalUris != null) {
+            uris.forEach { uri ->
+                com.mattar.app.MainActivity.takePersistableUriPermissionAndCheckWritable(pickerContext, uri)
+            }
             onImportExternalUris(uris) { importedDocs ->
                 if (importedDocs.isNotEmpty()) {
                     if (multiSelect) {

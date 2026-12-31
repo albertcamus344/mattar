@@ -9,6 +9,7 @@ data class CrashRecoveryInfo(
     val workingPdfPath: String?,
     val editCount: Int,
     val summary: String,
+    val lastEditLabel: String? = null,
 )
 
 /**
@@ -243,13 +244,33 @@ class CommandUndoRedoJournal(
             if (undoCount <= 0) return@runCatching null
             val docId = extractJsonString(text, DOCUMENT_ID_REGEX)
             val workPath = extractJsonString(text, WORKING_PDF_PATH_REGEX)
+            val lastEditLabel = extractLastUndoLabel(text)
+            val baseSummary = if (undoCount == 1) "1 unsaved edit" else "$undoCount unsaved edits"
             CrashRecoveryInfo(
                 documentId = docId,
                 workingPdfPath = workPath,
                 editCount = undoCount,
-                summary = if (undoCount == 1) "1 unsaved edit" else "$undoCount unsaved edits",
+                summary = if (!lastEditLabel.isNullOrBlank()) {
+                    "$baseSummary · last: $lastEditLabel"
+                } else {
+                    baseSummary
+                },
+                lastEditLabel = lastEditLabel,
             )
         }.getOrNull()
+    }
+
+    private fun extractLastUndoLabel(json: String): String? {
+        val undoStart = json.indexOf("\"undoStack\"")
+        if (undoStart < 0) return null
+        val redoStart = json.indexOf("\"redoStack\"", startIndex = undoStart)
+        val undoSection = if (redoStart > undoStart) {
+            json.substring(undoStart, redoStart)
+        } else {
+            json.substring(undoStart)
+        }
+        val lastMatch = LABEL_REGEX.findAll(undoSection).lastOrNull() ?: return null
+        return unescapeJson(lastMatch.groupValues[1]).takeIf { it.isNotBlank() }
     }
 
     private fun readJournalTextIfPresent(): String? {
@@ -323,5 +344,6 @@ class CommandUndoRedoJournal(
         private val UNDO_COUNT_REGEX = Regex("\"undoCount\"\\s*:\\s*(\\d+)")
         private val DOCUMENT_ID_REGEX = Regex("\"documentId\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
         private val WORKING_PDF_PATH_REGEX = Regex("\"workingPdfPath\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+        private val LABEL_REGEX = Regex("\"label\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
     }
 }

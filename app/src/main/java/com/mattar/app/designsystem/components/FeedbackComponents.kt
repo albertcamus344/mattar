@@ -293,7 +293,9 @@ fun LoadingOverlay(
     subtitle: String = "Preparing PDF pages and text layers",
     progress: Float? = null,
     delayMillis: Long = 200L,
+    blockBack: Boolean = false,
 ) {
+    androidx.activity.compose.BackHandler(enabled = blockBack) {}
     val motion = MaterialTheme.motionScheme
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

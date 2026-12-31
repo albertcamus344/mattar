@@ -415,7 +415,15 @@ fun MattarApp(
                 val activeFilesFabAction = if (route == "files") filesFabAction else null
 
                 Scaffold(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (busy) {
+                                Modifier.semantics { hideFromAccessibility() }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -527,15 +535,7 @@ fun MattarApp(
                             NavHost(
                                 navController = nav,
                                 startDestination = "home",
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        if (busy) {
-                                            Modifier.semantics { hideFromAccessibility() }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                modifier = Modifier.fillMaxSize(),
                                 enterTransition = {
                                     val fromTop = initialState.destination.route in topLevelRoutes
                                     val toTop = targetState.destination.route in topLevelRoutes
@@ -620,7 +620,9 @@ fun MattarApp(
                                         ) {
                                             CreateScreen(
                                                 documents = documents,
-                                                onImportExternalUris = vm::importExternalUris,
+                                                onImportExternalUris = { uris, cb ->
+                                                    vm.importExternalUris(uris = uris, onImported = cb)
+                                                },
                                                 onMakeCopy = { original ->
                                                     scope.launch {
                                                         val copy = vm.duplicateDocumentNow(original, openAfterSave = true)
@@ -885,15 +887,27 @@ fun MattarApp(
                                         }
 
                                         when {
-                                            doc == null && !libraryLoaded -> LoadingPane()
+                                            doc == null && !libraryLoaded -> LoadingPane(onBack = { nav.popBackStack() })
                                             doc == null -> MissingDocumentPane(onBack = { nav.popBackStack() })
-                                            !ready -> LoadingPane()
+                                            !ready -> LoadingPane(onBack = { nav.popBackStack() })
                                             else -> ViewerScreen(
                                                 vm = vm,
                                                 openOrganizerOnStart = mode == EditorMode.Organize,
                                                 initialPage = initialPage,
                                                 initialSearchQuery = initialSearchQuery,
                                                 onBack = { nav.popBackStack() },
+                                                onOpenDocument = { updatedDoc, updatedMode, targetPage ->
+                                                    nav.navigate(
+                                                        editorRoute(
+                                                            docId = updatedDoc.id,
+                                                            mode = updatedMode,
+                                                            initialPage = targetPage,
+                                                        ),
+                                                    ) {
+                                                        popUpTo(entry.destination.id) { inclusive = true }
+                                                        launchSingleTop = true
+                                                    }
+                                                },
                                             )
                                         }
                                     }
@@ -918,13 +932,6 @@ fun MattarApp(
                                 onCompressCompleted = { openDocument(it, EditorMode.Read) },
                                 onProtectCompleted = { openDocument(it, EditorMode.Read) },
                             )
-
-                            if (busy) {
-                                LoadingOverlay(
-                                    status = busyStatus,
-                                    subtitle = "Processing",
-                                )
-                            }
 
                             pendingExternalShare?.let { share ->
                                 ExternalShareImportSheet(
@@ -1014,6 +1021,14 @@ fun MattarApp(
                             }
                         }
                     }
+                }
+
+                if (busy) {
+                    LoadingOverlay(
+                        status = busyStatus,
+                        subtitle = "Processing",
+                        blockBack = true,
+                    )
                 }
             }
         }
@@ -1164,11 +1179,25 @@ internal fun navHostNavigationBarSides(showNavigationRail: Boolean): WindowInset
     }
 
 @Composable
-private fun LoadingPane() {
-    LoadingOverlay(
-        status = "Opening document…",
-        subtitle = "Opening PDF",
-    )
+private fun LoadingPane(onBack: (() -> Unit)? = null) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LoadingOverlay(
+            status = "Opening document…",
+            subtitle = "Opening PDF",
+            blockBack = false,
+        )
+        if (onBack != null) {
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .systemBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text("Back", color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
 }
 
 @Composable
