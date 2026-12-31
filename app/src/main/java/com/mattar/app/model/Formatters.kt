@@ -1,5 +1,8 @@
 package com.mattar.app.model
 
+import android.content.Context
+import android.content.res.Resources
+import com.mattar.app.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -133,9 +136,17 @@ fun formatBackupTimestamp(
     }
 }
 
-fun pageLabel(count: Int): String = if (count == 1) "1 page" else "$count pages"
+fun pageLabelText(count: Int): UiText = UiText.PluralResource(R.plurals.page_count, count, count)
 
-fun itemLabel(count: Int): String = if (count == 1) "1 item" else "$count items"
+fun pageLabel(resources: Resources, count: Int): String = pageLabelText(count).asString(resources)
+
+fun pageLabel(context: Context, count: Int): String = pageLabelText(count).asString(context)
+
+fun itemLabelText(count: Int): UiText = UiText.PluralResource(R.plurals.item_count, count, count)
+
+fun itemLabel(resources: Resources, count: Int): String = itemLabelText(count).asString(resources)
+
+fun itemLabel(context: Context, count: Int): String = itemLabelText(count).asString(context)
 
 fun formatDisplayFontName(fontName: String): String =
     if (fontName.contains("+")) {

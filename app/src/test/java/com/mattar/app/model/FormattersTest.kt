@@ -1,15 +1,23 @@
 package com.mattar.app.model
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.TimeZone
 
+@RunWith(RobolectricTestRunner::class)
 class FormattersTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
     private val utc: ZoneId = ZoneOffset.UTC
     private val sampleInstant: Instant = Instant.parse("2026-04-07T15:30:45Z")
 
@@ -23,15 +31,15 @@ class FormattersTest {
 
     @Test
     fun testPageLabel() {
-        assertEquals("1 page", pageLabel(1))
-        assertEquals("5 pages", pageLabel(5))
+        assertEquals("1 page", pageLabel(context, 1))
+        assertEquals("5 pages", pageLabel(context, 5))
     }
 
     @Test
     fun testItemLabel() {
-        assertEquals("1 item", itemLabel(1))
-        assertEquals("0 items", itemLabel(0))
-        assertEquals("5 items", itemLabel(5))
+        assertEquals("1 item", itemLabel(context, 1))
+        assertEquals("0 items", itemLabel(context, 0))
+        assertEquals("5 items", itemLabel(context, 5))
     }
 
     @Test

@@ -1623,8 +1623,9 @@ fun DocumentMetadataSheet(
 
             if (sizeBytes != null || pageCount != null || isEncrypted) {
                 Spacer(Modifier.height(8.dp))
+                val context = androidx.compose.ui.platform.LocalContext.current
                 val summaryParts = buildList {
-                    if (pageCount != null && pageCount > 0) add(com.mattar.app.model.pageLabel(pageCount))
+                    if (pageCount != null && pageCount > 0) add(com.mattar.app.model.pageLabel(context, pageCount))
                     if (sizeBytes != null && sizeBytes >= 0L) add(com.mattar.app.model.formatBytes(sizeBytes))
                     if (isEncrypted) add("Password protected")
                 }

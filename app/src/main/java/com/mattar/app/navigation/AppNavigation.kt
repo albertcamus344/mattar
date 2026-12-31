@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -86,6 +88,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mattar.app.MainActivity
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.LoadingOverlay
 import com.mattar.app.designsystem.components.LocalThumbnailPathProvider
 import com.mattar.app.designsystem.components.LocalThumbnailRequester
@@ -156,6 +159,7 @@ fun MattarApp(
     vm: AppViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val documents by vm.documents.collectAsStateWithLifecycle()
     val userProfile by vm.userProfile.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -295,7 +299,7 @@ fun MattarApp(
                             }
                         }
                     } else {
-                        vm.notify("Saved ${targetDoc.name} in library — use Save As to export")
+                        vm.notify(resources.getString(R.string.nav_saved_in_library, targetDoc.name))
                         if (request.openAfterSave != null) {
                             openDocument(request.openAfterSave, mode)
                         }
@@ -317,7 +321,13 @@ fun MattarApp(
                             }
                         }
                     } else {
-                        vm.notify("Saved ${request.documents.size} PDFs in library — use Save As to export")
+                        vm.notify(
+                            resources.getQuantityString(
+                                R.plurals.nav_saved_pdfs_in_library,
+                                request.documents.size,
+                                request.documents.size,
+                            ),
+                        )
                         if (request.openAfterSave != null) {
                             openDocument(request.openAfterSave, mode)
                         }
@@ -345,7 +355,7 @@ fun MattarApp(
                     }
                     if (!launched) {
                         activeSystemSave = null
-                        vm.notify("Couldn't open file picker — saved in library")
+                        vm.notify(resources.getString(R.string.nav_file_picker_failed))
                         if (next.openAfterSave != null) {
                             openDocument(next.openAfterSave, mode)
                         }
@@ -593,7 +603,7 @@ fun MattarApp(
                                                     runWithNotificationCheck {
                                                         scope.launch {
                                                             val merged = vm.mergeNow(docs)
-                                                            if (merged == null) message("Couldn't merge those documents")
+                                                            if (merged == null) message(resources.getString(R.string.nav_merge_failed))
                                                         }
                                                     }
                                                 },
@@ -626,14 +636,14 @@ fun MattarApp(
                                                 onMakeCopy = { original ->
                                                     scope.launch {
                                                         val copy = vm.duplicateDocumentNow(original, openAfterSave = true)
-                                                        if (copy != null) openDocument(copy, EditorMode.Edit) else message("Couldn't make a copy")
+                                                        if (copy != null) openDocument(copy, EditorMode.Edit) else message(resources.getString(R.string.nav_copy_failed))
                                                     }
                                                 },
                                                 onMergeDocuments = rootToolboxHostState::openMerge,
                                                 onBlankPage = {
                                                     scope.launch {
                                                         val doc = vm.createBlankNow()
-                                                        if (doc != null) openDocument(doc) else message("Couldn't create the document")
+                                                        if (doc != null) openDocument(doc) else message(resources.getString(R.string.nav_create_document_failed))
                                                     }
                                                 },
                                                 onImages = { uris ->
@@ -654,7 +664,7 @@ fun MattarApp(
                                                             isLandscape = options.isLandscape,
                                                             customTitle = options.title,
                                                         )
-                                                        if (doc != null) openDocument(doc) else message("Couldn't create the document")
+                                                        if (doc != null) openDocument(doc) else message(resources.getString(R.string.nav_create_document_failed))
                                                     }
                                                 },
                                                 onSearchClick = { nav.navigate("search") { launchSingleTop = true } },
@@ -702,7 +712,7 @@ fun MattarApp(
                                                     runWithNotificationCheck {
                                                         scope.launch {
                                                             val merged = vm.mergeNow(docs)
-                                                            if (merged == null) message("Couldn't merge those documents")
+                                                            if (merged == null) message(resources.getString(R.string.nav_merge_failed))
                                                         }
                                                     }
                                                 },
@@ -717,9 +727,9 @@ fun MattarApp(
                                                             val indices = if (doc.pageCount > 1) (0 until (doc.pageCount + 1) / 2).toList() else listOf(0)
                                                             val res = vm.extractPagesToNewDocument(doc, indices, openAfterSave = true)
                                                             if (res != null) {
-                                                                message("Extracted pages from ${doc.name}")
+                                                                message(resources.getString(R.string.nav_extracted_pages_from, doc.name))
                                                             } else {
-                                                                message("Couldn't extract pages")
+                                                                message(resources.getString(R.string.nav_extract_pages_failed))
                                                             }
                                                         }
                                                     }
@@ -769,7 +779,7 @@ fun MattarApp(
                                             onToggleFavorite = vm::toggleFavorite,
                                             onDuplicate = vm::duplicateDocument,
                                             onDelete = vm::deleteDocument,
-                                            onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
+                                            onShare = { doc -> shareFile(context, doc.file, resources.getString(R.string.nav_share_chooser_title, doc.name)) },
                                             onRename = vm::renameDocument,
                                             onExportAs = { doc -> rootToolboxHostState.openConvert(doc) },
                                             onCompress = { doc -> rootToolboxHostState.openCompress(doc) },
@@ -945,28 +955,31 @@ fun MattarApp(
                             pendingDuplicateImport?.let { dup ->
                                 MattarAlertDialog(
                                     onDismissRequest = { vm.dismissPendingDuplicateImport() },
-                                    paneTitle = "Document already in library",
+                                    paneTitle = stringResource(R.string.nav_duplicate_import_pane_title),
                                     title = {
                                         Text(
-                                            text = "Edited copy already exists",
+                                            text = stringResource(R.string.nav_duplicate_import_title),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     },
                                     text = {
                                         Text(
-                                            text = "\"${dup.existingDocument.name}\" is already in your library with local edits or annotations. Open your edited copy or import a fresh copy?",
+                                            text = stringResource(R.string.nav_duplicate_import_body, dup.existingDocument.name),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     },
                                     confirmButton = {
                                         TextButton(onClick = { vm.confirmOpenExistingDuplicate() }) {
-                                            Text("Open edited copy", fontWeight = FontWeight.Bold)
+                                            Text(stringResource(R.string.nav_duplicate_open_edited), fontWeight = FontWeight.Bold)
                                         }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { vm.confirmImportFreshDuplicate() }) {
-                                            Text("Import fresh copy", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                stringResource(R.string.nav_duplicate_import_fresh),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
                                     },
                                 )
@@ -984,9 +997,10 @@ fun MattarApp(
                             }
 
                             pendingCrashRecovery?.let { recovery ->
+                                val recoveryTitle = stringResource(R.string.nav_crash_recovery_title)
                                 MattarAlertDialog(
                                     onDismissRequest = { /* Require explicit Restore or Discard */ },
-                                    paneTitle = "Unsaved edits found",
+                                    paneTitle = recoveryTitle,
                                     icon = {
                                         Icon(
                                             imageVector = MaterialSymbols.Undo,
@@ -996,25 +1010,25 @@ fun MattarApp(
                                     },
                                     title = {
                                         Text(
-                                            "Unsaved edits found",
+                                            recoveryTitle,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     },
                                     text = {
                                         Text(
-                                            "Mattar closed before saving changes to ${recovery.documentName} (${recovery.summary}). Would you like to restore them?",
+                                            stringResource(R.string.nav_crash_recovery_body, recovery.documentName, recovery.summary),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     },
                                     confirmButton = {
                                         Button(onClick = { vm.restoreCrashRecovery() }) {
-                                            Text("Restore")
+                                            Text(stringResource(R.string.common_restore))
                                         }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { vm.discardCrashRecovery() }) {
-                                            Text("Discard")
+                                            Text(stringResource(R.string.common_discard))
                                         }
                                     },
                                 )
@@ -1026,7 +1040,7 @@ fun MattarApp(
                 if (busy) {
                     LoadingOverlay(
                         status = busyStatus,
-                        subtitle = "Processing",
+                        subtitle = stringResource(R.string.common_processing),
                         blockBack = true,
                     )
                 }
@@ -1046,10 +1060,11 @@ private fun ToolPasswordPromptDialog(
 ) {
     var password by remember(docName, actionLabel) { mutableStateOf("") }
     var showPassword by remember(docName, actionLabel) { mutableStateOf(false) }
+    val unlockTitle = stringResource(R.string.nav_unlock_to_action, actionLabel)
 
     MattarAlertDialog(
         onDismissRequest = { if (!isVerifying) onDismiss() },
-        paneTitle = "Unlock to $actionLabel",
+        paneTitle = unlockTitle,
         scrollable = true,
         icon = {
             Icon(
@@ -1060,14 +1075,14 @@ private fun ToolPasswordPromptDialog(
         },
         title = {
             Text(
-                "Unlock to $actionLabel",
+                unlockTitle,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    "Enter the password for $docName to continue.",
+                    stringResource(R.string.nav_unlock_enter_password, docName),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1075,7 +1090,7 @@ private fun ToolPasswordPromptDialog(
                 MattarOutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password") },
+                    label = { Text(stringResource(R.string.common_password)) },
                     singleLine = true,
                     enabled = !isVerifying,
                     errorText = errorMessage,
@@ -1091,7 +1106,9 @@ private fun ToolPasswordPromptDialog(
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 imageVector = if (showPassword) MaterialSymbols.VisibilityOff else MaterialSymbols.Visibility,
-                                contentDescription = if (showPassword) "Hide password" else "Show password",
+                                contentDescription = stringResource(
+                                    if (showPassword) R.string.common_hide_password else R.string.common_show_password,
+                                ),
                             )
                         }
                     },
@@ -1104,12 +1121,16 @@ private fun ToolPasswordPromptDialog(
                 onClick = { onSubmit(password) },
                 enabled = password.isNotEmpty() && !isVerifying,
             ) {
-                Text(if (isVerifying) "Unlocking…" else "Unlock")
+                Text(
+                    stringResource(
+                        if (isVerifying) R.string.common_unlocking else R.string.common_unlock,
+                    ),
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isVerifying) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
@@ -1182,8 +1203,8 @@ internal fun navHostNavigationBarSides(showNavigationRail: Boolean): WindowInset
 private fun LoadingPane(onBack: (() -> Unit)? = null) {
     Box(modifier = Modifier.fillMaxSize()) {
         LoadingOverlay(
-            status = "Opening document…",
-            subtitle = "Opening PDF",
+            status = stringResource(R.string.nav_opening_document),
+            subtitle = stringResource(R.string.nav_opening_pdf),
             blockBack = false,
         )
         if (onBack != null) {
@@ -1194,7 +1215,7 @@ private fun LoadingPane(onBack: (() -> Unit)? = null) {
                     .systemBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text("Back", color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -1215,19 +1236,19 @@ private fun MissingDocumentPane(onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Document not found",
+                    stringResource(R.string.nav_document_not_found_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    "It may have been removed from your library.",
+                    stringResource(R.string.nav_document_not_found_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
                 TextButton(onClick = onBack) {
-                    Text("Go back", color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.common_go_back), color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

@@ -550,6 +550,9 @@ class DefaultContentEditingCoordinator(
     /** Notifies the session journal when focus, selection, or formatting changes break typing coalescing. */
     private val onBreakUndoCoalescing: () -> Unit = {},
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val resolveUiText: (com.mattar.app.model.UiText) -> String = { uiText ->
+        if (uiText is com.mattar.app.model.UiText.DynamicString) uiText.value else uiText.toString()
+    },
 ) : ContentEditingCoordinator {
     private val _selectionState = MutableStateFlow(ContentSelectionState())
     override val selectionState: StateFlow<ContentSelectionState> = _selectionState.asStateFlow()
@@ -639,7 +642,7 @@ class DefaultContentEditingCoordinator(
             val isReadOnlyScript = block.isReadOnly || unsupportedScriptIn(block.text) != null
             val script = block.readOnlyReason ?: unsupportedScriptIn(block.text)
             if (startInPlaceEditing && isReadOnlyScript) {
-                onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, script).message)
+                onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, script).message))
             }
             val startInPlaceEditing = startInPlaceEditing && !isReadOnlyScript
             val safeIdx = charIndex.coerceIn(0, block.text.length)
@@ -769,7 +772,7 @@ class DefaultContentEditingCoordinator(
         if (cur.selectedText == null) return
         if (!cur.isEditingInPlace) {
             unsupportedScriptIn(text)?.let { script ->
-                onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.UNSUPPORTED_SCRIPT_INPUT, script).message)
+                onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.UNSUPPORTED_SCRIPT_INPUT, script).message))
             }
         }
         if (cur.isEditingInPlace && text != cur.liveText) {
@@ -891,7 +894,7 @@ class DefaultContentEditingCoordinator(
         }
         val unsupported = unsupportedScriptIn(newText) ?: unsupportedScriptIn(block.text)
         if (unsupported != null) {
-            onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.UNSUPPORTED_SCRIPT_SAVE, unsupported).message)
+            onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.UNSUPPORTED_SCRIPT_SAVE, unsupported).message))
             return false
         }
 
@@ -905,7 +908,7 @@ class DefaultContentEditingCoordinator(
             }
             if (!bypassLivePreview && onCommitCompiledText != null && (liveHandler != null || editingOnPage)) {
                 val attempt = liveHandler?.invoke(block, newText, formatting, ops)
-                    ?: LiveCommitAttempt.Blocked(ViewerErrorMapper.map(ViewerErrorCode.LIVE_EDIT_PAGE_NOT_OPEN).message)
+                    ?: LiveCommitAttempt.Blocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.LIVE_EDIT_PAGE_NOT_OPEN).message))
                 when (attempt) {
                     is LiveCommitAttempt.Compiled ->
                         onCommitCompiledText.invoke(block, attempt.sourceFile, attempt.payload, attempt.baseRevisionStamp)
@@ -944,7 +947,7 @@ class DefaultContentEditingCoordinator(
     override suspend fun moveText(block: PdfTextBlock, deltaXPt: Float, deltaYPt: Float): Boolean {
         val script = block.readOnlyReason ?: unsupportedScriptIn(block.text)
         if (block.isReadOnly || script != null) {
-            onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message)
+            onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message))
             return false
         }
         val move = onMoveText ?: return false
@@ -967,7 +970,7 @@ class DefaultContentEditingCoordinator(
     override suspend fun resizeTextWidth(block: PdfTextBlock, newWidthPt: Float): Boolean {
         val script = block.readOnlyReason ?: unsupportedScriptIn(block.text)
         if (block.isReadOnly || script != null) {
-            onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message)
+            onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message))
             return false
         }
         val resize = onResizeTextWidth ?: return false
@@ -993,7 +996,7 @@ class DefaultContentEditingCoordinator(
     ): Boolean {
         val script = block.readOnlyReason ?: unsupportedScriptIn(block.text)
         if (block.isReadOnly || script != null) {
-            onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message)
+            onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message))
             return false
         }
         val custom = onResizeTextWidthFromLeft
@@ -1042,7 +1045,7 @@ class DefaultContentEditingCoordinator(
     override suspend fun rotateText(block: PdfTextBlock, deltaDegrees: Float): Boolean {
         val script = block.readOnlyReason ?: unsupportedScriptIn(block.text)
         if (block.isReadOnly || script != null) {
-            onEditBlocked(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message)
+            onEditBlocked(resolveUiText(ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, script).message))
             return false
         }
         val rotate = onRotateText ?: return false
@@ -1229,7 +1232,8 @@ fun rememberContentEditingCoordinator(
     onEditBlocked: (String) -> Unit = {},
     onBreakUndoCoalescing: () -> Unit = {},
 ): ContentEditingCoordinator {
-    return remember(scope) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(scope, context) {
         DefaultContentEditingCoordinator(
             scope = scope,
             textBlocksProvider = textBlocksProvider,
@@ -1245,6 +1249,7 @@ fun rememberContentEditingCoordinator(
             onReplaceImage = onReplaceImage,
             onEditBlocked = onEditBlocked,
             onBreakUndoCoalescing = onBreakUndoCoalescing,
+            resolveUiText = { it.asString(context) },
         )
     }
 }

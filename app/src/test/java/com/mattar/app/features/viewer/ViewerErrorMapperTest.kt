@@ -1,5 +1,7 @@
 package com.mattar.app.features.viewer
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.features.viewer.viewport.DefaultContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.LiveCommitAttempt
@@ -12,12 +14,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
 class ViewerErrorMapperTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
     private val forbiddenTerms = listOf(
         "rust",
         "working copy",
@@ -31,11 +39,12 @@ class ViewerErrorMapperTest {
     fun allErrorCodes_producePlainLanguageWithoutForbiddenJargon() {
         for (code in ViewerErrorCode.entries) {
             val presentation = ViewerErrorMapper.map(code)
-            assertTrue("Message for $code must not be blank", presentation.message.isNotBlank())
-            val lower = presentation.message.lowercase()
+            val resolved = presentation.message.asString(context)
+            assertTrue("Message for $code must not be blank", resolved.isNotBlank())
+            val lower = resolved.lowercase()
             for (term in forbiddenTerms) {
                 assertFalse(
-                    "Message for $code should not contain '$term': ${presentation.message}",
+                    "Message for $code should not contain '$term': $resolved",
                     lower.contains(term),
                 )
             }
@@ -46,19 +55,19 @@ class ViewerErrorMapperTest {
     fun readOnlyScriptMapping_normalizesComplexScriptAndScriptSuffixes() {
         assertEquals(
             "This text can't be edited yet. You can still select and copy it.",
-            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, "Complex-script").message,
+            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, "Complex-script").message.asString(context),
         )
         assertEquals(
             "Arabic text can't be edited yet. You can still select and copy it.",
-            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, "Arabic-script").message,
+            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT, "Arabic-script").message.asString(context),
         )
         assertEquals(
             "This text is read-only.",
-            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, null).message,
+            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, null).message.asString(context),
         )
         assertEquals(
             "Hebrew text is read-only.",
-            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, "Hebrew").message,
+            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY, "Hebrew").message.asString(context),
         )
     }
 
@@ -73,9 +82,10 @@ class ViewerErrorMapperTest {
         )
         for ((throwable, expectedFragment) in cases) {
             val presentation = ViewerErrorMapper.mapThrowable(throwable)
+            val resolved = presentation.message.asString(context)
             assertTrue(
-                "Expected '${presentation.message}' to contain '$expectedFragment'",
-                presentation.message.lowercase().contains(expectedFragment.lowercase()),
+                "Expected '$resolved' to contain '$expectedFragment'",
+                resolved.lowercase().contains(expectedFragment.lowercase()),
             )
             assertTrue(
                 "Document open error must offer Try again",
@@ -85,7 +95,7 @@ class ViewerErrorMapperTest {
                 "Document open error must offer Go back",
                 ViewerRecoveryAction.GO_BACK in presentation.actions,
             )
-            val lower = presentation.message.lowercase()
+            val lower = resolved.lowercase()
             for (term in forbiddenTerms) {
                 assertFalse("Mapped throwable should not contain '$term'", lower.contains(term))
             }
@@ -120,12 +130,12 @@ class ViewerErrorMapperTest {
     @Test
     fun sanitizeForDisplay_rewritesLegacyInternalMessages() {
         assertEquals(
-            ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message,
-            ViewerErrorMapper.sanitizeForDisplay("Native Rust live preview is unavailable for this block"),
+            ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message.asString(context),
+            ViewerErrorMapper.sanitizeForDisplay("Native Rust live preview is unavailable for this block").asString(context),
         )
         assertEquals(
-            ViewerErrorMapper.map(ViewerErrorCode.LIVE_LAYOUT_COLLISION).message,
-            ViewerErrorMapper.sanitizeForDisplay("Downward expansion overlaps text or layout bounds below"),
+            ViewerErrorMapper.map(ViewerErrorCode.LIVE_LAYOUT_COLLISION).message.asString(context),
+            ViewerErrorMapper.sanitizeForDisplay("Downward expansion overlaps text or layout bounds below").asString(context),
         )
     }
 
@@ -154,10 +164,11 @@ class ViewerErrorMapperTest {
             },
             onCommitCompiledText = { _, _, _, _ -> false },
             onEditBlocked = { blockedAlerts += it },
+            resolveUiText = { it.asString(context) },
         )
         coordinator.setLiveCompiledCommitHandler(block.id) { _, _, _, _ ->
             LiveCommitAttempt.Blocked(
-                ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message,
+                ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message.asString(context),
             )
         }
         coordinator.selectText(block, startInPlaceEditing = true)

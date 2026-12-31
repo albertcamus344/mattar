@@ -490,7 +490,7 @@ fun ViewerScreen(
             true
         },
         onEditBlocked = { message ->
-            val cleanMessage = ViewerErrorMapper.sanitizeForDisplay(message)
+            val cleanMessage = ViewerErrorMapper.sanitizeForDisplay(message).asString(context)
             val bannerMessage = activeInlineBannerMessage
             if (bannerMessage != null && bannerMessage == cleanMessage) {
                 inlineBannerPulseNonce++
@@ -1303,7 +1303,7 @@ fun ViewerScreen(
                 Text("Couldn't open this document", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    editor.error ?: ViewerErrorMapper.map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message,
+                    editor.error ?: ViewerErrorMapper.map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message.asString(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

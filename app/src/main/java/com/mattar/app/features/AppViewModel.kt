@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mattar.app.R
 import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.data.ImportUriValidator
@@ -46,7 +47,9 @@ import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
+import com.mattar.app.model.UiText
 import com.mattar.app.model.WatermarkConfig
+import com.mattar.app.model.pageLabelText
 import com.mattar.app.model.resolvedBold
 import com.mattar.app.model.resolvedItalic
 import com.mattar.app.pdf.AddTextRequest
@@ -329,11 +332,11 @@ class AppViewModel internal constructor(
             val writable = com.mattar.app.MainActivity.takePersistableUriPermissionAndCheckWritable(app, uri)
             val wrote = writeExportedFileToUri(app, uri, doc.file)
             if (!wrote) {
-                notify("Couldn't save ${doc.name} to selected location")
+                notify(UiText.StringResource(R.string.vm_save_location_failed, doc.name))
                 withContext(Dispatchers.Main) { onComplete?.invoke(null) }
                 return@launch
             }
-            val label = store.inferSourceLabelFromUri(uri) ?: "Files"
+            val label = store.inferSourceLabelFromUri(uri) ?: app.getString(R.string.common_files)
             val linked = store.updateSourceLink(
                 docId = doc.id,
                 sourceUri = uri.toString(),
@@ -351,7 +354,7 @@ class AppViewModel internal constructor(
                 }
             }
             refresh()
-            notify("Saved ${linked.name} to $label")
+            notify(UiText.StringResource(R.string.vm_saved_to_location, linked.name, label))
             withContext(Dispatchers.Main) { onComplete?.invoke(linked) }
         }
     }
@@ -372,7 +375,7 @@ class AppViewModel internal constructor(
             val resolver = app.contentResolver
             val parentDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
             val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
-            val label = store.inferSourceLabelFromUri(treeUri) ?: "Files"
+            val label = store.inferSourceLabelFromUri(treeUri) ?: app.getString(R.string.common_files)
             var savedCount = 0
             for (doc in docs) {
                 if (!doc.file.exists()) continue
@@ -399,9 +402,9 @@ class AppViewModel internal constructor(
             refresh()
             notify(
                 if (savedCount > 0) {
-                    "Saved $savedCount of ${docs.size} PDFs to $label"
+                    UiText.StringResource(R.string.vm_saved_pdfs_to_folder, savedCount, docs.size, label)
                 } else {
-                    "Couldn't save PDFs to selected folder"
+                    UiText.StringResource(R.string.vm_save_pdfs_folder_failed)
                 },
             )
             withContext(Dispatchers.Main) { onComplete?.invoke(savedCount) }
@@ -533,9 +536,9 @@ class AppViewModel internal constructor(
                     undoJournal.clear()
                     notify(
                         if (!missingDocName.isNullOrBlank()) {
-                            "Unsaved edits for $missingDocName couldn't be recovered because the temporary file was missing."
+                            UiText.StringResource(R.string.vm_recovery_missing_temp_named, missingDocName)
                         } else {
-                            "Some unsaved edits couldn't be recovered because the temporary file was missing."
+                            UiText.StringResource(R.string.vm_recovery_missing_temp_generic)
                         },
                     )
                     return
@@ -549,9 +552,9 @@ class AppViewModel internal constructor(
                     return
                 }
                 val count = info.editCount.coerceAtLeast(1)
-                val countLabel = "$count unsaved edit${if (count == 1) "" else "s"}"
+                val countLabel = UiText.PluralResource(R.plurals.vm_unsaved_edit_count, count, count).asString(app)
                 val summary = info.lastEditLabel?.takeIf { it.isNotBlank() }?.let { label ->
-                    "$countLabel · last: $label"
+                    UiText.StringResource(R.string.vm_unsaved_edit_summary_with_last, countLabel, label).asString(app)
                 } ?: countLabel
                 _pendingCrashRecovery.value = PendingCrashRecovery(
                     documentId = matchedDoc.id,
@@ -571,7 +574,7 @@ class AppViewModel internal constructor(
             val doc = recovery.documentId?.let { store.getDocument(it) }
             if (doc == null || !sourceWork.exists() || sourceWork.length() <= 0L) {
                 discardCrashRecovery()
-                notify("Recovered file is no longer available")
+                notify(UiText.StringResource(R.string.vm_recovery_file_unavailable))
                 return@launch
             }
             synchronized(lock) {
@@ -583,7 +586,7 @@ class AppViewModel internal constructor(
                 }.getOrDefault(false)
                 if (!copied) {
                     runCatching { restoredWork.delete() }
-                    notify("Couldn't restore unsaved edits")
+                    notify(UiText.StringResource(R.string.vm_recovery_restore_failed))
                     return@launch
                 }
                 _pendingCrashRecovery.value = null
@@ -601,7 +604,7 @@ class AppViewModel internal constructor(
                 )
             }
             _openDocumentEvents.trySend(doc)
-            notify("Restored unsaved edits for ${doc.name}")
+            notify(UiText.StringResource(R.string.vm_recovery_restored, doc.name))
         }
     }
 
@@ -840,13 +843,13 @@ class AppViewModel internal constructor(
                 PdfDecryptResult.WrongPassword -> {
                     _passwordPrompt.value = prompt.copy(
                         isVerifying = false,
-                        error = "Incorrect password. Please try again.",
+                        error = app.getString(R.string.error_decrypt_incorrect_password),
                     )
                 }
                 is PdfDecryptResult.Error -> {
                     _passwordPrompt.value = prompt.copy(
                         isVerifying = false,
-                        error = PlainLanguageErrorMapper.mapDecryptError(res.message),
+                        error = PlainLanguageErrorMapper.mapDecryptError(res.message).asString(app),
                     )
                 }
             }
@@ -944,6 +947,20 @@ class AppViewModel internal constructor(
         if (batch.isNotEmpty()) {
             store.updateThumbnailPaths(batch)
         }
+    }
+
+    fun notify(
+        message: UiText,
+        actionLabel: UiText? = null,
+        postSystemNotificationTitle: UiText? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        notify(
+            message = message.asString(app),
+            actionLabel = actionLabel?.asString(app),
+            postSystemNotificationTitle = postSystemNotificationTitle?.asString(app),
+            onAction = onAction,
+        )
     }
 
     fun notify(
@@ -1048,7 +1065,7 @@ class AppViewModel internal constructor(
                             is PdfImportResult.Success -> {
                                 refresh()
                                 if (result.document.isEncrypted) {
-                                    notify("This PDF is password-protected. Enter its password to unlock.")
+                                    notify(UiText.StringResource(R.string.vm_pdf_password_protected_prompt))
                                 }
                                 _openDocumentEvents.trySend(result.document)
                             }
@@ -1060,7 +1077,7 @@ class AppViewModel internal constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
-                        notify("Couldn't open that file. It may be corrupted or not a valid PDF.")
+                        notify(UiText.StringResource(R.string.vm_open_corrupt_pdf_failed))
                     } finally {
                         if (!keepStagedForDialog && staged != null && staged.exists()) {
                             runCatching { staged.delete() }
@@ -1303,7 +1320,7 @@ class AppViewModel internal constructor(
                         is PdfImportResult.Success -> {
                             refresh()
                             if (result.document.isEncrypted) {
-                                notify("This PDF is password-protected. Enter its password to unlock.")
+                                notify(UiText.StringResource(R.string.vm_pdf_password_protected_prompt))
                             }
                             result.document
                         }
@@ -1430,16 +1447,32 @@ class AppViewModel internal constructor(
                     val doc = result.document
                     refresh()
                     val message = when (result.imageOnlyPages) {
-                        0 -> "Created scanned PDF ${doc.name} (${doc.pageCount} pages)"
-                        doc.pageCount -> "Created ${doc.name} as an image PDF. No searchable text was found."
-                        else -> "Created ${doc.name}. No searchable text was found on ${result.imageOnlyPages} of ${doc.pageCount} pages."
+                        0 -> UiText.StringResource(
+                            R.string.vm_scan_created_searchable,
+                            doc.name,
+                            pageLabelText(doc.pageCount),
+                        )
+                        doc.pageCount -> UiText.StringResource(
+                            R.string.vm_scan_created_image_only,
+                            doc.name,
+                        )
+                        else -> UiText.PluralResource(
+                            R.plurals.vm_scan_created_partial_ocr,
+                            doc.pageCount,
+                            doc.name,
+                            result.imageOnlyPages,
+                            doc.pageCount,
+                        )
                     }
-                    notify(message = message, postSystemNotificationTitle = "Scan saved to PDF")
+                    notify(
+                        message = message,
+                        postSystemNotificationTitle = UiText.StringResource(R.string.vm_scan_saved_notification_title),
+                    )
                     requestSystemSave(listOf(doc), openAfterSave = doc)
                     withContext(Dispatchers.Main) { onComplete(doc) }
                 } else {
                     if (!suppressFailureNotification) {
-                        notify("Couldn't save scanned PDF")
+                        notify(UiText.StringResource(R.string.vm_scan_save_failed))
                     }
                     withContext(Dispatchers.Main) { onComplete(null) }
                 }
@@ -1500,7 +1533,7 @@ class AppViewModel internal constructor(
                 var firstFailure: PdfImportResult.Failure? = null
                 var failureCount = 0
                 var queuedDuplicates = 0
-                val statusLabel = if (uris.size == 1) "Importing PDF…" else "Importing ${uris.size} PDFs…"
+                val statusLabel = UiText.PluralResource(R.plurals.vm_importing_pdfs_status, uris.size, uris.size).asString(app)
                 withBusy(statusLabel) {
                     for (uri in uris) {
                         val isWritable = writableByUri[uri]
@@ -1538,15 +1571,26 @@ class AppViewModel internal constructor(
                 }
                 when {
                     imported.isNotEmpty() && failureCount > 0 -> {
-                        val unit = if (imported.size == 1) "PDF" else "PDFs"
-                        notify("Imported ${imported.size} $unit ($failureCount couldn't be read)")
+                        notify(
+                            UiText.PluralResource(
+                                R.plurals.vm_imported_pdfs_with_failures,
+                                imported.size,
+                                imported.size,
+                                failureCount,
+                            ),
+                        )
                     }
                     imported.isNotEmpty() -> {
-                        val unit = if (imported.size == 1) "PDF" else "PDFs"
-                        notify("Imported ${imported.size} $unit")
+                        notify(
+                            UiText.PluralResource(
+                                R.plurals.vm_imported_pdfs,
+                                imported.size,
+                                imported.size,
+                            ),
+                        )
                     }
                     firstFailure != null -> notify(firstFailure.userMessage())
-                    queuedDuplicates == 0 -> notify("Couldn't import selected PDF(s)")
+                    queuedDuplicates == 0 -> notify(UiText.PluralResource(R.plurals.vm_import_pdfs_failed, uris.size))
                 }
                 if (imported.isNotEmpty() || queuedDuplicates == 0) {
                     withContext(Dispatchers.Main) { onImported(imported) }
@@ -1571,7 +1615,10 @@ class AppViewModel internal constructor(
                 }
                 val result = when {
                     imported.isEmpty() -> {
-                        notify(firstFailure?.userMessage() ?: "Couldn't import selected PDF(s)")
+                        notify(
+                            firstFailure?.userMessage()?.let { UiText.DynamicString(it) }
+                                ?: UiText.PluralResource(R.plurals.vm_import_pdfs_failed, uris.size),
+                        )
                         null
                     }
                     imported.size == 1 -> imported.first()
@@ -1579,9 +1626,9 @@ class AppViewModel internal constructor(
                         val merged = store.mergeDocuments(imported, "Merged Import.pdf")
                         if (merged == null) {
                             if (imported.any { it.isEncrypted }) {
-                                notify("Couldn't merge password-protected PDFs. Imported separately to your library.")
+                                notify(UiText.StringResource(R.string.vm_merge_locked_imported_separately))
                             } else {
-                                notify("Couldn't merge those PDFs.")
+                                notify(UiText.StringResource(R.string.vm_merge_pdfs_failed))
                             }
                             null
                         } else {
@@ -1622,9 +1669,9 @@ class AppViewModel internal constructor(
                 }
                 if (merged != null) {
                     requestSystemSave(listOf(merged))
-                    notify("Merged ${docs.size} documents into ${merged.name}")
+                    notify(UiText.PluralResource(R.plurals.vm_merged_documents_into, docs.size, docs.size, merged.name))
                 } else {
-                    notify("Couldn't merge those documents")
+                    notify(UiText.StringResource(R.string.nav_merge_failed))
                 }
             }
         }
@@ -1665,7 +1712,13 @@ class AppViewModel internal constructor(
             sessionPasswords.remove(doc.id)
             sessionEncryptionPolicies.remove(doc.id)
             refresh()
-            notify(if (deleted) "Removed ${doc.name}" else "Couldn't remove ${doc.name}")
+            notify(
+                if (deleted) {
+                    UiText.StringResource(R.string.vm_removed_document, doc.name)
+                } else {
+                    UiText.StringResource(R.string.vm_remove_document_failed, doc.name)
+                },
+            )
         }
     }
 
@@ -1681,9 +1734,9 @@ class AppViewModel internal constructor(
             refresh()
             notify(
                 if (count > 0) {
-                    "Removed $count ${if (count == 1) "file" else "files"}"
+                    UiText.PluralResource(R.plurals.vm_removed_files, count, count)
                 } else {
-                    "Couldn't remove selected files"
+                    UiText.StringResource(R.string.vm_remove_selected_files_failed)
                 },
             )
         }
@@ -1693,7 +1746,13 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val updated = store.renameDocument(doc.id, newName)
             refresh()
-            notify(if (updated != null) "Renamed to ${updated.name}" else "Couldn't rename document")
+            notify(
+                if (updated != null) {
+                    UiText.StringResource(R.string.vm_renamed_document, updated.name)
+                } else {
+                    UiText.StringResource(R.string.vm_rename_document_failed)
+                },
+            )
         }
     }
 
@@ -1712,7 +1771,13 @@ class AppViewModel internal constructor(
     fun duplicateDocument(doc: PdfDocument) {
         viewModelScope.launch {
             val copy = duplicateDocumentNow(doc)
-            notify(if (copy != null) "Duplicated ${doc.name}" else "Couldn't duplicate the document")
+            notify(
+                if (copy != null) {
+                    UiText.StringResource(R.string.vm_duplicated_document, doc.name)
+                } else {
+                    UiText.StringResource(R.string.vm_duplicate_document_failed)
+                },
+            )
         }
     }
 
@@ -1860,7 +1925,7 @@ class AppViewModel internal constructor(
                         error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
                             error,
                             com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
-                        ).message,
+                        ).message.asString(app),
                     )
                     return@synchronized
                 }
@@ -1929,7 +1994,7 @@ class AppViewModel internal constructor(
                         _editor.value = active.copy(
                             isUnlocking = false,
                             requiresPassword = true,
-                            passwordError = PlainLanguageErrorMapper.mapDecryptError(decryptResult.message),
+                            passwordError = PlainLanguageErrorMapper.mapDecryptError(decryptResult.message).asString(app),
                         )
                     }
                 }
@@ -1953,7 +2018,12 @@ class AppViewModel internal constructor(
                     }
                 }
                 refresh()
-                notify("Linked to ${label ?: "selected location"}")
+                notify(
+                    UiText.StringResource(
+                        R.string.vm_linked_to_location,
+                        label ?: app.getString(R.string.vm_selected_location_fallback),
+                    ),
+                )
             }
         }
     }
@@ -2101,7 +2171,7 @@ class AppViewModel internal constructor(
                 error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
                     error,
                     com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
-                ).message,
+                ).message.asString(app),
             )
         }
     }
@@ -2484,7 +2554,7 @@ class AppViewModel internal constructor(
                 outcome = com.mattar.app.pdf.TextEditOutcome.Unsupported(
                     com.mattar.app.features.viewer.ViewerErrorMapper.map(
                         com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
-                    ).message,
+                    ).message.asString(app),
                 )
                 false
             } else if (rb.moveTextBlock(work, block, dxPt, dyPt)) {
@@ -2659,7 +2729,7 @@ class AppViewModel internal constructor(
                 ?: com.mattar.app.pdf.TextEditOutcome.Unsupported(
                     com.mattar.app.features.viewer.ViewerErrorMapper.map(
                         com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
-                    ).message,
+                    ).message.asString(app),
                 )
             result.also { outcome = it }.applied
         }
@@ -2761,7 +2831,7 @@ class AppViewModel internal constructor(
                 ?: com.mattar.app.pdf.TextEditOutcome.Unsupported(
                     com.mattar.app.features.viewer.ViewerErrorMapper.map(
                         com.mattar.app.features.viewer.ViewerErrorCode.EDITING_UNAVAILABLE,
-                    ).message,
+                    ).message.asString(app),
                 )
             outcome.applied
         }
@@ -2845,7 +2915,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val bitmap = store.decodeBitmapFromUri(uri)
             if (bitmap == null) {
-                notify("Couldn't read that image")
+                notify(UiText.StringResource(R.string.vm_read_image_failed))
                 return@launch
             }
             mutate(
@@ -2869,7 +2939,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val bitmap = store.decodeBitmapFromUri(uri)
             if (bitmap == null) {
-                notify("Couldn't read that image")
+                notify(UiText.StringResource(R.string.vm_read_image_failed))
                 withContext(Dispatchers.Main) { onFailed?.invoke() }
                 return@launch
             }
@@ -2983,7 +3053,7 @@ class AppViewModel internal constructor(
                 }
             }
             _documents.value = store.documentsFlow.value
-            notify("Bookmark added for page ${pageIndex + 1}")
+            notify(UiText.StringResource(R.string.vm_bookmark_added_for_page, pageIndex + 1))
         }
     }
 
@@ -3336,7 +3406,7 @@ class AppViewModel internal constructor(
             _editor.value = state.copy(
                 dirty = state.dirty || markDirty,
                 isLoading = false,
-                error = PlainLanguageErrorMapper.mapDocumentReloadError(error),
+                error = PlainLanguageErrorMapper.mapDocumentReloadError(error).asString(app),
             )
         }
     }
@@ -3690,10 +3760,14 @@ class AppViewModel internal constructor(
                 val saved = sigStore.saveSignature(bmp, isInitials)
                 if (saved != null) {
                     _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
-                    notify(if (isInitials) "Initials saved" else "Signature saved")
+                    notify(
+                        UiText.StringResource(
+                            if (isInitials) R.string.vm_initials_saved else R.string.vm_signature_saved,
+                        ),
+                    )
                 }
             } else {
-                notify("Couldn't read that image")
+                notify(UiText.StringResource(R.string.vm_read_image_failed))
             }
             withContext(Dispatchers.Main) { onResult(bmp) }
         }
@@ -3744,7 +3818,11 @@ class AppViewModel internal constructor(
             val sig = sigStore.saveSignature(bitmap, isInitials)
             if (sig != null) {
                 _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
-                notify(if (isInitials) "Initials saved" else "Signature saved")
+                notify(
+                    UiText.StringResource(
+                        if (isInitials) R.string.vm_initials_saved else R.string.vm_signature_saved,
+                    ),
+                )
             }
         }
     }
@@ -3753,7 +3831,11 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             sigStore.deleteSignature(sig)
             _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
-            notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
+            notify(
+                UiText.StringResource(
+                    if (sig.isInitials) R.string.vm_initials_deleted else R.string.vm_signature_deleted,
+                ),
+            )
         }
     }
 
@@ -3763,10 +3845,14 @@ class AppViewModel internal constructor(
             if (sig != null) {
                 sigStore.deleteSignature(sig)
                 _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
-                notify(if (sig.isInitials) "Initials deleted" else "Signature deleted")
+                notify(
+                    UiText.StringResource(
+                        if (sig.isInitials) R.string.vm_initials_deleted else R.string.vm_signature_deleted,
+                    ),
+                )
             } else if (sigStore.deleteSignatureById(id)) {
                 _editor.value = _editor.value.copy(savedSignatures = sigStore.signaturesFlow.value)
-                notify("Signature deleted")
+                notify(UiText.StringResource(R.string.vm_signature_deleted))
             }
         }
     }
@@ -3841,7 +3927,11 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val ok = mutate(
-                    "Inserted ${sourcePageIndices.size} page(s)",
+                    UiText.PluralResource(
+                        R.plurals.vm_inserted_pages,
+                        sourcePageIndices.size,
+                        sourcePageIndices.size,
+                    ).asString(app),
                     silentSuccess = false,
                     promoteReadModeTo = EditorMode.Edit,
                 ) { work ->
@@ -3913,12 +4003,12 @@ class AppViewModel internal constructor(
                 }.getOrNull()
             }
             if (encodedList.isEmpty()) {
-                notify("Could not read selected images")
+                notify(UiText.StringResource(R.string.vm_read_selected_images_failed))
                 return@launch
             }
             var insertedCount = 0
             val ok = mutate(
-                "Inserted photo page(s)",
+                "Inserted photo pages",
                 silentSuccess = true,
                 promoteReadModeTo = EditorMode.Edit,
             ) { work ->
@@ -3930,7 +4020,7 @@ class AppViewModel internal constructor(
                 insertedCount > 0
             }
             if (ok && insertedCount > 0) {
-                notify("Inserted $insertedCount photo page(s)")
+                notify(UiText.PluralResource(R.plurals.vm_inserted_photo_pages, insertedCount, insertedCount))
                 remapActiveDocBookmarks { docId ->
                     var updated: PdfDocument? = null
                     repeat(insertedCount) {
@@ -4002,9 +4092,16 @@ class AppViewModel internal constructor(
             refresh()
             if (created != null) {
                 requestSystemSave(listOf(created))
-                notify("Extracted ${pageIndices.size} page${if (pageIndices.size == 1) "" else "s"} to ${created.name}")
+                notify(
+                    UiText.PluralResource(
+                        R.plurals.vm_extracted_pages_to_doc,
+                        pageIndices.size,
+                        pageIndices.size,
+                        created.name,
+                    ),
+                )
             } else {
-                notify("Couldn't extract selected pages")
+                notify(UiText.StringResource(R.string.vm_extract_selected_pages_failed))
             }
             withContext(Dispatchers.Main) { onComplete(created) }
         }
@@ -4110,9 +4207,9 @@ class AppViewModel internal constructor(
                     sessionEncryptionPolicies.remove(doc.id)
                     _editor.value = _editor.value.copy(doc = res, dirty = false)
                     _documents.value = store.documentsFlow.value
-                    notify("Password removed from ${res.name}")
+                    notify(UiText.StringResource(R.string.vm_password_removed, res.name))
                 } else {
-                    notify("Couldn't remove password")
+                    notify(UiText.StringResource(R.string.vm_password_remove_failed))
                 }
                 res
             }
@@ -4332,10 +4429,11 @@ class AppViewModel internal constructor(
         val doc = state.doc
         val work = state.workingFile ?: doc?.file
         if (doc == null || work == null) {
-            notify("Couldn't save the document")
+            val errMsg = app.getString(R.string.vm_save_document_failed)
+            notify(errMsg)
             return SaveEditorResult(
                 savedLocally = false,
-                errorMessage = "Couldn't save the document",
+                errorMessage = errMsg,
             )
         }
         if (!state.workingFileOwned && !state.dirty && work == doc.file) {
@@ -4374,10 +4472,11 @@ class AppViewModel internal constructor(
             }
         }
         if (updated == null) {
-            notify("Couldn't save the document")
+            val errMsg = app.getString(R.string.vm_save_document_failed)
+            notify(errMsg)
             return SaveEditorResult(
                 savedLocally = false,
-                errorMessage = "Couldn't save the document",
+                errorMessage = errMsg,
             )
         }
 
@@ -4437,9 +4536,17 @@ class AppViewModel internal constructor(
         }
         _documents.value = store.documentsFlow.value
         when {
-            needsSaveAsFallback -> notify(externalError ?: "Saved locally; original file couldn't be updated")
-            !silent && savedExternally -> notify("Saved to ${finalDoc.sourceDisplayLabel ?: finalDoc.name}")
-            !silent -> notify("Saved ${finalDoc.name}")
+            needsSaveAsFallback -> notify(
+                externalError?.let { UiText.DynamicString(it) }
+                    ?: UiText.StringResource(R.string.vm_saved_locally_external_failed),
+            )
+            !silent && savedExternally -> notify(
+                UiText.StringResource(
+                    R.string.vm_saved_to_external,
+                    finalDoc.sourceDisplayLabel ?: finalDoc.name,
+                ),
+            )
+            !silent -> notify(UiText.StringResource(R.string.vm_saved_document, finalDoc.name))
         }
         return SaveEditorResult(
             savedLocally = true,
@@ -4455,7 +4562,7 @@ class AppViewModel internal constructor(
             val doc = state.doc
             val work = state.workingFile ?: doc?.file
             if (work == null || !work.exists()) {
-                notify("Couldn't export the document")
+                notify(UiText.StringResource(R.string.vm_export_document_failed))
                 withContext(Dispatchers.Main) { onComplete?.invoke(false) }
                 return@launch
             }
@@ -4493,7 +4600,13 @@ class AppViewModel internal constructor(
                     runCatching { tempEncrypted.delete() }
                 }
             }
-            notify(if (ok) "Exported $name" else "Couldn't export the document")
+            notify(
+                if (ok) {
+                    UiText.StringResource(R.string.vm_exported_document, name)
+                } else {
+                    UiText.StringResource(R.string.vm_export_document_failed)
+                },
+            )
             withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
         }
     }
@@ -4625,9 +4738,9 @@ class AppViewModel internal constructor(
                 successMessage = {
                     val res = lastResult
                     if (res != null) {
-                        formatViewerFlattenMessage(res)
+                        formatViewerFlattenMessage(res).asString(app)
                     } else {
-                        "Changes made permanent"
+                        app.getString(R.string.vm_flatten_changes_permanent)
                     }
                 },
             ) { file ->
@@ -5103,15 +5216,19 @@ class AppViewModel internal constructor(
                         resolvedOut != null && resolvedStats != null -> {
                             val savedBytes = (resolvedStats.originalSizeBytes - resolvedStats.compressedSizeBytes).coerceAtLeast(0L)
                             val pct = resolvedStats.savingsPercent.toInt()
-                            val msg = "Compressed ${doc.name} · Saved ${com.mattar.app.model.formatBytes(savedBytes)} ($pct%)"
                             notify(
-                                message = msg,
-                                postSystemNotificationTitle = "PDF compression complete",
+                                message = UiText.StringResource(
+                                    R.string.vm_compressed_summary,
+                                    doc.name,
+                                    com.mattar.app.model.formatBytes(savedBytes),
+                                    pct,
+                                ),
+                                postSystemNotificationTitle = UiText.StringResource(R.string.vm_compression_complete_title),
                             )
                             CompressionOutcome.Compressed(resolvedOut, resolvedStats)
                         }
                         else -> {
-                            val msg = "Couldn't save compressed document"
+                            val msg = app.getString(R.string.vm_save_compressed_failed)
                             notify(msg)
                             CompressionOutcome.Failed(msg)
                         }
@@ -5192,16 +5309,16 @@ class AppViewModel internal constructor(
                         modeAfterSave = EditorMode.Read,
                     )
                     val msg = if (created.size == 1) {
-                        "Created ${created.first().name}"
+                        UiText.StringResource(R.string.vm_created_document, created.first().name)
                     } else {
-                        "Split into ${created.size} documents in your library"
+                        UiText.PluralResource(R.plurals.vm_split_into_documents, created.size, created.size)
                     }
                     notify(
                         message = msg,
-                        postSystemNotificationTitle = "PDF split complete",
+                        postSystemNotificationTitle = UiText.StringResource(R.string.vm_split_complete_title),
                     )
                 } else {
-                    notify("Couldn't split ${doc.name}")
+                    notify(UiText.StringResource(R.string.vm_split_document_failed, doc.name))
                 }
                 withContext(Dispatchers.Main) { onComplete?.invoke(created) }
             }
@@ -5249,9 +5366,9 @@ class AppViewModel internal constructor(
                 }
                 notify(
                     when {
-                        updated == null -> "Couldn't apply crop"
-                        saveAsCopy -> "Saved cropped copy ${updated.name}"
-                        else -> "Cropped ${doc.name}"
+                        updated == null -> UiText.StringResource(R.string.vm_crop_failed)
+                        saveAsCopy -> UiText.StringResource(R.string.vm_crop_saved_copy, updated.name)
+                        else -> UiText.StringResource(R.string.vm_cropped_document, doc.name)
                     },
                 )
                 withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
@@ -5292,9 +5409,9 @@ class AppViewModel internal constructor(
                 }
                 notify(
                     when {
-                        updated == null -> "Couldn't add page numbering"
-                        saveAsCopy -> "Saved numbered copy ${updated.name}"
-                        else -> "Added page numbering (${config.prefix}...)"
+                        updated == null -> UiText.StringResource(R.string.vm_page_numbering_failed)
+                        saveAsCopy -> UiText.StringResource(R.string.vm_page_numbering_saved_copy, updated.name)
+                        else -> UiText.StringResource(R.string.vm_page_numbering_added, config.prefix)
                     },
                 )
                 withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
@@ -5329,9 +5446,9 @@ class AppViewModel internal constructor(
                 }
                 notify(
                     when {
-                        updated == null -> "Couldn't apply watermark"
-                        saveAsCopy -> "Saved watermarked copy ${updated.name}"
-                        else -> "Applied watermark \"${config.text}\" to ${doc.name}"
+                        updated == null -> UiText.StringResource(R.string.vm_watermark_failed)
+                        saveAsCopy -> UiText.StringResource(R.string.vm_watermark_saved_copy, updated.name)
+                        else -> UiText.StringResource(R.string.vm_watermark_applied, config.text, doc.name)
                     },
                 )
                 withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
@@ -5360,9 +5477,9 @@ class AppViewModel internal constructor(
                 }
                 notify(
                     when {
-                        updated == null -> "Couldn't protect document with a password"
-                        saveAsCopy -> "Saved password-protected copy ${updated.name}"
-                        else -> "Protected ${updated.name} with a password"
+                        updated == null -> UiText.StringResource(R.string.vm_protect_failed)
+                        saveAsCopy -> UiText.StringResource(R.string.vm_protect_saved_copy, updated.name)
+                        else -> UiText.StringResource(R.string.vm_protected_document, updated.name)
                     },
                 )
                 withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
@@ -5416,11 +5533,13 @@ class AppViewModel internal constructor(
                 }
                 notify(
                     when {
-                        updated == null -> "Couldn't apply digital signature. Verify your certificate and password, then try again."
-                        saveAsCopy -> "Saved digitally signed copy ${updated.name}"
+                        updated == null -> UiText.StringResource(R.string.vm_sign_cert_failed)
+                        saveAsCopy -> UiText.StringResource(R.string.vm_sign_cert_saved_copy, updated.name)
                         else -> {
-                            val label = config.signerName.ifBlank { "selected certificate" }
-                            "Signed ${doc.name} with $label"
+                            val label = config.signerName.ifBlank {
+                                app.getString(R.string.vm_selected_certificate_fallback)
+                            }
+                            UiText.StringResource(R.string.vm_signed_document_with, doc.name, label)
                         }
                     },
                 )
@@ -5446,7 +5565,7 @@ class AppViewModel internal constructor(
             viewModelScope.launch(Dispatchers.IO) {
                 var redactedCount = 0
                 var updated: PdfDocument? = null
-                var failureMessage: String? = null
+                var failureMessage: UiText? = null
                 withBusy("Redacting ${doc.name}…") {
                     val backend = rustBackend
                     if (backend == null) {
@@ -5456,7 +5575,7 @@ class AppViewModel internal constructor(
                     val tempFile = prepareEditableWorkFile(doc, "redact")
                     try {
                         if (tempFile == null) {
-                            failureMessage = "Couldn't prepare ${doc.name} for redaction. No changes were saved."
+                            failureMessage = UiText.StringResource(R.string.vm_redact_prepare_failed, doc.name)
                         } else {
                             val verifiedPrecomputed = precomputedMatches?.takeIf { pre ->
                                 doc.file.exists() &&
@@ -5486,7 +5605,7 @@ class AppViewModel internal constructor(
                                         updated = savedDoc
                                         redactedCount = matches.size
                                     } else {
-                                        failureMessage = "Couldn't save redacted file for ${doc.name}. No changes were applied."
+                                        failureMessage = UiText.StringResource(R.string.vm_redact_save_failed, doc.name)
                                     }
                                 } else {
                                     failureMessage = PlainLanguageErrorMapper.mapRedactionFailure(
@@ -5511,9 +5630,19 @@ class AppViewModel internal constructor(
                 notify(
                     when {
                         failureMessage != null -> failureMessage!!
-                        redactedCount > 0 && saveAsCopy -> "Saved redacted copy ${updated?.name ?: doc.name} ($redactedCount matches redacted)"
-                        redactedCount > 0 -> "Permanently redacted $redactedCount matches in ${doc.name}"
-                        else -> "No matching sensitive patterns found in ${doc.name}"
+                        redactedCount > 0 && saveAsCopy -> UiText.PluralResource(
+                            R.plurals.vm_redacted_copy_saved,
+                            redactedCount,
+                            updated?.name ?: doc.name,
+                            redactedCount,
+                        )
+                        redactedCount > 0 -> UiText.PluralResource(
+                            R.plurals.vm_redacted_in_place,
+                            redactedCount,
+                            redactedCount,
+                            doc.name,
+                        )
+                        else -> UiText.StringResource(R.string.vm_redact_no_matches, doc.name)
                     },
                 )
                 withContext(Dispatchers.Main) { onComplete?.invoke(redactedCount, updated) }
@@ -5584,9 +5713,9 @@ class AppViewModel internal constructor(
                     }
                     notify(
                         when {
-                            updated == null -> "Couldn't add searchable text"
-                            saveAsCopy -> "Saved searchable copy ${updated.name}"
-                            else -> "Added searchable text to ${doc.name}"
+                            updated == null -> UiText.StringResource(R.string.vm_ocr_embed_failed)
+                            saveAsCopy -> UiText.StringResource(R.string.vm_ocr_embed_saved_copy, updated.name)
+                            else -> UiText.StringResource(R.string.vm_ocr_embed_added, doc.name)
                         },
                     )
                     withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
@@ -5630,7 +5759,7 @@ class AppViewModel internal constructor(
                             formatConverter.exportOcrResultToDocx(ocrResult, out, onProgress = reportProgress)
                         }
                         if (res.isSuccess && out.exists()) {
-                            notify("Exported recognized text to Word (.docx)")
+                            notify(UiText.StringResource(R.string.vm_ocr_export_docx_success))
                             withContext(Dispatchers.Main) {
                                 onExportReady(
                                     listOf(out),
@@ -5638,7 +5767,7 @@ class AppViewModel internal constructor(
                                 )
                             }
                         } else {
-                            val err = "Couldn't export recognized text to Word (.docx)"
+                            val err = app.getString(R.string.vm_ocr_export_docx_failed)
                             notify(err)
                             withContext(Dispatchers.Main) { onError?.invoke(err) }
                         }
@@ -5649,10 +5778,10 @@ class AppViewModel internal constructor(
                             formatConverter.exportOcrResultToPlainText(ocrResult, out, onProgress = reportProgress)
                         }
                         if (res.isSuccess && out.exists()) {
-                            notify("Exported recognized text (.txt)")
+                            notify(UiText.StringResource(R.string.vm_ocr_export_txt_success))
                             withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/plain") }
                         } else {
-                            val err = "Couldn't export recognized text"
+                            val err = app.getString(R.string.vm_ocr_export_txt_failed)
                             notify(err)
                             withContext(Dispatchers.Main) { onError?.invoke(err) }
                         }
@@ -5709,7 +5838,7 @@ class AppViewModel internal constructor(
                                 formatConverter.exportToDocx(doc.file, out, password = password, onProgress = reportProgress)
                             }
                             if (res.isSuccess && out.exists()) {
-                                notify("Converted ${doc.name} to Word (.docx)")
+                                notify(UiText.StringResource(R.string.vm_convert_docx_success, doc.name))
                                 withContext(Dispatchers.Main) {
                                     onExportReady(
                                         listOf(out),
@@ -5717,7 +5846,7 @@ class AppViewModel internal constructor(
                                     )
                                 }
                             } else {
-                                val err = "Couldn't convert to Word (.docx)"
+                                val err = app.getString(R.string.vm_convert_docx_failed)
                                 notify(err)
                                 withContext(Dispatchers.Main) { onError?.invoke(err) }
                             }
@@ -5728,10 +5857,10 @@ class AppViewModel internal constructor(
                                 formatConverter.exportToCsv(doc.file, out, password = password, onProgress = reportProgress)
                             }
                             if (res.isSuccess && out.exists()) {
-                                notify("Converted ${doc.name} to Excel CSV (.csv)")
+                                notify(UiText.StringResource(R.string.vm_convert_csv_success, doc.name))
                                 withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/csv") }
                             } else {
-                                val err = "Couldn't convert to Excel CSV"
+                                val err = app.getString(R.string.vm_convert_csv_failed)
                                 notify(err)
                                 withContext(Dispatchers.Main) { onError?.invoke(err) }
                             }
@@ -5742,10 +5871,10 @@ class AppViewModel internal constructor(
                                 formatConverter.exportToPlainText(doc.file, out, password = password, onProgress = reportProgress)
                             }
                             if (res.isSuccess && out.exists()) {
-                                notify("Extracted plain text (.txt)")
+                                notify(UiText.StringResource(R.string.vm_convert_txt_success))
                                 withContext(Dispatchers.Main) { onExportReady(listOf(out), "text/plain") }
                             } else {
-                                val err = "Couldn't export plain text"
+                                val err = app.getString(R.string.vm_convert_txt_failed)
                                 notify(err)
                                 withContext(Dispatchers.Main) { onError?.invoke(err) }
                             }
@@ -5767,10 +5896,17 @@ class AppViewModel internal constructor(
                             }
                             val files = res.getOrDefault(emptyList())
                             if (files.isNotEmpty()) {
-                                notify("Exported ${files.size} page images (${imgFmt.extension.uppercase()})")
+                                notify(
+                                    UiText.PluralResource(
+                                        R.plurals.vm_exported_page_images,
+                                        files.size,
+                                        files.size,
+                                        imgFmt.extension.uppercase(),
+                                    ),
+                                )
                                 withContext(Dispatchers.Main) { onExportReady(files, imgFmt.mimeType) }
                             } else {
-                                val err = "Couldn't convert pages to images"
+                                val err = app.getString(R.string.vm_convert_images_failed)
                                 notify(err)
                                 withContext(Dispatchers.Main) { onError?.invoke(err) }
                             }
@@ -5787,11 +5923,17 @@ class AppViewModel internal constructor(
                             }
                             val files = res.getOrDefault(emptyList())
                             if (files.isNotEmpty()) {
-                                val imageLabel = if (files.size == 1) "image" else "images"
-                                notify("Extracted ${files.size} $imageLabel from ${doc.name}")
+                                notify(
+                                    UiText.PluralResource(
+                                        R.plurals.vm_extracted_images_from_doc,
+                                        files.size,
+                                        files.size,
+                                        doc.name,
+                                    ),
+                                )
                                 withContext(Dispatchers.Main) { onExportReady(files, "image/png") }
                             } else {
-                                val err = "No extractable images found"
+                                val err = app.getString(R.string.vm_extract_images_none_found)
                                 notify(err)
                                 withContext(Dispatchers.Main) { onError?.invoke(err) }
                             }
@@ -5884,7 +6026,7 @@ class AppViewModel internal constructor(
                                 notify(formatLibraryFlattenMessage(savedDoc.name, result, saveAsCopy))
                                 withContext(Dispatchers.Main) { onFlattenComplete?.invoke(savedDoc) }
                             } else {
-                                val err = "Couldn't make annotations and forms permanent"
+                                val err = app.getString(R.string.vm_flatten_failed)
                                 notify(err)
                                 withContext(Dispatchers.Main) {
                                     onFlattenComplete?.invoke(null)
@@ -5960,10 +6102,16 @@ class AppViewModel internal constructor(
                         openAfterSave = newDoc,
                         modeAfterSave = EditorMode.Read,
                     )
-                    notify("Created ${newDoc.name} (${created.pageCount} pages)")
+                    notify(
+                        UiText.StringResource(
+                            R.string.vm_created_from_images,
+                            newDoc.name,
+                            pageLabelText(created.pageCount),
+                        ),
+                    )
                 } else {
                     if (dest.exists()) runCatching { dest.delete() }
-                    notify("Couldn't build PDF from images")
+                    notify(UiText.StringResource(R.string.vm_create_from_images_failed))
                 }
                 withContext(Dispatchers.Main) { onComplete(newDoc) }
             } catch (ce: CancellationException) {
@@ -6015,11 +6163,11 @@ class AppViewModel internal constructor(
                         modeAfterSave = EditorMode.Read,
                     )
                     notify(
-                        message = "Merged ${docs.size} PDFs into ${merged.name}",
-                        postSystemNotificationTitle = "PDF merge complete",
+                        message = UiText.StringResource(R.string.vm_merged_pdfs_into, docs.size, merged.name),
+                        postSystemNotificationTitle = UiText.StringResource(R.string.vm_merge_complete_title),
                     )
                 } else {
-                    notify("Couldn't merge documents")
+                    notify(UiText.StringResource(R.string.vm_merge_documents_failed))
                 }
                 withContext(Dispatchers.Main) { onComplete(merged) }
             }
@@ -6108,22 +6256,30 @@ internal fun formatLibraryFlattenMessage(
     targetName: String,
     result: PdfDocumentOperations.FlattenResult,
     savedAsCopy: Boolean,
-): String {
+): UiText {
     val count = result.totalFlattened
-    val countLabel = if (count == 1) "1 item made permanent" else "$count items made permanent"
+    val countLabel = UiText.PluralResource(R.plurals.vm_items_made_permanent, count, count)
     return if (savedAsCopy) {
-        if (count > 0) "Saved $targetName · $countLabel" else "Saved $targetName · No interactive markups found"
+        if (count > 0) {
+            UiText.StringResource(R.string.vm_flatten_saved_with_count, targetName, countLabel)
+        } else {
+            UiText.StringResource(R.string.vm_flatten_saved_none, targetName)
+        }
     } else {
-        if (count > 0) "Updated $targetName · $countLabel" else "Updated $targetName · No interactive markups found"
+        if (count > 0) {
+            UiText.StringResource(R.string.vm_flatten_updated_with_count, targetName, countLabel)
+        } else {
+            UiText.StringResource(R.string.vm_flatten_updated_none, targetName)
+        }
     }
 }
 
-internal fun formatViewerFlattenMessage(result: PdfDocumentOperations.FlattenResult): String {
+internal fun formatViewerFlattenMessage(result: PdfDocumentOperations.FlattenResult): UiText {
     val count = result.totalFlattened
     return if (count > 0) {
-        val itemWord = if (count == 1) "item" else "items"
-        "Changes made permanent · $count $itemWord made permanent"
+        val countLabel = UiText.PluralResource(R.plurals.vm_items_made_permanent, count, count)
+        UiText.StringResource(R.string.vm_flatten_viewer_with_count, countLabel)
     } else {
-        "No interactive markups found to make permanent"
+        UiText.StringResource(R.string.vm_flatten_viewer_none)
     }
 }

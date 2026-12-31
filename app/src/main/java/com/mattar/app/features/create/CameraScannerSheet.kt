@@ -1112,7 +1112,7 @@ fun CameraScannerSheet(
                     CameraBindingCoordinator.BindOutcome.StaleIgnored -> Unit
                     is CameraBindingCoordinator.BindOutcome.Failed -> {
                         boundCamera = null
-                        cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error)
+                        cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error).asString(context)
                     }
                 }
             }
@@ -3864,9 +3864,9 @@ internal fun ScannerPermissionFallback(
         !hasCameraPermission ->
             "Grant camera permission for live scanning, or import photos from your gallery."
         !cameraError.isNullOrBlank() ->
-            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = true)
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = true).asString()
         else ->
-            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false)
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false).asString()
     }
 
     Column(

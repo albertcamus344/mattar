@@ -312,19 +312,19 @@ class ExternalIntentPipelineTest {
         val uri = Uri.parse("content://docs/test.pdf")
         assertEquals(
             "Invoice_1042.pdf (2 pages)",
-            formatSharedPdfPreviewLabel(SharedPdfPreview(uri, "Invoice_1042.pdf", pageCount = 2)),
+            formatSharedPdfPreviewLabel(app, SharedPdfPreview(uri, "Invoice_1042.pdf", pageCount = 2)),
         )
         assertEquals(
             "Single.pdf (1 page)",
-            formatSharedPdfPreviewLabel(SharedPdfPreview(uri, "Single.pdf", pageCount = 1)),
+            formatSharedPdfPreviewLabel(app, SharedPdfPreview(uri, "Single.pdf", pageCount = 1)),
         )
         assertEquals(
             "Secret.pdf (Locked)",
-            formatSharedPdfPreviewLabel(SharedPdfPreview(uri, "Secret.pdf", isEncrypted = true)),
+            formatSharedPdfPreviewLabel(app, SharedPdfPreview(uri, "Secret.pdf", isEncrypted = true)),
         )
         assertEquals(
             "Unknown.pdf",
-            formatSharedPdfPreviewLabel(SharedPdfPreview(uri, "Unknown.pdf")),
+            formatSharedPdfPreviewLabel(app, SharedPdfPreview(uri, "Unknown.pdf")),
         )
     }
 

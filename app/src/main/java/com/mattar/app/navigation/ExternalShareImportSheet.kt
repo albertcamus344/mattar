@@ -1,5 +1,6 @@
 package com.mattar.app.navigation
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,12 +18,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarErrorBanner
@@ -34,6 +39,7 @@ import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.theme.MattarSegmentedGroupDefaults
 import com.mattar.app.features.PendingExternalShare
+import com.mattar.app.model.pageLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,18 +53,19 @@ fun ExternalShareImportSheet(
     val count = pendingShare.uris.size
     val isLoadingPreviews = pendingShare.isLoadingPreviews
     val hasLockedPdf = pendingShare.items.any { it.isEncrypted }
+    val sheetTitle = pluralStringResource(R.plurals.external_share_title, count, count)
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "$count PDFs shared with Mattar",
+        paneTitle = sheetTitle,
         scrollable = true,
         bottomPadding = 24.dp,
     ) {
         MattarSheetHeader(
-            title = "$count PDFs shared with Mattar",
-            subtitle = "Choose how to add these files to your library.",
+            title = sheetTitle,
+            subtitle = stringResource(R.string.external_share_subtitle),
             onDismiss = onDismiss,
-            closeContentDescription = "Close import options",
+            closeContentDescription = stringResource(R.string.external_share_close_cd),
         )
 
         if (isLoadingPreviews) {
@@ -72,7 +79,7 @@ fun ExternalShareImportSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Inspecting shared PDFs…",
+                text = stringResource(R.string.external_share_inspecting),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -81,7 +88,7 @@ fun ExternalShareImportSheet(
         if (hasLockedPdf) {
             Spacer(modifier = Modifier.height(12.dp))
             MattarErrorBanner(
-                message = "Password-protected PDFs can't be merged here. Import them separately to unlock individually.",
+                message = stringResource(R.string.external_share_locked_warning),
             )
         }
 
@@ -115,7 +122,7 @@ fun ExternalShareImportSheet(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Merge into one PDF",
+                text = stringResource(R.string.external_share_merge_button),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -133,7 +140,7 @@ fun ExternalShareImportSheet(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Import $count files separately",
+                text = pluralStringResource(R.plurals.external_share_import_separately_button, count, count),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
             )
@@ -144,8 +151,9 @@ fun ExternalShareImportSheet(
 @Composable
 private fun SharedPdfPreviewRow(item: SharedPdfPreview) {
     val scheme = MaterialTheme.colorScheme
-    val badgeText = formatSharedPdfPreviewBadge(item)
-    val label = formatSharedPdfPreviewLabel(item)
+    val context = LocalContext.current
+    val badgeText = formatSharedPdfPreviewBadge(context, item)
+    val label = formatSharedPdfPreviewLabel(context, item)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -189,14 +197,13 @@ private fun SharedPdfPreviewRow(item: SharedPdfPreview) {
     }
 }
 
-private fun formatSharedPdfPreviewBadge(item: SharedPdfPreview): String? = when {
-    item.isEncrypted -> "Locked"
-    item.pageCount != null && item.pageCount > 0 -> {
-        val unit = if (item.pageCount == 1) "page" else "pages"
-        "${item.pageCount} $unit"
-    }
+private fun formatSharedPdfPreviewBadge(context: Context, item: SharedPdfPreview): String? = when {
+    item.isEncrypted -> context.getString(R.string.common_locked)
+    item.pageCount != null && item.pageCount > 0 -> pageLabel(context, item.pageCount)
     else -> null
 }
 
-internal fun formatSharedPdfPreviewLabel(item: SharedPdfPreview): String =
-    formatSharedPdfPreviewBadge(item)?.let { "${item.displayName} ($it)" } ?: item.displayName
+internal fun formatSharedPdfPreviewLabel(context: Context, item: SharedPdfPreview): String =
+    formatSharedPdfPreviewBadge(context, item)?.let { badge ->
+        context.getString(R.string.external_share_preview_label_with_badge, item.displayName, badge)
+    } ?: item.displayName

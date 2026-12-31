@@ -207,6 +207,9 @@ class LivePdfGlyphSession internal constructor(
     initialNativeDisplayList: ByteBuffer? = null,
     val sourceFile: File? = null,
     val baseRevisionStamp: BaseRevisionFileStamp? = sourceFile?.takeIf(File::exists)?.let(BaseRevisionFileStamp::capture),
+    private val resolveUiText: (com.mattar.app.model.UiText) -> String = { uiText ->
+        if (uiText is com.mattar.app.model.UiText.DynamicString) uiText.value else uiText.toString()
+    },
 ) : Closeable {
     /** Result of compiling the live edited page via Rust `mattar-core` for PDFium preview. */
     sealed interface PreviewCompileResult {
@@ -267,9 +270,11 @@ class LivePdfGlyphSession internal constructor(
         if (closed) {
             return@synchronized PreviewCompileResult.Failed(
                 rev,
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
+                    ).message,
+                ),
             )
         }
         _unsupportedInputWarning.value?.let { msg ->
@@ -282,26 +287,30 @@ class LivePdfGlyphSession internal constructor(
         if (ns == null || nativeNodeId == null) {
             return@synchronized PreviewCompileResult.Failed(
                 rev,
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_UNAVAILABLE,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_UNAVAILABLE,
+                    ).message,
+                ),
             )
         }
         val preview = try {
             ns.compilePreviewPage(block.pageIndex)
         } catch (err: Throwable) {
             val isCollision = err.javaClass.simpleName == "LayoutCollision"
-            val msg = err.message?.takeIf { it.isNotBlank() }?.let {
-                com.mattar.app.features.viewer.ViewerErrorMapper.sanitizeForDisplay(it)
-            } ?: if (isCollision) {
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_LAYOUT_COLLISION,
-                ).message
-            } else {
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED,
-                ).message
-            }
+            val msg = resolveUiText(
+                err.message?.takeIf { it.isNotBlank() }?.let {
+                    com.mattar.app.features.viewer.ViewerErrorMapper.sanitizeForDisplay(it)
+                } ?: if (isCollision) {
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_LAYOUT_COLLISION,
+                    ).message
+                } else {
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED,
+                    ).message
+                },
+            )
             return@synchronized if (isCollision) {
                 PreviewCompileResult.Collision(rev, msg)
             } else {
@@ -311,9 +320,11 @@ class LivePdfGlyphSession internal constructor(
         if (preview == null) {
             return@synchronized PreviewCompileResult.Failed(
                 rev,
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_PREVIEW_COMPILER_UNAVAILABLE,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_PREVIEW_COMPILER_UNAVAILABLE,
+                    ).message,
+                ),
             )
         }
         PreviewCompileResult.Compiled(
@@ -365,9 +376,11 @@ class LivePdfGlyphSession internal constructor(
     private fun checkSessionReadyLocked(): SessionReadyState {
         if (closed) {
             return SessionReadyState.Blocked(
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
+                    ).message,
+                ),
             )
         }
         val file = sourceFile
@@ -375,9 +388,11 @@ class LivePdfGlyphSession internal constructor(
         val nid = nativeNodeId
         if (file == null || ns == null || nid == null) {
             return SessionReadyState.Blocked(
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_UNAVAILABLE,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_UNAVAILABLE,
+                    ).message,
+                ),
             )
         }
         return SessionReadyState.Ready(file, ns, nid)
@@ -392,12 +407,13 @@ class LivePdfGlyphSession internal constructor(
         return ns.checkTextEditFidelity(block.pageIndex, nid)
     }
 
-    private fun sanitizeCompileFailure(err: Throwable): String =
+    private fun sanitizeCompileFailure(err: Throwable): String = resolveUiText(
         err.message?.takeIf { it.isNotBlank() }?.let {
             com.mattar.app.features.viewer.ViewerErrorMapper.sanitizeForDisplay(it)
         } ?: com.mattar.app.features.viewer.ViewerErrorMapper.map(
             com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED,
-        ).message
+        ).message,
+    )
 
     fun syncDraftForCommit(
         expectedText: String,
@@ -574,9 +590,11 @@ class LivePdfGlyphSession internal constructor(
 
         if (waitResult.closed) {
             return com.mattar.app.features.viewer.viewport.LiveCommitAttempt.Blocked(
-                com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
-                ).message,
+                resolveUiText(
+                    com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_SESSION_CLOSED,
+                    ).message,
+                ),
             )
         }
         waitResult.unsupportedWarning?.let { msg ->
@@ -757,10 +775,12 @@ class LivePdfGlyphSession internal constructor(
     ): LiveGlyphLayout {
         val precheckUnsupported = unsupportedScriptIn(liveText)
         if (precheckUnsupported != null) {
-            _unsupportedInputWarning.value = com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                com.mattar.app.features.viewer.ViewerErrorCode.UNSUPPORTED_SCRIPT_INPUT,
-                precheckUnsupported,
-            ).message
+            _unsupportedInputWarning.value = resolveUiText(
+                com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                    com.mattar.app.features.viewer.ViewerErrorCode.UNSUPPORTED_SCRIPT_INPUT,
+                    precheckUnsupported,
+                ).message,
+            )
             return cachedDisplayListKey
                 ?: cachedFallbackKey
                 ?: emptyUnsupportedLayout(liveText, caretIndex)
@@ -906,9 +926,11 @@ class LivePdfGlyphSession internal constructor(
                 lastNativeOps = inlineStyleOps
                 if (!isSelectionOnly) {
                     _flowCollisionWarning.value = ns.checkTextCollision(block.pageIndex, nid) ?: if ((frame.dirtyMask and com.mattar.app.pdf.scene.DirtyMask.COLLISION) != 0) {
-                        com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                            com.mattar.app.features.viewer.ViewerErrorCode.LIVE_LAYOUT_COLLISION,
-                        ).message
+                        resolveUiText(
+                            com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                                com.mattar.app.features.viewer.ViewerErrorCode.LIVE_LAYOUT_COLLISION,
+                            ).message,
+                        )
                     } else {
                         null
                     }
@@ -931,11 +953,13 @@ class LivePdfGlyphSession internal constructor(
                 decoded
             }.onFailure { err ->
                 nativeRejected = true
-                _unsupportedInputWarning.value = err.message?.takeIf { it.isNotBlank() }?.let {
-                    com.mattar.app.features.viewer.ViewerErrorMapper.sanitizeForDisplay(it)
-                } ?: com.mattar.app.features.viewer.ViewerErrorMapper.map(
-                    com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_UNSUPPORTED_CHARACTER,
-                ).message
+                _unsupportedInputWarning.value = resolveUiText(
+                    err.message?.takeIf { it.isNotBlank() }?.let {
+                        com.mattar.app.features.viewer.ViewerErrorMapper.sanitizeForDisplay(it)
+                    } ?: com.mattar.app.features.viewer.ViewerErrorMapper.map(
+                        com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_UNSUPPORTED_CHARACTER,
+                    ).message,
+                )
                 runCatching {
                     android.util.Log.e(EDIT_LOG_TAG, "Native live layout failed for ${block.id}", err)
                 }
@@ -1119,9 +1143,12 @@ class LivePdfGlyphSession internal constructor(
             file: File?,
             block: PdfTextBlock,
             rustBackend: RustPdfEditingBackend?,
+            resolveUiText: (com.mattar.app.model.UiText) -> String = { uiText ->
+                if (uiText is com.mattar.app.model.UiText.DynamicString) uiText.value else uiText.toString()
+            },
         ): LivePdfGlyphSession {
             if (file == null || !file.exists() || rustBackend == null) {
-                return LivePdfGlyphSession(block = block)
+                return LivePdfGlyphSession(block = block, resolveUiText = resolveUiText)
             }
             val capturedStamp = BaseRevisionFileStamp.capture(file)
             var openedSession: NativePdfSession? = null
@@ -1157,12 +1184,14 @@ class LivePdfGlyphSession internal constructor(
                     initialNativeDisplayList = nativeBinding.third,
                     sourceFile = file,
                     baseRevisionStamp = capturedStamp,
+                    resolveUiText = resolveUiText,
                 )
             } else {
                 LivePdfGlyphSession(
                     block = block,
                     sourceFile = file,
                     baseRevisionStamp = capturedStamp,
+                    resolveUiText = resolveUiText,
                 )
             }
         }

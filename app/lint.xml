@@ -26,6 +26,13 @@
     <issue id="LabelFor" severity="error" />
     <issue id="SmallSp" severity="error" />
 
+    <!-- Enforce Android localization and string formatting checks as errors -->
+    <issue id="MissingTranslation" severity="error" />
+    <issue id="ExtraTranslation" severity="error" />
+    <issue id="PluralsCandidate" severity="error" />
+    <issue id="StringFormatInvalid" severity="error" />
+    <issue id="StringFormatMatches" severity="error" />
+
     <!--
         Keep external-registry dependency version checks informational so
         upstream Maven/Gradle releases do not randomly break CI under

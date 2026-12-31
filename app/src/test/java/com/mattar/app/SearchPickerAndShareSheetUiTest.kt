@@ -285,7 +285,8 @@ class SearchPickerAndShareSheetUiTest {
         composeRule.onNodeWithText("12 pages", useUnmergedTree = true).assertIsDisplayed()
 
         // Merged accessibility contentDescription preserves formatSharedPdfPreviewLabel
-        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(longLocked)).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(longPages)).assertIsDisplayed()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longLocked)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longPages)).assertIsDisplayed()
     }
 }

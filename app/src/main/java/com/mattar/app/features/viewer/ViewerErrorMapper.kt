@@ -1,5 +1,8 @@
 package com.mattar.app.features.viewer
 
+import androidx.annotation.StringRes
+import com.mattar.app.R
+import com.mattar.app.model.UiText
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.NoSuchFileException
@@ -28,18 +31,22 @@ enum class ViewerErrorCode {
 }
 
 /** Direct recovery actions presented alongside viewer errors. */
-enum class ViewerRecoveryAction(val label: String) {
-    RETRY_LIVE_PREVIEW("Retry"),
-    EDIT_IN_SHEET("Open editor"),
-    RETRY_PAGE_RENDER("Retry"),
-    RETRY_OPEN_DOCUMENT("Try again"),
-    GO_BACK("Go back"),
+enum class ViewerRecoveryAction(@param:StringRes val labelRes: Int) {
+    RETRY_LIVE_PREVIEW(R.string.common_retry),
+    EDIT_IN_SHEET(R.string.common_open_editor),
+    RETRY_PAGE_RENDER(R.string.common_retry),
+    RETRY_OPEN_DOCUMENT(R.string.common_try_again),
+    GO_BACK(R.string.common_go_back),
+    ;
+
+    val label: UiText
+        get() = UiText.StringResource(labelRes)
 }
 
 /** User-facing plain-language error copy and recovery actions. */
 data class ViewerErrorPresentation(
     val code: ViewerErrorCode,
-    val message: String,
+    val message: UiText,
     val actions: List<ViewerRecoveryAction> = emptyList(),
 )
 
@@ -58,7 +65,7 @@ object ViewerErrorMapper {
         return when (code) {
             ViewerErrorCode.LIVE_SESSION_CLOSED -> ViewerErrorPresentation(
                 code = code,
-                message = "Tap the text again to keep editing.",
+                message = UiText.StringResource(R.string.viewer_error_live_session_closed),
                 actions = listOf(ViewerRecoveryAction.RETRY_LIVE_PREVIEW, ViewerRecoveryAction.EDIT_IN_SHEET),
             )
             ViewerErrorCode.LIVE_SESSION_UNAVAILABLE,
@@ -66,94 +73,94 @@ object ViewerErrorMapper {
             ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE,
             -> ViewerErrorPresentation(
                 code = code,
-                message = "Inline editing isn't available for this text.",
+                message = UiText.StringResource(R.string.viewer_error_inline_editing_unavailable),
                 actions = listOf(ViewerRecoveryAction.RETRY_LIVE_PREVIEW, ViewerRecoveryAction.EDIT_IN_SHEET),
             )
             ViewerErrorCode.LIVE_PREVIEW_RENDER_FAILED -> ViewerErrorPresentation(
                 code = code,
-                message = "Couldn't show your changes here.",
+                message = UiText.StringResource(R.string.viewer_error_live_preview_render_failed),
                 actions = listOf(ViewerRecoveryAction.RETRY_LIVE_PREVIEW, ViewerRecoveryAction.EDIT_IN_SHEET),
             )
             ViewerErrorCode.LIVE_PREVIEW_NOT_READY -> ViewerErrorPresentation(
                 code = code,
-                message = "Still getting ready to edit. Try again in a moment.",
+                message = UiText.StringResource(R.string.viewer_error_live_preview_not_ready),
                 actions = listOf(ViewerRecoveryAction.RETRY_LIVE_PREVIEW, ViewerRecoveryAction.EDIT_IN_SHEET),
             )
             ViewerErrorCode.LIVE_LAYOUT_COLLISION -> ViewerErrorPresentation(
                 code = code,
-                message = "Text doesn't fit here without overlapping content below. Shorten it to save.",
+                message = UiText.StringResource(R.string.viewer_error_live_layout_collision),
             )
             ViewerErrorCode.LIVE_EDIT_UNSUPPORTED_CHARACTER -> ViewerErrorPresentation(
                 code = code,
-                message = "This character isn't supported by the current font.",
+                message = UiText.StringResource(R.string.viewer_error_unsupported_character),
             )
             ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED -> ViewerErrorPresentation(
                 code = code,
-                message = "Couldn't update this text.",
+                message = UiText.StringResource(R.string.viewer_error_compile_failed),
                 actions = listOf(ViewerRecoveryAction.RETRY_LIVE_PREVIEW, ViewerRecoveryAction.EDIT_IN_SHEET),
             )
             ViewerErrorCode.LIVE_EDIT_PAGE_NOT_OPEN -> ViewerErrorPresentation(
                 code = code,
-                message = "Scroll back to the edited page to finish saving your changes.",
+                message = UiText.StringResource(R.string.viewer_error_page_not_open),
             )
             ViewerErrorCode.READ_ONLY_SCRIPT_EDIT -> ViewerErrorPresentation(
                 code = code,
                 message = if (cleanScript != null) {
-                    "$cleanScript text can't be edited yet. You can still select and copy it."
+                    UiText.StringResource(R.string.viewer_error_read_only_script_edit_named, cleanScript)
                 } else {
-                    "This text can't be edited yet. You can still select and copy it."
+                    UiText.StringResource(R.string.viewer_error_read_only_script_edit_generic)
                 },
             )
             ViewerErrorCode.READ_ONLY_SCRIPT_MODIFY -> ViewerErrorPresentation(
                 code = code,
                 message = if (cleanScript != null) {
-                    "$cleanScript text is read-only."
+                    UiText.StringResource(R.string.viewer_error_read_only_script_modify_named, cleanScript)
                 } else {
-                    "This text is read-only."
+                    UiText.StringResource(R.string.viewer_error_read_only_script_modify_generic)
                 },
             )
             ViewerErrorCode.UNSUPPORTED_SCRIPT_INPUT -> ViewerErrorPresentation(
                 code = code,
                 message = if (cleanScript != null) {
-                    "$cleanScript characters aren't supported for PDF editing yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_input_named, cleanScript)
                 } else {
-                    "These characters aren't supported for PDF editing yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_input_generic)
                 },
             )
             ViewerErrorCode.UNSUPPORTED_SCRIPT_SAVE -> ViewerErrorPresentation(
                 code = code,
                 message = if (cleanScript != null) {
-                    "$cleanScript text can't be saved yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_save_named, cleanScript)
                 } else {
-                    "This text can't be saved yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_save_generic)
                 },
             )
             ViewerErrorCode.UNSUPPORTED_SCRIPT_INSERT -> ViewerErrorPresentation(
                 code = code,
                 message = if (cleanScript != null) {
-                    "$cleanScript text can't be inserted yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_insert_named, cleanScript)
                 } else {
-                    "This text can't be inserted yet."
+                    UiText.StringResource(R.string.viewer_error_unsupported_script_insert_generic)
                 },
             )
             ViewerErrorCode.DOCUMENT_OPEN_FAILED -> ViewerErrorPresentation(
                 code = code,
-                message = "We couldn't open this PDF right now. Try again in a moment.",
+                message = UiText.StringResource(R.string.viewer_error_document_open_failed),
                 actions = listOf(ViewerRecoveryAction.RETRY_OPEN_DOCUMENT, ViewerRecoveryAction.GO_BACK),
             )
             ViewerErrorCode.DOCUMENT_UNAVAILABLE -> ViewerErrorPresentation(
                 code = code,
-                message = "This document couldn't be loaded. Try opening it again.",
+                message = UiText.StringResource(R.string.viewer_error_document_unavailable),
                 actions = listOf(ViewerRecoveryAction.RETRY_OPEN_DOCUMENT, ViewerRecoveryAction.GO_BACK),
             )
             ViewerErrorCode.PAGE_RENDER_FAILED -> ViewerErrorPresentation(
                 code = code,
-                message = "Couldn't display this page.",
+                message = UiText.StringResource(R.string.viewer_error_page_render_failed),
                 actions = listOf(ViewerRecoveryAction.RETRY_PAGE_RENDER),
             )
             ViewerErrorCode.EDITING_UNAVAILABLE -> ViewerErrorPresentation(
                 code = code,
-                message = "Text editing isn't available for this document right now.",
+                message = UiText.StringResource(R.string.viewer_error_editing_unavailable),
             )
         }
     }
@@ -168,22 +175,22 @@ object ViewerErrorMapper {
                 raw.contains("password") ||
                 raw.contains("encrypted") ||
                 raw.contains("decrypt") ->
-                "This PDF is password-protected or can't be opened right now."
+                UiText.StringResource(R.string.viewer_error_password_protected)
             error is FileNotFoundException ||
                 error is NoSuchFileException ||
                 raw.contains("no such file") ||
                 raw.contains("not found") ||
                 raw.contains("enoent") ->
-                "This file couldn't be found. It may have been moved or deleted."
+                UiText.StringResource(R.string.viewer_error_file_not_found)
             error is OutOfMemoryError ->
-                "This PDF is too large to open right now. Close other apps and try again."
+                UiText.StringResource(R.string.viewer_error_document_too_large)
             error is IOException ||
                 raw.contains("invalid pdf") ||
                 raw.contains("corrupt") ||
                 raw.contains("xref") ||
                 raw.contains("trailer") ||
                 raw.contains("eof") ->
-                "This PDF appears to be damaged or unreadable."
+                UiText.StringResource(R.string.viewer_error_document_damaged)
             else -> map(fallbackCode).message
         }
         return ViewerErrorPresentation(
@@ -197,7 +204,7 @@ object ViewerErrorMapper {
      * Ensures any raw message surfaced in the viewer banner or alert channel is free of
      * internal engine jargon.
      */
-    fun sanitizeForDisplay(rawMessage: String): String {
+    fun sanitizeForDisplay(rawMessage: String): UiText {
         val trimmed = rawMessage.trim()
         if (trimmed.isEmpty()) return map(ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED).message
         val lower = trimmed.lowercase()
@@ -207,10 +214,12 @@ object ViewerErrorMapper {
             lower.contains("downward expansion") ->
                 map(ViewerErrorCode.LIVE_LAYOUT_COLLISION).message
             lower.contains("complex-script") ->
-                trimmed.replace(Regex("complex-script", RegexOption.IGNORE_CASE), "This")
+                UiText.DynamicString(
+                    trimmed.replace(Regex("complex-script", RegexOption.IGNORE_CASE), "This"),
+                )
             lower.contains("working copy") ->
                 map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message
-            else -> trimmed
+            else -> UiText.DynamicString(trimmed)
         }
     }
 

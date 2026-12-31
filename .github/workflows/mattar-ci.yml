@@ -123,6 +123,8 @@ jobs:
           persist-credentials: false
       - name: Run Python script unit tests
         run: python3 -m unittest discover -s rust/scripts -p "test_*.py" -v
+      - name: Check Android string localization guardrails
+        run: python3 scripts/check_android_strings.py
       - name: Check shell script syntax
         run: bash -n .githooks/pre-commit rust/scripts/*.sh
       - name: Lint shell scripts with ShellCheck

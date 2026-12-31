@@ -1,8 +1,10 @@
 package com.mattar.app.features
 
 import android.util.Log
+import com.mattar.app.R
 import com.mattar.app.features.viewer.ViewerErrorCode
 import com.mattar.app.features.viewer.ViewerErrorMapper
+import com.mattar.app.model.UiText
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.NoSuchFileException
@@ -17,16 +19,16 @@ import java.nio.file.NoSuchFileException
 object PlainLanguageErrorMapper {
     private const val TAG = "MattarErrors"
 
-    fun mapRedactionEngineUnavailable(): String {
+    fun mapRedactionEngineUnavailable(): UiText {
         logWarn("Redaction backend unavailable")
-        return "Permanent redaction isn't available right now. Restart or update the app and try again."
+        return UiText.StringResource(R.string.error_redaction_engine_unavailable)
     }
 
     fun mapRedactionFailure(
         docName: String,
         rawError: String? = null,
         throwable: Throwable? = null,
-    ): String {
+    ): UiText {
         if (throwable != null) {
             logError("Redaction failed for $docName", throwable)
         } else {
@@ -40,30 +42,30 @@ object PlainLanguageErrorMapper {
                 combined.contains("password") ||
                 combined.contains("encrypted") ||
                 combined.contains("decrypt") ->
-                "Unlock $docName before redacting. No changes were saved."
+                UiText.StringResource(R.string.error_redaction_locked, docName)
             throwable is FileNotFoundException ||
                 throwable is NoSuchFileException ||
                 combined.contains("no such file") ||
                 combined.contains("not found") ->
-                "Couldn't find $docName. No changes were saved."
+                UiText.StringResource(R.string.error_redaction_not_found, docName)
             throwable is OutOfMemoryError ->
-                "$docName is too large to redact right now. Close other apps and try again. No changes were saved."
+                UiText.StringResource(R.string.error_redaction_too_large, docName)
             throwable is IOException ||
                 combined.contains("corrupt") ||
                 combined.contains("invalid pdf") ||
                 combined.contains("xref") ->
-                "Couldn't read $docName for redaction because the file appears damaged. No changes were saved."
+                UiText.StringResource(R.string.error_redaction_damaged, docName)
             else ->
-                "Couldn't redact $docName right now. No changes were saved."
+                UiText.StringResource(R.string.error_redaction_generic, docName)
         }
     }
 
-    fun mapEditorUnsupportedError(throwable: Throwable?): String {
+    fun mapEditorUnsupportedError(throwable: Throwable?): UiText {
         logWarn("Editor opened read-only due to unsupported document feature: ${throwable?.message.orEmpty()}")
-        return "This PDF is read-only in the editor."
+        return UiText.StringResource(R.string.error_editor_read_only)
     }
 
-    fun mapDocumentReloadError(throwable: Throwable?): String {
+    fun mapDocumentReloadError(throwable: Throwable?): UiText {
         if (throwable != null) {
             logError("Failed to reload document in editor", throwable)
         }
@@ -73,40 +75,40 @@ object PlainLanguageErrorMapper {
         ).message
     }
 
-    fun mapDecryptError(rawMessage: String?): String {
+    fun mapDecryptError(rawMessage: String?): UiText {
         logWarn("PDF unlock error: ${rawMessage.orEmpty()}")
         val lower = rawMessage.orEmpty().lowercase()
         return when {
             lower.contains("password") || lower.contains("incorrect") ->
-                "Incorrect password. Please try again."
+                UiText.StringResource(R.string.error_decrypt_incorrect_password)
             lower.contains("not found") || lower.contains("no such file") ->
-                "This file couldn't be found. It may have been moved or deleted."
+                UiText.StringResource(R.string.error_decrypt_file_not_found)
             lower.contains("corrupt") || lower.contains("invalid") || lower.contains("damaged") ->
-                "This PDF appears to be damaged or unreadable."
+                UiText.StringResource(R.string.error_decrypt_damaged)
             else ->
-                "Couldn't unlock this PDF right now. Please try again."
+                UiText.StringResource(R.string.error_decrypt_generic)
         }
     }
 
-    fun mapCameraBindingError(throwable: Throwable?): String {
+    fun mapCameraBindingError(throwable: Throwable?): UiText {
         if (throwable != null) {
             logError("CameraX binding failed", throwable)
         }
         val lower = throwable?.message.orEmpty().lowercase()
         return when {
             lower.contains("permission") || throwable is SecurityException ->
-                "Allow camera access to scan documents, or import photos from your gallery."
+                UiText.StringResource(R.string.error_camera_permission)
             lower.contains("in use") || lower.contains("busy") || lower.contains("disabled") ->
-                "The camera is busy. Close other camera apps and try again, or import photos from your gallery."
+                UiText.StringResource(R.string.error_camera_busy)
             else ->
-                "Couldn't start the camera. Try again or import photos from your gallery."
+                UiText.StringResource(R.string.error_camera_start_failed)
         }
     }
 
-    fun mapCameraFallbackMessage(hasCameraError: Boolean): String = if (hasCameraError) {
-        "Couldn't start the camera. Try again or import photos from your gallery."
+    fun mapCameraFallbackMessage(hasCameraError: Boolean): UiText = if (hasCameraError) {
+        UiText.StringResource(R.string.error_camera_start_failed)
     } else {
-        "The camera isn't available right now. Try again or import photos from your gallery."
+        UiText.StringResource(R.string.error_camera_unavailable)
     }
 
     private fun logWarn(message: String) {

@@ -1,13 +1,21 @@
 package com.mattar.app.features
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
+@RunWith(RobolectricTestRunner::class)
 class PlainLanguageErrorMapperTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
     private val bannedTechnicalTerms = listOf(
         "rust",
         "native engine",
@@ -30,7 +38,7 @@ class PlainLanguageErrorMapperTest {
             PlainLanguageErrorMapper.mapRedactionFailure("Report.pdf", throwable = OutOfMemoryError("bitmap alloc failed")),
             PlainLanguageErrorMapper.mapRedactionFailure("Report.pdf", throwable = IOException("corrupt xref table")),
             PlainLanguageErrorMapper.mapRedactionFailure("Report.pdf", throwable = IllegalStateException("internal JNI fault")),
-        )
+        ).map { it.asString(context) }
 
         messages.forEach { message ->
             assertPlainLanguage(message)
@@ -49,7 +57,7 @@ class PlainLanguageErrorMapperTest {
             PlainLanguageErrorMapper.mapDecryptError("ENOENT: no such file"),
             PlainLanguageErrorMapper.mapDecryptError("Corrupt PDF header"),
             PlainLanguageErrorMapper.mapDecryptError("Native decrypt error code -17"),
-        )
+        ).map { it.asString(context) }
 
         messages.forEach { message ->
             assertPlainLanguage(message)
@@ -66,7 +74,7 @@ class PlainLanguageErrorMapperTest {
             PlainLanguageErrorMapper.mapCameraBindingError(RuntimeException("SurfaceProvider bindToLifecycle failed")),
             PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = true),
             PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false),
-        )
+        ).map { it.asString(context) }
 
         messages.forEach { message ->
             assertPlainLanguage(message)

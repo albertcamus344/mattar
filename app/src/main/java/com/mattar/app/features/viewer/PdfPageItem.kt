@@ -533,7 +533,7 @@ fun PdfPageItem(
                         modifier = Modifier.padding(16.dp),
                     ) {
                         Text(
-                            ViewerErrorMapper.map(ViewerErrorCode.PAGE_RENDER_FAILED).message,
+                            ViewerErrorMapper.map(ViewerErrorCode.PAGE_RENDER_FAILED).message.asString(),
                             color = pageThemeTokens.renderErrorText,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -2753,6 +2753,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
     onActiveInlineIssueChange: (String?) -> Unit,
     inlineBannerPulseNonce: Int,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val coordSelection by coordinator.selectionState.collectAsStateWithLifecycle()
     val selectedBlock = coordSelection.selectedText ?: activeEditBlock
     val activeLiveText = coordSelection.liveText
@@ -2797,7 +2798,12 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
         var opened: com.mattar.app.pdf.LivePdfGlyphSession? = null
         try {
             withContext(Dispatchers.IO) {
-                opened = com.mattar.app.pdf.LivePdfGlyphSession.open(wf, selectedBlock, rustBackend)
+                opened = com.mattar.app.pdf.LivePdfGlyphSession.open(
+                    file = wf,
+                    block = selectedBlock,
+                    rustBackend = rustBackend,
+                    resolveUiText = { it.asString(context) },
+                )
             }
             value = opened
             awaitDispose { }
@@ -2882,7 +2888,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
             return@LaunchedEffect
         }
         if (live.block.id != selectedBlock.id || !live.isNativeRustActive) {
-            previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message
+            previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message.asString(context)
             return@LaunchedEffect
         }
         var handledFlushSeq = previewFlushSeq.value
@@ -2958,7 +2964,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                         }
                         previewError = null
                     } else {
-                        previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_RENDER_FAILED).message
+                        previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_RENDER_FAILED).message.asString(context)
                     }
                 }
                 is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Collision -> {
@@ -2982,7 +2988,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
         coordinator.setLiveCompiledCommitHandler(selectedBlock.id) { block, liveText, formatting, ops ->
             if (wf == null || live == null || live.block.id != block.id || !live.isNativeRustActive) {
                 com.mattar.app.features.viewer.viewport.LiveCommitAttempt.Blocked(
-                    latestPreviewError ?: ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_NOT_READY).message,
+                    latestPreviewError ?: ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_NOT_READY).message.asString(context),
                 )
             } else {
                 val activeErr = latestPreviewError
@@ -3068,9 +3074,9 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
         modifier = Modifier.zIndex(25f),
     )
 
-    val activeIssueBanner = remember(flowCollisionWarning, unsupportedInputWarning, previewError) {
+    val activeIssueBanner = remember(flowCollisionWarning, unsupportedInputWarning, previewError, context) {
         (flowCollisionWarning ?: unsupportedInputWarning ?: previewError)
-            ?.let { ViewerErrorMapper.sanitizeForDisplay(it) }
+            ?.let { ViewerErrorMapper.sanitizeForDisplay(it).asString(context) }
     }
     val showPreviewRecoveryActions =
         flowCollisionWarning == null && unsupportedInputWarning == null && previewError != null
@@ -3160,7 +3166,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             ) {
                                 Text(
-                                    text = ViewerRecoveryAction.RETRY_LIVE_PREVIEW.label,
+                                    text = ViewerRecoveryAction.RETRY_LIVE_PREVIEW.label.asString(),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
@@ -3183,7 +3189,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             ) {
                                 Text(
-                                    text = ViewerRecoveryAction.EDIT_IN_SHEET.label,
+                                    text = ViewerRecoveryAction.EDIT_IN_SHEET.label.asString(),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,

@@ -63,4 +63,430 @@
     <string name="form_field_kind_generic">Field</string>
     <string name="form_field_checkbox_checked">Checked</string>
     <string name="form_field_checkbox_unchecked">Unchecked</string>
+
+    <!-- Common labels and actions -->
+    <string name="common_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_done">Done</string>
+    <string name="common_go_back">Go back</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_try_again">Try again</string>
+    <string name="common_open_editor">Open editor</string>
+    <string name="common_restore">Restore</string>
+    <string name="common_discard">Discard</string>
+    <string name="common_unlock">Unlock</string>
+    <string name="common_unlocking">Unlocking…</string>
+    <string name="common_password">Password</string>
+    <string name="common_show_password">Show password</string>
+    <string name="common_hide_password">Hide password</string>
+    <string name="common_processing">Processing</string>
+    <string name="common_files">Files</string>
+    <string name="common_home">Home</string>
+    <string name="common_locked">Locked</string>
+    <string name="common_signature">Signature</string>
+    <string name="common_initials">Initials</string>
+
+    <!-- Quantity / plural labels used by Formatters and shared sheets -->
+    <!-- Number of pages in a PDF document (e.g., "1 page", "5 pages") -->
+    <plurals name="page_count">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <!-- Number of generic items (e.g., "1 item", "5 items") -->
+    <plurals name="item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+
+    <!-- Theme modes, accent palettes, and editor modes -->
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_amoled">AMOLED</string>
+    <string name="accent_palette_ocean">Ocean</string>
+    <string name="accent_palette_emerald">Emerald</string>
+    <string name="accent_palette_violet">Violet</string>
+    <string name="accent_palette_amber">Amber</string>
+    <string name="accent_palette_coral">Coral</string>
+    <string name="accent_palette_slate">Slate</string>
+    <string name="editor_mode_read">Read</string>
+    <string name="editor_mode_edit">Edit</string>
+    <string name="editor_mode_annotate">Annotate</string>
+    <string name="editor_mode_sign">Sign</string>
+    <string name="editor_mode_organize">Organize</string>
+
+    <!-- Plain-language runtime error messages -->
+    <string name="error_redaction_engine_unavailable">Permanent redaction isn\'t available right now. Restart or update the app and try again.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_locked">Unlock %1$s before redacting. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_not_found">Couldn\'t find %1$s. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_too_large">%1$s is too large to redact right now. Close other apps and try again. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_damaged">Couldn\'t read %1$s for redaction because the file appears damaged. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_generic">Couldn\'t redact %1$s right now. No changes were saved.</string>
+    <string name="error_editor_read_only">This PDF is read-only in the editor.</string>
+    <string name="error_decrypt_incorrect_password">Incorrect password. Please try again.</string>
+    <string name="error_decrypt_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
+    <string name="error_decrypt_damaged">This PDF appears to be damaged or unreadable.</string>
+    <string name="error_decrypt_generic">Couldn\'t unlock this PDF right now. Please try again.</string>
+    <string name="error_camera_permission">Allow camera access to scan documents, or import photos from your gallery.</string>
+    <string name="error_camera_busy">The camera is busy. Close other camera apps and try again, or import photos from your gallery.</string>
+    <string name="error_camera_start_failed">Couldn\'t start the camera. Try again or import photos from your gallery.</string>
+    <string name="error_camera_unavailable">The camera isn\'t available right now. Try again or import photos from your gallery.</string>
+
+    <!-- Viewer and live text editing error messages -->
+    <string name="viewer_error_live_session_closed">Tap the text again to keep editing.</string>
+    <string name="viewer_error_inline_editing_unavailable">Inline editing isn\'t available for this text.</string>
+    <string name="viewer_error_live_preview_render_failed">Couldn\'t show your changes here.</string>
+    <string name="viewer_error_live_preview_not_ready">Still getting ready to edit. Try again in a moment.</string>
+    <string name="viewer_error_live_layout_collision">Text doesn\'t fit here without overlapping content below. Shorten it to save.</string>
+    <string name="viewer_error_unsupported_character">This character isn\'t supported by the current font.</string>
+    <string name="viewer_error_compile_failed">Couldn\'t update this text.</string>
+    <string name="viewer_error_page_not_open">Scroll back to the edited page to finish saving your changes.</string>
+    <!-- %1$s is a script name such as Arabic or Hebrew -->
+    <string name="viewer_error_read_only_script_edit_named">%1$s text can\'t be edited yet. You can still select and copy it.</string>
+    <string name="viewer_error_read_only_script_edit_generic">This text can\'t be edited yet. You can still select and copy it.</string>
+    <!-- %1$s is a script name such as Arabic or Hebrew -->
+    <string name="viewer_error_read_only_script_modify_named">%1$s text is read-only.</string>
+    <string name="viewer_error_read_only_script_modify_generic">This text is read-only.</string>
+    <!-- %1$s is a script name -->
+    <string name="viewer_error_unsupported_script_input_named">%1$s characters aren\'t supported for PDF editing yet.</string>
+    <string name="viewer_error_unsupported_script_input_generic">These characters aren\'t supported for PDF editing yet.</string>
+    <!-- %1$s is a script name -->
+    <string name="viewer_error_unsupported_script_save_named">%1$s text can\'t be saved yet.</string>
+    <string name="viewer_error_unsupported_script_save_generic">This text can\'t be saved yet.</string>
+    <!-- %1$s is a script name -->
+    <string name="viewer_error_unsupported_script_insert_named">%1$s text can\'t be inserted yet.</string>
+    <string name="viewer_error_unsupported_script_insert_generic">This text can\'t be inserted yet.</string>
+    <string name="viewer_error_document_open_failed">We couldn\'t open this PDF right now. Try again in a moment.</string>
+    <string name="viewer_error_document_unavailable">This document couldn\'t be loaded. Try opening it again.</string>
+    <string name="viewer_error_page_render_failed">Couldn\'t display this page.</string>
+    <string name="viewer_error_editing_unavailable">Text editing isn\'t available for this document right now.</string>
+    <string name="viewer_error_password_protected">This PDF is password-protected or can\'t be opened right now.</string>
+    <string name="viewer_error_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
+    <string name="viewer_error_document_too_large">This PDF is too large to open right now. Close other apps and try again.</string>
+    <string name="viewer_error_document_damaged">This PDF appears to be damaged or unreadable.</string>
+
+    <!-- Settings screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_documents_editor">Documents &amp; editor</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_dynamic_color_title">Dynamic color</string>
+    <string name="settings_dynamic_color_subtitle">Match wallpaper colors</string>
+    <string name="settings_accent_color_title">Accent color</string>
+    <string name="settings_accent_using_system_colors">Using system colors</string>
+    <string name="settings_reduce_motion_title">Reduce motion</string>
+    <string name="settings_reduce_motion_subtitle">Simplify animations and transitions</string>
+    <string name="settings_default_page_size_title">Default page size</string>
+    <string name="settings_page_size_a4">A4</string>
+    <string name="settings_page_size_us_letter">US Letter</string>
+    <string name="settings_library_layout_title">Library layout</string>
+    <string name="settings_layout_grid">Grid</string>
+    <string name="settings_layout_list">List</string>
+    <string name="settings_layout_mixed">Mixed</string>
+    <string name="settings_default_opening_mode_title">Default opening mode</string>
+    <string name="settings_auto_save_title">Auto-save edits</string>
+    <string name="settings_auto_save_subtitle">Save changes automatically</string>
+    <string name="settings_saved_signatures_title">Saved signatures</string>
+    <string name="settings_saved_signatures_none">None saved</string>
+    <!-- Number of saved signatures shown as a subtitle (e.g., "1 saved", "3 saved") -->
+    <plurals name="settings_saved_signatures_count">
+        <item quantity="one">%1$d saved</item>
+        <item quantity="other">%1$d saved</item>
+    </plurals>
+    <string name="settings_saved_signatures_empty">No saved signatures yet.</string>
+    <string name="settings_signature_preview_cd">Signature preview</string>
+    <string name="settings_initials_preview_cd">Initials preview</string>
+    <string name="settings_delete_signature_cd">Delete signature</string>
+    <!-- %1$s is the app version string (e.g., "0.9.0-beta") -->
+    <string name="settings_version_label">v%1$s</string>
+    <string name="settings_report_bug_title">Report a bug</string>
+    <string name="settings_changelog_title">Changelog</string>
+    <string name="settings_changelog_subtitle">Available after first release</string>
+    <string name="settings_no_browser_message">No browser app available to open link</string>
+
+    <!-- Navigation, dialogs, and external share import sheet -->
+    <!-- %1$s is the document name -->
+    <string name="nav_saved_in_library">Saved %1$s in library — use Save As to export</string>
+    <!-- Number of PDFs saved in library after cancelling system folder picker -->
+    <plurals name="nav_saved_pdfs_in_library">
+        <item quantity="one">Saved %1$d PDF in library — use Save As to export</item>
+        <item quantity="other">Saved %1$d PDFs in library — use Save As to export</item>
+    </plurals>
+    <string name="nav_file_picker_failed">Couldn\'t open file picker — saved in library</string>
+    <string name="nav_merge_failed">Couldn\'t merge those documents</string>
+    <string name="nav_copy_failed">Couldn\'t make a copy</string>
+    <string name="nav_create_document_failed">Couldn\'t create the document</string>
+    <!-- %1$s is the source document name -->
+    <string name="nav_extracted_pages_from">Extracted pages from %1$s</string>
+    <string name="nav_extract_pages_failed">Couldn\'t extract pages</string>
+    <!-- %1$s is the document name -->
+    <string name="nav_share_chooser_title">Share %1$s</string>
+    <string name="nav_duplicate_import_pane_title">Document already in library</string>
+    <string name="nav_duplicate_import_title">Edited copy already exists</string>
+    <!-- %1$s is the existing document name -->
+    <string name="nav_duplicate_import_body">\"%1$s\" is already in your library with local edits or annotations. Open your edited copy or import a fresh copy?</string>
+    <string name="nav_duplicate_open_edited">Open edited copy</string>
+    <string name="nav_duplicate_import_fresh">Import fresh copy</string>
+    <string name="nav_crash_recovery_title">Unsaved edits found</string>
+    <!-- %1$s is the document name; %2$s is the edit summary -->
+    <string name="nav_crash_recovery_body">Mattar closed before saving changes to %1$s (%2$s). Would you like to restore them?</string>
+    <!-- %1$s is the action name such as Merge, Split, or Protect -->
+    <string name="nav_unlock_to_action">Unlock to %1$s</string>
+    <!-- %1$s is the document name -->
+    <string name="nav_unlock_enter_password">Enter the password for %1$s to continue.</string>
+    <string name="nav_opening_document">Opening document…</string>
+    <string name="nav_opening_pdf">Opening PDF</string>
+    <string name="nav_document_not_found_title">Document not found</string>
+    <string name="nav_document_not_found_body">It may have been removed from your library.</string>
+    <!-- Number of PDFs shared with Mattar from another app -->
+    <plurals name="external_share_title">
+        <item quantity="one">%1$d PDF shared with Mattar</item>
+        <item quantity="other">%1$d PDFs shared with Mattar</item>
+    </plurals>
+    <string name="external_share_subtitle">Choose how to add these files to your library.</string>
+    <string name="external_share_close_cd">Close import options</string>
+    <string name="external_share_inspecting">Inspecting shared PDFs…</string>
+    <string name="external_share_locked_warning">Password-protected PDFs can\'t be merged here. Import them separately to unlock individually.</string>
+    <string name="external_share_merge_button">Merge into one PDF</string>
+    <!-- Number of files to import separately -->
+    <plurals name="external_share_import_separately_button">
+        <item quantity="one">Import %1$d file separately</item>
+        <item quantity="other">Import %1$d files separately</item>
+    </plurals>
+    <!-- %1$s is the document name; %2$s is the badge label (page count or Locked) -->
+    <string name="external_share_preview_label_with_badge">%1$s (%2$s)</string>
+
+    <!-- AppViewModel snackbar, notification, and status messages -->
+    <!-- %1$s is the document name -->
+    <string name="vm_save_location_failed">Couldn\'t save %1$s to selected location</string>
+    <!-- %1$s is the document name; %2$s is the destination label -->
+    <string name="vm_saved_to_location">Saved %1$s to %2$s</string>
+    <!-- %1$d is saved count; %2$d is total count; %3$s is destination label -->
+    <string name="vm_saved_pdfs_to_folder">Saved %1$d of %2$d PDFs to %3$s</string>
+    <string name="vm_save_pdfs_folder_failed">Couldn\'t save PDFs to selected folder</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_recovery_missing_temp_named">Unsaved edits for %1$s couldn\'t be recovered because the temporary file was missing.</string>
+    <string name="vm_recovery_missing_temp_generic">Some unsaved edits couldn\'t be recovered because the temporary file was missing.</string>
+    <!-- Number of unsaved edits found during crash recovery -->
+    <plurals name="vm_unsaved_edit_count">
+        <item quantity="one">%1$d unsaved edit</item>
+        <item quantity="other">%1$d unsaved edits</item>
+    </plurals>
+    <!-- %1$s is the unsaved edit count label; %2$s is the last edit action label -->
+    <string name="vm_unsaved_edit_summary_with_last">%1$s · last: %2$s</string>
+    <string name="vm_recovery_file_unavailable">Recovered file is no longer available</string>
+    <string name="vm_recovery_restore_failed">Couldn\'t restore unsaved edits</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_recovery_restored">Restored unsaved edits for %1$s</string>
+    <string name="vm_pdf_password_protected_prompt">This PDF is password-protected. Enter its password to unlock.</string>
+    <string name="vm_open_corrupt_pdf_failed">Couldn\'t open that file. It may be corrupted or not a valid PDF.</string>
+    <!-- %1$s is document name; %2$s is page_count plural -->
+    <string name="vm_scan_created_searchable">Created scanned PDF %1$s (%2$s)</string>
+    <!-- %1$s is document name -->
+    <string name="vm_scan_created_image_only">Created %1$s as an image PDF. No searchable text was found.</string>
+    <!-- %1$s is document name; %2$d is image-only page count; %3$d is total page count -->
+    <plurals name="vm_scan_created_partial_ocr">
+        <item quantity="one">Created %1$s. No searchable text was found on %2$d of %3$d page.</item>
+        <item quantity="other">Created %1$s. No searchable text was found on %2$d of %3$d pages.</item>
+    </plurals>
+    <string name="vm_scan_saved_notification_title">Scan saved to PDF</string>
+    <string name="vm_scan_save_failed">Couldn\'t save scanned PDF</string>
+    <!-- Busy status while importing one or more PDFs -->
+    <plurals name="vm_importing_pdfs_status">
+        <item quantity="one">Importing PDF…</item>
+        <item quantity="other">Importing %1$d PDFs…</item>
+    </plurals>
+    <!-- Imported count when all selected PDFs succeeded -->
+    <plurals name="vm_imported_pdfs">
+        <item quantity="one">Imported %1$d PDF</item>
+        <item quantity="other">Imported %1$d PDFs</item>
+    </plurals>
+    <!-- Imported count with partial failures; %1$d is imported count, %2$d is failure count -->
+    <plurals name="vm_imported_pdfs_with_failures">
+        <item quantity="one">Imported %1$d PDF (%2$d couldn\'t be read)</item>
+        <item quantity="other">Imported %1$d PDFs (%2$d couldn\'t be read)</item>
+    </plurals>
+    <!-- Failed to import one or more selected PDFs -->
+    <plurals name="vm_import_pdfs_failed">
+        <item quantity="one">Couldn\'t import selected PDF</item>
+        <item quantity="other">Couldn\'t import selected PDFs</item>
+    </plurals>
+    <string name="vm_merge_locked_imported_separately">Couldn\'t merge password-protected PDFs. Imported separately to your library.</string>
+    <string name="vm_merge_pdfs_failed">Couldn\'t merge those PDFs.</string>
+    <!-- %1$d is document count; %2$s is merged document name -->
+    <plurals name="vm_merged_documents_into">
+        <item quantity="one">Merged %1$d document into %2$s</item>
+        <item quantity="other">Merged %1$d documents into %2$s</item>
+    </plurals>
+    <!-- %1$s is the document name -->
+    <string name="vm_removed_document">Removed %1$s</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_remove_document_failed">Couldn\'t remove %1$s</string>
+    <!-- Number of files permanently removed -->
+    <plurals name="vm_removed_files">
+        <item quantity="one">Removed %1$d file</item>
+        <item quantity="other">Removed %1$d files</item>
+    </plurals>
+    <string name="vm_remove_selected_files_failed">Couldn\'t remove selected files</string>
+    <!-- %1$s is the updated document name -->
+    <string name="vm_renamed_document">Renamed to %1$s</string>
+    <string name="vm_rename_document_failed">Couldn\'t rename document</string>
+    <!-- %1$s is the original document name -->
+    <string name="vm_duplicated_document">Duplicated %1$s</string>
+    <string name="vm_duplicate_document_failed">Couldn\'t duplicate the document</string>
+    <!-- %1$s is the linked storage label -->
+    <string name="vm_linked_to_location">Linked to %1$s</string>
+    <string name="vm_selected_location_fallback">selected location</string>
+    <string name="vm_read_image_failed">Couldn\'t read that image</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="vm_bookmark_added_for_page">Bookmark added for page %1$d</string>
+    <string name="vm_initials_saved">Initials saved</string>
+    <string name="vm_signature_saved">Signature saved</string>
+    <string name="vm_initials_deleted">Initials deleted</string>
+    <string name="vm_signature_deleted">Signature deleted</string>
+    <string name="vm_read_selected_images_failed">Could not read selected images</string>
+    <!-- Number of pages inserted from another PDF -->
+    <plurals name="vm_inserted_pages">
+        <item quantity="one">Inserted %1$d page</item>
+        <item quantity="other">Inserted %1$d pages</item>
+    </plurals>
+    <!-- Number of photo pages inserted into a PDF -->
+    <plurals name="vm_inserted_photo_pages">
+        <item quantity="one">Inserted %1$d photo page</item>
+        <item quantity="other">Inserted %1$d photo pages</item>
+    </plurals>
+    <!-- Number of pages extracted to a new PDF; %1$d is page count, %2$s is destination name -->
+    <plurals name="vm_extracted_pages_to_doc">
+        <item quantity="one">Extracted %1$d page to %2$s</item>
+        <item quantity="other">Extracted %1$d pages to %2$s</item>
+    </plurals>
+    <string name="vm_extract_selected_pages_failed">Couldn\'t extract selected pages</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_password_removed">Password removed from %1$s</string>
+    <string name="vm_password_remove_failed">Couldn\'t remove password</string>
+    <string name="vm_save_document_failed">Couldn\'t save the document</string>
+    <string name="vm_saved_locally_external_failed">Saved locally; original file couldn\'t be updated</string>
+    <!-- %1$s is the destination label or document name -->
+    <string name="vm_saved_to_external">Saved to %1$s</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_saved_document">Saved %1$s</string>
+    <string name="vm_export_document_failed">Couldn\'t export the document</string>
+    <!-- %1$s is the exported document name -->
+    <string name="vm_exported_document">Exported %1$s</string>
+    <!-- %1$s is doc name; %2$s is formatted byte savings; %3$d is savings percentage -->
+    <string name="vm_compressed_summary">Compressed %1$s · Saved %2$s (%3$d%%)</string>
+    <string name="vm_compression_complete_title">PDF compression complete</string>
+    <string name="vm_save_compressed_failed">Couldn\'t save compressed document</string>
+    <!-- %1$s is the created document name -->
+    <string name="vm_created_document">Created %1$s</string>
+    <!-- %1$d is the number of split documents created -->
+    <plurals name="vm_split_into_documents">
+        <item quantity="one">Split into %1$d document in your library</item>
+        <item quantity="other">Split into %1$d documents in your library</item>
+    </plurals>
+    <string name="vm_split_complete_title">PDF split complete</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_split_document_failed">Couldn\'t split %1$s</string>
+    <string name="vm_crop_failed">Couldn\'t apply crop</string>
+    <!-- %1$s is the saved copy name -->
+    <string name="vm_crop_saved_copy">Saved cropped copy %1$s</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_cropped_document">Cropped %1$s</string>
+    <string name="vm_page_numbering_failed">Couldn\'t add page numbering</string>
+    <!-- %1$s is the saved copy name -->
+    <string name="vm_page_numbering_saved_copy">Saved numbered copy %1$s</string>
+    <!-- %1$s is the numbering prefix -->
+    <string name="vm_page_numbering_added">Added page numbering (%1$s…)</string>
+    <string name="vm_watermark_failed">Couldn\'t apply watermark</string>
+    <!-- %1$s is the saved copy name -->
+    <string name="vm_watermark_saved_copy">Saved watermarked copy %1$s</string>
+    <!-- %1$s is watermark text; %2$s is document name -->
+    <string name="vm_watermark_applied">Applied watermark \"%1$s\" to %2$s</string>
+    <string name="vm_protect_failed">Couldn\'t protect document with a password</string>
+    <!-- %1$s is the saved copy name -->
+    <string name="vm_protect_saved_copy">Saved password-protected copy %1$s</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_protected_document">Protected %1$s with a password</string>
+    <string name="vm_sign_cert_failed">Couldn\'t apply digital signature. Verify your certificate and password, then try again.</string>
+    <!-- %1$s is the saved copy name -->
+    <string name="vm_sign_cert_saved_copy">Saved digitally signed copy %1$s</string>
+    <string name="vm_selected_certificate_fallback">selected certificate</string>
+    <!-- %1$s is document name; %2$s is signer name or fallback -->
+    <string name="vm_signed_document_with">Signed %1$s with %2$s</string>
+    <!-- %1$s is document name -->
+    <string name="vm_redact_prepare_failed">Couldn\'t prepare %1$s for redaction. No changes were saved.</string>
+    <!-- %1$s is document name -->
+    <string name="vm_redact_save_failed">Couldn\'t save redacted file for %1$s. No changes were applied.</string>
+    <!-- %1$s is copy name; %2$d is redacted match count -->
+    <plurals name="vm_redacted_copy_saved">
+        <item quantity="one">Saved redacted copy %1$s (%2$d match redacted)</item>
+        <item quantity="other">Saved redacted copy %1$s (%2$d matches redacted)</item>
+    </plurals>
+    <!-- %1$d is redacted match count; %2$s is document name -->
+    <plurals name="vm_redacted_in_place">
+        <item quantity="one">Permanently redacted %1$d match in %2$s</item>
+        <item quantity="other">Permanently redacted %1$d matches in %2$s</item>
+    </plurals>
+    <!-- %1$s is document name -->
+    <string name="vm_redact_no_matches">No matching sensitive patterns found in %1$s</string>
+    <string name="vm_ocr_embed_failed">Couldn\'t add searchable text</string>
+    <!-- %1$s is saved copy name -->
+    <string name="vm_ocr_embed_saved_copy">Saved searchable copy %1$s</string>
+    <!-- %1$s is document name -->
+    <string name="vm_ocr_embed_added">Added searchable text to %1$s</string>
+    <string name="vm_ocr_export_docx_success">Exported recognized text to Word (.docx)</string>
+    <string name="vm_ocr_export_docx_failed">Couldn\'t export recognized text to Word (.docx)</string>
+    <string name="vm_ocr_export_txt_success">Exported recognized text (.txt)</string>
+    <string name="vm_ocr_export_txt_failed">Couldn\'t export recognized text</string>
+    <!-- %1$s is document name -->
+    <string name="vm_convert_docx_success">Converted %1$s to Word (.docx)</string>
+    <string name="vm_convert_docx_failed">Couldn\'t convert to Word (.docx)</string>
+    <!-- %1$s is document name -->
+    <string name="vm_convert_csv_success">Converted %1$s to Excel CSV (.csv)</string>
+    <string name="vm_convert_csv_failed">Couldn\'t convert to Excel CSV</string>
+    <string name="vm_convert_txt_success">Extracted plain text (.txt)</string>
+    <string name="vm_convert_txt_failed">Couldn\'t export plain text</string>
+    <!-- %1$d is exported image count; %2$s is image format extension (e.g., PNG, JPG) -->
+    <plurals name="vm_exported_page_images">
+        <item quantity="one">Exported %1$d page image (%2$s)</item>
+        <item quantity="other">Exported %1$d page images (%2$s)</item>
+    </plurals>
+    <string name="vm_convert_images_failed">Couldn\'t convert pages to images</string>
+    <!-- %1$d is extracted image count; %2$s is document name -->
+    <plurals name="vm_extracted_images_from_doc">
+        <item quantity="one">Extracted %1$d image from %2$s</item>
+        <item quantity="other">Extracted %1$d images from %2$s</item>
+    </plurals>
+    <string name="vm_extract_images_none_found">No extractable images found</string>
+    <string name="vm_flatten_failed">Couldn\'t make annotations and forms permanent</string>
+    <string name="vm_flatten_changes_permanent">Changes made permanent</string>
+    <!-- Number of items flattened/made permanent -->
+    <plurals name="vm_items_made_permanent">
+        <item quantity="one">%1$d item made permanent</item>
+        <item quantity="other">%1$d items made permanent</item>
+    </plurals>
+    <!-- %1$s is target document name; %2$s is vm_items_made_permanent -->
+    <string name="vm_flatten_saved_with_count">Saved %1$s · %2$s</string>
+    <!-- %1$s is target document name -->
+    <string name="vm_flatten_saved_none">Saved %1$s · No interactive markups found</string>
+    <!-- %1$s is target document name; %2$s is vm_items_made_permanent -->
+    <string name="vm_flatten_updated_with_count">Updated %1$s · %2$s</string>
+    <!-- %1$s is target document name -->
+    <string name="vm_flatten_updated_none">Updated %1$s · No interactive markups found</string>
+    <!-- %1$s is vm_items_made_permanent -->
+    <string name="vm_flatten_viewer_with_count">Changes made permanent · %1$s</string>
+    <string name="vm_flatten_viewer_none">No interactive markups found to make permanent</string>
+    <!-- %1$s is document name; %2$s is page_count plural -->
+    <string name="vm_created_from_images">Created %1$s (%2$s)</string>
+    <string name="vm_create_from_images_failed">Couldn\'t build PDF from images</string>
+    <!-- %1$d is document count; %2$s is merged document name -->
+    <string name="vm_merged_pdfs_into">Merged %1$d PDFs into %2$s</string>
+    <string name="vm_merge_complete_title">PDF merge complete</string>
+    <string name="vm_merge_documents_failed">Couldn\'t merge documents</string>
 </resources>

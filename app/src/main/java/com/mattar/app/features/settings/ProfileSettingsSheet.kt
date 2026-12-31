@@ -56,7 +56,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.mattar.app.BuildConfig
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -140,6 +144,7 @@ fun ProfileSettingsSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val resources = LocalResources.current
     var activePickerSheet by remember { mutableStateOf<SettingsPickerSheet?>(null) }
     var pendingDeleteSignature by remember { mutableStateOf<SavedSignature?>(null) }
     var isHubScrolled by remember { mutableStateOf(false) }
@@ -153,9 +158,9 @@ fun ProfileSettingsSheet(
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     val layoutSummary = when {
-        homeGridView && filesGridView -> "Grid"
-        !homeGridView && !filesGridView -> "List"
-        else -> "Mixed"
+        homeGridView && filesGridView -> stringResource(R.string.settings_layout_grid)
+        !homeGridView && !filesGridView -> stringResource(R.string.settings_layout_list)
+        else -> stringResource(R.string.settings_layout_mixed)
     }
 
     fun openExternalLink(url: String) {
@@ -166,7 +171,7 @@ fun ProfileSettingsSheet(
             context.startActivity(intent)
         }.isSuccess
         if (!opened) {
-            onMessage("No browser app available to open link")
+            onMessage(resources.getString(R.string.settings_no_browser_message))
         }
     }
 
@@ -184,9 +189,9 @@ fun ProfileSettingsSheet(
                 .imePadding(),
         ) {
             SettingsTopBar(
-                title = "Settings",
+                title = stringResource(R.string.settings_title),
                 isScrolled = isHubScrolled,
-                backContentDescription = "Back",
+                backContentDescription = stringResource(R.string.common_back),
                 backButtonTestTag = "settings_back_button",
                 onBackClick = onDismiss,
             )
@@ -203,8 +208,8 @@ fun ProfileSettingsSheet(
                     add { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.DarkMode,
-                            title = "Theme",
-                            trailingText = activeTheme.label,
+                            title = stringResource(R.string.settings_theme_title),
+                            trailingText = themeModeDisplayName(activeTheme),
                             shape = itemShape,
                             testTag = "settings_theme_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.Theme },
@@ -213,8 +218,8 @@ fun ProfileSettingsSheet(
                     if (supportsDynamic) {
                         add { itemShape ->
                             MattarSwitchRow(
-                                title = "Dynamic color",
-                                subtitle = "Match wallpaper colors",
+                                title = stringResource(R.string.settings_dynamic_color_title),
+                                subtitle = stringResource(R.string.settings_dynamic_color_subtitle),
                                 checked = profile.useDynamicColor,
                                 onCheckedChange = { enabled ->
                                     onUpdateProfile { it.copy(useDynamicColor = enabled) }
@@ -238,9 +243,9 @@ fun ProfileSettingsSheet(
                         val dynamicOverridesAccent = supportsDynamic && profile.useDynamicColor
                         SettingsRowCard(
                             icon = MaterialSymbols.Palette,
-                            title = "Accent color",
-                            subtitle = if (dynamicOverridesAccent) "Using system colors" else null,
-                            trailingText = if (dynamicOverridesAccent) null else activeAccent.label,
+                            title = stringResource(R.string.settings_accent_color_title),
+                            subtitle = if (dynamicOverridesAccent) stringResource(R.string.settings_accent_using_system_colors) else null,
+                            trailingText = if (dynamicOverridesAccent) null else accentPaletteDisplayName(activeAccent),
                             shape = itemShape,
                             testTag = "settings_accent_color_row",
                             onClick = if (dynamicOverridesAccent) {
@@ -252,8 +257,8 @@ fun ProfileSettingsSheet(
                     }
                     add { itemShape ->
                         MattarSwitchRow(
-                            title = "Reduce motion",
-                            subtitle = "Simplify animations and transitions",
+                            title = stringResource(R.string.settings_reduce_motion_title),
+                            subtitle = stringResource(R.string.settings_reduce_motion_subtitle),
                             checked = profile.reduceMotion,
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(reduceMotion = enabled) }
@@ -278,8 +283,8 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.NoteAdd,
-                            title = "Default page size",
-                            trailingText = profile.defaultPageSize,
+                            title = stringResource(R.string.settings_default_page_size_title),
+                            trailingText = pageSizeDisplayName(profile.defaultPageSize),
                             shape = itemShape,
                             testTag = "settings_page_size_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.PageSize },
@@ -288,7 +293,7 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.FormatListBulleted,
-                            title = "Library layout",
+                            title = stringResource(R.string.settings_library_layout_title),
                             trailingText = layoutSummary,
                             shape = itemShape,
                             testTag = "settings_library_layout_row",
@@ -298,7 +303,7 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.EditNote,
-                            title = "Default opening mode",
+                            title = stringResource(R.string.settings_default_opening_mode_title),
                             trailingText = editorModeDisplayName(profile.defaultEditorMode),
                             shape = itemShape,
                             testTag = "settings_opening_mode_row",
@@ -307,8 +312,8 @@ fun ProfileSettingsSheet(
                     },
                     { itemShape ->
                         MattarSwitchRow(
-                            title = "Auto-save edits",
-                            subtitle = "Save changes automatically",
+                            title = stringResource(R.string.settings_auto_save_title),
+                            subtitle = stringResource(R.string.settings_auto_save_subtitle),
                             checked = profile.autoSaveEnabled,
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(autoSaveEnabled = enabled) }
@@ -330,8 +335,16 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.Draw,
-                            title = "Saved signatures",
-                            subtitle = if (savedSignatures.isEmpty()) "None saved" else "${savedSignatures.size} saved",
+                            title = stringResource(R.string.settings_saved_signatures_title),
+                            subtitle = if (savedSignatures.isEmpty()) {
+                                stringResource(R.string.settings_saved_signatures_none)
+                            } else {
+                                pluralStringResource(
+                                    R.plurals.settings_saved_signatures_count,
+                                    savedSignatures.size,
+                                    savedSignatures.size,
+                                )
+                            },
                             showChevron = true,
                             shape = itemShape,
                             testTag = "settings_manage_signatures_button",
@@ -363,9 +376,9 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = null,
-                            title = "Mattar",
+                            title = stringResource(R.string.app_name),
                             subtitle = null,
-                            trailingText = "v${BuildConfig.VERSION_NAME}",
+                            trailingText = stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME),
                             shape = itemShape,
                             onClick = null,
                         )
@@ -373,7 +386,7 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.BugReport,
-                            title = "Report a bug",
+                            title = stringResource(R.string.settings_report_bug_title),
                             showChevron = true,
                             shape = itemShape,
                             testTag = "settings_about_report_bug",
@@ -383,8 +396,8 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         SettingsRowCard(
                             icon = MaterialSymbols.Description,
-                            title = "Changelog",
-                            subtitle = "Available after first release",
+                            title = stringResource(R.string.settings_changelog_title),
+                            subtitle = stringResource(R.string.settings_changelog_subtitle),
                             showChevron = false,
                             enabled = false,
                             shape = itemShape,
@@ -395,9 +408,9 @@ fun ProfileSettingsSheet(
                 )
 
                 val sections = listOf(
-                    "Appearance" to appearanceItems,
-                    "Documents & editor" to editorItems,
-                    "About" to aboutItems,
+                    Triple("section_appearance", stringResource(R.string.settings_section_appearance), appearanceItems),
+                    Triple("section_documents_editor", stringResource(R.string.settings_section_documents_editor), editorItems),
+                    Triple("section_about", stringResource(R.string.settings_section_about), aboutItems),
                 )
 
                 LazyColumn(
@@ -411,8 +424,8 @@ fun ProfileSettingsSheet(
                     contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    sections.forEach { (sectionTitle, sectionItems) ->
-                        item(key = "section_$sectionTitle") {
+                    sections.forEach { (sectionKey, sectionTitle, sectionItems) ->
+                        item(key = sectionKey) {
                             MattarSegmentedSection(title = sectionTitle) {
                                 sectionItems.forEachIndexed { idx, renderItem ->
                                     val itemShape = segmentedGroupItemShape(
@@ -439,12 +452,12 @@ fun ProfileSettingsSheet(
         SettingsPickerSheet.Theme -> {
             val themeModes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.AMOLED)
             SettingsRadioDialog(
-                title = "Theme",
+                title = stringResource(R.string.settings_theme_title),
                 onDismiss = { activePickerSheet = null },
             ) {
                 themeModes.forEach { mode ->
                     SettingsRadioOptionRow(
-                        label = mode.label,
+                        label = themeModeDisplayName(mode),
                         selected = activeTheme == mode,
                         testTag = "theme_mode_${mode.key.lowercase()}",
                         onClick = {
@@ -459,7 +472,7 @@ fun ProfileSettingsSheet(
         SettingsPickerSheet.AccentColor -> {
             val extendedColors = LocalMattarExtendedColors.current
             SettingsRadioDialog(
-                title = "Accent color",
+                title = stringResource(R.string.settings_accent_color_title),
                 onDismiss = { activePickerSheet = null },
             ) {
                 AccentPalette.entries.forEach { palette ->
@@ -467,7 +480,7 @@ fun ProfileSettingsSheet(
                         buildMattarSeedColorScheme(palette, isDark = isDarkPreview)
                     }
                     SettingsRadioOptionRow(
-                        label = palette.label,
+                        label = accentPaletteDisplayName(palette),
                         selected = activeAccent == palette,
                         testTag = "accent_palette_${palette.key.lowercase()}",
                         trailingContent = {
@@ -489,18 +502,21 @@ fun ProfileSettingsSheet(
         }
 
         SettingsPickerSheet.PageSize -> {
-            val pageSizes = listOf("A4", "US Letter")
+            val pageSizes = listOf(
+                Triple("A4", "a4", stringResource(R.string.settings_page_size_a4)),
+                Triple("US Letter", "us_letter", stringResource(R.string.settings_page_size_us_letter)),
+            )
             SettingsRadioDialog(
-                title = "Default page size",
+                title = stringResource(R.string.settings_default_page_size_title),
                 onDismiss = { activePickerSheet = null },
             ) {
-                pageSizes.forEach { size ->
+                pageSizes.forEach { (storedValue, tagSuffix, label) ->
                     SettingsRadioOptionRow(
-                        label = size,
-                        selected = profile.defaultPageSize == size,
-                        testTag = "page_size_${size.lowercase().replace(' ', '_')}",
+                        label = label,
+                        selected = profile.defaultPageSize == storedValue,
+                        testTag = "page_size_$tagSuffix",
                         onClick = {
-                            onUpdateProfile { it.copy(defaultPageSize = size) }
+                            onUpdateProfile { it.copy(defaultPageSize = storedValue) }
                             activePickerSheet = null
                         },
                     )
@@ -509,43 +525,46 @@ fun ProfileSettingsSheet(
         }
 
         SettingsPickerSheet.LibraryLayout -> {
-            val layoutOptions = listOf("List" to false, "Grid" to true)
+            val layoutOptions = listOf(
+                Triple("list", stringResource(R.string.settings_layout_list), false),
+                Triple("grid", stringResource(R.string.settings_layout_grid), true),
+            )
             SettingsRadioDialog(
-                title = "Library layout",
-                dismissLabel = "Done",
+                title = stringResource(R.string.settings_library_layout_title),
+                dismissLabel = stringResource(R.string.common_done),
                 onDismiss = { activePickerSheet = null },
             ) {
                 Text(
-                    text = "Home",
+                    text = stringResource(R.string.common_home),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.primary,
                     modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp),
                 )
                 Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                    layoutOptions.forEach { (label, isGrid) ->
+                    layoutOptions.forEach { (tagSuffix, label, isGrid) ->
                         SettingsRadioOptionRow(
                             label = label,
                             selected = homeGridView == isGrid,
-                            testTag = "home_layout_${label.lowercase()}",
+                            testTag = "home_layout_$tagSuffix",
                             onClick = { onSetHomeGridView(isGrid) },
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Files",
+                    text = stringResource(R.string.common_files),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.primary,
                     modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp),
                 )
                 Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                    layoutOptions.forEach { (label, isGrid) ->
+                    layoutOptions.forEach { (tagSuffix, label, isGrid) ->
                         SettingsRadioOptionRow(
                             label = label,
                             selected = filesGridView == isGrid,
-                            testTag = "files_layout_${label.lowercase()}",
+                            testTag = "files_layout_$tagSuffix",
                             onClick = { onSetFilesGridView(isGrid) },
                         )
                     }
@@ -556,7 +575,7 @@ fun ProfileSettingsSheet(
         SettingsPickerSheet.OpeningMode -> {
             val editorModes = listOf(EditorMode.Read, EditorMode.Edit, EditorMode.Annotate, EditorMode.Sign)
             SettingsRadioDialog(
-                title = "Default opening mode",
+                title = stringResource(R.string.settings_default_opening_mode_title),
                 onDismiss = { activePickerSheet = null },
             ) {
                 editorModes.forEach { mode ->
@@ -564,7 +583,7 @@ fun ProfileSettingsSheet(
                     SettingsRadioOptionRow(
                         label = label,
                         selected = profile.defaultEditorMode == mode,
-                        testTag = "editor_mode_${label.lowercase()}",
+                        testTag = "editor_mode_${mode.name.lowercase()}",
                         onClick = {
                             onUpdateProfile { it.copy(defaultEditorMode = mode) }
                             activePickerSheet = null
@@ -576,11 +595,12 @@ fun ProfileSettingsSheet(
 
         SettingsPickerSheet.Signatures -> {
             val paperBg = LocalMattarExtendedColors.current.documentPaper
+            val signaturesTitle = stringResource(R.string.settings_saved_signatures_title)
             MattarModalBottomSheet(
                 onDismissRequest = { activePickerSheet = null },
                 scrollable = true,
                 bottomPadding = 16.dp,
-                paneTitle = "Saved signatures",
+                paneTitle = signaturesTitle,
             ) {
                 Column(
                     modifier = Modifier
@@ -589,7 +609,7 @@ fun ProfileSettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     MattarSheetHeader(
-                        title = "Saved signatures",
+                        title = signaturesTitle,
                         onDismiss = { activePickerSheet = null },
                     )
                     if (savedSignatures.isEmpty()) {
@@ -599,7 +619,7 @@ fun ProfileSettingsSheet(
                             color = scheme.surfaceContainerHigh,
                         ) {
                             Text(
-                                text = "No saved signatures yet.",
+                                text = stringResource(R.string.settings_saved_signatures_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(20.dp),
@@ -646,7 +666,13 @@ fun ProfileSettingsSheet(
                                                 !loaded -> MiniLoader(size = 20.dp)
                                                 bmp != null -> Image(
                                                     bitmap = bmp.asImageBitmap(),
-                                                    contentDescription = if (sig.isInitials) "Initials preview" else "Signature preview",
+                                                    contentDescription = stringResource(
+                                                        if (sig.isInitials) {
+                                                            R.string.settings_initials_preview_cd
+                                                        } else {
+                                                            R.string.settings_signature_preview_cd
+                                                        },
+                                                    ),
                                                     contentScale = ContentScale.Fit,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
@@ -664,7 +690,9 @@ fun ProfileSettingsSheet(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = if (sig.isInitials) "Initials" else "Signature",
+                                            text = stringResource(
+                                                if (sig.isInitials) R.string.common_initials else R.string.common_signature,
+                                            ),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = scheme.onSurface,
@@ -683,7 +711,7 @@ fun ProfileSettingsSheet(
                                     ) {
                                         Icon(
                                             imageVector = MaterialSymbols.Delete,
-                                            contentDescription = "Delete signature",
+                                            contentDescription = stringResource(R.string.settings_delete_signature_cd),
                                             tint = scheme.error,
                                         )
                                     }
@@ -716,7 +744,7 @@ fun ProfileSettingsSheet(
 private fun SettingsRadioDialog(
     title: String,
     onDismiss: () -> Unit,
-    dismissLabel: String = "Cancel",
+    dismissLabel: String = stringResource(R.string.common_cancel),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     MattarAlertDialog(
@@ -951,10 +979,42 @@ private fun TrackListScrollState(
     }
 }
 
-private fun editorModeDisplayName(mode: EditorMode): String = when (mode) {
-    EditorMode.Read -> "Read"
-    EditorMode.Edit -> "Edit"
-    EditorMode.Annotate -> "Annotate"
-    EditorMode.Sign -> "Sign"
-    EditorMode.Organize -> "Organize"
+@Composable
+private fun themeModeDisplayName(mode: ThemeMode): String = stringResource(
+    when (mode) {
+        ThemeMode.SYSTEM -> R.string.theme_mode_system
+        ThemeMode.LIGHT -> R.string.theme_mode_light
+        ThemeMode.DARK -> R.string.theme_mode_dark
+        ThemeMode.AMOLED -> R.string.theme_mode_amoled
+    },
+)
+
+@Composable
+private fun accentPaletteDisplayName(palette: AccentPalette): String = stringResource(
+    when (palette) {
+        AccentPalette.OCEAN_BLUE -> R.string.accent_palette_ocean
+        AccentPalette.EMERALD_TEAL -> R.string.accent_palette_emerald
+        AccentPalette.ROYAL_VIOLET -> R.string.accent_palette_violet
+        AccentPalette.AMBER_GOLD -> R.string.accent_palette_amber
+        AccentPalette.ROSE_CORAL -> R.string.accent_palette_coral
+        AccentPalette.SLATE_MONO -> R.string.accent_palette_slate
+    },
+)
+
+@Composable
+private fun pageSizeDisplayName(pageSize: String): String = when (pageSize) {
+    "A4" -> stringResource(R.string.settings_page_size_a4)
+    "US Letter" -> stringResource(R.string.settings_page_size_us_letter)
+    else -> pageSize
 }
+
+@Composable
+private fun editorModeDisplayName(mode: EditorMode): String = stringResource(
+    when (mode) {
+        EditorMode.Read -> R.string.editor_mode_read
+        EditorMode.Edit -> R.string.editor_mode_edit
+        EditorMode.Annotate -> R.string.editor_mode_annotate
+        EditorMode.Sign -> R.string.editor_mode_sign
+        EditorMode.Organize -> R.string.editor_mode_organize
+    },
+)
