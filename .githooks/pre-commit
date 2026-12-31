@@ -70,3 +70,79 @@ if [[ "$HAS_RUST" -eq 1 ]]; then
         exit 1
     fi
 fi
+
+require_python3() {
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "ERROR: python3 is required for pre-commit script checks, but it was not found in PATH." >&2
+        exit 1
+    fi
+}
+
+# 4. Check Android string localization guardrails when app Kotlin, strings.xml, or checker script are staged
+HAS_ANDROID_STRINGS=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == app/src/main/java/com/mattar/app/*.kt \
+       || "$file" == "app/src/main/res/values/strings.xml" \
+       || "$file" == "scripts/check_android_strings.py" ]]; then
+        HAS_ANDROID_STRINGS=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_ANDROID_STRINGS" -eq 1 ]]; then
+    require_python3
+    echo "==> Checking Android string localization guardrails..."
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_android_strings.py; then
+        echo "" >&2
+        echo "ERROR: Android string localization check failed." >&2
+        echo "Run 'python3 scripts/check_android_strings.py' for details and fix before committing." >&2
+        exit 1
+    fi
+fi
+
+# 5. Run Python unit tests under scripts/ when any scripts/*.py file is staged
+HAS_SCRIPTS_PY=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == scripts/*.py ]]; then
+        HAS_SCRIPTS_PY=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_SCRIPTS_PY" -eq 1 ]]; then
+    require_python3
+    echo "==> Running Python unit tests under scripts/..."
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p "test_*.py" -v; then
+        echo "" >&2
+        echo "ERROR: Python script unit tests failed." >&2
+        echo "Run 'python3 -m unittest discover -s scripts -p \"test_*.py\" -v' to debug." >&2
+        exit 1
+    fi
+fi
+
+# 6. Check GitHub Actions inline shell syntax when workflows, composite actions, or checker script are staged
+HAS_WORKFLOW_SHELL=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == .github/workflows/*.yml \
+       || "$file" == .github/workflows/*.yaml \
+       || "$file" == .github/actions/*/action.yml \
+       || "$file" == .github/actions/*/action.yaml \
+       || "$file" == "scripts/check_workflow_shell.py" ]]; then
+        HAS_WORKFLOW_SHELL=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_WORKFLOW_SHELL" -eq 1 ]]; then
+    require_python3
+    echo "==> Checking GitHub Actions workflow inline shell syntax..."
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_workflow_shell.py; then
+        echo "" >&2
+        echo "ERROR: GitHub Actions workflow inline shell syntax check failed." >&2
+        echo "Run 'python3 scripts/check_workflow_shell.py' to see details." >&2
+        exit 1
+    fi
+fi

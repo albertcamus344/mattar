@@ -64,6 +64,95 @@ jobs:
           if [ "$unpinned" -ne 0 ]; then
             exit 1
           fi
+      - name: Verify taiki-e/install-action disables fallback
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          files = []
+          for base, patterns in (
+              (pathlib.Path(".github/workflows"), ("*.yml", "*.yaml")),
+              (pathlib.Path(".github/actions"), ("*/action.yml", "*/action.yaml")),
+          ):
+              if base.is_dir():
+                  for pat in patterns:
+                      files.extend(sorted(base.glob(pat)))
+
+          list_item_re = re.compile(r"^(\s*)(-\s+)(.*)$")
+          kv_re = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):\s*(.*)$")
+
+          failures = 0
+          for path in files:
+              lines = path.read_text(encoding="utf-8").splitlines()
+              n = len(lines)
+              i = 0
+              while i < n:
+                  m = list_item_re.match(lines[i])
+                  if not m:
+                      i += 1
+                      continue
+                  dash_indent = len(m.group(1))
+                  step_indent = dash_indent + len(m.group(2))
+                  # Collect all lines belonging to this list item.
+                  j = i + 1
+                  while j < n:
+                      stripped = lines[j].lstrip(" ")
+                      if stripped and not stripped.startswith("#"):
+                          if len(lines[j]) - len(stripped) <= dash_indent:
+                              break
+                      j += 1
+
+                  # Inspect step keys (handling both `- uses:` and indented `uses:`).
+                  uses_line = None
+                  in_with = False
+                  has_fallback_none = False
+                  for k in range(i, j):
+                      if k == i:
+                          kv = kv_re.match(" " * step_indent + m.group(3))
+                      else:
+                          raw = lines[k]
+                          stripped = raw.lstrip(" ")
+                          if not stripped or stripped.startswith("#"):
+                              continue
+                          indent = len(raw) - len(stripped)
+                          if in_with:
+                              if indent <= step_indent:
+                                  in_with = False
+                              else:
+                                  wkv = kv_re.match(raw)
+                                  if wkv and wkv.group(2) == "fallback":
+                                      val = wkv.group(3).split("#", 1)[0].strip().strip("'\"")
+                                      if val == "none":
+                                          has_fallback_none = True
+                                  continue
+                          if indent != step_indent:
+                              continue
+                          kv = kv_re.match(raw)
+
+                      if not kv:
+                          continue
+                      key, rest = kv.group(2), kv.group(3)
+                      if key == "uses":
+                          ref = rest.split("#", 1)[0].strip().strip("'\"")
+                          if ref == "taiki-e/install-action" or ref.startswith("taiki-e/install-action@"):
+                              uses_line = k + 1
+                      elif key == "with":
+                          in_with = True
+
+                  if uses_line is not None and not has_fallback_none:
+                      print(
+                          f"::error file={path},line={uses_line}::taiki-e/install-action must explicitly set 'fallback: none' under 'with:'",
+                          file=sys.stderr,
+                      )
+                      failures += 1
+                  i = j
+
+          if failures:
+              sys.exit(1)
+          PY
       - name: Verify Gradle wrapper SHA-256 checksum is pinned
         run: |
           set -euo pipefail
@@ -102,8 +191,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
+          key: gradle-spotless-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-spotless-${{ runner.os }}-
       - name: Check Kotlin formatting with Spotless
         run: |
           java -version
@@ -365,6 +456,7 @@ jobs:
         uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: wasm-pack@0.15.2
+          fallback: none
       - name: Verify wasm-pack version
         run: wasm-pack --version
       - name: Build release WebAssembly bundle and TypeScript bindings
@@ -398,9 +490,7 @@ jobs:
           targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cache-shared-key: android-ndk-and-unit-tests
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-ndk@4.1.2
+        uses: ./.github/actions/install-cargo-ndk
       - name: Verify cargo-ndk version
         run: cargo ndk --version
       - name: Cache Gradle packages
@@ -409,8 +499,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-${{ runner.os }}-
       - name: Cross-compile libmattar_ffi.so (16KB aligned) and generate UniFFI Kotlin
         run: |
           set -euo pipefail

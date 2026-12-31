@@ -35,9 +35,34 @@ updates:
     commit-message:
       prefix: "chore"
     groups:
-      gradle-minor-and-patch:
+      androidx-and-compose:
         patterns:
-          - "*"
+          - "androidx.*"
         update-types:
           - "minor"
           - "patch"
+      gradle-minor-and-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "androidx.*"
+        update-types:
+          - "minor"
+          - "patch"
+    # Ceilings match compileSdk 36.1 in app/build.gradle.kts; remove when upgrading to SDK 37.2+.
+    ignore:
+      - dependency-name: "androidx.compose.material3:material3"
+        versions:
+          - ">= 1.6.0-alpha01"
+      - dependency-name: "androidx.compose:compose-bom"
+        versions:
+          - ">= 2026.12.00"
+      - dependency-name: "androidx.core:core-ktx"
+        versions:
+          - ">= 1.20.0"
+      - dependency-name: "androidx.navigation:navigation-compose"
+        versions:
+          - ">= 2.10.0"
+      - dependency-name: "androidx.lifecycle:*"
+        versions:
+          - ">= 2.11.0"

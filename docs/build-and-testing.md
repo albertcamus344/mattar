@@ -107,6 +107,9 @@ MATTAR_REQUIRE_NATIVE_E2E=1 ./gradlew :app:testDebugUnitTest
 
 ```sh
 python3 -m unittest discover -s rust/scripts -p "test_*.py" -v
+python3 -m unittest discover -s scripts -p "test_*.py" -v
+python3 scripts/check_android_strings.py
+python3 scripts/check_workflow_shell.py
 bash -n .githooks/pre-commit rust/scripts/*.sh
 shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh
 ```
@@ -123,14 +126,14 @@ Enable `.githooks/pre-commit` with:
 ./gradlew installGitHooks
 ```
 
-The hook blocks staged keystores, `local.properties`, `jniLibs/*.so`, and `uniffi/*`, and runs `:app:spotlessCheck` on staged `.kt` files plus `cargo fmt --all -- --check` on staged `rust/**/*.rs` files.
+The hook blocks staged keystores, `local.properties`, `jniLibs/*.so`, and `uniffi/*`, runs `:app:spotlessCheck` on staged `.kt` files and `cargo fmt --all -- --check` on staged `rust/**/*.rs` files, and runs `scripts/check_android_strings.py` (when app Kotlin, `strings.xml`, or the checker is staged), `python3 -m unittest discover -s scripts -p "test_*.py" -v` (when `scripts/*.py` is staged), and `scripts/check_workflow_shell.py` (when `.github/workflows/*.yml|yaml`, `.github/actions/*/action.yml|yaml`, or the checker is staged).
 
 ## CI and release workflows
 
 - **CI (`.github/workflows/mattar-ci.yml`)** runs on pushes/PRs to `main`/`master`, weekly cron (`0 6 * * 1`), `workflow_dispatch`, and as a reusable workflow (`workflow_call`) invoked by `mattar-release.yml` (tag pushes run CI once through the release gate rather than duplicating runs):
-  1. `rust-lint` (verifies pinned 40-char Action SHAs across `.github/workflows/` and `.github/actions/`, `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`, `cargo fmt --check`, `cargo clippy --locked -- -D warnings`).
+  1. `rust-lint` (verifies pinned 40-char Action SHAs across `.github/workflows/` and `.github/actions/`, enforces `fallback: none` on `taiki-e/install-action` steps, verifies `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`, `cargo fmt --check`, `cargo clippy --locked -- -D warnings`).
   2. `kotlin-format-check` (`:app:spotlessCheck`).
-  3. `scripts-check` (runs Python `unittest` suite under `rust/scripts/`, `bash -n`, and `shellcheck --severity=warning` on `.githooks/pre-commit` and `rust/scripts/*.sh`).
+  3. `scripts-check` (runs Python `unittest` suites under `rust/scripts/` and `scripts/`, `scripts/check_android_strings.py`, `scripts/check_workflow_shell.py`, `bash -n`, and `shellcheck --severity=warning` on `.githooks/pre-commit` and `rust/scripts/*.sh`).
   4. `rust-visual-rendering` (targeted Clippy, pinned `pdfium-linux-x64.tgz` `chromium/7543`, `test_editing_engine.sh`, publishes `visual_report.md` and `benchmark_trend.json`).
   5. `corpus-benchmark` (runs `run_corpus_benchmark.py` on cached 1,000-PDF corpus on `schedule` and direct `workflow_dispatch`, excluded on `workflow_call`; verifies tarball SHA-256 and archive members; compares correctness counts and perf/RSS/size against baseline).
   6. `wasm-compile-check` (`build_wasm.sh` with `-- --locked` and verifies outputs in `rust/pkg/web`).

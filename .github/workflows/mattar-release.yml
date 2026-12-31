@@ -105,21 +105,19 @@ jobs:
           cache-shared-key: android-ndk-and-unit-tests
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-ndk@4.1.2
+        uses: ./.github/actions/install-cargo-ndk
 
       - name: Verify cargo-ndk version
         run: cargo ndk --version
 
-      - name: Cache Gradle packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Gradle packages cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-${{ runner.os }}-
 
       - name: Cross-compile libmattar_ffi.so (16KB aligned) and generate UniFFI Kotlin
         run: |

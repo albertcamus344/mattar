@@ -15,6 +15,7 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
   - `features/`: `AppViewModel.kt`, `AppUiState.kt`, `FileSharing.kt`, `PlainLanguageErrorMapper.kt`, `home/`, `library/`, `create/` (+ `scanner/` with `ScanRenderQueue.kt`), `tools/`, `search/`, `settings/`, `viewer/` (`DocumentActionSheets.kt`, `EditorSheets.kt`, `ViewerScreen.kt`, `editor/`, `viewport/`).
   - `pdf/`: `scene/` (`RustPdfBridge.kt`, `DisplayListCodec.kt`, `SceneContract.kt`), `LivePdfGlyphSession.kt`, `PdfDocumentSession.kt`, `TiledPageRenderCache.kt`, `PdfDocumentOperations.kt`, `PdfImageTransformOps.kt`, `PdfBoxContentEngine.kt`, `PdfBoxPageOps.kt`, `PdfPasswordHelper.kt`, `PdfSigningSupport.kt`, `PdfPrintSupport.kt`, `PdfTrailerProbe.kt`.
   - `data/`, `document/`, `pipelines/`, `model/`: `DocumentStore`, `DocumentSearchIndex`, `ReadingPositionStore`, `SignatureStore`, `UserPreferencesStore`, `CommandUndoRedoJournal`, `PdfNotificationHelper`, `CompressionPipeline`, `FormatConverter`, `OcrPipeline`, and domain models.
+- **Repository scripts (`scripts/`):** `check_android_strings.py`, `test_check_android_strings.py`, `check_workflow_shell.py`, and `test_check_workflow_shell.py`.
 - **Assets:** `assets/fonts/`, `assets/models/`.
 
 ## Build, Test, and Lint Commands
@@ -34,6 +35,9 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
   - `./gradlew :app:assembleDebug` / `./gradlew :app:connectedDebugAndroidTest`
 - **Script checks:**
   - `python3 -m unittest discover -s rust/scripts -p "test_*.py" -v`
+  - `python3 -m unittest discover -s scripts -p "test_*.py" -v`
+  - `python3 scripts/check_android_strings.py`
+  - `python3 scripts/check_workflow_shell.py`
   - `bash -n .githooks/pre-commit rust/scripts/*.sh`
   - `shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh`
 - **16 KB alignment checks:**

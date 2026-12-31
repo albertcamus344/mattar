@@ -1,0 +1,53 @@
+name: Install cargo-ndk
+description: Installs pinned cargo-ndk v4.1.2 from a SHA-256-verified GitHub release archive.
+
+runs:
+  using: composite
+  steps:
+    - name: Validate runner OS and architecture
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" != "Linux" ] || [ "$RUNNER_ARCH" != "X64" ]; then
+          echo "::error::install-cargo-ndk only supports Linux X64 runners (got OS=${RUNNER_OS}, arch=${RUNNER_ARCH})." >&2
+          exit 1
+        fi
+
+    - name: Cache cargo-ndk binary
+      id: cargo-ndk-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/cargo-ndk-4.1.2/bin
+        key: cargo-ndk-${{ runner.os }}-${{ runner.arch }}-4.1.2-9451622c4567e8abb2c8005001855e32901c0b716ccdd3a173a4375fd03426e1
+
+    - name: Download and verify cargo-ndk archive
+      if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        CARGO_NDK_URL: https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz
+        CARGO_NDK_SHA256: 9451622c4567e8abb2c8005001855e32901c0b716ccdd3a173a4375fd03426e1
+      run: |
+        set -euo pipefail
+        install_dir="$HOME/.local/cargo-ndk-4.1.2/bin"
+        mkdir -p "$install_dir"
+        archive="$(mktemp --suffix=.tgz)"
+        trap 'rm -f "$archive"' EXIT
+        curl -fsSL "$CARGO_NDK_URL" -o "$archive"
+        printf '%s  %s\n' "$CARGO_NDK_SHA256" "$archive" | sha256sum -c -
+        tar -xzf "$archive" -C "$install_dir" --strip-components=1
+        test -x "$install_dir/cargo-ndk"
+
+    - name: Add cargo-ndk to PATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        install_dir="$HOME/.local/cargo-ndk-4.1.2/bin"
+        test -x "$install_dir/cargo-ndk"
+        printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
+
+    - name: Verify cargo-ndk installation
+      shell: bash
+      run: cargo ndk --version
