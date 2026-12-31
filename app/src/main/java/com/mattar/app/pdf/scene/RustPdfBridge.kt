@@ -1039,9 +1039,6 @@ class RustPdfEditingBackend(
     fun extractPageText(file: File, pageIndex: Int): String =
         withLockedSession(file) { it.extractPageText(pageIndex) }
 
-    fun extractDocumentText(file: File): String =
-        withLockedSession(file) { it.extractAllText().joinToString("\n\n") }
-
     internal fun resolveNodeId(session: NativePdfSession, block: PdfTextBlock): String? {
         // Blocks originate from `session.listTextNodes`,
         // so an exact ID match is required. Never fall back to fuzzy coordinate hit-testing,

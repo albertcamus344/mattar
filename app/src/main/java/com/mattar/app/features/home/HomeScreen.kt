@@ -63,6 +63,7 @@ import com.mattar.app.designsystem.components.DocumentGridCardSkeleton
 import com.mattar.app.designsystem.components.DocumentGridDefaults
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentRow
+import com.mattar.app.designsystem.components.DocumentRowActions
 import com.mattar.app.designsystem.components.DocumentRowSkeleton
 import com.mattar.app.designsystem.components.EmptyDocuments
 import com.mattar.app.designsystem.components.MaterialSymbols
@@ -208,6 +209,42 @@ fun HomeScreen(
     var activePicker by remember { mutableStateOf<String?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     val toolboxHostState = rememberToolboxSheetHostState()
+    val documentRowActions = remember(
+        onOpenDocument,
+        onToggleFavorite,
+        onDuplicate,
+        context,
+        vm,
+        toolboxHostState,
+    ) {
+        DocumentRowActions(
+            onOpen = onOpenDocument,
+            onToggleFavorite = onToggleFavorite,
+            onDuplicate = onDuplicate,
+            onDelete = { doc -> pendingRemoveDocs = listOf(doc) },
+            onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
+            onRename = if (vm != null) {
+                { doc -> renameTarget = doc }
+            } else {
+                null
+            },
+            onExportAs = if (vm != null) {
+                { doc -> toolboxHostState.openConvert(doc) }
+            } else {
+                null
+            },
+            onCompress = if (vm != null) {
+                { doc -> toolboxHostState.openCompress(doc) }
+            } else {
+                null
+            },
+            onProtect = if (vm != null) {
+                { doc -> toolboxHostState.openProtect(doc) }
+            } else {
+                null
+            },
+        )
+    }
 
     val allSorted = remember(documents) {
         documents.sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
@@ -371,6 +408,7 @@ fun HomeScreen(
                                 val isSelected = selectionState.isSelected(doc.id)
                                 DocumentGridCard(
                                     doc = doc,
+                                    actions = documentRowActions,
                                     isSelectMode = isSelectMode,
                                     isSelected = isSelected,
                                     modifier = Modifier
@@ -379,76 +417,21 @@ fun HomeScreen(
                                             placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                                             fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                         ),
-                                    onOpen = {
-                                        if (isSelectMode) {
-                                            selectionState.toggle(doc.id)
-                                        } else {
-                                            onOpenDocument(doc)
-                                        }
-                                    },
                                     onLongPress = { selectionState.select(doc.id) },
                                     onToggleSelect = { selectionState.toggle(doc.id) },
-                                    onToggleFavorite = { onToggleFavorite(doc) },
-                                    onRename = if (vm != null) {
-                                        { renameTarget = doc }
-                                    } else {
-                                        null
-                                    },
-                                    onExportAs = if (vm != null) {
-                                        { toolboxHostState.openConvert(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onCompress = if (vm != null) {
-                                        { toolboxHostState.openCompress(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onProtect = if (vm != null) {
-                                        { toolboxHostState.openProtect(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onDuplicate = { onDuplicate(doc) },
-                                    onDelete = { pendingRemoveDocs = listOf(doc) },
-                                    onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
                                 )
                             }
                         } else {
                             items(tabDocs, key = { it.id }) { doc ->
                                 val isSelected = selectionState.isSelected(doc.id)
                                 DocumentRow(
-                                    showDivider = true,
                                     doc = doc,
+                                    actions = documentRowActions,
+                                    showDivider = true,
                                     isSelectMode = isSelectMode,
                                     isSelected = isSelected,
                                     onToggleSelect = { selectionState.toggle(doc.id) },
                                     onLongPressSelect = { selectionState.select(doc.id) },
-                                    onOpen = { onOpenDocument(doc) },
-                                    onToggleFavorite = { onToggleFavorite(doc) },
-                                    onRename = if (vm != null) {
-                                        { renameTarget = doc }
-                                    } else {
-                                        null
-                                    },
-                                    onExportAs = if (vm != null) {
-                                        { toolboxHostState.openConvert(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onCompress = if (vm != null) {
-                                        { toolboxHostState.openCompress(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onProtect = if (vm != null) {
-                                        { toolboxHostState.openProtect(doc) }
-                                    } else {
-                                        null
-                                    },
-                                    onDuplicate = { onDuplicate(doc) },
-                                    onDelete = { pendingRemoveDocs = listOf(doc) },
-                                    onShare = { shareFile(context, doc.file, "Share ${doc.name}") },
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                         placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),

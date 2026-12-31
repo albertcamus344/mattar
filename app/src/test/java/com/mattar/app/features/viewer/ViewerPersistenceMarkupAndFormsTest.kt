@@ -14,8 +14,11 @@ import com.mattar.app.document.session.SnapshotEditCommand
 import com.mattar.app.model.PdfHighlightAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
 import com.mattar.app.model.PdfPageColorTheme
+import com.mattar.app.model.PdfStrikeoutAnnotation
 import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.model.TextMarkupType
 import com.mattar.app.pdf.PdfBoxContentEngine
 import com.mattar.app.pdf.PdfDocumentOperations
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -296,18 +299,47 @@ class ViewerPersistenceMarkupAndFormsTest {
             height = 14f,
             color = 0xFFFFEB3B.toInt(),
         )
+        val ul = PdfUnderlineAnnotation(
+            id = "ul-1",
+            pageIndex = 0,
+            x = 72f,
+            y = 130f,
+            width = 100f,
+            height = 12f,
+            color = 0xFF2196F3.toInt(),
+        )
+        val so = PdfStrikeoutAnnotation(
+            id = "so-1",
+            pageIndex = 0,
+            x = 72f,
+            y = 160f,
+            width = 90f,
+            height = 12f,
+            color = 0xFFE53935.toInt(),
+        )
         assertTrue(pdfOps.addHighlights(pdf, listOf(hl)))
+        assertTrue(pdfOps.addUnderlines(pdf, listOf(ul)))
+        assertTrue(pdfOps.addStrikeouts(pdf, listOf(so)))
 
         val markups = PDDocument.load(pdf).use { pdfOps.extractTextMarkupAnnotations(it) }
-        assertEquals(1, markups.size)
-        val id = markups[0].id
+        assertEquals(3, markups.size)
+        assertEquals(
+            setOf(TextMarkupType.HIGHLIGHT, TextMarkupType.UNDERLINE, TextMarkupType.STRIKEOUT),
+            markups.map { it.type }.toSet(),
+        )
 
-        assertTrue(pdfOps.updateTextMarkupColor(pdf, id, 0, 0xFF4CAF50.toInt()))
+        for (markup in markups) {
+            assertTrue(pdfOps.updateTextMarkupColor(pdf, markup.id, 0, 0xFF4CAF50.toInt()))
+        }
         val recolored = PDDocument.load(pdf).use { pdfOps.extractTextMarkupAnnotations(it) }
-        assertEquals(1, recolored.size)
-        assertEquals(0xFF4CAF50.toInt(), recolored[0].color or (0xFF shl 24))
+        assertEquals(3, recolored.size)
+        recolored.forEach { m ->
+            assertEquals(0xFF4CAF50.toInt(), m.color or (0xFF shl 24))
+        }
 
-        assertTrue(pdfOps.deleteTextMarkupAnnotation(pdf, id, 0))
+        for (markup in recolored) {
+            assertTrue(pdfOps.deleteTextMarkupAnnotation(pdf, markup.id, 0))
+        }
         assertTrue(PDDocument.load(pdf).use { pdfOps.extractTextMarkupAnnotations(it) }.isEmpty())
     }
 

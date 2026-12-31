@@ -210,8 +210,8 @@ class ViewerMarkupBoundsAndImageCropTest {
             adv.addHighlights(
                 pdfFile,
                 listOf(
-                    PdfHighlightAnnotation("h1", 0, 50f, 100f, 120f, 14f, color = Color.YELLOW, opacity = 0.45f),
-                    PdfHighlightAnnotation("h2", 0, 50f, 120f, 80f, 14f, color = Color.YELLOW, opacity = 0.45f),
+                    PdfHighlightAnnotation("h1", 0, 50f, 100f, 120f, 14f, color = Color.YELLOW, opacity = 0.01f),
+                    PdfHighlightAnnotation("h2", 0, 50f, 120f, 80f, 14f, color = Color.YELLOW, opacity = 0.99f),
                 ),
             ),
         )
@@ -233,9 +233,26 @@ class ViewerMarkupBoundsAndImageCropTest {
 
         PDDocument.load(pdfFile).use { doc ->
             val markups = doc.getPage(0).annotations.filterIsInstance<PDAnnotationTextMarkup>()
-            assertEquals(2, markups.count { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT })
-            assertEquals(2, markups.count { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE })
-            assertEquals(1, markups.count { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT })
+            val highlights = markups.filter { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT }
+            val underlines = markups.filter { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE }
+            val strikeouts = markups.filter { it.subtype == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT }
+            assertEquals(2, highlights.size)
+            assertEquals(2, underlines.size)
+            assertEquals(1, strikeouts.size)
+
+            // Highlights apply padX=1.5f, padY=1f and clamp constantOpacity to 0.08f..0.85f
+            assertEquals(123f, highlights[0].rectangle.width, 0.01f)
+            assertEquals(16f, highlights[0].rectangle.height, 0.01f)
+            assertEquals(0.08f, highlights[0].constantOpacity, 0.001f)
+            assertEquals(0.85f, highlights[1].constantOpacity, 0.001f)
+
+            // Underlines and strikeouts use zero padding and leave constantOpacity unset (default 1f)
+            assertEquals(95f, underlines[0].rectangle.width, 0.01f)
+            assertEquals(12f, underlines[0].rectangle.height, 0.01f)
+            assertEquals(1f, underlines[0].constantOpacity, 0.001f)
+            assertEquals(75f, strikeouts[0].rectangle.width, 0.01f)
+            assertEquals(14f, strikeouts[0].rectangle.height, 0.01f)
+            assertEquals(1f, strikeouts[0].constantOpacity, 0.001f)
         }
     }
 

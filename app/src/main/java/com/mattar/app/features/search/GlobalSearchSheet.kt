@@ -161,6 +161,36 @@ fun GlobalSearchSheet(
     var searchError by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
     var pendingRemoveDoc by remember { mutableStateOf<PdfDocument?>(null) }
+    val documentRowActions = remember(
+        onDismiss,
+        onOpenDocumentAtPage,
+        onToggleFavorite,
+        onDuplicate,
+        onShare,
+        onRename,
+        onExportAs,
+        onCompress,
+        onProtect,
+    ) {
+        DocumentRowActions(
+            onOpen = { doc ->
+                onDismiss()
+                onOpenDocumentAtPage(doc, 0)
+            },
+            onToggleFavorite = onToggleFavorite,
+            onDuplicate = onDuplicate,
+            onDelete = { doc -> pendingRemoveDoc = doc },
+            onShare = onShare,
+            onRename = if (onRename != null) {
+                { doc -> renameTarget = doc }
+            } else {
+                null
+            },
+            onExportAs = onExportAs,
+            onCompress = onCompress,
+            onProtect = onProtect,
+        )
+    }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetContext = LocalContext.current
@@ -357,34 +387,7 @@ fun GlobalSearchSheet(
                         ) {
                             DocumentRow(
                                 doc = doc,
-                                onOpen = {
-                                    onDismiss()
-                                    onOpenDocumentAtPage(doc, 0)
-                                },
-                                onToggleFavorite = { onToggleFavorite(doc) },
-                                onRename = if (onRename != null) {
-                                    { renameTarget = doc }
-                                } else {
-                                    null
-                                },
-                                onExportAs = if (onExportAs != null) {
-                                    { onExportAs(doc) }
-                                } else {
-                                    null
-                                },
-                                onCompress = if (onCompress != null) {
-                                    { onCompress(doc) }
-                                } else {
-                                    null
-                                },
-                                onProtect = if (onProtect != null) {
-                                    { onProtect(doc) }
-                                } else {
-                                    null
-                                },
-                                onDuplicate = { onDuplicate(doc) },
-                                onDelete = { pendingRemoveDoc = doc },
-                                onShare = { onShare(doc) },
+                                actions = documentRowActions,
                                 showDivider = false,
                             )
                         }

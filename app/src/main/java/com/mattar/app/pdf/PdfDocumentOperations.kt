@@ -168,50 +168,27 @@ class PdfDocumentOperations(
 
     fun addHighlights(file: File, highlights: List<PdfHighlightAnnotation>): Boolean {
         if (highlights.isEmpty()) return false
-        return PdfBoxMemory.editDocument(file) { doc ->
-            var added = false
-            highlights.forEach { highlight ->
-                if (highlight.pageIndex !in 0 until doc.numberOfPages) return@forEach
-                val page = doc.getPage(highlight.pageIndex)
-                val pageH = page.cropBox.height
-                val cropX = page.cropBox.lowerLeftX
-                val cropY = page.cropBox.lowerLeftY
-
-                val padX = 1.5f
-                val padY = 1f
-                val w = (highlight.width + padX * 2f).coerceAtLeast(2f)
-                val h = (highlight.height + padY * 2f).coerceAtLeast(2f)
-                val pdfX = cropX + highlight.x - padX
-                val pdfY = cropY + pageH - highlight.y - highlight.height - padY
-
-                val annot = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
-                annot.rectangle = PDRectangle(pdfX, pdfY, w, h)
-                annot.quadPoints = floatArrayOf(
-                    pdfX, pdfY + h,
-                    pdfX + w, pdfY + h,
-                    pdfX, pdfY,
-                    pdfX + w, pdfY,
+        return addTextMarkups(
+            file = file,
+            items = highlights.map { h ->
+                PdfTextMarkupAnnotation(
+                    id = h.id,
+                    pageIndex = h.pageIndex,
+                    type = TextMarkupType.HIGHLIGHT,
+                    x = h.x,
+                    y = h.y,
+                    width = h.width,
+                    height = h.height,
+                    color = h.color,
+                    opacity = h.opacity,
                 )
-
-                val color = highlight.color
-                val r = ((color shr 16) and 0xFF) / 255f
-                val g = ((color shr 8) and 0xFF) / 255f
-                val b = (color and 0xFF) / 255f
-                val opacity = highlight.opacity.coerceIn(0.08f, 0.85f)
-                annot.color = PDColor(floatArrayOf(r, g, b), PDDeviceRGB.INSTANCE)
-                annot.constantOpacity = opacity
-                annot.isPrinted = true
-                val markupId = highlight.id.ifBlank { UUID.randomUUID().toString() }
-                annot.cosObject.setString(COS_MATTAR_MARKUP_ID, markupId)
-                annot.annotationName = "mattar_markup_$markupId"
-
-                annot.appearance = buildTextMarkupAppearance(doc, TextMarkupType.HIGHLIGHT, w, h, color, opacity)
-
-                page.annotations.add(annot)
-                added = true
-            }
-            added
-        }
+            },
+            subtype = PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT,
+            markupType = TextMarkupType.HIGHLIGHT,
+            padX = 1.5f,
+            padY = 1f,
+            setConstantOpacity = true,
+        )
     }
 
     fun addUnderline(file: File, underline: PdfUnderlineAnnotation): Boolean =
@@ -219,45 +196,27 @@ class PdfDocumentOperations(
 
     fun addUnderlines(file: File, underlines: List<PdfUnderlineAnnotation>): Boolean {
         if (underlines.isEmpty()) return false
-        return PdfBoxMemory.editDocument(file) { doc ->
-            var added = false
-            underlines.forEach { underline ->
-                if (underline.pageIndex !in 0 until doc.numberOfPages) return@forEach
-                val page = doc.getPage(underline.pageIndex)
-                val pageH = page.cropBox.height
-                val cropX = page.cropBox.lowerLeftX
-                val cropY = page.cropBox.lowerLeftY
-
-                val pdfY = cropY + pageH - underline.y - underline.height
-                val pdfX = cropX + underline.x
-                val w = underline.width.coerceAtLeast(2f)
-                val h = underline.height.coerceAtLeast(2f)
-
-                val annot = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE)
-                annot.rectangle = PDRectangle(pdfX, pdfY, w, h)
-                annot.quadPoints = floatArrayOf(
-                    pdfX, pdfY + h,
-                    pdfX + w, pdfY + h,
-                    pdfX, pdfY,
-                    pdfX + w, pdfY,
+        return addTextMarkups(
+            file = file,
+            items = underlines.map { u ->
+                PdfTextMarkupAnnotation(
+                    id = u.id,
+                    pageIndex = u.pageIndex,
+                    type = TextMarkupType.UNDERLINE,
+                    x = u.x,
+                    y = u.y,
+                    width = u.width,
+                    height = u.height,
+                    color = u.color,
+                    opacity = 1f,
                 )
-
-                val r = ((underline.color shr 16) and 0xFF) / 255f
-                val g = ((underline.color shr 8) and 0xFF) / 255f
-                val b = (underline.color and 0xFF) / 255f
-                annot.color = PDColor(floatArrayOf(r, g, b), PDDeviceRGB.INSTANCE)
-                annot.isPrinted = true
-                val markupId = underline.id.ifBlank { UUID.randomUUID().toString() }
-                annot.cosObject.setString(COS_MATTAR_MARKUP_ID, markupId)
-                annot.annotationName = "mattar_markup_$markupId"
-
-                annot.appearance = buildTextMarkupAppearance(doc, TextMarkupType.UNDERLINE, w, h, underline.color, 1f)
-
-                page.annotations.add(annot)
-                added = true
-            }
-            added
-        }
+            },
+            subtype = PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE,
+            markupType = TextMarkupType.UNDERLINE,
+            padX = 0f,
+            padY = 0f,
+            setConstantOpacity = false,
+        )
     }
 
     fun addStrikeout(file: File, strikeout: PdfStrikeoutAnnotation): Boolean =
@@ -265,21 +224,54 @@ class PdfDocumentOperations(
 
     fun addStrikeouts(file: File, strikeouts: List<PdfStrikeoutAnnotation>): Boolean {
         if (strikeouts.isEmpty()) return false
+        return addTextMarkups(
+            file = file,
+            items = strikeouts.map { s ->
+                PdfTextMarkupAnnotation(
+                    id = s.id,
+                    pageIndex = s.pageIndex,
+                    type = TextMarkupType.STRIKEOUT,
+                    x = s.x,
+                    y = s.y,
+                    width = s.width,
+                    height = s.height,
+                    color = s.color,
+                    opacity = 1f,
+                )
+            },
+            subtype = PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT,
+            markupType = TextMarkupType.STRIKEOUT,
+            padX = 0f,
+            padY = 0f,
+            setConstantOpacity = false,
+        )
+    }
+
+    private fun addTextMarkups(
+        file: File,
+        items: List<PdfTextMarkupAnnotation>,
+        subtype: String,
+        markupType: TextMarkupType,
+        padX: Float,
+        padY: Float,
+        setConstantOpacity: Boolean,
+    ): Boolean {
+        if (items.isEmpty()) return false
         return PdfBoxMemory.editDocument(file) { doc ->
             var added = false
-            strikeouts.forEach { strikeout ->
-                if (strikeout.pageIndex !in 0 until doc.numberOfPages) return@forEach
-                val page = doc.getPage(strikeout.pageIndex)
+            items.forEach { item ->
+                if (item.pageIndex !in 0 until doc.numberOfPages) return@forEach
+                val page = doc.getPage(item.pageIndex)
                 val pageH = page.cropBox.height
                 val cropX = page.cropBox.lowerLeftX
                 val cropY = page.cropBox.lowerLeftY
 
-                val pdfY = cropY + pageH - strikeout.y - strikeout.height
-                val pdfX = cropX + strikeout.x
-                val w = strikeout.width.coerceAtLeast(2f)
-                val h = strikeout.height.coerceAtLeast(2f)
+                val w = (item.width + padX * 2f).coerceAtLeast(2f)
+                val h = (item.height + padY * 2f).coerceAtLeast(2f)
+                val pdfX = cropX + item.x - padX
+                val pdfY = cropY + pageH - item.y - item.height - padY
 
-                val annot = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT)
+                val annot = PDAnnotationTextMarkup(subtype)
                 annot.rectangle = PDRectangle(pdfX, pdfY, w, h)
                 annot.quadPoints = floatArrayOf(
                     pdfX, pdfY + h,
@@ -288,16 +280,24 @@ class PdfDocumentOperations(
                     pdfX + w, pdfY,
                 )
 
-                val r = ((strikeout.color shr 16) and 0xFF) / 255f
-                val g = ((strikeout.color shr 8) and 0xFF) / 255f
-                val b = (strikeout.color and 0xFF) / 255f
+                val color = item.color
+                val r = ((color shr 16) and 0xFF) / 255f
+                val g = ((color shr 8) and 0xFF) / 255f
+                val b = (color and 0xFF) / 255f
                 annot.color = PDColor(floatArrayOf(r, g, b), PDDeviceRGB.INSTANCE)
+                val appearanceOpacity = if (setConstantOpacity) {
+                    val clamped = item.opacity.coerceIn(0.08f, 0.85f)
+                    annot.constantOpacity = clamped
+                    clamped
+                } else {
+                    1f
+                }
                 annot.isPrinted = true
-                val markupId = strikeout.id.ifBlank { UUID.randomUUID().toString() }
+                val markupId = item.id.ifBlank { UUID.randomUUID().toString() }
                 annot.cosObject.setString(COS_MATTAR_MARKUP_ID, markupId)
                 annot.annotationName = "mattar_markup_$markupId"
 
-                annot.appearance = buildTextMarkupAppearance(doc, TextMarkupType.STRIKEOUT, w, h, strikeout.color, 1f)
+                annot.appearance = buildTextMarkupAppearance(doc, markupType, w, h, color, appearanceOpacity)
 
                 page.annotations.add(annot)
                 added = true
@@ -425,6 +425,19 @@ class PdfDocumentOperations(
         return result
     }
 
+    private fun findTextMarkupIndex(
+        annots: List<PDAnnotation>,
+        pageIndex: Int,
+        markupId: String,
+    ): Int = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
+        val st = annot.subtype
+        (
+            st == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
+                st == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
+                st == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
+        ) && readMarkupId(annot, pIdx, idx) == markupId
+    }
+
     fun updateTextMarkupColor(
         file: File,
         markupId: String,
@@ -435,14 +448,7 @@ class PdfDocumentOperations(
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
             val annots = page.annotations
-            val targetIdx = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
-                val st = annot.subtype
-                (
-                    st == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
-                        st == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
-                        st == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
-                ) && readMarkupId(annot, pIdx, idx) == markupId
-            }
+            val targetIdx = findTextMarkupIndex(annots, pageIndex, markupId)
             if (targetIdx < 0) return@editDocument false
             val annot = annots[targetIdx]
             val markupType = when (annot.subtype) {
@@ -476,14 +482,7 @@ class PdfDocumentOperations(
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
             val annots = page.annotations
-            val targetIdx = annots.indexOfFirstIndexed(pageIndex) { pIdx, idx, annot ->
-                val st = annot.subtype
-                (
-                    st == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
-                        st == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
-                        st == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
-                ) && readMarkupId(annot, pIdx, idx) == markupId
-            }
+            val targetIdx = findTextMarkupIndex(annots, pageIndex, markupId)
             if (targetIdx < 0) return@editDocument false
             annots.removeAt(targetIdx)
             true
@@ -2613,12 +2612,6 @@ class PdfDocumentOperations(
         }
     }
 
-    fun insertImagesAsPages(
-        targetFile: File,
-        imageBytesList: List<ByteArray>,
-        atIndex: Int,
-    ): Boolean = insertImagesAsPagesCount(targetFile, imageBytesList, atIndex) > 0
-
     fun insertImagesAsPagesCount(
         targetFile: File,
         imageBytesList: List<ByteArray>,
@@ -3240,41 +3233,6 @@ class PdfDocumentOperations(
         val rightFrac: Float,
         val bottomFrac: Float,
     )
-
-    fun cropPages(
-        file: File,
-        leftFrac: Float,
-        topFrac: Float,
-        rightFrac: Float,
-        bottomFrac: Float,
-        targetIndices: Set<Int>? = null,
-    ): Boolean {
-        val clampedLeft = leftFrac.coerceIn(0f, 0.95f)
-        val clampedTop = topFrac.coerceIn(0f, 0.95f)
-        val clampedRight = rightFrac.coerceIn(clampedLeft + 0.05f, 1f)
-        val clampedBottom = bottomFrac.coerceIn(clampedTop + 0.05f, 1f)
-        if (clampedLeft <= 0.0005f && clampedTop <= 0.0005f && clampedRight >= 0.9995f && clampedBottom >= 0.9995f) {
-            return true
-        }
-        return PdfBoxMemory.editDocument(file) { doc ->
-            val count = doc.numberOfPages
-            val indices = targetIndices ?: (0 until count).toSet()
-            for (i in indices) {
-                if (i !in 0 until count) continue
-                val page = doc.getPage(i)
-                val baseBox = page.cropBox ?: page.mediaBox
-                page.cropBox = computeCroppedPdfBox(
-                    baseBox = baseBox,
-                    rotationDegrees = page.rotation,
-                    leftFrac = clampedLeft,
-                    topFrac = clampedTop,
-                    rightFrac = clampedRight,
-                    bottomFrac = clampedBottom,
-                )
-            }
-            true
-        }
-    }
 
     fun cropPagesPerPage(
         file: File,

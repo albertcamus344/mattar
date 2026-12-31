@@ -13,13 +13,10 @@ import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.data.ImportUriValidator
 import com.mattar.app.data.PdfImportResult
-import com.mattar.app.data.RestoreMode
 import com.mattar.app.data.SafeFilePaths
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.data.SignatureStore
-import com.mattar.app.data.StorageBreakdown
-import com.mattar.app.data.WorkspaceBackupCoordinator
 import com.mattar.app.document.notifications.PdfNotificationHelper
 import com.mattar.app.document.session.CommandUndoRedoJournal
 import com.mattar.app.document.session.IncrementalPdfEditCommand
@@ -50,7 +47,6 @@ import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
 import com.mattar.app.model.WatermarkConfig
-import com.mattar.app.model.formatBytes
 import com.mattar.app.model.resolvedBold
 import com.mattar.app.model.resolvedItalic
 import com.mattar.app.pdf.AddTextRequest
@@ -118,7 +114,6 @@ class AppViewModel internal constructor(
         get() = rustBackendOverride ?: rustBackendDelegate.value
     val store = DocumentStore.createWithLazyBackend(application) { rustBackend }
     val sigStore = SignatureStore(application)
-    val backupCoordinator = WorkspaceBackupCoordinator(application, store, prefsStore, sigStore)
     private val engine: PdfBoxContentEngine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         PdfBoxContentEngine(application)
     }
@@ -154,21 +149,10 @@ class AppViewModel internal constructor(
 
     val userProfile = prefsStore.profile
     val recentTools = prefsStore.recentTools
-    val lastBackup = prefsStore.lastBackup
 
-    private val _storageBreakdown = MutableStateFlow(StorageBreakdown())
-    val storageBreakdown: StateFlow<StorageBreakdown> = _storageBreakdown.asStateFlow()
-    private val storageBreakdownLock = Any()
-    private var storageBreakdownJob: kotlinx.coroutines.Job? = null
-    private var storageBreakdownRerunRequested = false
     private val scanExportLock = Any()
     private val importMutex = Mutex()
     private var activeScanExportJob: Job? = null
-    internal var storageBreakdownProvider: () -> StorageBreakdown = {
-        prefsStore.computeStorageBreakdown()
-    }
-    internal val activeStorageBreakdownJob: kotlinx.coroutines.Job?
-        get() = synchronized(storageBreakdownLock) { storageBreakdownJob }
 
     private val inFlightThumbnails = ConcurrentHashMap.newKeySet<String>()
     private val thumbnailQueue = Channel<PdfDocument>(Channel.UNLIMITED)
@@ -292,9 +276,6 @@ class AppViewModel internal constructor(
             if (clamped <= 0) setOf(0, 1, 2) else setOf(clamped - 1, clamped, clamped + 1)
         }
     }
-
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages = _messages.asSharedFlow()
 
     private val _snackbarEvents = MutableSharedFlow<AppSnackbarEvent>(extraBufferCapacity = 8)
     val snackbarEvents = _snackbarEvents.asSharedFlow()
@@ -908,40 +889,6 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun refreshStorageBreakdown() {
-        synchronized(storageBreakdownLock) {
-            if (storageBreakdownJob?.isActive == true) {
-                storageBreakdownRerunRequested = true
-                return
-            }
-            storageBreakdownRerunRequested = false
-            storageBreakdownJob = viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    while (true) {
-                        _storageBreakdown.value = storageBreakdownProvider()
-                        val shouldRerun = synchronized(storageBreakdownLock) {
-                            if (storageBreakdownRerunRequested) {
-                                storageBreakdownRerunRequested = false
-                                true
-                            } else {
-                                storageBreakdownJob = null
-                                false
-                            }
-                        }
-                        if (!shouldRerun) break
-                    }
-                } finally {
-                    synchronized(storageBreakdownLock) {
-                        if (storageBreakdownJob == coroutineContext[kotlinx.coroutines.Job]) {
-                            storageBreakdownJob = null
-                            storageBreakdownRerunRequested = false
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     fun requestThumbnailIfMissing(doc: PdfDocument) {
         if (!inFlightThumbnails.add(doc.id)) return
         thumbnailQueue.trySend(doc)
@@ -981,26 +928,12 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun resetThumbnailPipeline() {
-        synchronized(thumbnailFlushLock) {
-            thumbnailFlushJob?.cancel()
-            thumbnailFlushJob = null
-        }
-        while (thumbnailQueue.tryReceive().isSuccess) {
-            // Drain queued thumbnail requests
-        }
-        pendingThumbnailPaths.clear()
-        inFlightThumbnails.clear()
-        _thumbnailPaths.value = emptyMap()
-    }
-
     fun notify(
         message: String,
         actionLabel: String? = null,
         postSystemNotificationTitle: String? = null,
         onAction: (() -> Unit)? = null,
     ) {
-        _messages.tryEmit(message)
         _snackbarEvents.tryEmit(AppSnackbarEvent(message, actionLabel, onAction))
         if (postSystemNotificationTitle != null) {
             PdfNotificationHelper.postTaskCompleted(app, postSystemNotificationTitle, message)
@@ -1714,7 +1647,6 @@ class AppViewModel internal constructor(
             sessionPasswords.remove(doc.id)
             sessionEncryptionPolicies.remove(doc.id)
             refresh()
-            if (deleted) refreshStorageBreakdown()
             notify(if (deleted) "Removed ${doc.name}" else "Couldn't remove ${doc.name}")
         }
     }
@@ -1729,7 +1661,6 @@ class AppViewModel internal constructor(
                 sessionEncryptionPolicies.remove(id)
             }
             refresh()
-            if (count > 0) refreshStorageBreakdown()
             notify(
                 if (count > 0) {
                     "Removed $count ${if (count == 1) "file" else "files"}"
@@ -1745,62 +1676,6 @@ class AppViewModel internal constructor(
             val updated = store.renameDocument(doc.id, newName)
             refresh()
             notify(if (updated != null) "Renamed to ${updated.name}" else "Couldn't rename document")
-        }
-    }
-
-    fun exportWorkspaceBackupZip(targetUri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val res = withBusy("Creating workspace backup archive…") {
-                backupCoordinator.exportWorkspaceBackupZip(targetUri).also { refresh() }
-            }
-            val summary = res.getOrNull()
-            if (summary != null) {
-                notify(
-                    message = "Exported workspace backup (${summary.documentCount} PDFs, ${summary.folderCount} folders, ${summary.signatureCount} signatures)",
-                    postSystemNotificationTitle = "Workspace backup ready",
-                )
-            } else {
-                notify("Backup failed")
-            }
-        }
-    }
-
-    fun importWorkspaceBackupZip(sourceUri: Uri, mode: RestoreMode = RestoreMode.MERGE) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val status = if (mode == RestoreMode.REPLACE) {
-                "Replacing workspace from backup…"
-            } else {
-                "Restoring workspace backup…"
-            }
-            val res = withBusy(status) {
-                backupCoordinator.restoreWorkspaceBackupZip(sourceUri, mode).also {
-                    resetThumbnailPipeline()
-                    refresh()
-                    refreshStorageBreakdown()
-                }
-            }
-            val summary = res.getOrNull()
-            if (summary != null) {
-                val skipNote = if (summary.skippedDuplicates > 0) {
-                    " (${summary.skippedDuplicates} duplicates skipped)"
-                } else {
-                    ""
-                }
-                notify("Restored ${summary.restoredDocuments} PDF(s)$skipNote")
-            } else {
-                notify("Couldn't restore backup archive")
-            }
-        }
-    }
-
-    fun clearRenderCache() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val freed = prefsStore.clearTemporaryCache()
-            resetThumbnailPipeline()
-            store.clearThumbnailPaths()
-            _documents.value = store.listDocuments()
-            refreshStorageBreakdown()
-            notify("Cleared temporary preview files (${formatBytes(freed)} freed)")
         }
     }
 
@@ -3516,94 +3391,89 @@ class AppViewModel internal constructor(
         _editor.value = _editor.value.copy(signMarkColor = color)
     }
 
-    fun addHighlight(highlight: PdfHighlightAnnotation) = addHighlights(listOf(highlight))
-
-    fun addHighlights(highlights: List<PdfHighlightAnnotation>) {
-        if (highlights.isEmpty()) return
-        val pages = highlights.map { it.pageIndex }.toSet()
-        val added = highlights.map { h ->
-            PdfTextMarkupAnnotation(
-                id = h.id,
-                pageIndex = h.pageIndex,
-                type = com.mattar.app.model.TextMarkupType.HIGHLIGHT,
-                x = h.x,
-                y = h.y,
-                width = h.width,
-                height = h.height,
-                color = h.color,
-                opacity = h.opacity,
-            )
-        }
+    private fun dispatchTextMarkups(
+        label: String,
+        markups: List<PdfTextMarkupAnnotation>,
+        applyToFile: (File) -> Boolean,
+    ) {
+        if (markups.isEmpty()) return
+        val pages = markups.map { it.pageIndex }.toSet()
         viewModelScope.launch(Dispatchers.IO) {
             mutate(
-                "Highlight added",
+                label,
                 editedPages = pages,
                 affectedDomains = emptySet(),
                 silentSuccess = true,
                 promoteReadModeTo = EditorMode.Annotate,
-                appendMarkups = added,
-            ) { work -> pdfOps.addHighlights(work, highlights) }
+                appendMarkups = markups,
+            ) { work -> applyToFile(work) }
         }
+    }
+
+    fun addHighlight(highlight: PdfHighlightAnnotation) = addHighlights(listOf(highlight))
+
+    fun addHighlights(highlights: List<PdfHighlightAnnotation>) {
+        if (highlights.isEmpty()) return
+        dispatchTextMarkups(
+            label = "Highlight added",
+            markups = highlights.map { h ->
+                PdfTextMarkupAnnotation(
+                    id = h.id,
+                    pageIndex = h.pageIndex,
+                    type = com.mattar.app.model.TextMarkupType.HIGHLIGHT,
+                    x = h.x,
+                    y = h.y,
+                    width = h.width,
+                    height = h.height,
+                    color = h.color,
+                    opacity = h.opacity,
+                )
+            },
+        ) { work -> pdfOps.addHighlights(work, highlights) }
     }
 
     fun addUnderline(underline: PdfUnderlineAnnotation) = addUnderlines(listOf(underline))
 
     fun addUnderlines(underlines: List<PdfUnderlineAnnotation>) {
         if (underlines.isEmpty()) return
-        val pages = underlines.map { it.pageIndex }.toSet()
-        val added = underlines.map { u ->
-            PdfTextMarkupAnnotation(
-                id = u.id,
-                pageIndex = u.pageIndex,
-                type = com.mattar.app.model.TextMarkupType.UNDERLINE,
-                x = u.x,
-                y = u.y,
-                width = u.width,
-                height = u.height,
-                color = u.color,
-                opacity = 1f,
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            mutate(
-                "Underline added",
-                editedPages = pages,
-                affectedDomains = emptySet(),
-                silentSuccess = true,
-                promoteReadModeTo = EditorMode.Annotate,
-                appendMarkups = added,
-            ) { work -> pdfOps.addUnderlines(work, underlines) }
-        }
+        dispatchTextMarkups(
+            label = "Underline added",
+            markups = underlines.map { u ->
+                PdfTextMarkupAnnotation(
+                    id = u.id,
+                    pageIndex = u.pageIndex,
+                    type = com.mattar.app.model.TextMarkupType.UNDERLINE,
+                    x = u.x,
+                    y = u.y,
+                    width = u.width,
+                    height = u.height,
+                    color = u.color,
+                    opacity = 1f,
+                )
+            },
+        ) { work -> pdfOps.addUnderlines(work, underlines) }
     }
 
     fun addStrikeout(strikeout: PdfStrikeoutAnnotation) = addStrikeouts(listOf(strikeout))
 
     fun addStrikeouts(strikeouts: List<PdfStrikeoutAnnotation>) {
         if (strikeouts.isEmpty()) return
-        val pages = strikeouts.map { it.pageIndex }.toSet()
-        val added = strikeouts.map { s ->
-            PdfTextMarkupAnnotation(
-                id = s.id,
-                pageIndex = s.pageIndex,
-                type = com.mattar.app.model.TextMarkupType.STRIKEOUT,
-                x = s.x,
-                y = s.y,
-                width = s.width,
-                height = s.height,
-                color = s.color,
-                opacity = 1f,
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            mutate(
-                "Strikethrough added",
-                editedPages = pages,
-                affectedDomains = emptySet(),
-                silentSuccess = true,
-                promoteReadModeTo = EditorMode.Annotate,
-                appendMarkups = added,
-            ) { work -> pdfOps.addStrikeouts(work, strikeouts) }
-        }
+        dispatchTextMarkups(
+            label = "Strikethrough added",
+            markups = strikeouts.map { s ->
+                PdfTextMarkupAnnotation(
+                    id = s.id,
+                    pageIndex = s.pageIndex,
+                    type = com.mattar.app.model.TextMarkupType.STRIKEOUT,
+                    x = s.x,
+                    y = s.y,
+                    width = s.width,
+                    height = s.height,
+                    color = s.color,
+                    opacity = 1f,
+                )
+            },
+        ) { work -> pdfOps.addStrikeouts(work, strikeouts) }
     }
 
     fun updateTextMarkupColor(pageIndex: Int, markupId: String, newColor: Int) {

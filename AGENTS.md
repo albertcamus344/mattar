@@ -14,7 +14,7 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
   - `designsystem/`: `theme/` and `components/` (`MattarSwitch.kt`, `FeedbackComponents.kt`, `NavigationChrome.kt`, etc.).
   - `features/`: `AppViewModel.kt`, `AppUiState.kt`, `FileSharing.kt`, `PlainLanguageErrorMapper.kt`, `home/`, `library/`, `create/` (+ `scanner/` with `ScanRenderQueue.kt`), `tools/`, `search/`, `settings/`, `viewer/` (`DocumentActionSheets.kt`, `EditorSheets.kt`, `ViewerScreen.kt`, `editor/`, `viewport/`).
   - `pdf/`: `scene/` (`RustPdfBridge.kt`, `DisplayListCodec.kt`, `SceneContract.kt`), `LivePdfGlyphSession.kt`, `PdfDocumentSession.kt`, `TiledPageRenderCache.kt`, `PdfDocumentOperations.kt`, `PdfImageTransformOps.kt`, `PdfBoxContentEngine.kt`, `PdfBoxPageOps.kt`, `PdfPasswordHelper.kt`, `PdfSigningSupport.kt`, `PdfPrintSupport.kt`, `PdfTrailerProbe.kt`.
-  - `data/`, `document/`, `pipelines/`, `model/`: `DocumentStore`, `DocumentSearchIndex`, `SignatureStore`, `UserPreferencesStore`, `WorkspaceBackupCoordinator`, `CommandUndoRedoJournal`, `PdfNotificationHelper`, `CompressionPipeline`, `FormatConverter`, `OcrPipeline`, and domain models.
+  - `data/`, `document/`, `pipelines/`, `model/`: `DocumentStore`, `DocumentSearchIndex`, `ReadingPositionStore`, `SignatureStore`, `UserPreferencesStore`, `CommandUndoRedoJournal`, `PdfNotificationHelper`, `CompressionPipeline`, `FormatConverter`, `OcrPipeline`, and domain models.
 - **Assets:** `assets/fonts/`, `assets/models/`.
 
 ## Build, Test, and Lint Commands

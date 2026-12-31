@@ -76,43 +76,6 @@ internal class ReadingPositionStore(
         return true
     }
 
-    fun upsertAll(positions: Map<String, ReadingPosition>) {
-        if (positions.isEmpty()) return
-        ensureCacheLoaded()
-        val normalizedMap = LinkedHashMap<String, ReadingPosition>(positions.size)
-        for ((docId, pos) in positions) {
-            val normalized = ReadingPosition(
-                pageIndex = pos.pageIndex.coerceAtLeast(0),
-                scrollOffset = pos.scrollOffset.coerceAtLeast(0),
-            )
-            cache[docId] = normalized
-            normalizedMap[docId] = normalized
-        }
-        withDatabase(defaultValue = Unit) { db ->
-            db.beginTransactionNonExclusive()
-            try {
-                val now = System.currentTimeMillis()
-                val values = ContentValues()
-                for ((docId, pos) in normalizedMap) {
-                    values.clear()
-                    values.put("doc_id", docId)
-                    values.put("last_read_page", pos.pageIndex)
-                    values.put("last_read_scroll_offset", pos.scrollOffset)
-                    values.put("updated_at", now)
-                    db.insertWithOnConflict(
-                        TABLE_READING_POSITIONS,
-                        null,
-                        values,
-                        SQLiteDatabase.CONFLICT_REPLACE,
-                    )
-                }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
-            }
-        }
-    }
-
     fun delete(docId: String) {
         cache.remove(docId)
         withDatabase(defaultValue = Unit) { db ->

@@ -400,6 +400,43 @@ fun DocumentRow(
     }
 }
 
+@Composable
+fun DocumentRow(
+    doc: PdfDocument,
+    actions: DocumentRowActions,
+    modifier: Modifier = Modifier,
+    isSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
+    onLongPressSelect: (() -> Unit)? = null,
+    enableSwipeActions: Boolean = false,
+    showDivider: Boolean = false,
+    subtitleOverride: String? = null,
+    trailingActions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    DocumentRow(
+        doc = doc,
+        onOpen = { actions.onOpen(doc) },
+        modifier = modifier,
+        onToggleFavorite = { actions.onToggleFavorite(doc) },
+        onDuplicate = { actions.onDuplicate(doc) },
+        onDelete = { actions.onDelete(doc) },
+        onShare = { actions.onShare(doc) },
+        onRename = actions.onRename?.let { handler -> { handler(doc) } },
+        onExportAs = actions.onExportAs?.let { handler -> { handler(doc) } },
+        onCompress = actions.onCompress?.let { handler -> { handler(doc) } },
+        onProtect = actions.onProtect?.let { handler -> { handler(doc) } },
+        isSelectMode = isSelectMode,
+        isSelected = isSelected,
+        onToggleSelect = onToggleSelect,
+        onLongPressSelect = onLongPressSelect,
+        enableSwipeActions = enableSwipeActions,
+        showDivider = showDivider,
+        subtitleOverride = subtitleOverride,
+        trailingActions = trailingActions,
+    )
+}
+
 /**
  * Thumbnail preview for documents:
  * Sharp-cornered page preview sized to the actual first-page aspect ratio within a uniform slot.
@@ -834,6 +871,41 @@ fun DocumentGridCard(
             }
         }
     }
+}
+
+@Composable
+fun DocumentGridCard(
+    doc: PdfDocument,
+    actions: DocumentRowActions,
+    modifier: Modifier = Modifier,
+    isSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onToggleSelect: (() -> Unit)? = null,
+) {
+    DocumentGridCard(
+        doc = doc,
+        onOpen = {
+            if (isSelectMode && onToggleSelect != null) {
+                onToggleSelect()
+            } else {
+                actions.onOpen(doc)
+            }
+        },
+        modifier = modifier,
+        isSelectMode = isSelectMode,
+        isSelected = isSelected,
+        onLongPress = onLongPress,
+        onToggleSelect = onToggleSelect,
+        onToggleFavorite = { actions.onToggleFavorite(doc) },
+        onDuplicate = { actions.onDuplicate(doc) },
+        onDelete = { actions.onDelete(doc) },
+        onShare = { actions.onShare(doc) },
+        onRename = actions.onRename?.let { handler -> { handler(doc) } },
+        onExportAs = actions.onExportAs?.let { handler -> { handler(doc) } },
+        onCompress = actions.onCompress?.let { handler -> { handler(doc) } },
+        onProtect = actions.onProtect?.let { handler -> { handler(doc) } },
+    )
 }
 
 private fun hasDocumentNonDestructiveMenuActions(

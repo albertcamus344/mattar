@@ -558,7 +558,7 @@ class RedactPatternCachingTest {
         )
         assertTrue("Cropped PDF redaction must succeed: ${res.errorMessage}", res.applied)
 
-        val afterText = backend.extractDocumentText(croppedFile)
+        val afterText = backend.openIsolatedSession(croppedFile).use { it.extractAllText().joinToString("\n\n") }
         assertTrue("Redacted email must be removed (got: $afterText)", !afterText.contains("secret@crop.org"))
         assertTrue("Leading adjacent word must survive (got: $afterText)", afterText.contains("iiiiii"))
         assertTrue("Trailing adjacent word must survive (got: $afterText)", afterText.contains("WWWWWW"))

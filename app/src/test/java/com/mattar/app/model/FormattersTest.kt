@@ -123,11 +123,6 @@ class FormattersTest {
     }
 
     @Test
-    fun formatBackupZipTimestamp_formatsCompactTimestamp() {
-        assertEquals("20260407_1530", formatBackupZipTimestamp(sampleInstant, zoneId = utc))
-    }
-
-    @Test
     fun formatBackupTimestamp_handlesSameDayPriorDayAndDynamicLocale() {
         val sameDayNow = Instant.parse("2026-04-07T18:00:00Z")
         val sameDay = formatBackupTimestamp(

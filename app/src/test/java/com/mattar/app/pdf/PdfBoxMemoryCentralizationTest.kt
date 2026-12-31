@@ -250,33 +250,6 @@ class PdfBoxMemoryCentralizationTest {
     }
 
     @Test
-    fun createFromImages_usesPdfBoxMemoryCreateDocument_andCleansUpScratch() {
-        val store = DocumentStore(app, textBackend = null)
-        val imgFile = createPngImage("photo_1.png")
-
-        val createSettings = mutableListOf<MemoryUsageSetting>()
-        val prevCreateHook = PdfBoxMemory.onCreateDocument
-        PdfBoxMemory.onCreateDocument = { createSettings.add(it) }
-
-        try {
-            val created = store.createFromImages(listOf(Uri.fromFile(imgFile)))
-            assertNotNull("createFromImages should succeed", created)
-            assertEquals(1, created!!.pageCount)
-            assertEquals(1, createSettings.size)
-            assertTrue(createSettings.first().isMainMemoryRestricted)
-            assertTrue(createSettings.first().useTempFile())
-            assertEquals(PdfBoxMemory.DEFAULT_MAIN_MEMORY_BYTES, createSettings.first().maxMainMemoryBytes)
-
-            val docsDir = File(app.filesDir, "documents")
-            val storeTempDir = File(app.cacheDir, "store_temp")
-            assertTrue(docsDir.listFiles { f -> f.name.startsWith(".tmp_images_") }.orEmpty().isEmpty())
-            assertTrue(storeTempDir.listFiles { f -> f.name.startsWith(".tmp_images_scratch_") }.orEmpty().isEmpty())
-        } finally {
-            PdfBoxMemory.onCreateDocument = prevCreateHook
-        }
-    }
-
-    @Test
     fun pdfDocumentOperations_splitAndExtract_usePdfBoxMemoryHooks_andCleanUpScratch() {
         val sourcePdf = createTextPdf("multi_page.pdf", listOf("P1", "P2", "P3"))
         val splitOutDir = tempFolder.newFolder("split_out")
@@ -364,16 +337,16 @@ class PdfBoxMemoryCentralizationTest {
             assertEquals(PdfBoxMemory.DEFAULT_MAIN_MEMORY_BYTES, loadCalls.first().second)
             assertTrue(app.cacheDir.listFiles { f -> f.name.startsWith(".tmp_extract_images_scratch_") }.orEmpty().isEmpty())
 
-            // FormatConverter.createPdfFromImages
+            // FormatConverter.createPdfFromImageUris
             createSettings.clear()
             val imgPdfOut = File(tempFolder.root, "from_imgs.pdf")
-            val createRes = converter.createPdfFromImages(listOf(pngFile), imgPdfOut)
-            assertTrue("createPdfFromImages should succeed: ${createRes.exceptionOrNull()}", createRes.isSuccess)
+            val createRes = converter.createPdfFromImageUris(listOf(Uri.fromFile(pngFile)), imgPdfOut)
+            assertTrue("createPdfFromImageUris should succeed: ${createRes.exceptionOrNull()}", createRes.isSuccess)
             assertEquals(1, createSettings.size)
             assertTrue(createSettings.first().isMainMemoryRestricted)
             assertTrue(createSettings.first().useTempFile())
             assertEquals(PdfBoxMemory.DEFAULT_MAIN_MEMORY_BYTES, createSettings.first().maxMainMemoryBytes)
-            assertTrue(app.cacheDir.listFiles { f -> f.name.startsWith(".tmp_images_to_pdf_scratch_") }.orEmpty().isEmpty())
+            assertTrue(app.cacheDir.listFiles { f -> f.name.startsWith(".tmp_image_uris_to_pdf_scratch_") }.orEmpty().isEmpty())
 
             // OcrPipeline.recognizeDocument
             loadCalls.clear()

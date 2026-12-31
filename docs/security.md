@@ -14,12 +14,10 @@
 - `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `res/xml/data_extraction_rules.xml` exclude app files, databases, shared preferences, and external files from cloud backup and device transfer.
 - `FileProvider` (`${applicationId}.fileprovider`, `exported="false"`, `grantUriPermissions="true"`) exposes only `files/documents/`, `cache/shared/`, `cache/exports/`, and `external-files/documents/`.
 - New and exported files are written through Android's Storage Access Framework (`CreateDocument` / `OpenDocumentTree`).
-- `WorkspaceBackupCoordinator.kt` implements ZIP workspace backup/restore and `AppViewModel` exposes backup/cache actions, though `ProfileSettingsSheet.kt` does not currently render UI controls to invoke them.
 
 ## Input handling and resource limits
 
 - **Android:**
-  - `data/BoundedZipExtractor.kt` limits extracted entry count and byte sizes when reading ZIP archives.
   - `data/SafeFilePaths.kt` keeps writes within workspace directories.
   - `data/ImportUriValidator.kt` validates imported URIs before ingesting content.
   - `data/AtomicFileReplace.kt` writes to a temp file before atomic rename to avoid partial writes.

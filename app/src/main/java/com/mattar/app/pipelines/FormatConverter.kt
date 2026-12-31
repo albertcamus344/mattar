@@ -730,41 +730,6 @@ class FormatConverter(
         }
     }
 
-    suspend fun createPdfFromImages(
-        imageFiles: List<File>,
-        outputFile: File,
-        pageSize: PDRectangle? = PDRectangle.A4,
-        marginPt: Float = 24f,
-        onProgress: ((current: Int, total: Int) -> Unit)? = null,
-    ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            PdfBoxRuntime.ensureInitialized(context)
-            require(imageFiles.isNotEmpty()) { "Image list cannot be empty" }
-            outputFile.parentFile?.mkdirs()
-
-            val validImages = imageFiles.filter { it.exists() && it.length() > 0 }
-            require(validImages.isNotEmpty()) { "No valid image files found" }
-
-            val total = validImages.size
-            val scratchDir = createScratchDir("images_to_pdf", outputFile.parentFile)
-            try {
-                PdfBoxMemory.createDocument(tempDir = scratchDir).use { doc ->
-                    for ((index, imgFile) in validImages.withIndex()) {
-                        val prepared = prepareImageForPdf(doc, imgFile) ?: continue
-                        embedPreparedImagePage(doc, prepared, pageSize, marginPt)
-                        onProgress?.invoke(index + 1, total)
-                    }
-
-                    doc.save(outputFile)
-                }
-            } finally {
-                if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
-            }
-
-            outputFile
-        }
-    }
-
     /**
      * Streams gallery/external image [imageUris] sequentially into a PDF without holding all
      * decoded bitmaps or temp files in storage simultaneously.

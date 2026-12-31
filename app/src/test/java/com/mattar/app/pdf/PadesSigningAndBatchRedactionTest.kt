@@ -398,7 +398,7 @@ class PadesSigningAndBatchRedactionTest {
 
         // Verify zero residual characters in BOTH PDFBox PDFTextStripper AND Rust text extraction
         val pdfBoxText = PDDocument.load(pdfFile).use { PDFTextStripper().getText(it) }
-        val rustText = backend.extractDocumentText(pdfFile)
+        val rustText = backend.openIsolatedSession(pdfFile).use { it.extractAllText().joinToString("\n\n") }
 
         listOf("alice.secret@example.com", "867-5309", "123-45-6789").forEach { secret ->
             assertFalse("PDFTextStripper must not extract redacted text '$secret'", pdfBoxText.contains(secret))
@@ -536,7 +536,7 @@ class PadesSigningAndBatchRedactionTest {
         val res = backend.redactAreasTrue(pdfFile, listOf(0 to topLeftRect, 0 to bottomRightRect))
         assertTrue("Staggered redaction must succeed: ${res.errorMessage}", res.applied)
 
-        val extracted = backend.extractDocumentText(pdfFile)
+        val extracted = backend.openIsolatedSession(pdfFile).use { it.extractAllText().joinToString("\n\n") }
         assertFalse("LEFT_SECRET must be redacted", extracted.contains("LEFT_SECRET"))
         assertFalse("RIGHT_SECRET must be redacted", extracted.contains("RIGHT_SECRET"))
         assertTrue("KEEP_TOP_RIGHT outside both boxes must survive", extracted.contains("KEEP_TOP_RIGHT"))
@@ -587,7 +587,7 @@ class PadesSigningAndBatchRedactionTest {
         val res = backend.redactAreasTrue(pdfFile, regions)
         assertTrue("Tight-leading batch redaction must succeed: ${res.errorMessage}", res.applied)
 
-        val extracted = backend.extractDocumentText(pdfFile)
+        val extracted = backend.openIsolatedSession(pdfFile).use { it.extractAllText().joinToString("\n\n") }
         assertFalse("a1@test.com must be redacted", extracted.contains("a1@test.com"))
         assertFalse("b2@test.com must be redacted", extracted.contains("b2@test.com"))
         listOf("KeepAlpha", "KeepBeta", "KeepGamma", "KeepDelta").forEach { word ->

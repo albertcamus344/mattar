@@ -1,8 +1,6 @@
 package com.mattar.app.features
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -95,71 +93,6 @@ class FileSharingTest {
     }
 
     @Test
-    fun shareExportedFiles_emptyList_doesNotStartActivity() {
-        shareExportedFiles(activity, emptyList(), "application/pdf")
-
-        assertNull(shadowOf(activity).nextStartedActivity)
-    }
-
-    @Test
-    fun shareExportedFiles_singleFile_usesActionSendAndExportFileNameTitle() {
-        val file = createDocumentFile("summary.docx")
-
-        shareExportedFiles(
-            activity,
-            listOf(file),
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        )
-
-        val chooserIntent = shadowOf(activity).nextStartedActivity
-        assertNotNull(chooserIntent)
-        assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
-        assertEquals("Export summary.docx", chooserIntent.getCharSequenceExtra(Intent.EXTRA_TITLE))
-
-        val targetIntent = extractTargetIntent(chooserIntent)
-        assertNotNull(targetIntent)
-        assertEquals(Intent.ACTION_SEND, targetIntent!!.action)
-        assertEquals(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            targetIntent.type,
-        )
-        assertTrue((targetIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
-
-        val uri = extractSingleStreamUri(targetIntent)
-        assertNotNull(uri)
-        assertEquals("${activity.packageName}.fileprovider", uri!!.authority)
-        assertTrue(uri.toString().endsWith("/summary.docx"))
-    }
-
-    @Test
-    fun shareExportedFiles_multipleFiles_usesActionSendMultipleAndCountTitle() {
-        val first = createDocumentFile("page_1.png")
-        val second = createDocumentFile("page_2.png")
-        val third = createDocumentFile("page_3.png")
-
-        shareExportedFiles(activity, listOf(first, second, third), "image/png")
-
-        val chooserIntent = shadowOf(activity).nextStartedActivity
-        assertNotNull(chooserIntent)
-        assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
-        assertEquals("Export 3 Files", chooserIntent.getCharSequenceExtra(Intent.EXTRA_TITLE))
-
-        val targetIntent = extractTargetIntent(chooserIntent)
-        assertNotNull(targetIntent)
-        assertEquals(Intent.ACTION_SEND_MULTIPLE, targetIntent!!.action)
-        assertEquals("image/png", targetIntent.type)
-        assertTrue((targetIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
-
-        val uris = extractMultipleStreamUris(targetIntent)
-        assertNotNull(uris)
-        assertEquals(3, uris!!.size)
-        assertTrue(uris.all { it.authority == "${activity.packageName}.fileprovider" })
-        assertTrue(uris[0].toString().endsWith("/page_1.png"))
-        assertTrue(uris[1].toString().endsWith("/page_2.png"))
-        assertTrue(uris[2].toString().endsWith("/page_3.png"))
-    }
-
-    @Test
     fun shareFile_outsideFileProviderPaths_failsSilentlyWithoutThrowing() {
         val unsharedFile = File(activity.filesDir, "outside_provider.pdf").apply {
             writeText("not-in-documents-dir")
@@ -213,19 +146,5 @@ class FileSharingTest {
         assertEquals(2, clipData!!.itemCount)
         assertTrue(clipData.getItemAt(0).uri.toString().endsWith("/doc_a.pdf"))
         assertTrue(clipData.getItemAt(1).uri.toString().endsWith("/doc_b.pdf"))
-    }
-
-    @Test
-    fun shareExportedFiles_whenStartActivityThrows_failsSilentlyWithoutThrowing() {
-        val file = createDocumentFile("throw_test.pdf")
-        val failingContext = object : ContextWrapper(activity) {
-            override fun startActivity(intent: Intent?) {
-                throw ActivityNotFoundException("No share target available")
-            }
-        }
-
-        shareExportedFiles(failingContext, listOf(file), "application/pdf")
-
-        assertNull(shadowOf(activity).nextStartedActivity)
     }
 }

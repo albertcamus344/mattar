@@ -103,7 +103,7 @@ class AppViewModelCompressTest {
 
         val capturedMessages = Collections.synchronizedList(mutableListOf<String>())
         val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
-            vm.messages.collect { capturedMessages.add(it) }
+            vm.snackbarEvents.collect { capturedMessages.add(it.message) }
         }
 
         val latch = CountDownLatch(1)
@@ -146,7 +146,7 @@ class AppViewModelCompressTest {
 
         val capturedMessages = Collections.synchronizedList(mutableListOf<String>())
         val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
-            vm.messages.collect { capturedMessages.add(it) }
+            vm.snackbarEvents.collect { capturedMessages.add(it.message) }
         }
 
         val latch = CountDownLatch(1)

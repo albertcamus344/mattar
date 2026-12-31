@@ -27,9 +27,6 @@ private val SIGNATURE_TIMESTAMP_FORMATTER: DateTimeFormatter =
 private val CERTIFICATE_EXPIRY_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
-private val BACKUP_ZIP_TIMESTAMP_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyyMMdd_HHmm", Locale.US)
-
 private val BACKUP_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("h:mm a")
 
@@ -120,11 +117,6 @@ fun formatCertificateExpiry(
     instant: Instant,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): String = instant.atZone(zoneId).format(CERTIFICATE_EXPIRY_FORMATTER)
-
-fun formatBackupZipTimestamp(
-    instant: Instant = Instant.now(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): String = instant.atZone(zoneId).format(BACKUP_ZIP_TIMESTAMP_FORMATTER)
 
 fun formatBackupTimestamp(
     timestampMs: Long,

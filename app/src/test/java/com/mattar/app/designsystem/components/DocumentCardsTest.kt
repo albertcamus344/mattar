@@ -325,4 +325,191 @@ class DocumentCardsTest {
         composeRule.onNodeWithContentDescription("More actions for ${noActionsRowDoc.name}").assertDoesNotExist()
         composeRule.onNodeWithTag("grid_card_menu_${noActionsGridDoc.id}").assertDoesNotExist()
     }
+
+    @Test
+    fun documentRow_actionsOverload_invokesOpenAndAllOverflowCallbacks() {
+        val doc = sampleDoc(id = "row-actions", name = "RowActions.pdf", isFavorite = false)
+        val invoked = mutableListOf<Pair<String, String>>()
+        val actions = DocumentRowActions(
+            onOpen = { invoked.add("open" to it.id) },
+            onToggleFavorite = { invoked.add("favorite" to it.id) },
+            onDuplicate = { invoked.add("duplicate" to it.id) },
+            onDelete = { invoked.add("delete" to it.id) },
+            onShare = { invoked.add("share" to it.id) },
+            onRename = { invoked.add("rename" to it.id) },
+            onExportAs = { invoked.add("export" to it.id) },
+            onCompress = { invoked.add("compress" to it.id) },
+            onProtect = { invoked.add("protect" to it.id) },
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                DocumentRow(
+                    doc = doc,
+                    actions = actions,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("RowActions").performClick()
+        composeRule.waitForIdle()
+        assertEquals("open" to doc.id, invoked.last())
+
+        val expectedLabels = listOf(
+            "Add star" to "favorite",
+            "Rename" to "rename",
+            "Export as…" to "export",
+            "Compress PDF" to "compress",
+            "Protect PDF" to "protect",
+            "Duplicate" to "duplicate",
+            "Share" to "share",
+            "Remove" to "delete",
+        )
+        expectedLabels.forEach { (label, key) ->
+            composeRule.onNodeWithContentDescription("More actions for ${doc.name}").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(label).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            assertEquals(key to doc.id, invoked.last())
+        }
+    }
+
+    @Test
+    fun documentGridCard_actionsOverload_invokesOpenAndAllOverflowCallbacks() {
+        val doc = sampleDoc(id = "grid-actions", name = "GridActions.pdf", isFavorite = true)
+        val invoked = mutableListOf<Pair<String, String>>()
+        val actions = DocumentRowActions(
+            onOpen = { invoked.add("open" to it.id) },
+            onToggleFavorite = { invoked.add("favorite" to it.id) },
+            onDuplicate = { invoked.add("duplicate" to it.id) },
+            onDelete = { invoked.add("delete" to it.id) },
+            onShare = { invoked.add("share" to it.id) },
+            onRename = { invoked.add("rename" to it.id) },
+            onExportAs = { invoked.add("export" to it.id) },
+            onCompress = { invoked.add("compress" to it.id) },
+            onProtect = { invoked.add("protect" to it.id) },
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                Box(modifier = Modifier.width(180.dp)) {
+                    DocumentGridCard(
+                        doc = doc,
+                        actions = actions,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("GridActions").performClick()
+        composeRule.waitForIdle()
+        assertEquals("open" to doc.id, invoked.last())
+
+        val expectedLabels = listOf(
+            "Remove star" to "favorite",
+            "Rename" to "rename",
+            "Export as…" to "export",
+            "Compress PDF" to "compress",
+            "Protect PDF" to "protect",
+            "Duplicate" to "duplicate",
+            "Share" to "share",
+            "Remove" to "delete",
+        )
+        expectedLabels.forEach { (label, key) ->
+            composeRule.onNodeWithTag("grid_card_menu_${doc.id}").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(label).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            assertEquals(key to doc.id, invoked.last())
+        }
+    }
+
+    @Test
+    fun documentCards_actionsOverload_omitsNullOptionalMenuActions() {
+        val rowDoc = sampleDoc(id = "row-null-opt", name = "RowNullOpt.pdf")
+        val gridDoc = sampleDoc(id = "grid-null-opt", name = "GridNullOpt.pdf")
+        val actions = DocumentRowActions(
+            onOpen = {},
+            onToggleFavorite = {},
+            onDuplicate = {},
+            onDelete = {},
+            onShare = {},
+            onRename = null,
+            onExportAs = null,
+            onCompress = null,
+            onProtect = null,
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.width(240.dp)) {
+                    DocumentRow(
+                        doc = rowDoc,
+                        actions = actions,
+                    )
+                    DocumentGridCard(
+                        doc = gridDoc,
+                        actions = actions,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("More actions for ${rowDoc.name}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Add star").assertIsDisplayed()
+        composeRule.onNodeWithText("Rename").assertDoesNotExist()
+        composeRule.onNodeWithText("Export as…").assertDoesNotExist()
+        composeRule.onNodeWithText("Compress PDF").assertDoesNotExist()
+        composeRule.onNodeWithText("Protect PDF").assertDoesNotExist()
+        composeRule.onNodeWithText("Duplicate").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("grid_card_menu_${gridDoc.id}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Add star").assertIsDisplayed()
+        composeRule.onNodeWithText("Rename").assertDoesNotExist()
+        composeRule.onNodeWithText("Export as…").assertDoesNotExist()
+        composeRule.onNodeWithText("Compress PDF").assertDoesNotExist()
+        composeRule.onNodeWithText("Protect PDF").assertDoesNotExist()
+        composeRule.onNodeWithText("Share").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun documentGridCard_actionsOverload_selectModeTapTogglesSelectionInsteadOfOpening() {
+        val doc = sampleDoc(id = "grid-select", name = "GridSelect.pdf")
+        var openCount = 0
+        var toggleCount = 0
+        val actions = DocumentRowActions(
+            onOpen = { openCount++ },
+            onToggleFavorite = {},
+            onDuplicate = {},
+            onDelete = {},
+            onShare = {},
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                Box(modifier = Modifier.width(180.dp)) {
+                    DocumentGridCard(
+                        doc = doc,
+                        actions = actions,
+                        isSelectMode = true,
+                        isSelected = false,
+                        onToggleSelect = { toggleCount++ },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("GridSelect").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, openCount)
+        assertEquals(1, toggleCount)
+    }
 }

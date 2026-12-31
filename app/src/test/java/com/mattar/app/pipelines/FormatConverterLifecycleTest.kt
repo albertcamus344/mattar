@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -296,14 +297,14 @@ class FormatConverterLifecycleTest {
             onBitmapRecycledForTest = { recycledBitmaps.add(it) }
         }
 
-        val result = converter.createPdfFromImages(
-            imageFiles = listOf(jpegFile),
+        val result = converter.createPdfFromImageUris(
+            imageUris = listOf(Uri.fromFile(jpegFile)),
             outputFile = outPdf,
             pageSize = null,
             marginPt = 10f,
         )
 
-        assertTrue("createPdfFromImages must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+        assertTrue("createPdfFromImageUris must succeed: ${result.exceptionOrNull()}", result.isSuccess)
         assertTrue("No pixel bitmaps should be allocated for upright JPEGs", recycledBitmaps.isEmpty())
 
         PDDocument.load(outPdf).use { doc ->
@@ -357,14 +358,14 @@ class FormatConverterLifecycleTest {
             onBitmapRecycledForTest = { recycledBitmaps.add(it) }
         }
 
-        val result = converter.createPdfFromImages(
-            imageFiles = listOf(rotatedJpeg, pngFile),
+        val result = converter.createPdfFromImageUris(
+            imageUris = listOf(Uri.fromFile(rotatedJpeg), Uri.fromFile(pngFile)),
             outputFile = outPdf,
             pageSize = null,
             marginPt = 0f,
         )
 
-        assertTrue("createPdfFromImages must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+        assertTrue("createPdfFromImageUris must succeed: ${result.exceptionOrNull()}", result.isSuccess)
         // Rotated JPEG allocates rawBmp + fixedBmp (2), PNG allocates rawBmp (1) -> 3 recycled bitmaps total.
         assertEquals(3, recycledBitmaps.size)
         assertTrue("All fallback bitmaps (rawBmp and fixedBmp) must be recycled", recycledBitmaps.all { it.isRecycled })
@@ -428,14 +429,14 @@ class FormatConverterLifecycleTest {
             onBitmapRecycledForTest = { recycledBitmaps.add(it) }
         }
 
-        val result = converter.createPdfFromImages(
-            imageFiles = imageFiles,
+        val result = converter.createPdfFromImageUris(
+            imageUris = imageFiles.map { Uri.fromFile(it) },
             outputFile = outPdf,
             pageSize = null,
             marginPt = 0f,
         )
 
-        assertTrue("createPdfFromImages must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+        assertTrue("createPdfFromImageUris must succeed: ${result.exceptionOrNull()}", result.isSuccess)
         // Each mirrored JPEG allocates rawBmp + fixedBmp -> 2 * 4 = 8 distinct recycled bitmaps.
         assertEquals(8, recycledBitmaps.size)
         assertTrue(recycledBitmaps.all { it.isRecycled })

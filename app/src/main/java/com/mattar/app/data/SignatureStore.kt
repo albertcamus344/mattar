@@ -71,12 +71,6 @@ class SignatureStore(
         bootstrapped = true
     }
 
-    @Synchronized
-    internal fun signaturesDirectory(): File {
-        ensureDirectoriesLocked()
-        return sigDir
-    }
-
     private fun refreshFlow() {
         _signaturesFlow.value = listSignaturesInternal()
     }

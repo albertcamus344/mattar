@@ -88,21 +88,6 @@ fun shareMultiplePdfs(
     )
 }
 
-fun shareExportedFiles(context: Context, files: List<File>, mimeType: String) {
-    if (files.isEmpty()) return
-    val chooserTitle = if (files.size == 1) {
-        "Export ${files.first().name}"
-    } else {
-        "Export ${files.size} Files"
-    }
-    shareFiles(
-        context = context,
-        files = files,
-        chooserTitle = chooserTitle,
-        mimeType = mimeType,
-    )
-}
-
 internal fun writeExportedFileToUri(context: Context, targetUri: Uri, file: File): Boolean = runCatching {
     val resolver = context.contentResolver
     val out = resolver.openOutputStream(targetUri, "wt")

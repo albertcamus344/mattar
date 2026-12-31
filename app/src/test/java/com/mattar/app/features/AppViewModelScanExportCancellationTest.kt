@@ -57,9 +57,9 @@ class AppViewModelScanExportCancellationTest {
         val notifications = Collections.synchronizedList(mutableListOf<String>())
 
         val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
-            vm.messages.collect { message ->
-                if (message.isNotBlank()) {
-                    notifications.add(message)
+            vm.snackbarEvents.collect { event ->
+                if (event.message.isNotBlank()) {
+                    notifications.add(event.message)
                 }
             }
         }

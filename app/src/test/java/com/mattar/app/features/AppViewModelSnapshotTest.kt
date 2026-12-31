@@ -241,7 +241,7 @@ class AppViewModelSnapshotTest {
         // Deleting the only page in a 1-page PDF fails inside mutate and triggers rollback.
         val failureMessage = runBlocking {
             val messageDeferred = async(Dispatchers.Unconfined) {
-                withTimeout(10_000L) { viewModel.messages.first() }
+                withTimeout(10_000L) { viewModel.snackbarEvents.first().message }
             }
             viewModel.deletePage(0)
             messageDeferred.await()

@@ -1403,7 +1403,7 @@ class NativeEditingEngineIntegrationTest {
 
         val messages = mutableListOf<String>()
         val collectJob = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
-            vm.messages.collect { messages.add(it) }
+            vm.snackbarEvents.collect { messages.add(it.message) }
         }
 
         // Arabic text must fail with ReadOnlyScript userMessage (non-generic!)

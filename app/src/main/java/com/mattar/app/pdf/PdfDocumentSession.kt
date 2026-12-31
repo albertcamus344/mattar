@@ -487,6 +487,140 @@ class PdfDocumentSession internal constructor(
         }
     }
 
+    private data class RenderCacheRequest(
+        val alignedWidth: Int,
+        val key: String,
+    )
+
+    private sealed interface SingleRenderAttempt {
+        data class Rendered(val bitmap: Bitmap?) : SingleRenderAttempt
+
+        data object RetryGeneration : SingleRenderAttempt
+    }
+
+    private fun buildRenderCacheRequest(
+        index: Int,
+        targetWidthPx: Int,
+        renderAnnot: Boolean,
+        backgroundColor: Int,
+    ): RenderCacheRequest {
+        // Align width to 4 pixels (16 bytes in ARGB_8888) for 16k kernel stride alignment
+        val requested = targetWidthPx.coerceIn(MIN_RENDER_WIDTH, MAX_RENDER_WIDTH)
+        val alignedWidth = (requested + 3) and 3.inv()
+        val key = "$index@${alignedWidth}_${renderAnnot}_$backgroundColor"
+        return RenderCacheRequest(alignedWidth = alignedWidth, key = key)
+    }
+
+    private inline fun executeSingleRenderAttempt(
+        index: Int,
+        alignedWidth: Int,
+        renderAnnot: Boolean,
+        backgroundColor: Int,
+        key: String,
+        checkActive: () -> Unit = {},
+    ): SingleRenderAttempt {
+        val state: DocumentState
+        val startEpoch: Long
+        synchronized(cacheLock) {
+            if (isClosed) return SingleRenderAttempt.Rendered(null)
+            state = documentState ?: return SingleRenderAttempt.Rendered(null)
+            if (index !in 0 until state.pageCount) return SingleRenderAttempt.Rendered(null)
+
+            val cached = bitmapCache[key]
+            if (cached != null) {
+                if (!cached.isRecycled) return SingleRenderAttempt.Rendered(cached)
+                bitmapCache.remove(key)
+                currentCacheBytes = (currentCacheBytes - bitmapByteCount(cached)).coerceAtLeast(0L)
+            }
+            startEpoch = cacheEpoch
+        }
+
+        var info = state.pageInfos.get(index)
+        return try {
+            if (info == null) {
+                var infoGenMismatch = false
+                val hydrated = synchronized(nativeLock) {
+                    val current = documentState
+                    if (isClosed || current == null) {
+                        null
+                    } else if (current !== state) {
+                        infoGenMismatch = true
+                        null
+                    } else {
+                        current.pageInfos.get(index) ?: readSafePageInfo(current.document, index).also { loaded ->
+                            current.pageInfos.set(index, loaded)
+                        }
+                    }
+                }
+                if (infoGenMismatch) {
+                    return SingleRenderAttempt.RetryGeneration
+                }
+                if (hydrated == null) return SingleRenderAttempt.Rendered(null)
+                if (dimensionsDifferFromDefault(hydrated, state)) {
+                    _pageInfoVersion.update { it + 1 }
+                }
+                info = hydrated
+            }
+
+            checkActive()
+            if (isClosed) return SingleRenderAttempt.Rendered(null)
+            if (documentState !== state) return SingleRenderAttempt.RetryGeneration
+
+            val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
+            val bitmap = bitmapFactory(renderW, renderH, backgroundColor)
+
+            var generationMismatch = false
+            val rendered = try {
+                synchronized(nativeLock) {
+                    val current = documentState
+                    if (isClosed || current == null) {
+                        false
+                    } else if (current !== state) {
+                        // Document was reloaded between snapshot read and nativeLock acquisition;
+                        // retry against the new DocumentState so geometry and document stay matched.
+                        generationMismatch = true
+                        false
+                    } else {
+                        current.document.renderPageBitmap(index, bitmap, renderW, renderH, renderAnnot, backgroundColor)
+                        true
+                    }
+                }
+            } catch (t: Throwable) {
+                recycleUnpublishedBitmap(bitmap)
+                throw t
+            }
+            if (generationMismatch) {
+                recycleUnpublishedBitmap(bitmap)
+                return SingleRenderAttempt.RetryGeneration
+            }
+            if (!rendered) {
+                recycleUnpublishedBitmap(bitmap)
+                return SingleRenderAttempt.Rendered(null)
+            }
+
+            // Track memory and store in LRU cache under cacheLock only
+            val bytes = bitmapByteCount(bitmap)
+            synchronized(cacheLock) {
+                if (!isClosed && documentState === state && cacheEpoch == startEpoch) {
+                    val old = bitmapCache.put(key, bitmap)
+                    if (old != null) {
+                        currentCacheBytes = (currentCacheBytes - bitmapByteCount(old)).coerceAtLeast(0L)
+                    }
+                    currentCacheBytes += bytes
+                    trimCacheLocked()
+                }
+            }
+            SingleRenderAttempt.Rendered(bitmap)
+        } catch (_: OutOfMemoryError) {
+            clearCache()
+            SingleRenderAttempt.Rendered(null)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            SingleRenderAttempt.Rendered(null)
+        }
+    }
+
     /**
      * Renders a page bitmap at the requested width in pixels.
      * Guaranteed 16k page-size kernel compatible (16-byte ARGB_8888 stride alignment)
@@ -498,108 +632,19 @@ class PdfDocumentSession internal constructor(
         renderAnnot: Boolean = true,
         backgroundColor: Int = Color.WHITE,
     ): Bitmap? {
-        // Align width to 4 pixels (16 bytes in ARGB_8888) for 16k kernel stride alignment
-        val requested = targetWidthPx.coerceIn(MIN_RENDER_WIDTH, MAX_RENDER_WIDTH)
-        val alignedWidth = (requested + 3) and 3.inv()
-        val key = "$index@${alignedWidth}_${renderAnnot}_$backgroundColor"
-
+        val request = buildRenderCacheRequest(index, targetWidthPx, renderAnnot, backgroundColor)
         while (true) {
-            val state: DocumentState
-            val startEpoch: Long
-            synchronized(cacheLock) {
-                if (isClosed) return null
-                state = documentState ?: return null
-                if (index !in 0 until state.pageCount) return null
-
-                val cached = bitmapCache[key]
-                if (cached != null) {
-                    if (!cached.isRecycled) return cached
-                    bitmapCache.remove(key)
-                    currentCacheBytes = (currentCacheBytes - bitmapByteCount(cached)).coerceAtLeast(0L)
-                }
-                startEpoch = cacheEpoch
-            }
-
-            var info = state.pageInfos.get(index)
-            try {
-                if (info == null) {
-                    var infoGenMismatch = false
-                    val hydrated = synchronized(nativeLock) {
-                        val current = documentState
-                        if (isClosed || current == null) {
-                            null
-                        } else if (current !== state) {
-                            infoGenMismatch = true
-                            null
-                        } else {
-                            current.pageInfos.get(index) ?: readSafePageInfo(current.document, index).also { loaded ->
-                                current.pageInfos.set(index, loaded)
-                            }
-                        }
-                    }
-                    if (infoGenMismatch) {
-                        continue
-                    }
-                    if (hydrated == null) return null
-                    if (dimensionsDifferFromDefault(hydrated, state)) {
-                        _pageInfoVersion.update { it + 1 }
-                    }
-                    info = hydrated
-                }
-
-                val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
-                if (isClosed) return null
-                if (documentState !== state) continue
-
-                val bitmap = bitmapFactory(renderW, renderH, backgroundColor)
-
-                var generationMismatch = false
-                val rendered = try {
-                    synchronized(nativeLock) {
-                        val current = documentState
-                        if (isClosed || current == null) {
-                            false
-                        } else if (current !== state) {
-                            // Document was reloaded between snapshot read and nativeLock acquisition;
-                            // retry against the new DocumentState so geometry and document stay matched.
-                            generationMismatch = true
-                            false
-                        } else {
-                            current.document.renderPageBitmap(index, bitmap, renderW, renderH, renderAnnot, backgroundColor)
-                            true
-                        }
-                    }
-                } catch (t: Throwable) {
-                    recycleUnpublishedBitmap(bitmap)
-                    throw t
-                }
-                if (generationMismatch) {
-                    recycleUnpublishedBitmap(bitmap)
-                    continue
-                }
-                if (!rendered) {
-                    recycleUnpublishedBitmap(bitmap)
-                    return null
-                }
-
-                // Track memory and store in LRU cache under cacheLock only
-                val bytes = bitmapByteCount(bitmap)
-                synchronized(cacheLock) {
-                    if (!isClosed && documentState === state && cacheEpoch == startEpoch) {
-                        val old = bitmapCache.put(key, bitmap)
-                        if (old != null) {
-                            currentCacheBytes = (currentCacheBytes - bitmapByteCount(old)).coerceAtLeast(0L)
-                        }
-                        currentCacheBytes += bytes
-                        trimCacheLocked()
-                    }
-                }
-                return bitmap
-            } catch (_: OutOfMemoryError) {
-                clearCache()
-                return null
-            } catch (_: Throwable) {
-                return null
+            when (
+                val attempt = executeSingleRenderAttempt(
+                    index = index,
+                    alignedWidth = request.alignedWidth,
+                    renderAnnot = renderAnnot,
+                    backgroundColor = backgroundColor,
+                    key = request.key,
+                )
+            ) {
+                is SingleRenderAttempt.Rendered -> return attempt.bitmap
+                SingleRenderAttempt.RetryGeneration -> continue
             }
         }
     }
@@ -625,15 +670,15 @@ class PdfDocumentSession internal constructor(
         renderAnnot: Boolean = true,
         backgroundColor: Int = Color.WHITE,
     ): Bitmap? {
-        val requested = targetWidthPx.coerceIn(MIN_RENDER_WIDTH, MAX_RENDER_WIDTH)
-        val alignedWidth = (requested + 3) and 3.inv()
-        val key = "$index@${alignedWidth}_${renderAnnot}_$backgroundColor"
+        val request = buildRenderCacheRequest(index, targetWidthPx, renderAnnot, backgroundColor)
+        val alignedWidth = request.alignedWidth
+        val key = request.key
 
         while (true) {
             currentCoroutineContext().ensureActive()
 
             // Fast path: cache hit without touching renderMutex or nativeLock.
-            val cacheCheck = synchronized(cacheLock) {
+            synchronized(cacheLock) {
                 if (isClosed) {
                     return null
                 }
@@ -647,7 +692,6 @@ class PdfDocumentSession internal constructor(
                     bitmapCache.remove(key)
                     currentCacheBytes = (currentCacheBytes - bitmapByteCount(cached)).coerceAtLeast(0L)
                 }
-                state to cacheEpoch
             }
 
             // Coalesce concurrent suspending requests with the same cache key.
@@ -680,8 +724,6 @@ class PdfDocumentSession internal constructor(
                     renderAnnot = renderAnnot,
                     backgroundColor = backgroundColor,
                     key = key,
-                    initialState = cacheCheck.first,
-                    initialEpoch = cacheCheck.second,
                 )
                 completedOutcome = InFlightRenderOutcome.Completed(result)
                 return result
@@ -770,125 +812,24 @@ class PdfDocumentSession internal constructor(
         renderAnnot: Boolean,
         backgroundColor: Int,
         key: String,
-        initialState: DocumentState,
-        initialEpoch: Long,
     ): Bitmap? {
-        var state = initialState
-        var startEpoch = initialEpoch
         while (true) {
             currentCoroutineContext().ensureActive()
-            var retryGeneration = false
-            val outcomeBitmap = renderMutex.withLock {
+            val attempt = renderMutex.withLock {
                 currentCoroutineContext().ensureActive()
-
-                // Re-check cache and active document state after acquiring our render turn.
-                synchronized(cacheLock) {
-                    if (isClosed) return@withLock null
-                    val current = documentState ?: return@withLock null
-                    if (index !in 0 until current.pageCount) return@withLock null
-                    val cached = bitmapCache[key]
-                    if (cached != null) {
-                        if (!cached.isRecycled) return@withLock cached
-                        bitmapCache.remove(key)
-                        currentCacheBytes = (currentCacheBytes - bitmapByteCount(cached)).coerceAtLeast(0L)
-                    }
-                    state = current
-                    startEpoch = cacheEpoch
-                }
-
-                var info = state.pageInfos.get(index)
-                try {
-                    if (info == null) {
-                        var infoGenMismatch = false
-                        val hydrated = synchronized(nativeLock) {
-                            val current = documentState
-                            if (isClosed || current == null) {
-                                null
-                            } else if (current !== state) {
-                                infoGenMismatch = true
-                                null
-                            } else {
-                                current.pageInfos.get(index) ?: readSafePageInfo(current.document, index).also { loaded ->
-                                    current.pageInfos.set(index, loaded)
-                                }
-                            }
-                        }
-                        if (infoGenMismatch) {
-                            retryGeneration = true
-                            return@withLock null
-                        }
-                        if (hydrated == null) return@withLock null
-                        if (dimensionsDifferFromDefault(hydrated, state)) {
-                            _pageInfoVersion.update { it + 1 }
-                        }
-                        info = hydrated
-                    }
-
-                    currentCoroutineContext().ensureActive()
-                    if (isClosed) return@withLock null
-                    if (documentState !== state) {
-                        retryGeneration = true
-                        return@withLock null
-                    }
-
-                    val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
-                    val bitmap = bitmapFactory(renderW, renderH, backgroundColor)
-
-                    var generationMismatch = false
-                    val rendered = try {
-                        synchronized(nativeLock) {
-                            val current = documentState
-                            if (isClosed || current == null) {
-                                false
-                            } else if (current !== state) {
-                                generationMismatch = true
-                                false
-                            } else {
-                                current.document.renderPageBitmap(index, bitmap, renderW, renderH, renderAnnot, backgroundColor)
-                                true
-                            }
-                        }
-                    } catch (t: Throwable) {
-                        recycleUnpublishedBitmap(bitmap)
-                        throw t
-                    }
-
-                    if (generationMismatch) {
-                        recycleUnpublishedBitmap(bitmap)
-                        retryGeneration = true
-                        return@withLock null
-                    }
-                    if (!rendered) {
-                        recycleUnpublishedBitmap(bitmap)
-                        return@withLock null
-                    }
-
-                    val bytes = bitmapByteCount(bitmap)
-                    synchronized(cacheLock) {
-                        if (!isClosed && documentState === state && cacheEpoch == startEpoch) {
-                            val old = bitmapCache.put(key, bitmap)
-                            if (old != null) {
-                                currentCacheBytes = (currentCacheBytes - bitmapByteCount(old)).coerceAtLeast(0L)
-                            }
-                            currentCacheBytes += bytes
-                            trimCacheLocked()
-                        }
-                    }
-                    bitmap
-                } catch (_: OutOfMemoryError) {
-                    clearCache()
-                    null
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Throwable) {
-                    null
-                }
+                executeSingleRenderAttempt(
+                    index = index,
+                    alignedWidth = alignedWidth,
+                    renderAnnot = renderAnnot,
+                    backgroundColor = backgroundColor,
+                    key = key,
+                    checkActive = { currentCoroutineContext().ensureActive() },
+                )
             }
-
-            if (retryGeneration) {
-                continue
+            when (attempt) {
+                is SingleRenderAttempt.Rendered -> return attempt.bitmap
+                SingleRenderAttempt.RetryGeneration -> continue
             }
-            return outcomeBitmap
         }
     }
 

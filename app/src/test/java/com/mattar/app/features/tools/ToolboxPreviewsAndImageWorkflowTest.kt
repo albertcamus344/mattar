@@ -145,15 +145,18 @@ class ToolboxPreviewsAndImageWorkflowTest {
                 doc.save(pdfFile)
             }
 
-            val cropped = engine.cropPages(
+            val cropped = engine.cropPagesPerPage(
                 file = pdfFile,
-                leftFrac = 0.1f,
-                topFrac = 0.1f,
-                rightFrac = 0.9f,
-                bottomFrac = 0.9f,
-                targetIndices = setOf(0),
+                cropBoxesByPage = mapOf(
+                    0 to PdfDocumentOperations.CropBoxFractions(
+                        leftFrac = 0.1f,
+                        topFrac = 0.1f,
+                        rightFrac = 0.9f,
+                        bottomFrac = 0.9f,
+                    ),
+                ),
             )
-            assertTrue("Expected cropPages to succeed", cropped)
+            assertTrue("Expected cropPagesPerPage to succeed", cropped)
 
             PDDocument.load(pdfFile).use { doc ->
                 val page0Box = doc.getPage(0).cropBox

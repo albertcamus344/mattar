@@ -209,12 +209,12 @@ class OrganizerCropRotationAndDocxTest {
         bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
         bmp.recycle()
 
-        val okImg = engine.insertImagesAsPages(
+        val insertedCount = engine.insertImagesAsPagesCount(
             targetFile = target,
             imageBytesList = listOf(baos.toByteArray()),
             atIndex = 2,
         )
-        assertTrue(okImg)
+        assertEquals(1, insertedCount)
         PdfBoxMemory.load(target).use { doc ->
             assertEquals(5, doc.numberOfPages)
             // Landscape image inserted at index 2 should create a landscape page

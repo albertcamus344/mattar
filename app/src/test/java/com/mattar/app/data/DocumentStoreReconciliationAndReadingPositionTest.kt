@@ -89,14 +89,14 @@ class DocumentStoreReconciliationAndReadingPositionTest {
     }
 
     @Test
-    fun documentStoreReadingPositionSkipsMetadataRewriteOverlaysOnLoadBackupAndDeletes() {
+    fun documentStoreReadingPositionSkipsMetadataRewriteOverlaysOnLoadAndDeletes() {
         val store = DocumentStore(context, textBackend = null)
         try {
             val file1 = File(docsDir, "doc1.pdf").also { createValidPdf(it, pageCount = 6) }
             val doc1 = store.registerNewDocument("doc1", "Doc One.pdf", file1, knownPageCount = 6, isEncrypted = false)
             assertNotNull(doc1)
 
-            val metaFile = store.metadataStorageFile()
+            val metaFile = File(context.filesDir, "documents.json")
             val metaContentBefore = metaFile.readText()
             val metaModifiedBefore = metaFile.lastModified()
 
@@ -109,11 +109,10 @@ class DocumentStoreReconciliationAndReadingPositionTest {
             assertEquals(metaContentBefore, metaFile.readText())
             assertEquals(metaModifiedBefore, metaFile.lastModified())
 
-            // getDocument, listDocuments, and allDocumentsForBackup overlay the latest reading position
+            // getDocument and listDocuments overlay the latest reading position
             assertEquals(4, store.getDocument("doc1")?.lastReadPage)
             assertEquals(250, store.getDocument("doc1")?.lastReadScrollOffset)
             assertEquals(4, store.listDocuments().single { it.id == "doc1" }.lastReadPage)
-            assertEquals(4, store.allDocumentsForBackup().single { it.id == "doc1" }.lastReadPage)
 
             // Fresh DocumentStore overlays stored reading position on load
             val reloadedStore = DocumentStore(context, textBackend = null)
@@ -125,13 +124,6 @@ class DocumentStoreReconciliationAndReadingPositionTest {
                 reloadedStore.readingPositionStore.close()
                 reloadedStore.searchIndex.close()
             }
-
-            // Backup restore via replaceAllDocumentsMetadata restores reading positions and prunes old ones
-            store.readingPositionStore.upsert("orphan-doc", 2, 10)
-            val restoredDoc = doc1!!.copy(lastReadPage = 2, lastReadScrollOffset = 88)
-            store.replaceAllDocumentsMetadata(listOf(restoredDoc))
-            assertEquals(ReadingPosition(2, 88), store.getReadingPosition("doc1"))
-            assertNull(store.getReadingPosition("orphan-doc"))
 
             // Deleting document removes its reading position row
             store.deleteDocument("doc1")

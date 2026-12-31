@@ -219,7 +219,7 @@ class ReadModeEditProtectionTest {
     fun readModeFailedMutation_keepsReadModeAndCleanState() = runBlocking {
         val vm = openInReadMode(buildSinglePagePdf("failed_move.pdf"))
         val failureMessage = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            kotlinx.coroutines.withTimeout(10_000L) { vm.messages.first() }
+            kotlinx.coroutines.withTimeout(10_000L) { vm.snackbarEvents.first().message }
         }
         vm.movePage(0, 99)
         assertEquals("That edit couldn't be applied", failureMessage.await())

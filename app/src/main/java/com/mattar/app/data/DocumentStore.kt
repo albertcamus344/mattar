@@ -43,7 +43,6 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
-import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import kotlinx.coroutines.CancellationException
@@ -1158,56 +1157,6 @@ class DocumentStore private constructor(
                     cs.stroke()
                 }
             }
-        }
-    }
-
-    fun createFromImages(uris: List<Uri>): PdfDocument? {
-        if (uris.isEmpty()) return null
-        ensureDirectories()
-        PdfBoxRuntime.ensureInitialized(context)
-        val id = UUID.randomUUID().toString()
-        val name = "Images ${System.currentTimeMillis()}.pdf"
-        val destination = File(rootDir, "${id}_${sanitizeFileName(name)}")
-        val temp = File(rootDir, ".tmp_images_$id.pdf")
-        val scratchDir = File(tempDir, ".tmp_images_scratch_$id").apply { mkdirs() }
-
-        return try {
-            runCatching {
-                PdfBoxMemory.createDocument(tempDir = scratchDir).use { doc ->
-                    uris.forEach { uri ->
-                        val bitmap = decodeBitmap(uri) ?: return@forEach
-                        val page = PDPage(PDRectangle.A4)
-                        doc.addPage(page)
-                        val pageW = page.mediaBox.width
-                        val pageH = page.mediaBox.height
-                        val margin = 36f
-                        val maxW = pageW - margin * 2
-                        val maxH = pageH - margin * 2
-                        val scale = min(maxW / bitmap.width, maxH / bitmap.height)
-                        val drawW = bitmap.width * scale
-                        val drawH = bitmap.height * scale
-                        val x = (pageW - drawW) / 2f
-                        val y = (pageH - drawH) / 2f
-                        val image = LosslessFactory.createFromImage(doc, bitmap)
-                        PDPageContentStream(doc, page).use { cs ->
-                            cs.drawImage(image, x, y, drawW, drawH)
-                        }
-                        bitmap.recycle()
-                    }
-                    if (doc.numberOfPages == 0) return@runCatching null
-                    doc.save(temp)
-                }
-                val pageCount = readPageCount(temp)
-                if (pageCount <= 0) return@runCatching null
-                replaceFileAtomically(temp, destination, AtomicMoveFallback.ANY_EXCEPTION)
-                val thumbPath = renderThumbnailFileForPath(id, destination, false)?.absolutePath
-                val doc = addDocument(id, name, destination, pageCount, categoryTag = "Scans", thumbnailPath = thumbPath)
-                scheduleBackgroundIndex(doc)
-                doc
-            }.getOrNull()
-        } finally {
-            if (temp.exists()) runCatching { temp.delete() }
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
         }
     }
 
@@ -2927,70 +2876,10 @@ class DocumentStore private constructor(
         }
     }
 
-    internal fun allDocumentsForBackup(): List<PdfDocument> = synchronized(metadataLock) {
-        ensureDirectoriesLocked()
-        overlayReadingPositions(ensureCacheLoadedLocked().values.toList())
-    }
-
     internal fun documentsDirectory(): File {
         ensureDirectories()
         return rootDir
     }
-
-    internal fun metadataStorageFile(): File = metadataFile
-
-    internal fun metadataBackupStorageFile(): File = metadataBackupFile
-
-    internal fun replaceAllDocumentsMetadata(docs: List<PdfDocument>) {
-        val validIds = docs.map { it.id }.toSet()
-        synchronized(metadataLock) {
-            ensureDirectoriesLocked()
-            startupRawMetadata = null
-            startupMetadataStamp = null
-            replaceCacheLocked(docs)
-            writeMetadata(docs)
-            publishSnapshotLocked(docs)
-            indexLoaded = true
-        }
-        val positions = LinkedHashMap<String, ReadingPosition>(docs.size)
-        for (doc in docs) {
-            if (doc.lastReadPage > 0 || doc.lastReadScrollOffset > 0) {
-                positions[doc.id] = ReadingPosition(
-                    pageIndex = doc.lastReadPage.coerceAtLeast(0),
-                    scrollOffset = doc.lastReadScrollOffset.coerceAtLeast(0),
-                )
-            }
-        }
-        readingPositionStore.retainOnly(validIds)
-        readingPositionStore.upsertAll(positions)
-        searchIndex.retainOnly(validIds)
-    }
-
-    internal fun clearThumbnailPaths() {
-        synchronized(metadataLock) {
-            ensureDirectoriesLocked()
-            val cache = ensureCacheLoadedLocked()
-            if (cache.values.any { it.thumbnailPath != null }) {
-                for (key in cache.keys.toList()) {
-                    val existing = cache[key] ?: continue
-                    if (existing.thumbnailPath != null) {
-                        cache[key] = existing.copy(thumbnailPath = null)
-                    }
-                }
-                persistCacheLocked(cache)
-            }
-        }
-    }
-
-    internal fun reloadFromDisk() {
-        synchronized(metadataLock) {
-            ensureDirectoriesLocked()
-            metadataCache = null
-            refreshFlowLocked()
-        }
-    }
-
-    internal fun sanitizeBackupFileName(name: String): String = sanitizeFileName(name)
 
     private fun queryDisplayName(uri: Uri): String? {
         return runCatching {
