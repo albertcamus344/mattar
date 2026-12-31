@@ -220,7 +220,11 @@ fun DocumentRow(
                             )
                         }
                         Text(
-                            text = "${formatBytes(doc.sizeBytes)} · Edited ${relativeTime(doc.modifiedAt)}",
+                            text = stringResource(
+                                R.string.components_doc_meta_edited,
+                                formatBytes(doc.sizeBytes),
+                                relativeTime(doc.modifiedAt),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = subtitleColor,
                             maxLines = 1,
@@ -366,7 +370,9 @@ fun DocumentRow(
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
-                                    text = if (doc.isFavorite) "Remove star" else "Add star",
+                                    text = stringResource(
+                                        if (doc.isFavorite) R.string.components_remove_star else R.string.components_add_star,
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -379,7 +385,7 @@ fun DocumentRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "Remove",
+                                    text = stringResource(R.string.components_remove),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -809,7 +815,11 @@ fun DocumentGridCard(
                         )
                     }
                     Text(
-                        text = "${formatBytes(doc.sizeBytes)} · Edited ${relativeTime(doc.modifiedAt)}",
+                        text = stringResource(
+                            R.string.components_doc_meta_edited,
+                            formatBytes(doc.sizeBytes),
+                            relativeTime(doc.modifiedAt),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = subtitleColor,
                         maxLines = 1,
@@ -995,7 +1005,9 @@ private fun DocumentOverflowMenu(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            if (doc.isFavorite) "Remove star" else "Add star",
+                            stringResource(
+                                if (doc.isFavorite) R.string.components_remove_star else R.string.components_add_star,
+                            ),
                             color = scheme.onSurface,
                         )
                     },
@@ -1007,7 +1019,7 @@ private fun DocumentOverflowMenu(
             }
             if (onRename != null) {
                 DropdownMenuItem(
-                    text = { Text("Rename", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_rename), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onRename()
@@ -1016,7 +1028,7 @@ private fun DocumentOverflowMenu(
             }
             if (onExportAs != null) {
                 DropdownMenuItem(
-                    text = { Text("Export as…", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_export_as), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onExportAs()
@@ -1026,7 +1038,7 @@ private fun DocumentOverflowMenu(
 
             if (onCompress != null) {
                 DropdownMenuItem(
-                    text = { Text("Compress PDF", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.tools_compress_action), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onCompress()
@@ -1035,7 +1047,7 @@ private fun DocumentOverflowMenu(
             }
             if (onProtect != null) {
                 DropdownMenuItem(
-                    text = { Text("Protect PDF", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_protect_pdf), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onProtect()
@@ -1044,7 +1056,7 @@ private fun DocumentOverflowMenu(
             }
             if (onDuplicate != null) {
                 DropdownMenuItem(
-                    text = { Text("Duplicate", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_duplicate), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onDuplicate()
@@ -1053,7 +1065,7 @@ private fun DocumentOverflowMenu(
             }
             if (onShare != null) {
                 DropdownMenuItem(
-                    text = { Text("Share", color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_share), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onShare()
@@ -1067,7 +1079,7 @@ private fun DocumentOverflowMenu(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Remove", color = scheme.error) },
+                    text = { Text(stringResource(R.string.components_remove), color = scheme.error) },
                     onClick = {
                         menuOpen = false
                         onDelete()
@@ -1320,7 +1332,7 @@ fun EmptyDocuments(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Open PDF")
+                        Text(stringResource(R.string.components_open_pdf))
                     }
                 }
                 if (onScanDocument != null) {
@@ -1334,7 +1346,7 @@ fun EmptyDocuments(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Scan document")
+                        Text(stringResource(R.string.components_scan_document))
                     }
                 }
             }

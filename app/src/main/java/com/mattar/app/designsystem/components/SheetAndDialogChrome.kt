@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
@@ -75,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.mattar.app.R
 import com.mattar.app.designsystem.theme.MattarSegmentedGroupDefaults
 import com.mattar.app.designsystem.theme.SegmentedGroupPosition
 import com.mattar.app.designsystem.theme.groupSurface
@@ -494,7 +497,7 @@ fun RenameDocumentDialog(
         scrollable = true,
         title = {
             Text(
-                "Rename document",
+                stringResource(R.string.components_rename_document_title),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
@@ -503,7 +506,7 @@ fun RenameDocumentDialog(
             MattarOutlinedTextField(
                 value = renameInput,
                 onValueChange = { renameInput = it },
-                label = { Text("Document name") },
+                label = { Text(stringResource(R.string.components_document_name_label)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submitRename() }),
@@ -516,14 +519,14 @@ fun RenameDocumentDialog(
                 enabled = canConfirm,
             ) {
                 Text(
-                    "Save",
+                    stringResource(R.string.common_save),
                     fontWeight = FontWeight.Bold,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -552,7 +555,11 @@ fun RemoveDocumentsDialog(
         paneTitle = if (isSingle) "Remove document" else "Remove ${documents.size} documents",
         title = {
             Text(
-                text = if (isSingle) "Remove document?" else "Remove ${documents.size} documents?",
+                text = pluralStringResource(
+                    R.plurals.components_remove_documents_title,
+                    documents.size,
+                    documents.size,
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
@@ -560,9 +567,17 @@ fun RemoveDocumentsDialog(
         text = {
             Text(
                 text = if (isSingle) {
-                    "\"${documents.first().name}\" (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
+                    stringResource(
+                        R.string.components_remove_single_document_body,
+                        documents.first().name,
+                        formatBytes(totalBytes),
+                    )
                 } else {
-                    "${documents.size} selected documents (${formatBytes(totalBytes)}) will be removed from your library. This cannot be undone."
+                    stringResource(
+                        R.string.components_remove_multiple_documents_body,
+                        documents.size,
+                        formatBytes(totalBytes),
+                    )
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -576,7 +591,7 @@ fun RemoveDocumentsDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -607,7 +622,13 @@ fun DeleteSavedSignatureDialog(
         },
         text = {
             Text(
-                text = "This removes the saved ${if (isInitials) "initials" else "signature"} from your device. Documents already signed are not affected.",
+                text = stringResource(
+                    if (isInitials) {
+                        R.string.components_delete_saved_initials_body
+                    } else {
+                        R.string.components_delete_saved_signature_body
+                    },
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -620,7 +641,7 @@ fun DeleteSavedSignatureDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

@@ -11,8 +11,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.CompressionOutcome
 import com.mattar.app.features.rememberConvertedFilesSaver
@@ -210,9 +212,16 @@ fun ToolboxSheetHost(
     onCompressCompleted: ((PdfDocument) -> Unit)? = null,
     onProtectCompleted: ((PdfDocument) -> Unit)? = null,
 ) {
+    val resources = LocalResources.current
     val saveConvertedFiles = rememberConvertedFilesSaver(
         onSaved = { count ->
-            vm?.notify(if (count == 1) "Saved converted file" else "Saved $count files to folder")
+            vm?.notify(
+                resources.getQuantityString(
+                    R.plurals.viewer_saved_converted_files,
+                    count,
+                    count,
+                ),
+            )
         },
         onError = { msg -> vm?.notify(msg) },
     )

@@ -82,7 +82,9 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -266,10 +268,10 @@ internal fun OverwriteConfirmationDialog(
     MattarAlertDialog(
         onDismissRequest = onDismiss,
         paneTitle = "Overwrite original PDF",
-        title = { Text("Overwrite original PDF?") },
+        title = { Text(stringResource(R.string.tools_overwrite_title)) },
         text = {
             Text(
-                "$actionDescription permanently replaces \"$docName\" and cannot be undone from the library.",
+                stringResource(R.string.tools_overwrite_body, actionDescription, docName),
             )
         },
         confirmButton = {
@@ -280,7 +282,7 @@ internal fun OverwriteConfirmationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
@@ -344,6 +346,7 @@ internal fun MergeOrderToolboxSheetContent(
     var outputTitle by remember { mutableStateOf("Merged Document") }
     var showFilePicker by remember { mutableStateOf(false) }
     var duplicateSkippedMessage by remember { mutableStateOf<String?>(null) }
+    val resources = LocalResources.current
 
     val totalPages = ordered.sumOf { it.doc.pageCount }
 
@@ -375,11 +378,15 @@ internal fun MergeOrderToolboxSheetContent(
                 if (isSubmitting) {
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Merging files...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_merge_submitting), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(MaterialSymbols.MergeType, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Combine ${ordered.size} files ($totalPages pages)", fontWeight = FontWeight.Bold)
+                    val pagesLabel = pluralStringResource(R.plurals.tools_page_count, totalPages, totalPages)
+                    Text(
+                        pluralStringResource(R.plurals.tools_merge_combine_files, ordered.size, ordered.size, pagesLabel),
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         },
@@ -388,7 +395,7 @@ internal fun MergeOrderToolboxSheetContent(
             value = outputTitle,
             onValueChange = { outputTitle = it },
             enabled = !isSubmitting,
-            label = { Text("Output filename") },
+            label = { Text(stringResource(R.string.tools_merge_output_filename)) },
             modifier = Modifier.fillMaxWidth(),
             colors = toolboxFieldColors,
             singleLine = true,
@@ -403,7 +410,7 @@ internal fun MergeOrderToolboxSheetContent(
                 modifier = Modifier.testTag("merge_add_files_button"),
             ) {
                 Text(
-                    text = "Add files",
+                    text = stringResource(R.string.tools_merge_add_files),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -618,7 +625,7 @@ internal fun MergeOrderToolboxSheetContent(
                     Column(Modifier.weight(1f)) {
                         Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                         Text(
-                            text = if (doc.pageCount == 1) "1 page" else "${doc.pageCount} pages",
+                            text = pluralStringResource(R.plurals.tools_page_count, doc.pageCount, doc.pageCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -656,10 +663,14 @@ internal fun MergeOrderToolboxSheetContent(
                         skippedCount++
                     }
                 }
-                duplicateSkippedMessage = when {
-                    skippedCount == 1 -> "1 duplicate file skipped"
-                    skippedCount > 1 -> "$skippedCount duplicate files skipped"
-                    else -> null
+                duplicateSkippedMessage = if (skippedCount > 0) {
+                    resources.getQuantityString(
+                        R.plurals.tools_merge_duplicates_skipped,
+                        skippedCount,
+                        skippedCount,
+                    )
+                } else {
+                    null
                 }
                 showFilePicker = false
             },
@@ -812,16 +823,15 @@ fun SplitExtractToolboxSheet(
                 if (isSubmitting) {
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Splitting PDF...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_split_submitting), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(MaterialSymbols.CallSplit, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
-                            selectedTab == 2 && activeRanges.isEmpty() -> "Select pages to extract"
-                            extractSingle -> "Extract into 1 new PDF"
-                            outputCount == 1 -> "Save as 1 new PDF"
-                            else -> "Split into $outputCount PDFs"
+                            selectedTab == 2 && activeRanges.isEmpty() -> stringResource(R.string.tools_split_select_pages_to_extract)
+                            extractSingle -> stringResource(R.string.tools_split_extract_single_pdf)
+                            else -> pluralStringResource(R.plurals.tools_split_into_pdfs, outputCount, outputCount)
                         },
                         fontWeight = FontWeight.Bold,
                     )
@@ -844,8 +854,8 @@ fun SplitExtractToolboxSheet(
                     value = rangeText,
                     onValueChange = { rangeText = it },
                     enabled = !isSubmitting,
-                    label = { Text("Page ranges (1-$pageCount)") },
-                    placeholder = { Text("1-3, 5, 7-10") },
+                    label = { Text(stringResource(R.string.tools_split_page_ranges_label, pageCount)) },
+                    placeholder = { Text(stringResource(R.string.tools_split_page_ranges_placeholder)) },
                     errorText = rangeValidation.errorMessage,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -872,9 +882,9 @@ fun SplitExtractToolboxSheet(
             1 -> {
                 Text(
                     if (pageCount <= 1) {
-                        "Single-page document"
+                        stringResource(R.string.tools_split_single_page_document)
                     } else {
-                        "Every ${if (intervalPages == 1) "page" else "$intervalPages pages"}"
+                        pluralStringResource(R.plurals.tools_split_every_n_pages, intervalPages, intervalPages)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
@@ -961,7 +971,7 @@ private fun ToolboxSheetProgressSection(
                 onClick = onCancel,
                 modifier = Modifier.testTag("toolbox_sheet_cancel_button"),
             ) {
-                Text("Cancel", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.common_cancel), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1063,11 +1073,11 @@ internal fun CompressToolboxSheetContent(
                 if (isSubmitting) {
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Compressing PDF...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_compress_submitting), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(MaterialSymbols.Compress, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Compress PDF", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_compress_action), fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -1075,7 +1085,7 @@ internal fun CompressToolboxSheetContent(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            text = "Image quality",
+            text = stringResource(R.string.tools_image_quality),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1097,7 +1107,7 @@ internal fun CompressToolboxSheetContent(
         Spacer(Modifier.height(18.dp))
 
         Text(
-            text = "Compression level",
+            text = stringResource(R.string.tools_compression_level),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1323,7 +1333,7 @@ internal fun OcrToolboxSheetContent(
                     Spacer(Modifier.height(10.dp))
                 }
                 Text(
-                    text = "Export text or Word",
+                    text = stringResource(R.string.tools_ocr_export_heading),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1348,9 +1358,9 @@ internal fun OcrToolboxSheetContent(
                         if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_TXT) {
                             MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                             Spacer(Modifier.width(8.dp))
-                            Text("Exporting text...", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.tools_ocr_exporting_text), fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text("Export text", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.tools_ocr_export_text), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     MattarSheetSecondaryButton(
@@ -1367,9 +1377,9 @@ internal fun OcrToolboxSheetContent(
                         if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_DOCX) {
                             MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                             Spacer(Modifier.width(8.dp))
-                            Text("Exporting Word...", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.tools_ocr_exporting_word), fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text("Export Word", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.tools_ocr_export_word), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1389,11 +1399,11 @@ internal fun OcrToolboxSheetContent(
                     if (effectiveSubmittingAction == OcrSubmitAction.EMBED_PDF) {
                         MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Making PDF searchable...", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_ocr_making_searchable), fontWeight = FontWeight.Bold)
                     } else {
                         Icon(MaterialSymbols.DocumentScanner, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Make PDF searchable", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_ocr_make_searchable), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1410,7 +1420,7 @@ internal fun OcrToolboxSheetContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "Recognizing text · $progressPage / $totalPages",
+                        stringResource(R.string.tools_ocr_recognizing_progress, progressPage, totalPages),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1430,7 +1440,7 @@ internal fun OcrToolboxSheetContent(
                             .fillMaxWidth(0.6f)
                             .testTag("toolbox_sheet_cancel_button"),
                     ) {
-                        Text("Cancel", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.common_cancel), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1447,7 +1457,7 @@ internal fun OcrToolboxSheetContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        "Couldn't recognize text from this document.",
+                        stringResource(R.string.tools_ocr_error),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1456,7 +1466,7 @@ internal fun OcrToolboxSheetContent(
                     ) {
                         Icon(MaterialSymbols.Refresh, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Retry", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.common_retry), fontWeight = FontWeight.SemiBold)
                     }
                 }
             } else {
@@ -1478,7 +1488,7 @@ internal fun OcrToolboxSheetContent(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "No recognizable text was found in this document.",
+                            text = stringResource(R.string.tools_ocr_no_text_found),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1490,7 +1500,7 @@ internal fun OcrToolboxSheetContent(
                     value = filterQuery,
                     onValueChange = { filterQuery = it },
                     enabled = !isAnySubmitting,
-                    placeholder = { Text("Filter recognized text...") },
+                    placeholder = { Text(stringResource(R.string.tools_ocr_filter_placeholder)) },
                     leadingIcon = { Icon(MaterialSymbols.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = toolboxFieldColors,
@@ -1571,7 +1581,13 @@ internal fun OcrToolboxSheetContent(
                         if (isEmptyPreview) {
                             item(key = "empty_state") {
                                 Text(
-                                    text = "No matching text on selected page(s).",
+                                    text = stringResource(
+                                        if (selectedPageTab == -1) {
+                                            R.string.tools_ocr_no_matching_text_all_pages
+                                        } else {
+                                            R.string.tools_ocr_no_matching_text_page
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1799,12 +1815,18 @@ internal fun ConvertToolboxSheetContent(
                         containerColor = Color.Transparent,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Converting...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_convert_submitting), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(MaterialSymbols.SwapHoriz, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (needsPageSelection) "Select pages to convert" else "Convert",
+                        stringResource(
+                            if (needsPageSelection) {
+                                R.string.tools_convert_select_pages
+                            } else {
+                                R.string.tools_convert_action
+                            },
+                        ),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -1814,7 +1836,7 @@ internal fun ConvertToolboxSheetContent(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            text = "Output format",
+            text = stringResource(R.string.tools_convert_output_format),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1835,7 +1857,7 @@ internal fun ConvertToolboxSheetContent(
         if (isImageFormat) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Image quality",
+                text = stringResource(R.string.tools_image_quality),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1851,7 +1873,7 @@ internal fun ConvertToolboxSheetContent(
 
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "Pages to export",
+                text = stringResource(R.string.tools_convert_pages_to_export),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1901,14 +1923,21 @@ internal fun ConvertToolboxSheetContent(
                 MattarOutlinedTextField(
                     value = imageRangeText,
                     onValueChange = { imageRangeText = it },
-                    label = { Text("Pages (e.g. 1-3, 5)") },
+                    label = { Text(stringResource(R.string.tools_convert_pages_label)) },
                     singleLine = true,
                     enabled = !isSubmitting,
                     errorText = imageRangeValidation.errorMessage,
                     supportingText = if (imageRangeValidation.errorMessage == null) {
                         {
                             val count = resolvedImagePages?.size ?: 0
-                            Text("$count ${if (count == 1) "page" else "pages"} selected (1–$totalPages)")
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.tools_convert_pages_selected,
+                                    count,
+                                    count,
+                                    totalPages,
+                                ),
+                            )
                         }
                     } else {
                         null
@@ -2144,12 +2173,12 @@ internal fun ImagePdfToolboxSheetContent(
                 if (isSubmitting) {
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Creating PDF...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tools_image_pdf_submitting), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(MaterialSymbols.Image, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Create PDF (${pickedEntries.size} ${if (pickedEntries.size == 1) "page" else "pages"})",
+                        pluralStringResource(R.plurals.tools_image_pdf_create_action, pickedEntries.size, pickedEntries.size),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -2159,7 +2188,7 @@ internal fun ImagePdfToolboxSheetContent(
         MattarOutlinedTextField(
             value = outputTitle,
             onValueChange = { outputTitle = it },
-            label = { Text("Output PDF name") },
+            label = { Text(stringResource(R.string.tools_image_pdf_output_name)) },
             enabled = !isSubmitting,
             modifier = Modifier.fillMaxWidth(),
             colors = toolboxFieldColors,
@@ -2177,9 +2206,13 @@ internal fun ImagePdfToolboxSheetContent(
             Spacer(Modifier.width(8.dp))
             Text(
                 if (pickedEntries.isEmpty()) {
-                    "Select images from gallery"
+                    stringResource(R.string.tools_image_pdf_select_gallery)
                 } else {
-                    "${pickedEntries.size} ${if (pickedEntries.size == 1) "image" else "images"} selected · Add more"
+                    pluralStringResource(
+                        R.plurals.tools_image_pdf_selected_add_more,
+                        pickedEntries.size,
+                        pickedEntries.size,
+                    )
                 },
                 fontWeight = FontWeight.SemiBold,
             )
@@ -2338,7 +2371,7 @@ internal fun ImagePdfToolboxSheetContent(
         }
 
         Spacer(Modifier.height(10.dp))
-        Text("Page size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.tools_image_pdf_page_size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
         val presets = PageSizePreset.values().toList()
         ConnectedButtonGroup(
@@ -2349,7 +2382,11 @@ internal fun ImagePdfToolboxSheetContent(
         )
 
         Spacer(Modifier.height(10.dp))
-        Text("Page margin: ${marginPt.roundToInt()} pt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(R.string.tools_image_pdf_page_margin, marginPt.roundToInt()),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Slider(
             value = marginPt,
             onValueChange = { marginPt = it },
@@ -2563,7 +2600,7 @@ internal fun RedactToolboxSheetContent(
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Redacting document...",
+                        text = stringResource(R.string.tools_redact_submitting),
                         fontWeight = FontWeight.Bold,
                     )
                 } else {
@@ -2573,8 +2610,9 @@ internal fun RedactToolboxSheetContent(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
+                    val count = matchCount ?: 0
                     Text(
-                        text = "Permanently redact ${matchCount ?: 0} ${if ((matchCount ?: 0) == 1) "match" else "matches"}",
+                        text = pluralStringResource(R.plurals.tools_redact_permanently_action, count, count),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -2589,7 +2627,7 @@ internal fun RedactToolboxSheetContent(
             enabled = !isSubmitting,
         ) {
             Text(
-                text = "Select on page",
+                text = stringResource(R.string.tools_redact_select_on_page),
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -2602,7 +2640,7 @@ internal fun RedactToolboxSheetContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Auto-find sensitive info",
+                text = stringResource(R.string.tools_redact_auto_find_heading),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2639,10 +2677,9 @@ internal fun RedactToolboxSheetContent(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = when {
-                        matchCount == null -> "Scanning..."
-                        matchCount == 0 -> "No matches found"
-                        matchCount == 1 -> "1 match found"
-                        else -> "$matchCount matches found"
+                        matchCount == null -> stringResource(R.string.tools_redact_scanning)
+                        matchCount == 0 -> stringResource(R.string.tools_redact_no_matches)
+                        else -> pluralStringResource(R.plurals.tools_redact_matches_found, matchCount, matchCount)
                     },
                     fontWeight = FontWeight.Bold,
                     color = bannerContent,
@@ -2707,8 +2744,8 @@ internal fun RedactToolboxSheetContent(
             value = customKeyword,
             onValueChange = onCustomKeywordChange,
             enabled = !isSubmitting,
-            label = { Text("Custom word or phrase to redact") },
-            placeholder = { Text("Name, phrase, or ID") },
+            label = { Text(stringResource(R.string.tools_redact_custom_keyword_label)) },
+            placeholder = { Text(stringResource(R.string.tools_redact_custom_keyword_placeholder)) },
             trailingIcon = if (customKeyword.isNotEmpty()) {
                 {
                     IconButton(
@@ -2733,7 +2770,7 @@ internal fun RedactToolboxSheetContent(
 
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Sensitive info detectors",
+            text = stringResource(R.string.tools_redact_detectors_heading),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2799,12 +2836,13 @@ internal fun RedactToolboxSheetContent(
             onDismissRequest = { showRedactConfirm = false },
             paneTitle = "Permanently redact matches",
             scrollable = true,
-            title = { Text("Permanently redact matches?") },
+            title = { Text(stringResource(R.string.tools_redact_confirm_title)) },
             text = {
+                val count = matchCount ?: 0
                 val action = if (showSaveDestinationToggle && saveAsCopy) {
-                    "This permanently removes ${matchCount ?: 0} match(es) from a new copy of \"$docName\". The original stays unchanged."
+                    pluralStringResource(R.plurals.tools_redact_confirm_copy, count, count, docName)
                 } else {
-                    "This permanently removes ${matchCount ?: 0} match(es) from \"$docName\" in place. This cannot be undone."
+                    pluralStringResource(R.plurals.tools_redact_confirm_in_place, count, count, docName)
                 }
                 Text("$action\n\n" + stringResource(R.string.redaction_document_warning))
             },
@@ -2819,7 +2857,7 @@ internal fun RedactToolboxSheetContent(
             },
             dismissButton = {
                 TextButton(onClick = { showRedactConfirm = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -2987,11 +3025,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                     if (isSubmitting) {
                         MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Applying watermark...", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_watermark_submitting), fontWeight = FontWeight.Bold)
                     } else {
                         Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Apply watermark to all pages", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_watermark_apply_action), fontWeight = FontWeight.Bold)
                     }
                 }
             } else {
@@ -3008,11 +3046,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                     if (isSubmitting) {
                         MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Adding numbering...", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_bates_submitting), fontWeight = FontWeight.Bold)
                     } else {
                         Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Add numbering ($previewBates)", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tools_bates_add_action, previewBates), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -3081,7 +3119,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                     if (selectedTab == 0) {
                         val scaledFontSp = with(density) { (wmFontSize * scalePtToPx).coerceIn(8f, 34f).toSp() }
                         Text(
-                            text = wmText.ifBlank { "WATERMARK" },
+                            text = wmText.ifBlank { stringResource(R.string.tools_watermark_preview_fallback) },
                             color = Color(wmColor).copy(alpha = if (wmText.isBlank()) 0.14f else 0.34f),
                             fontWeight = FontWeight.Bold,
                             fontSize = scaledFontSp,
@@ -3146,14 +3184,14 @@ internal fun WatermarkBatesToolboxSheetContent(
                     value = wmText,
                     onValueChange = { wmText = it.take(40) },
                     enabled = !isSubmitting,
-                    label = { Text("Watermark text") },
+                    label = { Text(stringResource(R.string.tools_watermark_text_label)) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = toolboxFieldColors,
                     singleLine = true,
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Color",
+                    text = stringResource(R.string.tools_watermark_color_label),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3187,7 +3225,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                     titleFontWeight = FontWeight.Normal,
                     contentPadding = PaddingValues(vertical = 4.dp),
                 )
-                Text("Font size: ${wmFontSize.roundToInt()} pt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.tools_watermark_font_size, wmFontSize.roundToInt()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Slider(
                     value = wmFontSize,
                     onValueChange = { wmFontSize = it },
@@ -3210,7 +3252,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                         value = batesPrefix,
                         onValueChange = { batesPrefix = it },
                         enabled = !isSubmitting,
-                        label = { Text("Prefix") },
+                        label = { Text(stringResource(R.string.tools_bates_prefix_label)) },
                         modifier = Modifier.weight(1f),
                         colors = toolboxFieldColors,
                         singleLine = true,
@@ -3219,7 +3261,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                         value = batesSuffix,
                         onValueChange = { batesSuffix = it },
                         enabled = !isSubmitting,
-                        label = { Text("Suffix") },
+                        label = { Text(stringResource(R.string.tools_bates_suffix_label)) },
                         modifier = Modifier.weight(1f),
                         colors = toolboxFieldColors,
                         singleLine = true,
@@ -3230,14 +3272,18 @@ internal fun WatermarkBatesToolboxSheetContent(
                     value = batesStart,
                     onValueChange = { batesStart = it.filter { ch -> ch.isDigit() } },
                     enabled = !isSubmitting,
-                    label = { Text("Starting number") },
+                    label = { Text(stringResource(R.string.tools_bates_starting_number_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     colors = toolboxFieldColors,
                     singleLine = true,
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("Number length (digits)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.tools_bates_number_length_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
                 ConnectedButtonGroup(
                     options = batesDigitOptions.map { "$it" },
@@ -3246,7 +3292,11 @@ internal fun WatermarkBatesToolboxSheetContent(
                     enabled = !isSubmitting,
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("Page stamp position", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.tools_bates_position_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -3581,7 +3631,7 @@ internal fun DigitalSignSheetContent(
                     MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Signing PDF...",
+                        text = stringResource(R.string.tools_sign_submitting),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -3593,7 +3643,7 @@ internal fun DigitalSignSheetContent(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Sign and certify PDF",
+                        text = stringResource(R.string.tools_sign_certify_action),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -3646,7 +3696,7 @@ internal fun DigitalSignSheetContent(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = pkcs12FileName ?: "No certificate selected",
+                        text = pkcs12FileName ?: stringResource(R.string.tools_sign_no_cert_selected),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -3654,8 +3704,12 @@ internal fun DigitalSignSheetContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val subtitle = when {
-                        certInfo != null -> "Issued by ${certInfo.issuerCn} · Expires ${certInfo.formattedExpiry}"
-                        pkcs12Bytes != null && certError != null -> "Locked · Verify certificate password"
+                        certInfo != null -> stringResource(
+                            R.string.tools_sign_cert_issued_expires,
+                            certInfo.issuerCn,
+                            certInfo.formattedExpiry,
+                        )
+                        pkcs12Bytes != null && certError != null -> stringResource(R.string.tools_sign_cert_locked)
                         else -> null
                     }
                     if (subtitle != null) {
@@ -3687,7 +3741,9 @@ internal fun DigitalSignSheetContent(
                     shape = CircleShape,
                 ) {
                     Text(
-                        text = if (pkcs12FileName != null) "Change" else "Choose",
+                        text = stringResource(
+                            if (pkcs12FileName != null) R.string.tools_sign_change_cert else R.string.tools_sign_choose_cert,
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -3699,7 +3755,7 @@ internal fun DigitalSignSheetContent(
                 value = certPassword,
                 onValueChange = { certPassword = it },
                 enabled = !isSubmitting,
-                label = { Text("Certificate password") },
+                label = { Text(stringResource(R.string.tools_sign_cert_password_label)) },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -3722,9 +3778,9 @@ internal fun DigitalSignSheetContent(
                     {
                         Text(
                             text = if (info.isExpired) {
-                                "Signer: ${info.subjectCn} (certificate expired)"
+                                stringResource(R.string.tools_sign_signer_expired, info.subjectCn)
                             } else {
-                                "Signer: ${info.subjectCn}"
+                                stringResource(R.string.tools_sign_signer_valid, info.subjectCn)
                             },
                             color = if (info.isExpired) {
                                 MaterialTheme.colorScheme.error
@@ -3757,13 +3813,13 @@ internal fun DigitalSignSheetContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Device signature key",
+                        text = stringResource(R.string.tools_sign_device_key_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Other PDF apps may show this as unverified because it is created on this device. Edits made after signing are still detected.",
+                        text = stringResource(R.string.tools_sign_device_key_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3775,7 +3831,7 @@ internal fun DigitalSignSheetContent(
                 value = selfSignedSignerName,
                 onValueChange = { selfSignedSignerName = it },
                 enabled = !isSubmitting,
-                label = { Text("Signer name") },
+                label = { Text(stringResource(R.string.tools_sign_signer_name_label)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
                 colors = signFieldColors,
@@ -3788,7 +3844,7 @@ internal fun DigitalSignSheetContent(
             value = reason,
             onValueChange = { reason = it },
             enabled = !isSubmitting,
-            label = { Text("Reason for signing") },
+            label = { Text(stringResource(R.string.tools_sign_reason_label)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
             colors = signFieldColors,
@@ -3800,7 +3856,7 @@ internal fun DigitalSignSheetContent(
             value = location,
             onValueChange = { location = it },
             enabled = !isSubmitting,
-            label = { Text("Location (optional)") },
+            label = { Text(stringResource(R.string.tools_sign_location_label)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
             colors = signFieldColors,

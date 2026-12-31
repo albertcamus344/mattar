@@ -140,6 +140,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -167,6 +169,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mattar.app.BuildConfig
+import com.mattar.app.R
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScanExportStage
@@ -1396,7 +1399,7 @@ fun CameraScannerSheet(
             paneTitle = "Rename scan",
             title = {
                 Text(
-                    "Rename scan",
+                    stringResource(R.string.scanner_rename_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1405,7 +1408,7 @@ fun CameraScannerSheet(
                 MattarOutlinedTextField(
                     value = draftName,
                     onValueChange = { draftName = it },
-                    label = { Text("PDF filename") },
+                    label = { Text(stringResource(R.string.scanner_pdf_filename_label)) },
                     errorText = validationError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1419,12 +1422,12 @@ fun CameraScannerSheet(
                     enabled = sanitizedTitle != null,
                     shape = CircleShape,
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.common_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -1470,7 +1473,7 @@ fun CameraScannerSheet(
                     )
                     val progress = exportProgress
                     if (progress == null) {
-                        Text("Saving PDF…")
+                        Text(stringResource(R.string.scanner_saving_pdf))
                     } else {
                         Text(
                             text = progress.statusMessage(),
@@ -1483,9 +1486,13 @@ fun CameraScannerSheet(
                         )
                         Text(
                             text = if (progress.stage == ScanExportStage.FINALIZING) {
-                                "Writing PDF file…"
+                                stringResource(R.string.scanner_writing_pdf_file)
                             } else {
-                                "${progress.completedPages} of ${progress.totalPages} pages complete"
+                                stringResource(
+                                    R.string.scanner_pages_complete,
+                                    progress.completedPages,
+                                    progress.totalPages,
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1497,7 +1504,11 @@ fun CameraScannerSheet(
                         fillMaxWidth = false,
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
-                        Text(if (isCancellingExport) "Cancelling…" else "Cancel")
+                        Text(
+                            stringResource(
+                                if (isCancellingExport) R.string.scanner_cancelling else R.string.common_cancel,
+                            ),
+                        )
                     }
                 }
             }
@@ -1710,7 +1721,7 @@ fun CameraScannerSheet(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     Text(
-                                                        text = "Retaking page ${activeRetakeIdx + 1}",
+                                                        text = stringResource(R.string.scanner_retaking_page, activeRetakeIdx + 1),
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.SemiBold,
                                                     )
@@ -1720,7 +1731,7 @@ fun CameraScannerSheet(
                                                             reviewMode = true
                                                         },
                                                     ) {
-                                                        Text("Cancel")
+                                                        Text(stringResource(R.string.common_cancel))
                                                     }
                                                 }
                                             }
@@ -1858,7 +1869,9 @@ fun CameraScannerSheet(
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                                 Text(
-                                                    text = if (batchMode) "Batch" else "Single",
+                                                    text = stringResource(
+                                                        if (batchMode) R.string.scanner_mode_batch else R.string.scanner_mode_single,
+                                                    ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (batchMode) viewfinderScheme.onPrimary else viewfinderScheme.onSurface,
@@ -1964,7 +1977,7 @@ fun CameraScannerSheet(
                                                             modifier = Modifier.size(20.dp),
                                                         )
                                                     },
-                                                    text = { Text("Focus camera") },
+                                                    text = { Text(stringResource(R.string.scanner_focus_camera)) },
                                                     onClick = {
                                                         showViewfinderMoreMenu = false
                                                         focusCameraAtDefault()
@@ -1979,7 +1992,13 @@ fun CameraScannerSheet(
                                                                 modifier = Modifier.size(20.dp),
                                                             )
                                                         },
-                                                        text = { Text(if (torchEnabled) "Torch: On" else "Torch: Off") },
+                                                        text = {
+                                                            Text(
+                                                                stringResource(
+                                                                    if (torchEnabled) R.string.scanner_torch_on else R.string.scanner_torch_off,
+                                                                ),
+                                                            )
+                                                        },
                                                         onClick = {
                                                             torchEnabled = !torchEnabled
                                                             showViewfinderMoreMenu = false
@@ -1995,7 +2014,13 @@ fun CameraScannerSheet(
                                                         modifier = Modifier.size(20.dp),
                                                     )
                                                 },
-                                                text = { Text(if (showGrid) "Alignment grid: On" else "Alignment grid: Off") },
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (showGrid) R.string.scanner_grid_on else R.string.scanner_grid_off,
+                                                        ),
+                                                    )
+                                                },
                                                 onClick = {
                                                     showGrid = !showGrid
                                                     showViewfinderMoreMenu = false
@@ -2158,7 +2183,7 @@ fun CameraScannerSheet(
                                 }
                             }
                             Text(
-                                text = "Import scan",
+                                text = stringResource(R.string.scanner_import_scan),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = viewfinderScheme.onSurface.copy(alpha = 0.88f),
                                 maxLines = 1,
@@ -2810,7 +2835,7 @@ fun CameraScannerSheet(
                                             )
                                         }
                                         Text(
-                                            text = "Options",
+                                            text = stringResource(R.string.scanner_options),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -2918,7 +2943,7 @@ fun CameraScannerSheet(
                                 ) {
                                     Icon(MaterialSymbols.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Save PDF", fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.scanner_save_pdf), fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -3307,7 +3332,7 @@ fun CameraScannerSheet(
                                                             horizontalArrangement = Arrangement.SpaceBetween,
                                                         ) {
                                                             Text(
-                                                                "Document Filter",
+                                                                stringResource(R.string.scanner_document_filter),
                                                                 style = MaterialTheme.typography.labelLarge,
                                                                 fontWeight = FontWeight.SemiBold,
                                                             )
@@ -3322,7 +3347,10 @@ fun CameraScannerSheet(
                                                                     },
                                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                                 ) {
-                                                                    Text("Apply to all", style = MaterialTheme.typography.labelSmall)
+                                                                    Text(
+                                                                        stringResource(R.string.scanner_apply_to_all),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -3484,7 +3512,10 @@ fun CameraScannerSheet(
                                                                     },
                                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                                 ) {
-                                                                    Text("Apply to all", style = MaterialTheme.typography.labelSmall)
+                                                                    Text(
+                                                                        stringResource(R.string.scanner_apply_to_all),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -3494,7 +3525,10 @@ fun CameraScannerSheet(
                                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                             ) {
                                                                 Text(
-                                                                    "Strength ${(currentPage.cleanStrength * 100).roundToInt()}%",
+                                                                    stringResource(
+                                                                        R.string.scanner_strength_percent,
+                                                                        (currentPage.cleanStrength * 100).roundToInt(),
+                                                                    ),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     modifier = Modifier.widthIn(min = 86.dp),
@@ -3553,7 +3587,10 @@ fun CameraScannerSheet(
                                                                     },
                                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                                 ) {
-                                                                    Text("Apply to all", style = MaterialTheme.typography.labelSmall)
+                                                                    Text(
+                                                                        stringResource(R.string.scanner_apply_to_all),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -3563,7 +3600,10 @@ fun CameraScannerSheet(
                                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                             ) {
                                                                 Text(
-                                                                    "Strength ${(currentPage.flattenStrength * 100).roundToInt()}%",
+                                                                    stringResource(
+                                                                        R.string.scanner_strength_percent,
+                                                                        (currentPage.flattenStrength * 100).roundToInt(),
+                                                                    ),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     modifier = Modifier.widthIn(min = 86.dp),
@@ -3626,7 +3666,10 @@ fun CameraScannerSheet(
                                                                     },
                                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                                 ) {
-                                                                    Text("Apply to all", style = MaterialTheme.typography.labelSmall)
+                                                                    Text(
+                                                                        stringResource(R.string.scanner_apply_to_all),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -3748,20 +3791,20 @@ internal fun DiscardScanConfirmDialog(
     onKeepScanning: () -> Unit,
     onConfirmDiscard: () -> Unit,
 ) {
-    val pageLabel = if (pageCount == 1) "1 captured page" else "$pageCount captured pages"
+    val pageLabel = pluralStringResource(R.plurals.scanner_captured_pages_count, pageCount, pageCount)
     MattarAlertDialog(
         onDismissRequest = onKeepScanning,
         paneTitle = "Discard scan",
         title = {
             Text(
-                text = "Discard scan?",
+                text = stringResource(R.string.scanner_discard_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
         },
         text = {
             Text(
-                text = "You have $pageLabel. Closing now will discard this scan session.",
+                text = stringResource(R.string.scanner_discard_body, pageLabel),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -3777,7 +3820,7 @@ internal fun DiscardScanConfirmDialog(
                 onClick = onKeepScanning,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Keep scanning")
+                Text(stringResource(R.string.scanner_keep_scanning))
             }
         },
     )
@@ -3824,7 +3867,7 @@ internal fun ScannerCaptureErrorBanner(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = "Retry",
+                    text = stringResource(R.string.common_retry),
                     color = scheme.onErrorContainer,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -3891,7 +3934,13 @@ internal fun ScannerPermissionFallback(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = if (!hasCameraPermission) "Camera access needed" else "Camera preview unavailable",
+            text = stringResource(
+                if (!hasCameraPermission) {
+                    R.string.scanner_camera_access_needed
+                } else {
+                    R.string.scanner_camera_preview_unavailable
+                },
+            ),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = scheme.onSurface,
@@ -3920,7 +3969,13 @@ internal fun ScannerPermissionFallback(
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
-                            text = if (isPermanentlyDenied) "Open Settings" else "Grant camera",
+                            text = stringResource(
+                                if (isPermanentlyDenied) {
+                                    R.string.scanner_open_settings
+                                } else {
+                                    R.string.scanner_grant_camera
+                                },
+                            ),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
@@ -3933,7 +3988,7 @@ internal fun ScannerPermissionFallback(
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
-                            text = "Retry camera",
+                            text = stringResource(R.string.scanner_retry_camera),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
@@ -3952,7 +4007,7 @@ internal fun ScannerPermissionFallback(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Import from gallery",
+                        text = stringResource(R.string.scanner_import_from_gallery),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
@@ -3972,7 +4027,7 @@ internal fun ScannerPermissionFallback(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Sample scan",
+                        text = stringResource(R.string.scanner_sample_scan),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -4102,7 +4157,9 @@ internal fun ScanPreviewTopHud(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = if (compareOriginal) "Original" else "Compare",
+                        text = stringResource(
+                            if (compareOriginal) R.string.scanner_original else R.string.scanner_compare,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (compareOriginal) {
@@ -4440,7 +4497,7 @@ internal fun ScanExportOptionsDialog(
         scrollable = true,
         title = {
             Text(
-                text = "PDF export settings",
+                text = stringResource(R.string.scanner_pdf_export_settings),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -4449,7 +4506,7 @@ internal fun ScanExportOptionsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Page size",
+                        text = stringResource(R.string.tools_image_pdf_page_size),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -4468,7 +4525,7 @@ internal fun ScanExportOptionsDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Quality",
+                        text = stringResource(R.string.scanner_quality),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -4510,7 +4567,7 @@ internal fun ScanExportOptionsDialog(
                 shape = CircleShape,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Apply", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.common_apply), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
@@ -4518,7 +4575,7 @@ internal fun ScanExportOptionsDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
@@ -4746,7 +4803,7 @@ internal fun ScanCropToolPanel(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             Text(
-                "Auto",
+                stringResource(R.string.scanner_crop_auto),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -4763,7 +4820,7 @@ internal fun ScanCropToolPanel(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             Text(
-                "Full",
+                stringResource(R.string.scanner_crop_full),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -4780,7 +4837,7 @@ internal fun ScanCropToolPanel(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             Text(
-                "Split",
+                stringResource(R.string.scanner_crop_split),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -4803,7 +4860,7 @@ internal fun ScanCropToolPanel(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 Text(
-                    "Nudge",
+                    stringResource(R.string.scanner_crop_nudge),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -4819,7 +4876,7 @@ internal fun ScanCropToolPanel(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 Text(
-                    "Nudge",
+                    stringResource(R.string.scanner_crop_nudge),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -5190,7 +5247,7 @@ private fun FilmstripActionDock(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        "Add",
+                        stringResource(R.string.scanner_add),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -5229,7 +5286,7 @@ private fun FilmstripActionDock(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            "Retake",
+                            stringResource(R.string.scanner_retake),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -5267,7 +5324,7 @@ private fun FilmstripActionDock(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            "Delete",
+                            stringResource(R.string.action_delete),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,

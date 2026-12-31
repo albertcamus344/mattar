@@ -745,7 +745,7 @@ private fun ZoomResetPill(
                 softWrap = false,
             )
             Text(
-                text = "Fit",
+                text = stringResource(R.string.common_fit),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = scheme.onSurfaceVariant,

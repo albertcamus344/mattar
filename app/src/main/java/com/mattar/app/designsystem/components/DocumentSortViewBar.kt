@@ -114,7 +114,7 @@ fun DocumentSortViewBar(
                 modifier = Modifier.widthIn(min = 220.dp),
             ) {
                 Text(
-                    text = "Sort by",
+                    text = stringResource(R.string.components_sort_by),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

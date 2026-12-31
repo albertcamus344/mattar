@@ -1,14 +1,16 @@
 package com.mattar.app.document.session
 
+import com.mattar.app.R
 import com.mattar.app.data.AtomicMoveFallback
 import com.mattar.app.data.replaceFileAtomically
+import com.mattar.app.model.UiText
 import java.io.File
 
 data class CrashRecoveryInfo(
     val documentId: String?,
     val workingPdfPath: String?,
     val editCount: Int,
-    val summary: String,
+    val summary: UiText,
     val lastEditLabel: String? = null,
 )
 
@@ -245,13 +247,13 @@ class CommandUndoRedoJournal(
             val docId = extractJsonString(text, DOCUMENT_ID_REGEX)
             val workPath = extractJsonString(text, WORKING_PDF_PATH_REGEX)
             val lastEditLabel = extractLastUndoLabel(text)
-            val baseSummary = if (undoCount == 1) "1 unsaved edit" else "$undoCount unsaved edits"
+            val baseSummary = UiText.plural(R.plurals.vm_unsaved_edit_count, undoCount)
             CrashRecoveryInfo(
                 documentId = docId,
                 workingPdfPath = workPath,
                 editCount = undoCount,
                 summary = if (!lastEditLabel.isNullOrBlank()) {
-                    "$baseSummary · last: $lastEditLabel"
+                    UiText.res(R.string.vm_unsaved_edit_summary_with_last, baseSummary, lastEditLabel)
                 } else {
                     baseSummary
                 },

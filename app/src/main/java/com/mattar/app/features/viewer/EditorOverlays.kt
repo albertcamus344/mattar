@@ -368,7 +368,7 @@ fun LiveAddTextOverlay(
                         decorationBox = { innerTextField ->
                             if (draft.text.isEmpty()) {
                                 Text(
-                                    text = "Type here…",
+                                    text = stringResource(R.string.editor_type_here_placeholder),
                                     style = TextStyle(
                                         color = placeholderColor,
                                         fontSize = fontSizeSp,
@@ -1986,7 +1986,7 @@ fun ImageSelectionActionBar(
                     ) {
                         Icon(MaterialSymbols.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Cancel", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(stringResource(R.string.common_cancel), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
 
                     TextButton(
@@ -1998,7 +1998,7 @@ fun ImageSelectionActionBar(
                     ) {
                         Icon(MaterialSymbols.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Reset", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(stringResource(R.string.common_reset), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
 
                     Button(
@@ -2011,7 +2011,7 @@ fun ImageSelectionActionBar(
                     ) {
                         Icon(MaterialSymbols.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Apply crop", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(stringResource(R.string.editor_apply_crop), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -2542,7 +2542,7 @@ fun AnnotateStylePopover(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Size",
+                    stringResource(R.string.editor_size),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 54.dp),
@@ -2563,7 +2563,7 @@ fun AnnotateStylePopover(
                         .testTag("annotate_stroke_size_slider"),
                 )
                 Text(
-                    "${curWidth.roundToInt()} pt",
+                    stringResource(R.string.common_points_unit, curWidth.roundToInt()),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -2581,7 +2581,7 @@ fun AnnotateStylePopover(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Opacity",
+                    stringResource(R.string.editor_opacity),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 54.dp),
@@ -2724,7 +2724,7 @@ fun SignStylePopover(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Ink",
+                stringResource(R.string.editor_ink),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 4.dp),

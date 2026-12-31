@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarFullScreenDialog
@@ -406,7 +408,7 @@ private fun PageThumbnailPreviewDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Page ${pageIndex + 1} of $pageCount",
+                            text = stringResource(R.string.page_indicator_cd, pageIndex + 1, pageCount),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
@@ -447,7 +449,7 @@ private fun PageThumbnailPreviewDialog(
                             )
                         } else {
                             Text(
-                                text = "Preview unavailable",
+                                text = stringResource(R.string.tools_preview_unavailable),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -463,7 +465,7 @@ private fun PageThumbnailPreviewDialog(
                             onClick = onDismiss,
                             fillMaxWidth = false,
                         ) {
-                            Text("Close")
+                            Text(stringResource(R.string.common_close))
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
@@ -475,7 +477,11 @@ private fun PageThumbnailPreviewDialog(
                                 .heightIn(min = 48.dp)
                                 .testTag("page_preview_toggle_select"),
                         ) {
-                            Text(if (isSelected) "Deselect page" else "Select page")
+                            Text(
+                                stringResource(
+                                    if (isSelected) R.string.tools_deselect_page else R.string.tools_select_page,
+                                ),
+                            )
                         }
                     }
                 }

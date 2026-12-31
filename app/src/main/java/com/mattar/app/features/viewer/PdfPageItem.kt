@@ -541,7 +541,7 @@ fun PdfPageItem(
                             onClick = { renderRetryNonce++ },
                             modifier = Modifier.testTag("page_render_retry_button"),
                         ) {
-                            Text("Retry")
+                            Text(stringResource(R.string.common_retry))
                         }
                     }
                 }

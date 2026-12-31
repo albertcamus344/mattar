@@ -65,8 +65,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -846,7 +849,7 @@ internal fun CropToolFullScreenContent(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Text(
-                                    text = "Couldn't load page preview",
+                                    text = stringResource(R.string.crop_preview_load_error),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = scheme.onSurface,
@@ -857,7 +860,7 @@ internal fun CropToolFullScreenContent(
                                 ) {
                                     Icon(MaterialSymbols.Refresh, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.common_retry), fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -876,7 +879,7 @@ internal fun CropToolFullScreenContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Preview page",
+                            text = stringResource(R.string.crop_preview_page),
                             style = MaterialTheme.typography.labelLarge,
                             color = scheme.onSurfaceVariant,
                         )
@@ -960,7 +963,12 @@ internal fun CropToolFullScreenContent(
                     }
                     if (croppedPageCount > 0 || batchFeedback != null) {
                         Text(
-                            text = batchFeedback ?: "$croppedPageCount of $pageCount page(s) have custom crop boxes",
+                            text = batchFeedback ?: pluralStringResource(
+                                R.plurals.crop_custom_boxes_count,
+                                croppedPageCount,
+                                croppedPageCount,
+                                pageCount,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.testTag("crop_per_page_status"),
@@ -997,7 +1005,7 @@ internal fun CropToolFullScreenContent(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(R.string.common_cancel),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1023,7 +1031,7 @@ internal fun CropToolFullScreenContent(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Applying crop...",
+                                text = stringResource(R.string.crop_applying),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -1036,7 +1044,7 @@ internal fun CropToolFullScreenContent(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Apply crop",
+                                text = stringResource(R.string.editor_apply_crop),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -1076,7 +1084,7 @@ internal fun CropToolFullScreenContent(
                         Spacer(Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Crop",
+                                text = stringResource(R.string.crop_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
@@ -1091,7 +1099,7 @@ internal fun CropToolFullScreenContent(
                                 modifier = Modifier.testTag("crop_reset_all_button"),
                             ) {
                                 Text(
-                                    text = "Reset all",
+                                    text = stringResource(R.string.crop_reset_all),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -1103,7 +1111,7 @@ internal fun CropToolFullScreenContent(
                             shape = CircleShape,
                         ) {
                             Text(
-                                text = "Reset",
+                                text = stringResource(R.string.common_reset),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -1248,9 +1256,9 @@ internal fun CropToolFullScreenContent(
         MattarAlertDialog(
             onDismissRequest = { setShowDiscardConfirm(false) },
             paneTitle = "Discard crop changes",
-            title = { Text("Discard crop changes?") },
+            title = { Text(stringResource(R.string.crop_discard_title)) },
             text = {
-                Text("Your adjusted crop frame for \"${doc.name}\" will be lost.")
+                Text(stringResource(R.string.crop_discard_body, doc.name))
             },
             confirmButton = {
                 MattarDestructiveDialogButton(
@@ -1263,7 +1271,7 @@ internal fun CropToolFullScreenContent(
             },
             dismissButton = {
                 TextButton(onClick = { setShowDiscardConfirm(false) }) {
-                    Text("Keep editing")
+                    Text(stringResource(R.string.crop_keep_editing))
                 }
             },
         )

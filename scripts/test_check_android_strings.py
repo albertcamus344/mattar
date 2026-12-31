@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check_android_strings.py."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import tempfile
+import unittest
+
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_android_strings as guardrail  # noqa: E402
+
+
+class CheckAndroidStringsTest(unittest.TestCase):
+    def test_catches_single_line_and_multiline_and_conditional_compose_text(self) -> None:
+        src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Text
+
+        fun Demo(flag: Boolean, count: Int) {
+            Text("Save document")
+            Text(
+                text = "Export PDF",
+                maxLines = 1,
+            )
+            Text(if (flag) "Saving" else "Save")
+            Text(
+                text = if (count > 0) {
+                    "Selected $count"
+                } else {
+                    "Pages"
+                },
+            )
+        }
+        """
+        errors = guardrail.check_kotlin_source("Demo.kt", src)
+        self.assertEqual(len(errors), 6, errors)
+        self.assertTrue(any("Save document" in e for e in errors))
+        self.assertTrue(any("Export PDF" in e for e in errors))
+        self.assertTrue(any("Saving" in e for e in errors))
+        self.assertTrue(any("Selected $count" in e for e in errors))
+        self.assertTrue(any("Pages" in e for e in errors))
+
+    def test_allows_string_resources_symbols_interpolations_and_helper_calls(self) -> None:
+        src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Text
+        import androidx.compose.ui.res.stringResource
+
+        fun Demo(docName: String, page: Int) {
+            Text(stringResource(R.string.common_save))
+            Text(docName.removeSuffix(".pdf"))
+            Text("$page")
+            Text("•")
+            Text("×")
+            Text("${page + 1}")
+        }
+        """
+        errors = guardrail.check_kotlin_source("Demo.kt", src)
+        self.assertEqual(errors, [])
+
+    def test_ignores_non_compose_text_constructors(self) -> None:
+        src = """
+        package com.mattar.app.model
+
+        enum class Tool(val label: String) {
+            Text("Text"),
+        }
+        """
+        errors = guardrail.check_kotlin_source("EditorModels.kt", src)
+        self.assertEqual(errors, [])
+
+    def test_catches_inline_english_plural_branches(self) -> None:
+        src = """
+        package com.mattar.app.example
+
+        fun label(count: Int): String {
+            val s = if (count == 1) "" else "s"
+            val p = if (count == 1) "1 page" else "$count pages"
+            return "$s $p"
+        }
+        """
+        errors = guardrail.check_kotlin_source("Plurals.kt", src)
+        self.assertEqual(len(errors), 2, errors)
+
+    def test_catches_paren_s_and_es_in_code_but_ignores_comments(self) -> None:
+        src = """
+        package com.mattar.app.example
+
+        // Subtle dim scrim outside detected page(s)
+        /* Also ignore match(es) inside block comments */
+        fun bad(): Pair<String, String> {
+            val a = "Selected 2 page(s)"
+            val b = "Found 3 match(es)"
+            return a to b
+        }
+        """
+        errors = guardrail.check_kotlin_source("ParenS.kt", src)
+        self.assertEqual(len(errors), 2, errors)
+
+    def test_honors_inline_ignore_directive(self) -> None:
+        src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Text
+
+        fun Demo() {
+            Text("Debug only") // string-guardrail-ignore
+        }
+        """
+        errors = guardrail.check_kotlin_source("Ignored.kt", src)
+        self.assertEqual(errors, [])
+
+    def test_strings_xml_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_path = pathlib.Path(tmp) / "strings.xml"
+            xml_path.write_text(
+                """<?xml version="1.0" encoding="utf-8"?>
+                <resources>
+                    <string name="dup">One</string>
+                    <string name="dup">Two</string>
+                    <string name="bad_fmt">%s of %d</string>
+                    <string name="good_fmt">%1$s of %2$d</string>
+                </resources>
+                """,
+                encoding="utf-8",
+            )
+            errors = guardrail.check_strings_xml(xml_path)
+            self.assertEqual(len(errors), 2, errors)
+            self.assertTrue(any('Duplicate <string name="dup">' in e for e in errors))
+            self.assertTrue(any('name="bad_fmt"' in e for e in errors))
+
+
+if __name__ == "__main__":
+    unittest.main()

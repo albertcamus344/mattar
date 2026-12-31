@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.*
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.theme.groupSurface
@@ -415,7 +417,7 @@ fun GlobalSearchSheet(
                                 ) {
                                     MorphingLoader(size = 40.dp)
                                     Text(
-                                        "Scanning inside PDF pages…",
+                                        stringResource(R.string.search_scanning_pdf_pages),
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = scheme.onSurface,
@@ -594,7 +596,7 @@ fun GlobalSearchSheet(
                                 )
                             }
                             Text(
-                                text = "No matches for \"$trimmed\"",
+                                text = stringResource(R.string.search_no_matches_for, trimmed),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
@@ -606,7 +608,7 @@ fun GlobalSearchSheet(
                                 shape = CircleShape,
                                 modifier = Modifier.testTag("global_search_clear_button"),
                             ) {
-                                Text("Clear search", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.search_clear), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

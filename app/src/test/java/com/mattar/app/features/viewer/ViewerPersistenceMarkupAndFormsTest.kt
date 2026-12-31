@@ -116,7 +116,7 @@ class ViewerPersistenceMarkupAndFormsTest {
         assertEquals("doc-42", recovered!!.documentId)
         assertEquals(workFile.absolutePath, recovered.workingPdfPath)
         assertEquals(1, recovered.editCount)
-        assertTrue(recovered.summary.contains("1 unsaved"))
+        assertTrue(recovered.summary.asString(app).contains("1 unsaved"))
 
         journal.clearRecoveryPointer()
         val afterClear = CommandUndoRedoJournal(sessionDir).readRecoveryInfo()

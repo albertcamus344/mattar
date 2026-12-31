@@ -100,10 +100,12 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,6 +129,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.LoadingOverlay
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -1300,7 +1303,7 @@ fun ViewerScreen(
                     .padding(horizontal = 24.dp)
                     .semantics { liveRegion = LiveRegionMode.Assertive },
             ) {
-                Text("Couldn't open this document", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.viewer_error_couldnt_open_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     editor.error ?: ViewerErrorMapper.map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message.asString(),
@@ -1317,14 +1320,14 @@ fun ViewerScreen(
                         },
                         shape = CircleShape,
                     ) {
-                        Text("Go back")
+                        Text(stringResource(R.string.common_go_back))
                     }
                     if (doc != null) {
                         Button(
                             onClick = { vm.openEditor(doc, editor.mode) },
                             shape = CircleShape,
                         ) {
-                            Text("Try again")
+                            Text(stringResource(R.string.common_try_again))
                         }
                     }
                 }
@@ -2571,7 +2574,7 @@ fun ViewerScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Read-only original — edits save in library",
+                            text = stringResource(R.string.viewer_readonly_banner),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -2585,7 +2588,7 @@ fun ViewerScreen(
                             },
                             modifier = Modifier.testTag("viewer_readonly_save_copy"),
                         ) {
-                            Text("Save copy")
+                            Text(stringResource(R.string.viewer_save_copy))
                         }
                         IconButton(
                             onClick = { uiState.dismissReadOnlyBanner = true },
@@ -2637,7 +2640,7 @@ fun ViewerScreen(
                     ) {
                         Icon(MaterialSymbols.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Back to ${targetJumpBack + 1}",
+                            text = stringResource(R.string.viewer_jump_back_to_page, targetJumpBack + 1),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -2699,7 +2702,7 @@ fun ViewerScreen(
                             ) {
                                 Icon(MaterialSymbols.ListAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "Fill form",
+                                    text = stringResource(R.string.viewer_fill_form),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -3271,7 +3274,9 @@ fun ViewerScreen(
 
     val saveConvertedFiles = rememberConvertedFilesSaver(
         onSaved = { count ->
-            vm.notify(if (count == 1) "Saved converted file" else "Saved $count files to folder")
+            vm.notify(
+                com.mattar.app.model.UiText.plural(R.plurals.viewer_saved_converted_files, count, count),
+            )
         },
         onError = { msg -> vm.notify(msg) },
     )
@@ -3706,14 +3711,16 @@ fun ViewerScreen(
                 uiState.pendingCloseFromUnsaved = false
             },
             paneTitle = "Save your changes?",
-            title = { Text("Save your changes?", color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(stringResource(R.string.viewer_save_changes_title), color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Text(
-                    if (isClosingViewer) {
-                        "You've edited this PDF. Save your changes before closing?"
-                    } else {
-                        "You've edited this PDF. Save your changes before leaving edit mode?"
-                    },
+                    stringResource(
+                        if (isClosingViewer) {
+                            R.string.viewer_save_changes_before_closing
+                        } else {
+                            R.string.viewer_save_changes_before_leaving
+                        },
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
@@ -3728,7 +3735,7 @@ fun ViewerScreen(
                         forceSaveEvenIfClean = true,
                     )
                 }) {
-                    Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.common_save), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -3755,13 +3762,13 @@ fun ViewerScreen(
                             }
                         }
                     }) {
-                        Text("Discard", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.common_discard), color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = {
                         uiState.showUnsaved = false
                         uiState.pendingCloseFromUnsaved = false
                     }) {
-                        Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
@@ -3971,7 +3978,7 @@ internal fun SaveSplitButton(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        text = if (isSaving) "Saving" else "Save",
+                        text = stringResource(if (isSaving) R.string.viewer_saving else R.string.common_save),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -4007,11 +4014,13 @@ internal fun SaveSplitButton(
         ) {
             if (isSourceLinked) {
                 Text(
-                    text = if (isSourceWritable) {
-                        "Saves to original"
-                    } else {
-                        "Saves as new copy"
-                    },
+                    text = stringResource(
+                        if (isSourceWritable) {
+                            R.string.viewer_saves_to_original
+                        } else {
+                            R.string.viewer_saves_as_new_copy
+                        },
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -4022,7 +4031,7 @@ internal fun SaveSplitButton(
                 enabled = !isSaving,
                 text = {
                     Text(
-                        text = "Save copy",
+                        text = stringResource(R.string.viewer_save_copy),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurface,
                     )
@@ -4860,7 +4869,7 @@ private fun PasswordUnlockScreen(
                     Spacer(Modifier.height(16.dp))
 
                     Text(
-                        text = "Document is password protected",
+                        text = stringResource(R.string.viewer_password_protected_title),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -4870,7 +4879,7 @@ private fun PasswordUnlockScreen(
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = "Enter the password to view and edit $docName (${formatBytes(sizeBytes)}).",
+                        text = stringResource(R.string.viewer_password_protected_body, docName, formatBytes(sizeBytes)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -4881,7 +4890,7 @@ private fun PasswordUnlockScreen(
                     MattarOutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Open Password") },
+                        label = { Text(stringResource(R.string.viewer_open_password_label)) },
                         singleLine = true,
                         enabled = !isUnlocking,
                         errorText = errorMessage,
@@ -4933,7 +4942,7 @@ private fun PasswordUnlockScreen(
                                 primaryColor = MaterialTheme.colorScheme.onPrimary,
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text("Unlocking…", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.common_unlocking), fontWeight = FontWeight.SemiBold)
                         } else {
                             Icon(
                                 imageVector = MaterialSymbols.LockOpen,
@@ -4941,7 +4950,7 @@ private fun PasswordUnlockScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Unlock document", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.viewer_unlock_document), fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -4952,7 +4961,7 @@ private fun PasswordUnlockScreen(
                         enabled = !isUnlocking,
                     ) {
                         Text(
-                            text = "Go back",
+                            text = stringResource(R.string.common_go_back),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                         )
@@ -4984,6 +4993,7 @@ internal fun InlineViewerSearchBar(
     val count = search.offset + search.page.hits.size
     val suffix = if (search.page.hasMore) "+" else ""
     val scheme = MaterialTheme.colorScheme
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val resultsListState = rememberLazyListState()
@@ -5066,7 +5076,7 @@ internal fun InlineViewerSearchBar(
                         decorationBox = { innerTextField ->
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Find in document…",
+                                    text = stringResource(R.string.viewer_find_in_document_placeholder),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                     maxLines = 1,
@@ -5189,7 +5199,7 @@ internal fun InlineViewerSearchBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Aa",
+                                text = stringResource(R.string.viewer_match_case_short),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -5231,7 +5241,7 @@ internal fun InlineViewerSearchBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    text = "Replace",
+                                    text = stringResource(R.string.viewer_replace),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -5337,7 +5347,7 @@ internal fun InlineViewerSearchBar(
                                     decorationBox = { innerTextField ->
                                         if (replaceText.isEmpty()) {
                                             Text(
-                                                text = "Replace with…",
+                                                text = stringResource(R.string.viewer_replace_with_placeholder),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                                 maxLines = 1,
@@ -5357,9 +5367,13 @@ internal fun InlineViewerSearchBar(
                                         replacing = true
                                         val replacedCount = onReplaceAll(query, replaceText, matchCase)
                                         replaceStatus = if (replacedCount > 0) {
-                                            "Replaced $replacedCount occurrence${if (replacedCount == 1) "" else "s"}"
+                                            resources.getQuantityString(
+                                                R.plurals.viewer_replaced_occurrences,
+                                                replacedCount,
+                                                replacedCount,
+                                            )
                                         } else {
-                                            "No replaceable text matched"
+                                            resources.getString(R.string.viewer_replace_no_match)
                                         }
                                         replacing = false
                                     }
@@ -5373,7 +5387,9 @@ internal fun InlineViewerSearchBar(
                                 .testTag("replace_all_button"),
                         ) {
                             Text(
-                                text = if (replacing) "Replacing…" else "Replace all",
+                                text = stringResource(
+                                    if (replacing) R.string.viewer_replacing else R.string.viewer_replace_all,
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -5492,14 +5508,14 @@ internal fun InlineViewerSearchBar(
                                     enabled = search.offset > 0,
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("Previous")
+                                    Text(stringResource(R.string.common_previous))
                                 }
                                 TextButton(
                                     onClick = search::nextPage,
                                     enabled = search.page.hasMore,
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("Next")
+                                    Text(stringResource(R.string.common_next))
                                 }
                             }
                         }
@@ -5574,7 +5590,7 @@ internal fun GoToPageDialog(
         scrollable = false,
         title = {
             Text(
-                text = "Go to page",
+                text = stringResource(R.string.viewer_go_to_page_title),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
@@ -5588,7 +5604,7 @@ internal fun GoToPageDialog(
                             input = next
                         }
                     },
-                    label = { Text("Page (1–$safePageCount)") },
+                    label = { Text(stringResource(R.string.viewer_go_to_page_label, safePageCount)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
@@ -5602,7 +5618,7 @@ internal fun GoToPageDialog(
                 )
                 if (showRangeError) {
                     Text(
-                        text = "Enter a page number between 1 and $safePageCount",
+                        text = stringResource(R.string.viewer_go_to_page_range_error, safePageCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -5615,12 +5631,12 @@ internal fun GoToPageDialog(
                 enabled = isValid,
                 modifier = Modifier.testTag("go_to_page_confirm"),
             ) {
-                Text("Go", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_go), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -5713,7 +5729,7 @@ internal fun ExternalLinkConfirmDialog(
         modifier = Modifier.testTag("external_link_confirm_dialog"),
         title = {
             Text(
-                text = "Open external link?",
+                text = stringResource(R.string.viewer_external_link_title),
                 color = scheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
@@ -5721,11 +5737,13 @@ internal fun ExternalLinkConfirmDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (safeUri != null) {
-                        "This PDF link points to an external destination. Verify the URL before opening it:"
-                    } else {
-                        "This link isn't supported and cannot be opened:"
-                    },
+                    text = stringResource(
+                        if (safeUri != null) {
+                            R.string.viewer_external_link_body_valid
+                        } else {
+                            R.string.viewer_external_link_body_unsupported
+                        },
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -5751,7 +5769,7 @@ internal fun ExternalLinkConfirmDialog(
                 enabled = safeUri != null,
                 modifier = Modifier.testTag("external_link_open_button"),
             ) {
-                Text("Open link")
+                Text(stringResource(R.string.viewer_external_link_open))
             }
         },
         dismissButton = {
@@ -5759,7 +5777,7 @@ internal fun ExternalLinkConfirmDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("external_link_cancel_button"),
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )

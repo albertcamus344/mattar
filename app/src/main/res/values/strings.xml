@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Mattar</string>
 
     <!-- Shared sheet & navigation accessibility descriptions -->
@@ -85,6 +85,20 @@
     <string name="common_locked">Locked</string>
     <string name="common_signature">Signature</string>
     <string name="common_initials">Initials</string>
+    <string name="common_save">Save</string>
+    <string name="common_ok">OK</string>
+    <string name="common_apply">Apply</string>
+    <string name="common_reset">Reset</string>
+    <string name="common_all">All</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_next">Next</string>
+    <string name="common_previous">Previous</string>
+    <string name="common_go">Go</string>
+    <string name="common_insert">Insert</string>
+    <string name="common_fit">Fit</string>
+    <string name="common_close">Close</string>
+    <!-- Typography / stroke size in points (e.g., "12 pt") -->
+    <string name="common_points_unit">%1$d pt</string>
 
     <!-- Quantity / plural labels used by Formatters and shared sheets -->
     <!-- Number of pages in a PDF document (e.g., "1 page", "5 pages") -->
@@ -489,4 +503,423 @@
     <string name="vm_merged_pdfs_into">Merged %1$d PDFs into %2$s</string>
     <string name="vm_merge_complete_title">PDF merge complete</string>
     <string name="vm_merge_documents_failed">Couldn\'t merge documents</string>
+
+    <!-- Viewer screen & dialogs (Phase 2) -->
+    <string name="viewer_error_couldnt_open_title">Couldn\'t open this document</string>
+    <string name="viewer_readonly_banner">Read-only original — edits save in library</string>
+    <string name="viewer_save_copy">Save copy</string>
+    <string name="viewer_saves_to_original">Saves to original</string>
+    <string name="viewer_saves_as_new_copy">Saves as new copy</string>
+    <!-- %1$d is 1-based page number to jump back to -->
+    <string name="viewer_jump_back_to_page">Back to %1$d</string>
+    <string name="viewer_fill_form">Fill form</string>
+    <string name="viewer_save_changes_title">Save your changes?</string>
+    <string name="viewer_save_changes_before_closing">You\'ve edited this PDF. Save your changes before closing?</string>
+    <string name="viewer_save_changes_before_leaving">You\'ve edited this PDF. Save your changes before leaving edit mode?</string>
+    <string name="viewer_password_protected_title">Document is password protected</string>
+    <!-- %1$s is document name; %2$s is formatted file size -->
+    <string name="viewer_password_protected_body">Enter the password to view and edit %1$s (%2$s).</string>
+    <string name="viewer_open_password_label">Open Password</string>
+    <string name="viewer_unlock_document">Unlock document</string>
+    <string name="viewer_find_in_document_placeholder">Find in document…</string>
+    <string name="viewer_match_case_short">Aa</string>
+    <string name="viewer_replace">Replace</string>
+    <string name="viewer_replace_with_placeholder">Replace with…</string>
+    <string name="viewer_replacing">Replacing…</string>
+    <string name="viewer_replace_all">Replace all</string>
+    <!-- Number of text occurrences replaced in document -->
+    <plurals name="viewer_replaced_occurrences">
+        <item quantity="one">Replaced %1$d occurrence</item>
+        <item quantity="other">Replaced %1$d occurrences</item>
+    </plurals>
+    <string name="viewer_replace_no_match">No replaceable text matched</string>
+    <!-- Number of converted output files saved to folder -->
+    <plurals name="viewer_saved_converted_files">
+        <item quantity="one">Saved converted file</item>
+        <item quantity="other">Saved %1$d files to folder</item>
+    </plurals>
+    <string name="viewer_go_to_page_title">Go to page</string>
+    <!-- %1$d is total page count -->
+    <string name="viewer_go_to_page_label">Page (1–%1$d)</string>
+    <!-- %1$d is total page count -->
+    <string name="viewer_go_to_page_range_error">Enter a page number between 1 and %1$d</string>
+    <string name="viewer_external_link_title">Open external link?</string>
+    <string name="viewer_external_link_body_valid">This PDF link points to an external destination. Verify the URL before opening it:</string>
+    <string name="viewer_external_link_body_unsupported">This link isn\'t supported and cannot be opened:</string>
+    <string name="viewer_external_link_open">Open link</string>
+
+    <!-- Viewer action sheets: signatures, stamps, notes, comments, protect, metadata, forms, redaction -->
+    <string name="viewer_signature_preview">Signature preview</string>
+    <string name="viewer_no_saved_signatures">No saved signatures yet</string>
+    <string name="viewer_no_saved_initials">No saved initials yet</string>
+    <string name="viewer_draw_or_type">Draw or type</string>
+    <string name="viewer_create_initials">Create initials</string>
+    <string name="viewer_image">Image</string>
+    <string name="viewer_stamp_label">Stamp label</string>
+    <string name="viewer_stamp_placeholder">e.g. RECEIVED, PAID, URGENT</string>
+    <string name="viewer_stamp_color">Stamp color</string>
+    <string name="viewer_note_comment_label">Note comment</string>
+    <string name="viewer_note_placeholder">Note</string>
+    <string name="viewer_note_accent_color">Note Accent Color</string>
+    <!-- Number of annotations listed in Comments sheet -->
+    <plurals name="viewer_comments_count">
+        <item quantity="one">%1$d annotation</item>
+        <item quantity="other">%1$d annotations</item>
+    </plurals>
+    <string name="viewer_comments_empty">No notes or text markups yet</string>
+    <string name="viewer_comments_empty_filtered">No annotations match the current filter</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="viewer_comments_page_bullet">· Page %1$d</string>
+    <string name="viewer_protect_open_password">Open password</string>
+    <string name="viewer_protect_confirm_password">Confirm password</string>
+    <string name="viewer_protect_document_permissions">Document permissions</string>
+    <string name="viewer_protect_locking" tools:ignore="TypographyEllipsis">Locking PDF...</string>
+    <string name="viewer_protect_save_locked_copy">Save locked copy</string>
+    <string name="viewer_protect_lock_with_password">Lock PDF with password</string>
+    <string name="viewer_protect_remove_password">Remove password</string>
+    <string name="viewer_protect_remove_password_title">Remove password?</string>
+    <string name="viewer_protect_remove_password_body">Anyone with this PDF will be able to open and edit it.</string>
+    <string name="viewer_metadata_title_label">Title</string>
+    <string name="viewer_metadata_author_label">Author</string>
+    <string name="viewer_metadata_subject_label">Subject</string>
+    <string name="viewer_metadata_keywords_label">Keywords</string>
+    <string name="viewer_metadata_save_details">Save details</string>
+    <string name="viewer_form_no_fillable_fields">No fillable fields</string>
+    <!-- %1$s is form field kind; %2$d is 1-based page number -->
+    <string name="viewer_form_kind_and_page">%1$s · Page %2$d</string>
+    <!-- %1$s is form field value -->
+    <string name="viewer_form_value_prefix">Value: %1$s</string>
+    <string name="viewer_form_edit_field_title">Edit form field</string>
+    <!-- %1$d is 1-based current field index; %2$d is total field count -->
+    <string name="viewer_form_field_progress">Field %1$d of %2$d</string>
+    <string name="viewer_form_checkbox_checked_yes">Checked (Yes)</string>
+    <string name="viewer_form_checkbox_unchecked_no">Unchecked (No)</string>
+    <string name="viewer_form_select_option">Select option</string>
+    <string name="viewer_form_field_value_label">Field value</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="viewer_redact_confirm_title">Redact on page %1$d?</string>
+    <!-- %1$s is redaction_document_warning -->
+    <string name="viewer_redact_confirm_body">Saving permanently removes the selected content.\n\n%1$s</string>
+
+    <!-- Editor sheets, overlays, and format bar -->
+    <string name="editor_edit_on_page">Edit on page</string>
+    <string name="editor_size">Size</string>
+    <string name="editor_select_all">Select all</string>
+    <string name="editor_odd_pages">Odd pages</string>
+    <string name="editor_even_pages">Even pages</string>
+    <string name="editor_deselect">Deselect</string>
+    <string name="editor_blank_page">Blank page</string>
+    <string name="editor_from_another_pdf">From another PDF</string>
+    <string name="editor_from_device_pdf">From device PDF…</string>
+    <string name="editor_from_gallery_photo">From gallery photo</string>
+    <!-- %1$s is source PDF filename -->
+    <string name="editor_select_pages_from_pdf">Select pages from %1$s</string>
+    <string name="editor_select_pages_to_insert">Select pages to insert</string>
+    <!-- %1$d is selected page count; %2$d is total page count -->
+    <string name="editor_pages_selected_of_total" tools:ignore="PluralsCandidate">%1$d of %2$d selected</string>
+    <string name="editor_line_width">Line width</string>
+    <string name="editor_delete_shape">Delete shape</string>
+    <string name="editor_no_table_of_contents">This PDF has no table of contents</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="editor_remove_bookmark_on_page">Remove bookmark on page %1$d</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="editor_bookmark_page">Bookmark page %1$d</string>
+    <string name="editor_no_bookmarks_yet">No bookmarks yet</string>
+    <string name="editor_rename_bookmark">Rename bookmark</string>
+    <string name="editor_bookmark_name_label">Bookmark name</string>
+    <string name="editor_page_theme">Page theme</string>
+    <string name="editor_page_layout">Page layout</string>
+    <string name="editor_type_here_placeholder">Type here…</string>
+    <string name="editor_apply_crop">Apply crop</string>
+    <string name="editor_opacity">Opacity</string>
+    <string name="editor_ink">Ink</string>
+    <string name="editor_custom_text_color_title">Custom Text Color</string>
+    <!-- %1$d is RGB red channel value (0-255) -->
+    <string name="editor_color_red_value">Red (%1$d)</string>
+    <!-- %1$d is RGB green channel value (0-255) -->
+    <string name="editor_color_green_value">Green (%1$d)</string>
+    <!-- %1$d is RGB blue channel value (0-255) -->
+    <string name="editor_color_blue_value">Blue (%1$d)</string>
+    <string name="editor_highlight">Highlight</string>
+
+    <!-- Crop tool (Phase 3) -->
+    <string name="crop_title">Crop</string>
+    <string name="crop_preview_load_error">Couldn\'t load page preview</string>
+    <string name="crop_preview_page">Preview page</string>
+    <!-- %1$d is number of cropped pages; %2$d is total page count -->
+    <plurals name="crop_custom_boxes_count">
+        <item quantity="one">%1$d of %2$d page has a custom crop box</item>
+        <item quantity="other">%1$d of %2$d pages have custom crop boxes</item>
+    </plurals>
+    <string name="crop_applying" tools:ignore="TypographyEllipsis">Applying crop...</string>
+    <string name="crop_reset_all">Reset all</string>
+    <string name="crop_discard_title">Discard crop changes?</string>
+    <!-- %1$s is document name -->
+    <string name="crop_discard_body">Your adjusted crop frame for \"%1$s\" will be lost.</string>
+    <string name="crop_keep_editing">Keep editing</string>
+
+    <!-- Toolbox sheets & page thumbnail picker (Phase 3) -->
+    <string name="tools_preview_unavailable">Preview unavailable</string>
+    <string name="tools_select_page">Select page</string>
+    <string name="tools_deselect_page">Deselect page</string>
+    <string name="tools_overwrite_title">Overwrite original PDF?</string>
+    <!-- %1$s is action description; %2$s is document name -->
+    <string name="tools_overwrite_body">%1$s permanently replaces \"%2$s\" and cannot be undone from the library.</string>
+    <!-- Page count label (e.g. "1 page" or "5 pages") -->
+    <plurals name="tools_page_count">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="tools_merge_submitting" tools:ignore="TypographyEllipsis">Merging files...</string>
+    <!-- %1$d is file count; %2$s is formatted page count (e.g., "12 pages") -->
+    <plurals name="tools_merge_combine_files">
+        <item quantity="one">Combine %1$d file (%2$s)</item>
+        <item quantity="other">Combine %1$d files (%2$s)</item>
+    </plurals>
+    <string name="tools_merge_output_filename">Output filename</string>
+    <string name="tools_merge_add_files">Add files</string>
+    <!-- Number of duplicate files skipped when adding to merge queue -->
+    <plurals name="tools_merge_duplicates_skipped">
+        <item quantity="one">%1$d duplicate file skipped</item>
+        <item quantity="other">%1$d duplicate files skipped</item>
+    </plurals>
+    <string name="tools_split_submitting" tools:ignore="TypographyEllipsis">Splitting PDF...</string>
+    <string name="tools_split_select_pages_to_extract">Select pages to extract</string>
+    <string name="tools_split_extract_single_pdf">Extract into 1 new PDF</string>
+    <!-- Number of output PDFs produced by split -->
+    <plurals name="tools_split_into_pdfs">
+        <item quantity="one">Save as %1$d new PDF</item>
+        <item quantity="other">Split into %1$d PDFs</item>
+    </plurals>
+    <!-- %1$d is total page count -->
+    <string name="tools_split_page_ranges_label">Page ranges (1-%1$d)</string>
+    <string name="tools_split_page_ranges_placeholder" tools:ignore="TypographyDashes">1-3, 5, 7-10</string>
+    <string name="tools_split_single_page_document">Single-page document</string>
+    <!-- Split interval in pages -->
+    <plurals name="tools_split_every_n_pages">
+        <item quantity="one">Every page</item>
+        <item quantity="other">Every %1$d pages</item>
+    </plurals>
+    <string name="tools_compress_submitting" tools:ignore="TypographyEllipsis">Compressing PDF...</string>
+    <string name="tools_compress_action">Compress PDF</string>
+    <string name="tools_image_quality">Image quality</string>
+    <string name="tools_compression_level">Compression level</string>
+    <string name="tools_ocr_export_heading">Export text or Word</string>
+    <string name="tools_ocr_exporting_text" tools:ignore="TypographyEllipsis">Exporting text...</string>
+    <string name="tools_ocr_export_text">Export text</string>
+    <string name="tools_ocr_exporting_word" tools:ignore="TypographyEllipsis">Exporting Word...</string>
+    <string name="tools_ocr_export_word">Export Word</string>
+    <string name="tools_ocr_making_searchable" tools:ignore="TypographyEllipsis">Making PDF searchable...</string>
+    <string name="tools_ocr_make_searchable">Make PDF searchable</string>
+    <!-- %1$d is current progress page; %2$d is total pages -->
+    <string name="tools_ocr_recognizing_progress">Recognizing text · %1$d / %2$d</string>
+    <string name="tools_ocr_error">Couldn\'t recognize text from this document.</string>
+    <string name="tools_ocr_no_text_found">No recognizable text was found in this document.</string>
+    <string name="tools_ocr_filter_placeholder" tools:ignore="TypographyEllipsis">Filter recognized text...</string>
+    <string name="tools_ocr_no_matching_text_all_pages">No matching text on selected pages.</string>
+    <string name="tools_ocr_no_matching_text_page">No matching text on selected page.</string>
+    <string name="tools_convert_submitting" tools:ignore="TypographyEllipsis">Converting...</string>
+    <string name="tools_convert_select_pages">Select pages to convert</string>
+    <string name="tools_convert_action">Convert</string>
+    <string name="tools_convert_output_format">Output format</string>
+    <string name="tools_convert_pages_to_export">Pages to export</string>
+    <string name="tools_convert_pages_label" tools:ignore="TypographyDashes">Pages (e.g. 1-3, 5)</string>
+    <!-- %1$d is selected page count; %2$d is total page count -->
+    <plurals name="tools_convert_pages_selected">
+        <item quantity="one">%1$d page selected (1–%2$d)</item>
+        <item quantity="other">%1$d pages selected (1–%2$d)</item>
+    </plurals>
+    <string name="tools_image_pdf_submitting" tools:ignore="TypographyEllipsis">Creating PDF...</string>
+    <!-- Number of image pages to include in new PDF -->
+    <plurals name="tools_image_pdf_create_action">
+        <item quantity="one">Create PDF (%1$d page)</item>
+        <item quantity="other">Create PDF (%1$d pages)</item>
+    </plurals>
+    <string name="tools_image_pdf_output_name">Output PDF name</string>
+    <string name="tools_image_pdf_select_gallery">Select images from gallery</string>
+    <!-- Number of selected images -->
+    <plurals name="tools_image_pdf_selected_add_more">
+        <item quantity="one">%1$d image selected · Add more</item>
+        <item quantity="other">%1$d images selected · Add more</item>
+    </plurals>
+    <string name="tools_image_pdf_page_size">Page size</string>
+    <!-- %1$d is page margin in points -->
+    <string name="tools_image_pdf_page_margin">Page margin: %1$d pt</string>
+    <string name="tools_redact_submitting" tools:ignore="TypographyEllipsis">Redacting document...</string>
+    <!-- Number of matches to permanently redact -->
+    <plurals name="tools_redact_permanently_action">
+        <item quantity="one">Permanently redact %1$d match</item>
+        <item quantity="other">Permanently redact %1$d matches</item>
+    </plurals>
+    <string name="tools_redact_select_on_page">Select on page</string>
+    <string name="tools_redact_auto_find_heading">Auto-find sensitive info</string>
+    <string name="tools_redact_scanning" tools:ignore="TypographyEllipsis">Scanning...</string>
+    <string name="tools_redact_no_matches">No matches found</string>
+    <!-- Number of sensitive-info matches found -->
+    <plurals name="tools_redact_matches_found">
+        <item quantity="one">%1$d match found</item>
+        <item quantity="other">%1$d matches found</item>
+    </plurals>
+    <string name="tools_redact_custom_keyword_label">Custom word or phrase to redact</string>
+    <string name="tools_redact_custom_keyword_placeholder">Name, phrase, or ID</string>
+    <string name="tools_redact_detectors_heading">Sensitive info detectors</string>
+    <string name="tools_redact_confirm_title">Permanently redact matches?</string>
+    <!-- %1$d is match count; %2$s is document name -->
+    <plurals name="tools_redact_confirm_copy">
+        <item quantity="one">This permanently removes %1$d match from a new copy of \"%2$s\". The original stays unchanged.</item>
+        <item quantity="other">This permanently removes %1$d matches from a new copy of \"%2$s\". The original stays unchanged.</item>
+    </plurals>
+    <!-- %1$d is match count; %2$s is document name -->
+    <plurals name="tools_redact_confirm_in_place">
+        <item quantity="one">This permanently removes %1$d match from \"%2$s\" in place. This cannot be undone.</item>
+        <item quantity="other">This permanently removes %1$d matches from \"%2$s\" in place. This cannot be undone.</item>
+    </plurals>
+    <string name="tools_watermark_submitting" tools:ignore="TypographyEllipsis">Applying watermark...</string>
+    <string name="tools_watermark_apply_action">Apply watermark to all pages</string>
+    <string name="tools_bates_submitting" tools:ignore="TypographyEllipsis">Adding numbering...</string>
+    <!-- %1$s is formatted Bates numbering preview -->
+    <string name="tools_bates_add_action">Add numbering (%1$s)</string>
+    <string name="tools_watermark_preview_fallback">WATERMARK</string>
+    <string name="tools_watermark_text_label">Watermark text</string>
+    <string name="tools_watermark_color_label">Color</string>
+    <!-- %1$d is font size in points -->
+    <string name="tools_watermark_font_size">Font size: %1$d pt</string>
+    <string name="tools_bates_prefix_label">Prefix</string>
+    <string name="tools_bates_suffix_label">Suffix</string>
+    <string name="tools_bates_starting_number_label">Starting number</string>
+    <string name="tools_bates_number_length_label">Number length (digits)</string>
+    <string name="tools_bates_position_label">Page stamp position</string>
+    <string name="tools_sign_submitting" tools:ignore="TypographyEllipsis">Signing PDF...</string>
+    <string name="tools_sign_certify_action">Sign and certify PDF</string>
+    <string name="tools_sign_no_cert_selected">No certificate selected</string>
+    <!-- %1$s is issuer CN; %2$s is formatted expiry date -->
+    <string name="tools_sign_cert_issued_expires">Issued by %1$s · Expires %2$s</string>
+    <string name="tools_sign_cert_locked">Locked · Verify certificate password</string>
+    <string name="tools_sign_change_cert">Change</string>
+    <string name="tools_sign_choose_cert">Choose</string>
+    <string name="tools_sign_cert_password_label">Certificate password</string>
+    <!-- %1$s is certificate subject CN -->
+    <string name="tools_sign_signer_expired">Signer: %1$s (certificate expired)</string>
+    <!-- %1$s is certificate subject CN -->
+    <string name="tools_sign_signer_valid">Signer: %1$s</string>
+    <string name="tools_sign_device_key_title">Device signature key</string>
+    <string name="tools_sign_device_key_body">Other PDF apps may show this as unverified because it is created on this device. Edits made after signing are still detected.</string>
+    <string name="tools_sign_signer_name_label">Signer name</string>
+    <string name="tools_sign_reason_label">Reason for signing</string>
+    <string name="tools_sign_location_label">Location (optional)</string>
+
+    <!-- Remaining viewer/editor conditional strings -->
+    <string name="viewer_draw_initials_hint">Draw your initials here</string>
+    <string name="viewer_sign_here_hint">Sign here with finger or stylus</string>
+    <string name="viewer_your_initials_label">Your initials</string>
+    <string name="viewer_full_name_label">Full name</string>
+    <string name="viewer_initials_placeholder">e.g. A.R.</string>
+    <string name="viewer_full_name_placeholder">e.g. Alex Reid</string>
+    <!-- %1$d is number of selected pages -->
+    <string name="editor_selected_pages_count">Selected %1$d</string>
+    <string name="editor_pages_title">Pages</string>
+    <string name="viewer_saving">Saving</string>
+
+    <!-- Shared designsystem components (Phase 4) -->
+    <!-- %1$s is formatted file size; %2$s is relative modification time -->
+    <string name="components_doc_meta_edited">%1$s · Edited %2$s</string>
+    <string name="components_remove_star">Remove star</string>
+    <string name="components_add_star">Add star</string>
+    <string name="components_remove">Remove</string>
+    <string name="components_rename">Rename</string>
+    <string name="components_export_as">Export as…</string>
+    <string name="components_protect_pdf">Protect PDF</string>
+    <string name="components_duplicate">Duplicate</string>
+    <string name="components_share">Share</string>
+    <string name="components_open_pdf">Open PDF</string>
+    <string name="components_scan_document">Scan document</string>
+    <string name="components_sort_by">Sort by</string>
+    <!-- %1$d is number of selected items -->
+    <string name="components_selected_count" tools:ignore="PluralsCandidate">%1$d selected</string>
+    <!-- Content description for sharing 1 or multiple selected documents -->
+    <plurals name="components_share_selected_documents_cd">
+        <item quantity="one">Share selected document</item>
+        <item quantity="other">Share selected documents</item>
+    </plurals>
+    <string name="components_merge_selected">Merge selected</string>
+    <string name="components_move_to_folder">Move to folder</string>
+    <string name="components_rename_document_title">Rename document</string>
+    <string name="components_document_name_label">Document name</string>
+    <!-- Confirmation title for removing 1 or multiple documents -->
+    <plurals name="components_remove_documents_title">
+        <item quantity="one">Remove document?</item>
+        <item quantity="other">Remove %1$d documents?</item>
+    </plurals>
+    <!-- %1$s is document name; %2$s is formatted total file size -->
+    <string name="components_remove_single_document_body">\"%1$s\" (%2$s) will be removed from your library. This cannot be undone.</string>
+    <!-- %1$d is selected document count; %2$s is formatted total file size -->
+    <string name="components_remove_multiple_documents_body" tools:ignore="PluralsCandidate">%1$d selected documents (%2$s) will be removed from your library. This cannot be undone.</string>
+    <string name="components_delete_saved_initials_body">This removes the saved initials from your device. Documents already signed are not affected.</string>
+    <string name="components_delete_saved_signature_body">This removes the saved signature from your device. Documents already signed are not affected.</string>
+
+    <!-- Create screen & templates (Phase 4) -->
+    <string name="create_paper_size">Paper size</string>
+    <string name="create_orientation">Orientation</string>
+    <string name="create_document_title_label">Document title (optional)</string>
+    <string name="create_untitled_placeholder">Untitled</string>
+    <!-- %1$s is template label (e.g., "Lined") -->
+    <string name="create_template_note_placeholder">%1$s note</string>
+    <string name="create_action">Create</string>
+
+    <!-- Global search (Phase 4) -->
+    <string name="search_scanning_pdf_pages">Scanning inside PDF pages…</string>
+    <!-- %1$s is the user search query -->
+    <string name="search_no_matches_for">No matches for \"%1$s\"</string>
+    <string name="search_clear">Clear search</string>
+
+    <!-- Camera scanner sheet (Phase 4) -->
+    <string name="scanner_rename_title">Rename scan</string>
+    <string name="scanner_pdf_filename_label">PDF filename</string>
+    <string name="scanner_saving_pdf">Saving PDF…</string>
+    <string name="scanner_writing_pdf_file">Writing PDF file…</string>
+    <!-- %1$d is completed pages; %2$d is total pages -->
+    <string name="scanner_pages_complete" tools:ignore="PluralsCandidate">%1$d of %2$d pages complete</string>
+    <string name="scanner_cancelling">Cancelling…</string>
+    <!-- %1$d is 1-based page number being retaken -->
+    <string name="scanner_retaking_page">Retaking page %1$d</string>
+    <string name="scanner_mode_batch">Batch</string>
+    <string name="scanner_mode_single">Single</string>
+    <string name="scanner_focus_camera">Focus camera</string>
+    <string name="scanner_torch_on">Torch: On</string>
+    <string name="scanner_torch_off">Torch: Off</string>
+    <string name="scanner_grid_on">Alignment grid: On</string>
+    <string name="scanner_grid_off">Alignment grid: Off</string>
+    <string name="scanner_import_scan">Import scan</string>
+    <string name="scanner_options">Options</string>
+    <string name="scanner_save_pdf">Save PDF</string>
+    <string name="scanner_document_filter">Document Filter</string>
+    <string name="scanner_apply_to_all">Apply to all</string>
+    <!-- %1$d is filter strength percentage (0-100) -->
+    <string name="scanner_strength_percent">Strength %1$d%%</string>
+    <!-- Number of captured pages in scanner session -->
+    <plurals name="scanner_captured_pages_count">
+        <item quantity="one">%1$d captured page</item>
+        <item quantity="other">%1$d captured pages</item>
+    </plurals>
+    <string name="scanner_discard_title">Discard scan?</string>
+    <!-- %1$s is formatted captured page count (e.g., "3 captured pages") -->
+    <string name="scanner_discard_body">You have %1$s. Closing now will discard this scan session.</string>
+    <string name="scanner_keep_scanning">Keep scanning</string>
+    <string name="scanner_camera_access_needed">Camera access needed</string>
+    <string name="scanner_camera_preview_unavailable">Camera preview unavailable</string>
+    <string name="scanner_open_settings">Open Settings</string>
+    <string name="scanner_grant_camera">Grant camera</string>
+    <string name="scanner_retry_camera">Retry camera</string>
+    <string name="scanner_import_from_gallery">Import from gallery</string>
+    <string name="scanner_sample_scan">Sample scan</string>
+    <string name="scanner_original">Original</string>
+    <string name="scanner_compare">Compare</string>
+    <string name="scanner_pdf_export_settings">PDF export settings</string>
+    <string name="scanner_quality">Quality</string>
+    <string name="scanner_crop_auto">Auto</string>
+    <string name="scanner_crop_full">Full</string>
+    <string name="scanner_crop_split">Split</string>
+    <string name="scanner_crop_nudge">Nudge</string>
+    <string name="scanner_add">Add</string>
+    <string name="scanner_retake">Retake</string>
 </resources>

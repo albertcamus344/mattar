@@ -63,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -585,7 +586,7 @@ fun ContextualTopBar(
                     )
                 }
                 Text(
-                    text = "$selectedCount selected",
+                    text = stringResource(R.string.components_selected_count, selectedCount),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -670,11 +671,10 @@ fun ContextualTopBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.Share,
-                        contentDescription = if (selectedCount == 1) {
-                            "Share selected document"
-                        } else {
-                            "Share selected documents"
-                        },
+                        contentDescription = pluralStringResource(
+                            R.plurals.components_share_selected_documents_cd,
+                            selectedCount,
+                        ),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
@@ -698,7 +698,7 @@ fun ContextualTopBar(
                     ) {
                         if (onMergeSelected != null && !showSecondaryActionsInline && selectedCount >= 2) {
                             DropdownMenuItem(
-                                text = { Text("Merge selected", color = MaterialTheme.colorScheme.onSurface) },
+                                text = { Text(stringResource(R.string.components_merge_selected), color = MaterialTheme.colorScheme.onSurface) },
                                 onClick = {
                                     overflowOpen = false
                                     onMergeSelected()
@@ -708,7 +708,7 @@ fun ContextualTopBar(
 
                         if (onMoveSelected != null && !showSecondaryActionsInline && selectedCount >= 1) {
                             DropdownMenuItem(
-                                text = { Text("Move to folder", color = MaterialTheme.colorScheme.onSurface) },
+                                text = { Text(stringResource(R.string.components_move_to_folder), color = MaterialTheme.colorScheme.onSurface) },
                                 onClick = {
                                     overflowOpen = false
                                     onMoveSelected()
@@ -716,7 +716,7 @@ fun ContextualTopBar(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(stringResource(R.string.components_remove), color = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 overflowOpen = false
                                 onDeleteSelected()

@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -250,7 +251,9 @@ fun SignaturePadSheet(
 
                     if (strokes.isEmpty() && !activeStrokeBuffer.hasActiveStroke) {
                         Text(
-                            if (isInitials) "Draw your initials here" else "Sign here with finger or stylus",
+                            stringResource(
+                                if (isInitials) R.string.viewer_draw_initials_hint else R.string.viewer_sign_here_hint,
+                            ),
                             color = extended.onDocumentPaperVariant,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.align(Alignment.Center),
@@ -305,8 +308,20 @@ fun SignaturePadSheet(
                 MattarOutlinedTextField(
                     value = typedName,
                     onValueChange = { typedName = it.take(if (isInitials) 6 else 36) },
-                    label = { Text(if (isInitials) "Your initials" else "Full name") },
-                    placeholder = { Text(if (isInitials) "e.g. A.R." else "e.g. Alex Reid") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (isInitials) R.string.viewer_your_initials_label else R.string.viewer_full_name_label,
+                            ),
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (isInitials) R.string.viewer_initials_placeholder else R.string.viewer_full_name_placeholder,
+                            ),
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
                     colors = sheetTextFieldColors,
@@ -340,7 +355,7 @@ fun SignaturePadSheet(
                             contentScale = ContentScale.Fit,
                         )
                     } else {
-                        Text("Signature preview", color = extended.onDocumentPaperVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.viewer_signature_preview), color = extended.onDocumentPaperVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
 
@@ -585,7 +600,9 @@ fun FillAndSignPickerSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (selectedTab == 0) "No saved signatures yet" else "No saved initials yet",
+                        stringResource(
+                            if (selectedTab == 0) R.string.viewer_no_saved_signatures else R.string.viewer_no_saved_initials,
+                        ),
                         color = scheme.onSurfaceVariant,
                     )
                 }
@@ -673,7 +690,9 @@ fun FillAndSignPickerSheet(
                     Icon(MaterialSymbols.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (selectedTab == 0) "Draw or type" else "Create initials",
+                        stringResource(
+                            if (selectedTab == 0) R.string.viewer_draw_or_type else R.string.viewer_create_initials,
+                        ),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -688,7 +707,7 @@ fun FillAndSignPickerSheet(
                 ) {
                     Icon(MaterialSymbols.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Image", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.viewer_image), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -796,8 +815,8 @@ fun StampPickerSheet(
                         MattarOutlinedTextField(
                             value = customText,
                             onValueChange = { customText = it.take(30) },
-                            label = { Text("Stamp label") },
-                            placeholder = { Text("e.g. RECEIVED, PAID, URGENT") },
+                            label = { Text(stringResource(R.string.viewer_stamp_label)) },
+                            placeholder = { Text(stringResource(R.string.viewer_stamp_placeholder)) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             colors = sheetTextFieldColors,
@@ -810,7 +829,7 @@ fun StampPickerSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "Stamp color",
+                                text = stringResource(R.string.viewer_stamp_color),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -911,8 +930,8 @@ fun StickyNoteSheet(
             MattarOutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Note comment") },
-                placeholder = { Text("Note") },
+                label = { Text(stringResource(R.string.viewer_note_comment_label)) },
+                placeholder = { Text(stringResource(R.string.viewer_note_placeholder)) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(130.dp),
@@ -923,7 +942,7 @@ fun StickyNoteSheet(
 
             Spacer(Modifier.height(14.dp))
 
-            Text("Note Accent Color", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.viewer_note_accent_color), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
 
             Row(
@@ -961,7 +980,7 @@ fun StickyNoteSheet(
                     ) {
                         Icon(MaterialSymbols.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 MattarSheetPrimaryButton(
@@ -1048,7 +1067,7 @@ fun CommentsSheet(
         Column(modifier = Modifier.fillMaxWidth()) {
             MattarSheetHeader(
                 title = "Comments",
-                subtitle = "${allEntries.size} annotation${if (allEntries.size == 1) "" else "s"}",
+                subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
                 onDismiss = onDismiss,
             )
 
@@ -1104,7 +1123,13 @@ fun CommentsSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (allEntries.isEmpty()) "No notes or text markups yet" else "No annotations match the current filter",
+                        text = stringResource(
+                            if (allEntries.isEmpty()) {
+                                R.string.viewer_comments_empty
+                            } else {
+                                R.string.viewer_comments_empty_filtered
+                            },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -1169,7 +1194,7 @@ fun CommentsSheet(
                                         color = scheme.onSurface,
                                     )
                                     Text(
-                                        text = "· Page ${entry.pageIndex + 1}",
+                                        text = stringResource(R.string.viewer_comments_page_bullet, entry.pageIndex + 1),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                     )
@@ -1330,7 +1355,7 @@ internal fun ProtectDocumentSheetContent(
             value = userPassword,
             onValueChange = { userPassword = it },
             enabled = !isSubmitting,
-            label = { Text("Open password") },
+            label = { Text(stringResource(R.string.viewer_protect_open_password)) },
             errorText = passwordRequiredError,
             visualTransformation = visualTransform,
             keyboardOptions = KeyboardOptions(
@@ -1399,7 +1424,7 @@ internal fun ProtectDocumentSheetContent(
             value = confirmPassword,
             onValueChange = { confirmPassword = it },
             enabled = !isSubmitting,
-            label = { Text("Confirm password") },
+            label = { Text(stringResource(R.string.viewer_protect_confirm_password)) },
             errorText = confirmError,
             visualTransformation = visualTransform,
             keyboardOptions = KeyboardOptions(
@@ -1418,7 +1443,7 @@ internal fun ProtectDocumentSheetContent(
 
         // Grouped permissions card
         Text(
-            text = "Document permissions",
+            text = stringResource(R.string.viewer_protect_document_permissions),
             style = MaterialTheme.typography.labelLarge,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
@@ -1504,7 +1529,7 @@ internal fun ProtectDocumentSheetContent(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Locking PDF...",
+                    text = stringResource(R.string.viewer_protect_locking),
                     fontWeight = FontWeight.Bold,
                 )
             } else {
@@ -1515,7 +1540,9 @@ internal fun ProtectDocumentSheetContent(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (saveAsCopy) "Save locked copy" else "Lock PDF with password",
+                    text = stringResource(
+                        if (saveAsCopy) R.string.viewer_protect_save_locked_copy else R.string.viewer_protect_lock_with_password,
+                    ),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -1537,7 +1564,7 @@ internal fun ProtectDocumentSheetContent(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Remove password",
+                    text = stringResource(R.string.viewer_protect_remove_password),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -1548,8 +1575,8 @@ internal fun ProtectDocumentSheetContent(
         MattarAlertDialog(
             onDismissRequest = { showRemovePasswordConfirm = false },
             paneTitle = "Remove password?",
-            title = { Text("Remove password?", fontWeight = FontWeight.Bold) },
-            text = { Text("Anyone with this PDF will be able to open and edit it.") },
+            title = { Text(stringResource(R.string.viewer_protect_remove_password_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.viewer_protect_remove_password_body)) },
             confirmButton = {
                 MattarDestructiveDialogButton(
                     label = "Remove",
@@ -1562,7 +1589,7 @@ internal fun ProtectDocumentSheetContent(
             },
             dismissButton = {
                 TextButton(onClick = { showRemovePasswordConfirm = false }) {
-                    Text("Cancel", color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
                 }
             },
         )
@@ -1661,7 +1688,7 @@ fun DocumentMetadataSheet(
             MattarOutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title") },
+                label = { Text(stringResource(R.string.viewer_metadata_title_label)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = sheetTextFieldColors,
@@ -1671,7 +1698,7 @@ fun DocumentMetadataSheet(
             MattarOutlinedTextField(
                 value = author,
                 onValueChange = { author = it },
-                label = { Text("Author") },
+                label = { Text(stringResource(R.string.viewer_metadata_author_label)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = sheetTextFieldColors,
@@ -1681,7 +1708,7 @@ fun DocumentMetadataSheet(
             MattarOutlinedTextField(
                 value = subject,
                 onValueChange = { subject = it },
-                label = { Text("Subject") },
+                label = { Text(stringResource(R.string.viewer_metadata_subject_label)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = sheetTextFieldColors,
@@ -1691,7 +1718,7 @@ fun DocumentMetadataSheet(
             MattarOutlinedTextField(
                 value = keywords,
                 onValueChange = { keywords = it },
-                label = { Text("Keywords") },
+                label = { Text(stringResource(R.string.viewer_metadata_keywords_label)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = sheetTextFieldColors,
@@ -1713,7 +1740,7 @@ fun DocumentMetadataSheet(
                     onDismiss()
                 },
             ) {
-                Text("Save details", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.viewer_metadata_save_details), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1759,7 +1786,7 @@ fun FillAcroFormSheet(
                         .background(MaterialTheme.colorScheme.surfaceContainerLow),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("No fillable fields", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.viewer_form_no_fillable_fields), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(
@@ -1799,7 +1826,7 @@ fun FillAcroFormSheet(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        "$kindLabel · Page ${field.pageIndex + 1}",
+                                        stringResource(R.string.viewer_form_kind_and_page, kindLabel, field.pageIndex + 1),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1831,13 +1858,13 @@ fun FillAcroFormSheet(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        "$kindLabel · Page ${field.pageIndex + 1}",
+                                        stringResource(R.string.viewer_form_kind_and_page, kindLabel, field.pageIndex + 1),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     if (field.value.isNotBlank()) {
                                         Text(
-                                            "Value: ${field.value}",
+                                            stringResource(R.string.viewer_form_value_prefix, field.value),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -1935,10 +1962,10 @@ fun QuickEditFormFieldDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Edit form field", color = scheme.onSurface, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.viewer_form_edit_field_title), color = scheme.onSurface, fontWeight = FontWeight.Bold)
                     if (fieldIndex != null && totalFields > 1) {
                         Text(
-                            text = "Field ${fieldIndex + 1} of $totalFields",
+                            text = stringResource(R.string.viewer_form_field_progress, fieldIndex + 1, totalFields),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1980,7 +2007,12 @@ fun QuickEditFormFieldDialog(
                             onCheckedChange = { isChecked = it },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                         ) {
-                            Text(if (isChecked) "Checked (Yes)" else "Unchecked (No)", color = scheme.onSurface)
+                            Text(
+                                stringResource(
+                                    if (isChecked) R.string.viewer_form_checkbox_checked_yes else R.string.viewer_form_checkbox_unchecked_no,
+                                ),
+                                color = scheme.onSurface,
+                            )
                         }
                     }
                     isRadio -> {
@@ -2015,7 +2047,7 @@ fun QuickEditFormFieldDialog(
                                 value = value,
                                 onValueChange = { if (field.isEditableCombo) value = it },
                                 readOnly = !field.isEditableCombo,
-                                label = { Text("Select option") },
+                                label = { Text(stringResource(R.string.viewer_form_select_option)) },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2090,7 +2122,13 @@ fun QuickEditFormFieldDialog(
                         MattarOutlinedTextField(
                             value = value,
                             onValueChange = { value = it },
-                            label = { Text(if (field.isDateField) "Date" else "Field value") },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        if (field.isDateField) R.string.form_field_kind_date else R.string.viewer_form_field_value_label,
+                                    ),
+                                )
+                            },
                             placeholder = field.dateFormatHint?.let { hint -> { Text(hint) } },
                             trailingIcon = if (field.isDateField) {
                                 {
@@ -2131,12 +2169,12 @@ fun QuickEditFormFieldDialog(
                 onSave(out)
                 onDismiss()
             }) {
-                Text("Save", color = scheme.primary, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_save), color = scheme.primary, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = scheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
             }
         },
     )
@@ -2154,12 +2192,12 @@ fun QuickEditFormFieldDialog(
                         showDatePicker = false
                     },
                 ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.common_ok), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         ) {
@@ -2194,13 +2232,15 @@ fun RedactConfirmDialog(
                     Icon(MaterialSymbols.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("Redact on page $pageNumber?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.viewer_redact_confirm_title, pageNumber), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
             }
         },
         text = {
             Text(
-                "Saving permanently removes the selected content.\n\n" +
+                stringResource(
+                    R.string.viewer_redact_confirm_body,
                     stringResource(R.string.redaction_document_warning),
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -2216,7 +2256,7 @@ fun RedactConfirmDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

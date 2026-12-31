@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -73,6 +74,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.MaterialSymbols
@@ -387,7 +389,7 @@ fun ContentFormatBar(
             onDismissRequest = { showColorPicker = false },
             paneTitle = "Custom text color",
             scrollable = true,
-            title = { Text("Custom Text Color", color = scheme.onSurface) },
+            title = { Text(stringResource(R.string.editor_custom_text_color_title), color = scheme.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -411,11 +413,11 @@ fun ContentFormatBar(
                             }
                         }
                     }
-                    Text("Red (${(red * 255).roundToInt()})", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.editor_color_red_value, (red * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     Slider(value = red, onValueChange = { red = it })
-                    Text("Green (${(green * 255).roundToInt()})", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.editor_color_green_value, (green * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     Slider(value = green, onValueChange = { green = it })
-                    Text("Blue (${(blue * 255).roundToInt()})", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.editor_color_blue_value, (blue * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     Slider(value = blue, onValueChange = { blue = it })
                 }
             },
@@ -430,12 +432,12 @@ fun ContentFormatBar(
                         showColorPicker = false
                     },
                 ) {
-                    Text("Apply", color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.common_apply), color = scheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showColorPicker = false }) {
-                    Text("Cancel", color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
                 }
             },
         )
@@ -613,7 +615,7 @@ private fun FormatExpandedPanel(
                             },
                             trailingIcon = {
                                 Text(
-                                    text = "${preset.fontSizePt.roundToInt()} pt",
+                                    text = stringResource(R.string.common_points_unit, preset.fontSizePt.roundToInt()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -697,7 +699,7 @@ private fun FormatExpandedPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Text",
+                text = stringResource(R.string.form_field_kind_text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.widthIn(min = 76.dp),
@@ -763,7 +765,7 @@ private fun FormatExpandedPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Highlight",
+                text = stringResource(R.string.editor_highlight),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.widthIn(min = 76.dp),

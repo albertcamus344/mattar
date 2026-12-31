@@ -45,11 +45,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.ActionTile
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DocumentPickerDialog
@@ -547,7 +549,7 @@ internal fun TemplateCreationSetupSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Paper size",
+                    text = stringResource(R.string.create_paper_size),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -561,7 +563,7 @@ internal fun TemplateCreationSetupSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Orientation",
+                    text = stringResource(R.string.create_orientation),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -579,7 +581,7 @@ internal fun TemplateCreationSetupSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Pages",
+                    text = stringResource(R.string.editor_pages_title),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -632,10 +634,14 @@ internal fun TemplateCreationSetupSheet(
             com.mattar.app.designsystem.components.MattarOutlinedTextField(
                 value = titleText,
                 onValueChange = { titleText = it },
-                label = { Text("Document title (optional)") },
+                label = { Text(stringResource(R.string.create_document_title_label)) },
                 placeholder = {
                     Text(
-                        if (template == PageTemplate.BLANK) "Untitled" else "${template.label} note",
+                        if (template == PageTemplate.BLANK) {
+                            stringResource(R.string.create_untitled_placeholder)
+                        } else {
+                            stringResource(R.string.create_template_note_placeholder, template.label)
+                        },
                     )
                 },
                 singleLine = true,
@@ -660,7 +666,7 @@ internal fun TemplateCreationSetupSheet(
                     .heightIn(min = 48.dp)
                     .testTag("template_create_confirm"),
             ) {
-                Text("Create", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.create_action), fontWeight = FontWeight.SemiBold)
             }
         }
     }

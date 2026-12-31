@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Lightweight CI guardrail for Phase 1 migrated Android string files.
+"""CI guardrail enforcing Android string resource localization across the app.
 
 Checks:
-1. Migrated Compose UI files do not introduce hardcoded English Text("...") / Text(text = "...") literals.
-2. Migrated Phase 1 Kotlin files do not introduce inline English plural branches
-   (e.g. `if (count == 1) "" else "s"`) or `(s)` plural suffixes in user-facing strings.
-3. app/src/main/res/values/strings.xml is well-formed XML and multi-argument format strings
-   use explicit positional specifiers (%1$s, %2$d, etc.).
+1. All Compose UI Kotlin files under app/src/main/java/com/mattar/app do not introduce
+   hardcoded English Text("...") / Text(text = "...") literals (single-line, multiline,
+   or conditional).
+2. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
+   English plural branches (e.g. `if (count == 1) "" else "s"`) or `(s)` / `(es)`
+   plural suffixes inside string literals.
+3. app/src/main/res/values/strings.xml is well-formed XML, has no duplicate resource
+   names, and multi-argument format strings use explicit positional specifiers
+   (%1$s, %2$d, etc.).
 """
 
 from __future__ import annotations
@@ -17,38 +21,38 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_KOTLIN_ROOT = REPO_ROOT / "app/src/main/java/com/mattar/app"
+DEFAULT_STRINGS_XML = REPO_ROOT / "app/src/main/res/values/strings.xml"
 
-COMPOSE_UI_FILES = [
-    "app/src/main/java/com/mattar/app/features/settings/ProfileSettingsSheet.kt",
-    "app/src/main/java/com/mattar/app/navigation/AppNavigation.kt",
-    "app/src/main/java/com/mattar/app/navigation/ExternalShareImportSheet.kt",
-]
-
-ALL_PHASE1_FILES = COMPOSE_UI_FILES + [
-    "app/src/main/java/com/mattar/app/features/PlainLanguageErrorMapper.kt",
-    "app/src/main/java/com/mattar/app/features/viewer/ViewerErrorMapper.kt",
-    "app/src/main/java/com/mattar/app/model/Formatters.kt",
-    "app/src/main/java/com/mattar/app/features/AppViewModel.kt",
-]
-
-STRINGS_XML = REPO_ROOT / "app/src/main/res/values/strings.xml"
-
-# Matches Text("Some text") or Text(text = "Some text") with at least 2 ASCII letters.
-HARDCODED_TEXT_RE = re.compile(
-    r'\bText\s*\(\s*(?:text\s*=\s*)?"([^"\n]*[A-Za-z]{2,}[^"\n]*)"'
+COMPOSE_TEXT_IMPORT_RE = re.compile(
+    r"^\s*import\s+androidx\.compose\.material3\.(?:Text|\*)\b",
+    re.MULTILINE,
 )
 
-# Matches inline English singular/plural branches like:
+# Matches `Text(` not preceded by `.` or an identifier character.
+TEXT_CALL_RE = re.compile(r"(?<![.\w])Text\s*\(")
+
+# Matches Kotlin string interpolations: ${...} or $identifier
+INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
+
+# Matches inline English singular/plural branches (single-line or multiline):
 #   if (count == 1) "" else "s"
 #   if (n == 1) "page" else "pages"
+PLURAL_NOUNS = (
+    "page|item|file|image|edit|pdf|document|match|result|folder|"
+    "sheet|scan|note|annotation|signature|bookmark|comment|field|copy|entry"
+)
 INLINE_PLURAL_BRANCH_RE = re.compile(
-    r'if\s*\([^)\n]*==\s*1\s*\)\s*"(?:|[^"\n]*(?:page|item|file|image|edit|pdf|document|match))"\s*else\s*"(?:s|[^"\n]*(?:pages|items|files|images|edits|pdfs|documents|matches))"',
-    re.IGNORECASE,
+    rf'if\s*\([^)]*(?:==|!=)\s*1\s*\)\s*\{{?\s*'
+    rf'"(?:|s|es|[^"\n]*(?:{PLURAL_NOUNS})s?)"'
+    rf'\s*\}}?\s*else\s*\{{?\s*'
+    rf'"(?:|s|es|[^"\n]*(?:{PLURAL_NOUNS})(?:s|es)?)"',
+    re.IGNORECASE | re.DOTALL,
 )
 
-# Matches "(s)" plural hacks inside string literals (e.g. "page(s)", "PDF(s)").
+# Matches "(s)" or "(es)" plural hacks inside string literals (e.g. "page(s)", "match(es)", "PDF(s)").
 PAREN_S_PLURAL_RE = re.compile(
-    r'"[^"\n]*\b(?:page|pdf|file|item|document|image|edit|match)\(s\)[^"\n]*"',
+    r'"[^"\n]*\b(?:page|pdf|file|item|document|image|edit|match|result|folder|sheet|scan|note)s?\((?:s|es)\)[^"\n]*"',
     re.IGNORECASE,
 )
 
@@ -56,84 +60,365 @@ PAREN_S_PLURAL_RE = re.compile(
 FORMAT_SPEC_RE = re.compile(r"%(?:(\d+)\$)?[-#+ 0,(]*\d*(?:\.\d+)?[bBhHsScCdoxXeEfgGaAtT]")
 
 
-def strip_line_comment(line: str) -> str:
+def strip_comments_preserve_lines(source: str) -> str:
+    """Replace // and /* */ comments with spaces while preserving newlines and strings.
+
+    Lines containing 'string-guardrail-ignore' are blanked out completely.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(source)
     in_string = False
+    in_triple_string = False
+    in_line_comment = False
+    in_block_comment = False
     escaped = False
-    for idx, ch in enumerate(line):
-        if escaped:
-            escaped = False
+
+    while i < n:
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append("\n")
+            else:
+                out.append(" ")
+            i += 1
             continue
-        if ch == "\\" and in_string:
-            escaped = True
+
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                out.append("  ")
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                out.append(" ")
+                i += 1
+            continue
+
+        if in_triple_string:
+            if source[i : i + 3] == '"""':
+                in_triple_string = False
+                out.append('"""')
+                i += 3
+            else:
+                out.append(ch)
+                i += 1
+            continue
+
+        if in_string:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        # Not in string or comment
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            out.append("  ")
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            out.append("  ")
+            i += 2
+            continue
+        if source[i : i + 3] == '"""':
+            in_triple_string = True
+            out.append('"""')
+            i += 3
             continue
         if ch == '"':
-            in_string = not in_string
+            in_string = True
+            out.append(ch)
+            i += 1
             continue
-        if not in_string and ch == "/" and idx + 1 < len(line) and line[idx + 1] == "/":
-            return line[:idx]
-    return line
+
+        out.append(ch)
+        i += 1
+
+    cleaned_lines = "".join(out).splitlines(keepends=True)
+    raw_lines = source.splitlines(keepends=True)
+    for idx, raw_line in enumerate(raw_lines):
+        if "string-guardrail-ignore" in raw_line and idx < len(cleaned_lines):
+            cleaned_lines[idx] = "\n" if raw_line.endswith("\n") else ""
+    return "".join(cleaned_lines)
 
 
-def check_kotlin_files() -> list[str]:
+def _extract_balanced_parens(text: str, open_idx: int) -> tuple[str, int] | None:
+    """Given index of '(', return (inside_content, close_idx) respecting strings and nesting."""
+    depth = 0
+    in_string = False
+    in_triple = False
+    escaped = False
+    i = open_idx
+    n = len(text)
+
+    while i < n:
+        ch = text[i]
+        if in_triple:
+            if text[i : i + 3] == '"""':
+                in_triple = False
+                i += 3
+            else:
+                i += 1
+            continue
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if text[i : i + 3] == '"""':
+            in_triple = True
+            i += 3
+            continue
+        if ch == '"':
+            in_string = True
+            i += 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1 : i], i
+        i += 1
+    return None
+
+
+def _split_top_level_args(args_src: str) -> list[tuple[str, int]]:
+    """Split a Kotlin argument list by top-level commas, returning (arg_text, start_offset)."""
+    args: list[tuple[str, int]] = []
+    paren = 0
+    brace = 0
+    bracket = 0
+    in_string = False
+    in_triple = False
+    escaped = False
+    start = 0
+    i = 0
+    n = len(args_src)
+
+    while i < n:
+        ch = args_src[i]
+        if in_triple:
+            if args_src[i : i + 3] == '"""':
+                in_triple = False
+                i += 3
+            else:
+                i += 1
+            continue
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if args_src[i : i + 3] == '"""':
+            in_triple = True
+            i += 3
+            continue
+        if ch == '"':
+            in_string = True
+            i += 1
+            continue
+
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket = max(0, bracket - 1)
+        elif ch == "," and paren == 0 and brace == 0 and bracket == 0:
+            args.append((args_src[start:i], start))
+            start = i + 1
+        i += 1
+
+    if start <= n:
+        tail = args_src[start:]
+        if tail.strip():
+            args.append((tail, start))
+    return args
+
+
+def _find_top_level_string_literals(expr: str) -> list[tuple[str, int]]:
+    """Find string literals at paren-depth 0 in a Kotlin expression.
+
+    Literals inside nested function calls (e.g. `doc.name.removeSuffix(".pdf")`)
+    are at paren-depth >= 1 and are ignored.
+    """
+    literals: list[tuple[str, int]] = []
+    paren = 0
+    i = 0
+    n = len(expr)
+
+    while i < n:
+        ch = expr[i]
+        if ch == "(":
+            paren += 1
+            i += 1
+            continue
+        if ch == ")":
+            paren = max(0, paren - 1)
+            i += 1
+            continue
+        if expr[i : i + 3] == '"""':
+            end = expr.find('"""', i + 3)
+            if end == -1:
+                break
+            if paren == 0:
+                literals.append((expr[i + 3 : end], i))
+            i = end + 3
+            continue
+        if ch == '"':
+            j = i + 1
+            escaped = False
+            while j < n:
+                c = expr[j]
+                if escaped:
+                    escaped = False
+                elif c == "\\":
+                    escaped = True
+                elif c == '"':
+                    break
+                j += 1
+            if j < n and paren == 0:
+                literals.append((expr[i + 1 : j], i))
+            i = j + 1
+            continue
+        i += 1
+    return literals
+
+
+def _literal_has_english_words(literal: str) -> bool:
+    """Return True if literal (with Kotlin interpolations removed) has >= 2 ASCII letters."""
+    without_interp = INTERPOLATION_RE.sub("", literal)
+    # Remove common escape sequences like \n, \t, \uXXXX
+    without_escapes = re.sub(r"\\u[0-9a-fA-F]{4}|\\.", "", without_interp)
+    return bool(re.search(r"[A-Za-z]{2,}", without_escapes))
+
+
+def check_kotlin_source(rel_path: str, source: str) -> list[str]:
+    """Check a single Kotlin source string and return a list of error messages."""
     errors: list[str] = []
-    compose_set = set(COMPOSE_UI_FILES)
+    cleaned = strip_comments_preserve_lines(source)
 
-    for rel_path in ALL_PHASE1_FILES:
-        path = REPO_ROOT / rel_path
-        if not path.is_file():
-            errors.append(f"{rel_path}:1: Migrated Phase 1 file is missing")
-            continue
+    def lineno_at(offset: int) -> int:
+        return cleaned.count("\n", 0, offset) + 1
 
-        lines = path.read_text(encoding="utf-8").splitlines()
-        in_block_comment = False
-
-        for lineno, raw_line in enumerate(lines, start=1):
-            if "string-guardrail-ignore" in raw_line:
+    # 1. Hardcoded Compose Text(...) literals (only in files importing Compose Material3 Text).
+    if COMPOSE_TEXT_IMPORT_RE.search(cleaned):
+        for match in TEXT_CALL_RE.finditer(cleaned):
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            args = _split_top_level_args(args_src)
+            if not args:
                 continue
 
-            stripped = raw_line.strip()
-            if in_block_comment:
-                if "*/" in stripped:
-                    in_block_comment = False
-                continue
-            if stripped.startswith("/*"):
-                if "*/" not in stripped[2:]:
-                    in_block_comment = True
-                continue
-            if stripped.startswith("//") or stripped.startswith("*"):
+            # Locate `text = ...` named arg, or fall back to first positional arg.
+            target_arg: tuple[str, int] | None = None
+            for arg_text, arg_off in args:
+                stripped_arg = arg_text.lstrip()
+                if re.match(r"^text\s*=", stripped_arg):
+                    eq_idx = arg_text.index("=")
+                    target_arg = (arg_text[eq_idx + 1 :], args_base + arg_off + eq_idx + 1)
+                    break
+            if target_arg is None:
+                first_text, first_off = args[0]
+                if not re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", first_text):
+                    target_arg = (first_text, args_base + first_off)
+
+            if target_arg is None:
                 continue
 
-            code = strip_line_comment(raw_line)
-
-            if rel_path in compose_set:
-                for match in HARDCODED_TEXT_RE.finditer(code):
-                    literal = match.group(1)
+            expr_text, expr_base = target_arg
+            for literal, lit_off in _find_top_level_string_literals(expr_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
                     errors.append(
-                        f"{rel_path}:{lineno}: Hardcoded Compose Text literal \"{literal}\" — use stringResource(...) or pluralStringResource(...)"
+                        f'{rel_path}:{line_no}: Hardcoded Compose Text literal "{preview}" — '
+                        "use stringResource(...) or pluralStringResource(...)"
                     )
 
-            if INLINE_PLURAL_BRANCH_RE.search(code):
-                errors.append(
-                    f"{rel_path}:{lineno}: Inline English plural branch detected — use Android <plurals> / UiText.PluralResource"
-                )
+    # 2. Inline English plural branches.
+    for match in INLINE_PLURAL_BRANCH_RE.finditer(cleaned):
+        line_no = lineno_at(match.start())
+        errors.append(
+            f"{rel_path}:{line_no}: Inline English plural branch detected — "
+            "use Android <plurals> / UiText.PluralResource"
+        )
 
-            if PAREN_S_PLURAL_RE.search(code):
-                errors.append(
-                    f"{rel_path}:{lineno}: '(s)' plural suffix detected in string literal — use Android <plurals> / UiText.PluralResource"
-                )
+    # 3. "(s)" / "(es)" plural hacks in string literals.
+    for match in PAREN_S_PLURAL_RE.finditer(cleaned):
+        line_no = lineno_at(match.start())
+        errors.append(
+            f"{rel_path}:{line_no}: '(s)'/'(es)' plural suffix detected in string literal — "
+            "use Android <plurals> / UiText.PluralResource"
+        )
 
     return errors
 
 
-def check_strings_xml() -> list[str]:
+def check_kotlin_files(kotlin_root: pathlib.Path = DEFAULT_KOTLIN_ROOT) -> tuple[list[str], int]:
     errors: list[str] = []
-    if not STRINGS_XML.is_file():
-        return [f"{STRINGS_XML.relative_to(REPO_ROOT)}:1: strings.xml not found"]
+    if not kotlin_root.is_dir():
+        return [f"{kotlin_root}:1: Kotlin source directory not found"], 0
+
+    kt_files = sorted(kotlin_root.rglob("*.kt"))
+    for path in kt_files:
+        try:
+            rel_path = str(path.relative_to(REPO_ROOT))
+        except ValueError:
+            rel_path = str(path)
+        source = path.read_text(encoding="utf-8")
+        errors.extend(check_kotlin_source(rel_path, source))
+
+    return errors, len(kt_files)
+
+
+def check_strings_xml(strings_xml: pathlib.Path = DEFAULT_STRINGS_XML) -> list[str]:
+    errors: list[str] = []
+    try:
+        rel_xml = str(strings_xml.relative_to(REPO_ROOT))
+    except ValueError:
+        rel_xml = str(strings_xml)
+
+    if not strings_xml.is_file():
+        return [f"{rel_xml}:1: strings.xml not found"]
 
     try:
-        tree = ET.parse(STRINGS_XML)
+        tree = ET.parse(strings_xml)
     except ET.ParseError as exc:
-        return [f"{STRINGS_XML.relative_to(REPO_ROOT)}:1: XML parse error: {exc}"]
+        return [f"{rel_xml}:1: XML parse error: {exc}"]
 
     root = tree.getroot()
     seen_strings: set[str] = set()
@@ -145,20 +430,21 @@ def check_strings_xml() -> list[str]:
         specs = FORMAT_SPEC_RE.findall(cleaned)
         if len(specs) > 1 and any(pos == "" for pos in specs):
             errors.append(
-                f"app/src/main/res/values/strings.xml: <{tag} name=\"{name}\"> has multiple format specifiers without explicit positional indices (e.g. %1$s)"
+                f'{rel_xml}: <{tag} name="{name}"> has multiple format specifiers '
+                "without explicit positional indices (e.g. %1$s)"
             )
 
     for child in root:
         if child.tag == "string":
             name = child.attrib.get("name", "")
             if name in seen_strings:
-                errors.append(f"app/src/main/res/values/strings.xml: Duplicate <string name=\"{name}\">")
+                errors.append(f'{rel_xml}: Duplicate <string name="{name}">')
             seen_strings.add(name)
             validate_format_args("string", name, "".join(child.itertext()))
         elif child.tag == "plurals":
             name = child.attrib.get("name", "")
             if name in seen_plurals:
-                errors.append(f"app/src/main/res/values/strings.xml: Duplicate <plurals name=\"{name}\">")
+                errors.append(f'{rel_xml}: Duplicate <plurals name="{name}">')
             seen_plurals.add(name)
             for item in child.findall("item"):
                 qty = item.attrib.get("quantity", "?")
@@ -168,14 +454,16 @@ def check_strings_xml() -> list[str]:
 
 
 def main() -> int:
-    errors = check_kotlin_files() + check_strings_xml()
+    kt_errors, kt_count = check_kotlin_files()
+    xml_errors = check_strings_xml()
+    errors = kt_errors + xml_errors
     if errors:
         print("Android string localization guardrail failed:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
     print(
-        f"Android string localization guardrail passed ({len(ALL_PHASE1_FILES)} Kotlin files + strings.xml checked)."
+        f"Android string localization guardrail passed ({kt_count} Kotlin files + strings.xml checked)."
     )
     return 0
 

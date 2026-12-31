@@ -93,6 +93,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -102,6 +103,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
@@ -229,7 +231,7 @@ fun TextEditSheet(
                 },
             )
             if (onEditInPlace != null) {
-                TextButton(onClick = onEditInPlace) { Text("Edit on page") }
+                TextButton(onClick = onEditInPlace) { Text(stringResource(R.string.editor_edit_on_page)) }
             }
             Spacer(Modifier.height(14.dp))
             MattarOutlinedTextField(
@@ -238,7 +240,7 @@ fun TextEditSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp),
-                label = { Text("Text") },
+                label = { Text(stringResource(R.string.form_field_kind_text)) },
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
             )
@@ -314,7 +316,7 @@ fun TextEditSheet(
 
             // Size & Color Controls
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text("Size", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.editor_size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = { scale = (scale - 0.1f).coerceAtLeast(0.5f) },
@@ -326,7 +328,7 @@ fun TextEditSheet(
                     Icon(MaterialSymbols.Remove, contentDescription = "Smaller", modifier = Modifier.size(16.dp))
                 }
                 Text(
-                    "${(block.fontSize * scale).toInt()} pt",
+                    stringResource(R.string.common_points_unit, (block.fontSize * scale).toInt()),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -367,11 +369,11 @@ fun TextEditSheet(
                 ) {
                     Icon(MaterialSymbols.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 MattarSheetPrimaryButton(
                     label = "Apply",
@@ -624,7 +626,11 @@ fun PagesSheet(
                             Icon(MaterialSymbols.Check, "Done", tint = scheme.onPrimary)
                         }
                         Text(
-                            text = if (hasSelection) "Selected ${selectedPages.size}" else "Pages",
+                            text = if (hasSelection) {
+                                stringResource(R.string.editor_selected_pages_count, selectedPages.size)
+                            } else {
+                                stringResource(R.string.editor_pages_title)
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier
                                 .weight(1f)
@@ -640,10 +646,10 @@ fun PagesSheet(
                                     selectedPages = pages
                                     menuOpen = false
                                 }
-                                DropdownMenuItem(text = { Text("Select all") }, onClick = { choose((0 until pageCount).toSet()) })
-                                DropdownMenuItem(text = { Text("Odd pages") }, onClick = { choose((0 until pageCount step 2).toSet()) })
-                                DropdownMenuItem(text = { Text("Even pages") }, onClick = { choose((1 until pageCount step 2).toSet()) })
-                                DropdownMenuItem(text = { Text("Deselect") }, onClick = { choose(emptySet()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_select_all)) }, onClick = { choose((0 until pageCount).toSet()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_odd_pages)) }, onClick = { choose((0 until pageCount step 2).toSet()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_even_pages)) }, onClick = { choose((1 until pageCount step 2).toSet()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_deselect)) }, onClick = { choose(emptySet()) })
                             }
                         }
                         IconButton(
@@ -914,7 +920,7 @@ fun PagesSheet(
                                 onDismissRequest = { addMenuOpen = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Blank page") },
+                                    text = { Text(stringResource(R.string.editor_blank_page)) },
                                     leadingIcon = { Icon(MaterialSymbols.NoteAdd, null) },
                                     onClick = {
                                         addMenuOpen = false
@@ -923,7 +929,7 @@ fun PagesSheet(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("From another PDF") },
+                                    text = { Text(stringResource(R.string.editor_from_another_pdf)) },
                                     leadingIcon = { Icon(MaterialSymbols.PictureAsPdf, null) },
                                     enabled = (onInsertFromPdf != null && availableDocuments.any { it.id != currentDocumentId }) ||
                                         (onStageExternalPdf != null && onInsertFromPdfFile != null),
@@ -938,7 +944,7 @@ fun PagesSheet(
                                 )
                                 if (onStageExternalPdf != null && onInsertFromPdfFile != null && availableDocuments.any { it.id != currentDocumentId }) {
                                     DropdownMenuItem(
-                                        text = { Text("From device PDF…") },
+                                        text = { Text(stringResource(R.string.editor_from_device_pdf)) },
                                         leadingIcon = { Icon(MaterialSymbols.FolderOpen, null) },
                                         onClick = {
                                             addMenuOpen = false
@@ -947,7 +953,7 @@ fun PagesSheet(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("From gallery photo") },
+                                    text = { Text(stringResource(R.string.editor_from_gallery_photo)) },
                                     leadingIcon = { Icon(MaterialSymbols.PhotoLibrary, null) },
                                     enabled = onInsertFromImages != null,
                                     onClick = {
@@ -1062,7 +1068,7 @@ fun PagesSheet(
         MattarAlertDialog(
             paneTitle = "Select pages from PDF",
             onDismissRequest = { pendingSourcePdf = null },
-            title = { Text("Select pages from ${sourcePdf.name}") },
+            title = { Text(stringResource(R.string.editor_select_pages_from_pdf, sourcePdf.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -1071,16 +1077,20 @@ fun PagesSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${pendingSourcePages.size} of ${sourcePdf.pageCount.coerceAtLeast(1)} selected",
+                            stringResource(
+                                R.string.editor_pages_selected_of_total,
+                                pendingSourcePages.size,
+                                sourcePdf.pageCount.coerceAtLeast(1),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { pendingSourcePages = (0 until sourcePdf.pageCount.coerceAtLeast(1)).toSet() }) {
-                                Text("All")
+                                Text(stringResource(R.string.common_all))
                             }
                             TextButton(onClick = { pendingSourcePages = emptySet() }) {
-                                Text("Clear")
+                                Text(stringResource(R.string.common_clear))
                             }
                         }
                     }
@@ -1113,12 +1123,12 @@ fun PagesSheet(
                         onInsertFromPdf?.invoke(sourcePdf, pages, targetIndex)
                     },
                 ) {
-                    Text("Insert")
+                    Text(stringResource(R.string.common_insert))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingSourcePdf = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -1133,7 +1143,7 @@ fun PagesSheet(
                 pendingExternalPdf = null
                 runCatching { extFile.delete() }
             },
-            title = { Text("Select pages to insert") },
+            title = { Text(stringResource(R.string.editor_select_pages_to_insert)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -1142,16 +1152,20 @@ fun PagesSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${pendingSourcePages.size} of ${extPageCount.coerceAtLeast(1)} selected",
+                            stringResource(
+                                R.string.editor_pages_selected_of_total,
+                                pendingSourcePages.size,
+                                extPageCount.coerceAtLeast(1),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { pendingSourcePages = (0 until extPageCount.coerceAtLeast(1)).toSet() }) {
-                                Text("All")
+                                Text(stringResource(R.string.common_all))
                             }
                             TextButton(onClick = { pendingSourcePages = emptySet() }) {
-                                Text("Clear")
+                                Text(stringResource(R.string.common_clear))
                             }
                         }
                     }
@@ -1183,7 +1197,7 @@ fun PagesSheet(
                         onInsertFromPdfFile?.invoke(extFile, pages, targetIndex, true)
                     },
                 ) {
-                    Text("Insert")
+                    Text(stringResource(R.string.common_insert))
                 }
             },
             dismissButton = {
@@ -1193,7 +1207,7 @@ fun PagesSheet(
                         runCatching { extFile.delete() }
                     },
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -1439,7 +1453,7 @@ fun VectorStyleSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Line width",
+                    text = stringResource(R.string.editor_line_width),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 84.dp),
@@ -1454,7 +1468,7 @@ fun VectorStyleSheet(
                         .testTag("vector_stroke_width_slider"),
                 )
                 Text(
-                    text = "${strokeWidth.roundToInt()} pt",
+                    text = stringResource(R.string.common_points_unit, strokeWidth.roundToInt()),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1473,7 +1487,7 @@ fun VectorStyleSheet(
                     onClick = { onDelete() },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Delete shape", color = scheme.error, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.editor_delete_shape), color = scheme.error, fontWeight = FontWeight.SemiBold)
                 }
                 MattarSheetPrimaryButton(
                     label = "Done",
@@ -1660,7 +1674,7 @@ fun OutlineAndBookmarksSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "This PDF has no table of contents",
+                            text = stringResource(R.string.editor_no_table_of_contents),
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1776,9 +1790,9 @@ fun OutlineAndBookmarksSheet(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (currentPageBookmark != null) {
-                            "Remove bookmark on page ${currentPage + 1}"
+                            stringResource(R.string.editor_remove_bookmark_on_page, currentPage + 1)
                         } else {
-                            "Bookmark page ${currentPage + 1}"
+                            stringResource(R.string.editor_bookmark_page, currentPage + 1)
                         },
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1796,7 +1810,7 @@ fun OutlineAndBookmarksSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "No bookmarks yet",
+                            text = stringResource(R.string.editor_no_bookmarks_yet),
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1892,12 +1906,12 @@ fun OutlineAndBookmarksSheet(
         MattarAlertDialog(
             onDismissRequest = { renamingBookmark = null },
             paneTitle = "Rename bookmark",
-            title = { Text("Rename bookmark", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.editor_rename_bookmark), fontWeight = FontWeight.Bold) },
             text = {
                 MattarOutlinedTextField(
                     value = editedTitle,
                     onValueChange = { editedTitle = it },
-                    label = { Text("Bookmark name") },
+                    label = { Text(stringResource(R.string.editor_bookmark_name_label)) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     colors = textFieldColors,
@@ -1912,12 +1926,12 @@ fun OutlineAndBookmarksSheet(
                     },
                     enabled = editedTitle.isNotBlank(),
                 ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.common_save), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { renamingBookmark = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -1957,7 +1971,7 @@ fun ViewSettingsSheet(
             Spacer(Modifier.height(10.dp))
 
             Text(
-                text = "Page theme",
+                text = stringResource(R.string.editor_page_theme),
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
             )
@@ -2016,7 +2030,7 @@ fun ViewSettingsSheet(
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = "Page layout",
+                text = stringResource(R.string.editor_page_layout),
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
             )

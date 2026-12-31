@@ -435,7 +435,7 @@ fun FormFieldKeyboardAccessoryBar(
                 shape = CircleShape,
                 modifier = Modifier.testTag("form_accessory_done"),
             ) {
-                Text("Done", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.common_done), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -453,12 +453,12 @@ fun FormFieldKeyboardAccessoryBar(
                         showDatePicker = false
                     },
                 ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.common_ok), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         ) {
