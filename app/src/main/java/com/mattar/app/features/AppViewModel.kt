@@ -428,6 +428,29 @@ class AppViewModel internal constructor(
     private val isCleared = java.util.concurrent.atomic.AtomicBoolean(false)
     private val inFlightAutoSaveCount = java.util.concurrent.atomic.AtomicInteger(0)
 
+    @Volatile
+    private var activeDraftCommitHook: (suspend () -> Boolean)? = null
+
+    fun registerDraftCommitHook(hook: suspend () -> Boolean) {
+        activeDraftCommitHook = hook
+    }
+
+    fun unregisterDraftCommitHook(hook: suspend () -> Boolean) {
+        if (activeDraftCommitHook === hook) {
+            activeDraftCommitHook = null
+        }
+    }
+
+    fun setAutoSaveEnabled(enabled: Boolean) {
+        prefsStore.updateProfile { it.copy(autoSaveEnabled = enabled) }
+        if (enabled && _editor.value.dirty) {
+            scheduleAutoSaveIfEnabled()
+        } else if (!enabled) {
+            autoSaveJob?.cancel()
+            autoSaveJob = null
+        }
+    }
+
     private data class QueuedBatchDuplicate(
         val pending: PendingDuplicateImport,
         val onResolved: (PdfDocument?) -> Unit,
@@ -637,15 +660,19 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun flushAutoSaveIfDirty() {
+    fun flushAutoSaveIfDirty(): kotlinx.coroutines.Job? {
         autoSaveJob?.cancel()
         autoSaveJob = null
-        if (!prefsStore.profile.value.autoSaveEnabled) return
-        if (!_editor.value.dirty) return
+        if (!prefsStore.profile.value.autoSaveEnabled) return null
+        val draftHook = activeDraftCommitHook
+        if (!_editor.value.dirty && draftHook == null) return null
         inFlightAutoSaveCount.incrementAndGet()
-        appAutoSaveScope.launch {
+        return appAutoSaveScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             try {
-                if (_editor.value.dirty) {
+                if (draftHook != null) {
+                    runCatching { draftHook() }
+                }
+                if (_editor.value.dirty && prefsStore.profile.value.autoSaveEnabled) {
                     saveEditorAwait(silent = true)
                 }
             } finally {
@@ -654,6 +681,7 @@ class AppViewModel internal constructor(
                     sessionPasswords.clear()
                     sessionEncryptionPolicies.clear()
                     if (!_editor.value.dirty) {
+                        activeWorkSessions.remove(workSessionId)
                         sweepWorkDir(force = true)
                     }
                 }
@@ -1999,6 +2027,7 @@ class AppViewModel internal constructor(
             )
         } ?: doc
         val requestedPage = initialPage.coerceAtLeast(0)
+        val previousDocForFlush = _editor.value.doc?.takeIf { it.id != initialDoc.id }
         _editor.value = _editor.value.copy(
             doc = initialDoc,
             mode = mode,
@@ -2013,7 +2042,10 @@ class AppViewModel internal constructor(
             }
             val latestDoc = store.getDocument(doc.id) ?: initialDoc
             synchronized(lock) {
-                closeEditorInternal()
+                closeEditorInternal(
+                    flushAutoSave = true,
+                    previousDocOverride = previousDocForFlush,
+                )
                 _editor.value = EditorUiState(
                     doc = latestDoc,
                     mode = mode,
@@ -2650,7 +2682,10 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun closeEditorInternal(flushAutoSave: Boolean = false) {
+    private fun closeEditorInternal(
+        flushAutoSave: Boolean = false,
+        previousDocOverride: PdfDocument? = null,
+    ) {
         // Opening a document can beat deferred startup. Capture the previous session
         // before this editor resets the shared journal, even if doc is already published.
         checkCrashRecoveryOnStartup()
@@ -2658,6 +2693,9 @@ class AppViewModel internal constructor(
         autoSaveJob = null
         // Flush auto-saved edits synchronously before tearing down or deleting the working file.
         val flushFailed = if (flushAutoSave && prefsStore.profile.value.autoSaveEnabled && _editor.value.dirty) {
+            if (previousDocOverride != null) {
+                _editor.value = _editor.value.copy(doc = previousDocOverride)
+            }
             !saveEditorDetailedLocked(silent = true).savedLocally
         } else {
             false
@@ -3597,6 +3635,10 @@ class AppViewModel internal constructor(
         _editor.value = _editor.value.copy(penOpacity = opacity.coerceIn(0.15f, 1.0f))
     }
 
+    fun setStylusOnlyMode(enabled: Boolean) {
+        _editor.value = _editor.value.copy(stylusOnlyMode = enabled)
+    }
+
     fun setHighlighterColor(color: Int) {
         _editor.value = _editor.value.copy(highlighterColor = color)
     }
@@ -3741,6 +3783,18 @@ class AppViewModel internal constructor(
         }
     }
 
+    fun updateTextMarkupContents(pageIndex: Int, markupId: String, contents: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Markup note updated",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.MARKUPS),
+                silentSuccess = true,
+                promoteReadModeTo = EditorMode.Annotate,
+            ) { work -> pdfOps.updateTextMarkupContents(work, pageIndex, markupId, contents) }
+        }
+    }
+
     fun deleteTextMarkupAnnotation(pageIndex: Int, markupId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             mutate(
@@ -3783,6 +3837,18 @@ class AppViewModel internal constructor(
                 affectedDomains = setOf(EditorRefreshDomain.INK),
                 silentSuccess = true,
             ) { work -> pdfOps.deleteInkAnnotation(work, pageIndex, annotationId) }
+        }
+    }
+
+    fun deleteInkAnnotations(pageIndex: Int, annotationIds: Set<String>) {
+        if (annotationIds.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Drawings erased",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.INK),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteInkAnnotations(work, pageIndex, annotationIds) }
         }
     }
 
@@ -4605,36 +4671,45 @@ class AppViewModel internal constructor(
         if (!state.workingFileOwned && !state.dirty && work == doc.file) {
             return SaveEditorResult(savedLocally = true)
         }
-        val updated = withBusyBlocking("Saving PDF…") {
-            val encryptionConfig = resolveEncryptionConfig(doc)
-            if (encryptionConfig != null) {
-                val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
-                try {
-                    val ok = PdfPasswordHelper.encryptFile(
-                        source = work,
-                        destination = reencrypted,
-                        config = encryptionConfig,
-                    )
-                    if (ok && reencrypted.exists()) {
-                        store.replaceFile(
-                            doc = doc,
-                            source = reencrypted,
-                            knownPageCount = state.session?.pageCount,
-                            isEncrypted = true,
+        if (silent) {
+            _editor.value = _editor.value.copy(isAutoSaving = true)
+        }
+        val updated = try {
+            withBusyBlocking("Saving PDF…") {
+                val encryptionConfig = resolveEncryptionConfig(doc)
+                if (encryptionConfig != null) {
+                    val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
+                    try {
+                        val ok = PdfPasswordHelper.encryptFile(
+                            source = work,
+                            destination = reencrypted,
+                            config = encryptionConfig,
                         )
-                    } else {
-                        null
+                        if (ok && reencrypted.exists()) {
+                            store.replaceFile(
+                                doc = doc,
+                                source = reencrypted,
+                                knownPageCount = state.session?.pageCount,
+                                isEncrypted = true,
+                            )
+                        } else {
+                            null
+                        }
+                    } finally {
+                        if (reencrypted.exists()) runCatching { reencrypted.delete() }
                     }
-                } finally {
-                    if (reencrypted.exists()) runCatching { reencrypted.delete() }
+                } else {
+                    store.replaceFile(
+                        doc = doc,
+                        source = work,
+                        knownPageCount = state.session?.pageCount,
+                        isEncrypted = false,
+                    )
                 }
-            } else {
-                store.replaceFile(
-                    doc = doc,
-                    source = work,
-                    knownPageCount = state.session?.pageCount,
-                    isEncrypted = false,
-                )
+            }
+        } finally {
+            if (silent) {
+                _editor.value = _editor.value.copy(isAutoSaving = false)
             }
         }
         if (updated == null) {
@@ -4696,9 +4771,21 @@ class AppViewModel internal constructor(
             undoJournal.setSessionContext(finalDoc.id, work.absolutePath)
         }
         _editor.value = if (redactedInSession) {
-            _editor.value.copy(doc = finalDoc, dirty = false, canUndo = false, canRedo = false)
+            _editor.value.copy(
+                doc = finalDoc,
+                dirty = false,
+                isAutoSaving = false,
+                hasAutoSavedInSession = true,
+                canUndo = false,
+                canRedo = false,
+            )
         } else {
-            _editor.value.copy(doc = finalDoc, dirty = false)
+            _editor.value.copy(
+                doc = finalDoc,
+                dirty = false,
+                isAutoSaving = false,
+                hasAutoSavedInSession = true,
+            )
         }
         _documents.value = store.documentsFlow.value
         when {
@@ -6632,7 +6719,11 @@ class AppViewModel internal constructor(
 
     override fun onCleared() {
         isCleared.set(true)
-        activeWorkSessions.remove(workSessionId)
+        activeDraftCommitHook = null
+        val canRemoveWorkSession = inFlightAutoSaveCount.get() == 0 && !_editor.value.dirty
+        if (canRemoveWorkSession) {
+            activeWorkSessions.remove(workSessionId)
+        }
         clearPageTextCache()
         synchronized(thumbnailFlushLock) {
             thumbnailFlushJob?.cancel()

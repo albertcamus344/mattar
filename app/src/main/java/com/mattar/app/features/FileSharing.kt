@@ -69,6 +69,36 @@ fun shareFile(
     )
 }
 
+fun exportTextFileAndShare(
+    context: Context,
+    baseName: String,
+    extension: String,
+    mimeType: String,
+    content: String,
+    chooserTitle: String,
+): Boolean {
+    val sanitizedBase = baseName
+        .removeSuffix(".pdf")
+        .removeSuffix(".PDF")
+        .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+        .trim('_')
+        .ifEmpty { "annotations" }
+    val cleanExt = extension.trimStart('.').ifEmpty { "txt" }
+    val file = runCatching {
+        val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+        File(sharedDir, "${sanitizedBase}_annotations.$cleanExt").apply {
+            writeText(content, Charsets.UTF_8)
+        }
+    }.getOrNull() ?: return false
+    shareFile(
+        context = context,
+        file = file,
+        chooserTitle = chooserTitle,
+        mimeType = mimeType,
+    )
+    return true
+}
+
 fun shareMultiplePdfs(
     context: Context,
     docs: List<PdfDocument>,

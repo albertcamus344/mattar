@@ -378,10 +378,11 @@ class Batch1ReliabilityRegressionTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun onCleared_preservesDirtyWorkingFileAndJournalUnderFilesDir_andAutoSaveDefaultsFalse() {
+    fun onCleared_preservesDirtyWorkingFileAndJournalUnderFilesDir_andAutoSaveDefaultsTrue() {
         val vm = AppViewModel(app)
         runBlocking { vm.libraryLoaded.first { it } }
-        assertFalse("autoSaveEnabled must default to false", vm.userProfile.value.autoSaveEnabled)
+        assertTrue("autoSaveEnabled must default to true", vm.userProfile.value.autoSaveEnabled)
+        vm.autoSaveDebounceMs = 60_000L
 
         val fakeBackend = FakePdfBackend()
         vm.editorSessionFactory = { file ->

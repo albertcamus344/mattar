@@ -2375,6 +2375,8 @@ fun AnnotateStylePopover(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectHighlightMode: ((AnnotateTool) -> Unit)? = null,
+    stylusOnlyMode: Boolean = false,
+    onStylusOnlyModeChange: ((Boolean) -> Unit)? = null,
     maxHeight: Dp = 360.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2604,6 +2606,34 @@ fun AnnotateStylePopover(
                     color = scheme.onSurface,
                     modifier = Modifier.widthIn(min = 42.dp),
                     textAlign = TextAlign.End,
+                )
+            }
+        }
+
+        if ((isPen || isFreehandHighlighter) && onStylusOnlyModeChange != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.editor_stylus_only),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.editor_stylus_only_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                com.mattar.app.designsystem.components.MattarSwitch(
+                    checked = stylusOnlyMode,
+                    onCheckedChange = onStylusOnlyModeChange,
+                    modifier = Modifier.testTag("annotate_stylus_only_switch"),
                 )
             }
         }

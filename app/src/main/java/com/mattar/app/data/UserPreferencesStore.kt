@@ -118,16 +118,18 @@ class UserPreferencesStore(
     private fun loadProfile(): UserProfilePreferences {
         val modeStr = prefs.getString("default_editor_mode_v2", EditorMode.Read.name) ?: EditorMode.Read.name
         val mode = runCatching { EditorMode.valueOf(modeStr) }.getOrDefault(EditorMode.Read)
+        val autoSaveEnabled = when {
+            prefs.contains(KEY_AUTO_SAVE_ENABLED) -> prefs.getBoolean(KEY_AUTO_SAVE_ENABLED, true)
+            prefs.contains(KEY_AUTO_SAVE_ENABLED_V2) && !prefs.getBoolean(KEY_AUTO_SAVE_ENABLED_V2, true) -> false
+            else -> true
+        }
         return UserProfilePreferences(
             displayName = prefs.getString("display_name", "") ?: "",
             email = prefs.getString("email", "") ?: "",
             organization = prefs.getString("organization", "") ?: "",
             defaultEditorMode = mode,
             defaultPageSize = prefs.getString("default_page_size", "A4") ?: "A4",
-            // Deliberately ignore the legacy `auto_save_enabled` key: it was persisted as true for
-            // most existing installs, which caused silent saves while editing. Auto-save is now
-            // opt-in and only the v2 key (written when the user flips the setting) enables it.
-            autoSaveEnabled = prefs.getBoolean(KEY_AUTO_SAVE_ENABLED, false),
+            autoSaveEnabled = autoSaveEnabled,
             themeMode = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM",
             useDynamicColor = prefs.getBoolean("use_dynamic_color", true),
             accentPalette = prefs.getString("accent_palette", "OCEAN_BLUE") ?: "OCEAN_BLUE",
@@ -291,7 +293,8 @@ class UserPreferencesStore(
         const val KEY_FILES_SORT_FIELD = "files_sort_field"
         const val KEY_FILES_SORT_ASCENDING = "files_sort_ascending"
         const val KEY_NOTIFICATION_PROMPT_SHOWN = "notification_prompt_shown"
-        const val KEY_AUTO_SAVE_ENABLED = "auto_save_enabled_v2"
+        const val KEY_AUTO_SAVE_ENABLED_V2 = "auto_save_enabled_v2"
+        const val KEY_AUTO_SAVE_ENABLED = "auto_save_enabled_v3"
         const val KEY_SCAN_EXPORT_PAGE_SIZE = "scan_export_page_size"
         const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
         const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"

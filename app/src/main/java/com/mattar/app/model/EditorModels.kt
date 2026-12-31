@@ -25,6 +25,7 @@ enum class AnnotateTool(val label: String) {
     Strikeout("Strikethrough"),
     Pen("Pen"),
     Highlighter("Highlighter"),
+    Eraser("Eraser"),
     Shape("Shapes"),
     Rectangle("Rectangle"),
     Circle("Circle"),

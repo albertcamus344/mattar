@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,6 +145,7 @@ import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.SaveEditorResult
+import com.mattar.app.features.exportTextFileAndShare
 import com.mattar.app.features.rememberConvertedFilesSaver
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.tools.ConvertToolboxSheet
@@ -178,6 +180,7 @@ import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.SignTool
+import com.mattar.app.model.UiText
 import com.mattar.app.model.formatBytes
 import com.mattar.app.model.formatSignDate
 import com.mattar.app.pdf.printPdfDocument
@@ -266,6 +269,7 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var readChromeVisible by mutableStateOf(true)
     var readSelectionClearNonce by mutableIntStateOf(0)
     var editingNote by mutableStateOf<PdfNoteAnnotation?>(null)
+    var editingMarkupForNote by mutableStateOf<PdfTextMarkupAnnotation?>(null)
     var selectedMarkupId by mutableStateOf<String?>(null)
     var pendingSignatureDraft by mutableStateOf<PendingSignatureDraft?>(null)
     var trackedSignatureImageIds by mutableStateOf<Set<String>>(emptySet())
@@ -1018,6 +1022,25 @@ fun ViewerScreen(
         return ok
     }
 
+    val latestAutoSaveEnabled by rememberUpdatedState(profile.autoSaveEnabled)
+
+    DisposableEffect(vm) {
+        val draftHook: suspend () -> Boolean = {
+            withContext(Dispatchers.Main.immediate) {
+                saveMutex.withLock {
+                    val formOk = flushActiveFormFieldAwait(clearSelection = false)
+                    val draftOk = commitNewTextDraftIfPresentAwait()
+                    val editOk = contentEditingCoordinator.finishEditing().await()
+                    formOk && draftOk && editOk
+                }
+            }
+        }
+        vm.registerDraftCommitHook(draftHook)
+        onDispose {
+            vm.unregisterDraftCommitHook(draftHook)
+        }
+    }
+
     fun requestClose() {
         val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
         if (
@@ -1027,11 +1050,42 @@ fun ViewerScreen(
                 hasUnsavedDraft = hasUnsavedDraft,
             )
         ) {
-            if (vm.editor.value.mode == EditorMode.Read) {
-                applyModeTransition(EditorMode.Edit)
+            if (latestAutoSaveEnabled) {
+                scope.launch {
+                    saveMutex.withLock {
+                        uiState.isSaving = true
+                        try {
+                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                            val draftOk = commitNewTextDraftIfPresentAwait()
+                            val editOk = contentEditingCoordinator.finishEditing().await()
+                            val saveOk = if (formOk && draftOk && editOk) {
+                                if (vm.editor.value.dirty) vm.saveEditorAwait(silent = true) else true
+                            } else {
+                                false
+                            }
+                            if (saveOk) {
+                                keyboardController?.hide()
+                                vm.closeEditor(flushAutoSave = false)
+                                onBack()
+                            } else {
+                                if (vm.editor.value.mode == EditorMode.Read) {
+                                    applyModeTransition(EditorMode.Edit)
+                                }
+                                uiState.pendingCloseFromUnsaved = true
+                                uiState.showUnsaved = true
+                            }
+                        } finally {
+                            uiState.isSaving = false
+                        }
+                    }
+                }
+            } else {
+                if (vm.editor.value.mode == EditorMode.Read) {
+                    applyModeTransition(EditorMode.Edit)
+                }
+                uiState.pendingCloseFromUnsaved = true
+                uiState.showUnsaved = true
             }
-            uiState.pendingCloseFromUnsaved = true
-            uiState.showUnsaved = true
         } else {
             vm.closeEditor()
             onBack()
@@ -1070,8 +1124,35 @@ fun ViewerScreen(
     fun requestExitEditMode() {
         val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
         if (vm.editor.value.dirty || contentEditingCoordinator.hasUnsavedChanges() || hasUnsavedDraft) {
-            uiState.pendingCloseFromUnsaved = false
-            uiState.showUnsaved = true
+            if (latestAutoSaveEnabled) {
+                scope.launch {
+                    saveMutex.withLock {
+                        uiState.isSaving = true
+                        try {
+                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                            val draftOk = commitNewTextDraftIfPresentAwait()
+                            val editOk = contentEditingCoordinator.finishEditing().await()
+                            val saveOk = if (formOk && draftOk && editOk) {
+                                if (vm.editor.value.dirty) vm.saveEditorAwait(silent = true) else true
+                            } else {
+                                false
+                            }
+                            if (saveOk) {
+                                keyboardController?.hide()
+                                applyModeTransition(EditorMode.Read)
+                            } else {
+                                uiState.pendingCloseFromUnsaved = false
+                                uiState.showUnsaved = true
+                            }
+                        } finally {
+                            uiState.isSaving = false
+                        }
+                    }
+                }
+            } else {
+                uiState.pendingCloseFromUnsaved = false
+                uiState.showUnsaved = true
+            }
         } else {
             enterMode(EditorMode.Read)
         }
@@ -1746,6 +1827,9 @@ fun ViewerScreen(
                     onUpdateMarkupColor = { markup, color ->
                         vm.updateTextMarkupColor(markup.pageIndex, markup.id, color)
                     },
+                    onEditMarkupNote = { markup ->
+                        uiState.editingMarkupForNote = markup
+                    },
                     onDeleteMarkup = { markup ->
                         vm.deleteTextMarkupAnnotation(markup.pageIndex, markup.id)
                         uiState.selectedMarkupId = null
@@ -1809,6 +1893,7 @@ fun ViewerScreen(
                     penColor = editor.penColor,
                     penWidth = editor.penStrokeWidth,
                     penOpacity = editor.penOpacity,
+                    stylusOnlyMode = editor.stylusOnlyMode,
                     highlighterColor = editor.highlighterColor,
                     highlighterWidth = editor.highlighterStrokeWidth,
                     highlighterOpacity = editor.highlighterOpacity,
@@ -1897,6 +1982,12 @@ fun ViewerScreen(
                     onDeleteInk = { ink ->
                         vm.deleteInkAnnotation(ink.pageIndex, ink.id)
                         uiState.selectedInkId = null
+                    },
+                    onEraseInkAnnotations = { hitIds ->
+                        vm.deleteInkAnnotations(index, hitIds)
+                        if (uiState.selectedInkId in hitIds) {
+                            uiState.selectedInkId = null
+                        }
                     },
                     onSelectShape = { id ->
                         uiState.showStylePopover = false
@@ -2323,6 +2414,10 @@ fun ViewerScreen(
                         mode = editor.mode,
                         dirty = hasAnyUnsavedChanges,
                         isSaving = uiState.isSaving,
+                        autoSaveEnabled = profile.autoSaveEnabled,
+                        isAutoSaving = editor.isAutoSaving,
+                        hasAutoSavedInSession = editor.hasAutoSavedInSession,
+                        onToggleAutoSave = { enabled -> vm.setAutoSaveEnabled(enabled) },
                         isSourceLinked = !doc.sourceUri.isNullOrBlank(),
                         isSourceWritable = doc.sourceWritable,
                         canUndo = topBarCanUndo,
@@ -2885,9 +2980,51 @@ fun ViewerScreen(
                             onShapeWidth = vm::setShapeStrokeWidth,
                             onShapeType = vm::setShapeType,
                             onSelectHighlightMode = { hlTool -> vm.setAnnotateTool(hlTool) },
+                            stylusOnlyMode = editor.stylusOnlyMode,
+                            onStylusOnlyModeChange = vm::setStylusOnlyMode,
                             onClose = { uiState.showStylePopover = false },
                             maxHeight = availablePopoverMaxHeight,
                         )
+                    }
+
+                    val showStylusOnlyPill = editor.mode == EditorMode.Annotate &&
+                        editor.stylusOnlyMode &&
+                        (
+                            editor.annotateTool == AnnotateTool.Pen ||
+                                editor.annotateTool == AnnotateTool.Highlighter ||
+                                editor.annotateTool == AnnotateTool.Eraser
+                        )
+                    AnimatedVisibility(
+                        visible = showStylusOnlyPill,
+                        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.secondaryContainer,
+                            contentColor = scheme.onSecondaryContainer,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .padding(bottom = 6.dp)
+                                .testTag("viewer_stylus_only_indicator"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = MaterialSymbols.Draw,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.editor_stylus_only),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
 
                     AnimatedVisibility(
@@ -3550,9 +3687,14 @@ fun ViewerScreen(
     }
 
     if (uiState.showComments) {
+        val exportChooserTitle = stringResource(R.string.viewer_comments_export_chooser_title, doc.name)
         CommentsSheet(
             notes = editor.noteAnnotations,
             markups = editor.markupAnnotations,
+            inks = editor.inkAnnotations,
+            shapes = editor.shapeAnnotations,
+            stamps = editor.stampAnnotations,
+            documentName = doc.name,
             onJumpToNote = { note ->
                 jumpToPageWithHistory(note.pageIndex)
                 uiState.editingNote = note
@@ -3568,9 +3710,68 @@ fun ViewerScreen(
                     vm.setAnnotateTool(AnnotateTool.Select)
                 }
             },
+            onJumpToInk = { ink ->
+                jumpToPageWithHistory(ink.pageIndex)
+                if (editor.mode != EditorMode.Annotate) {
+                    enterMode(EditorMode.Annotate)
+                }
+                uiState.selectedInkId = ink.id
+                vm.setAnnotateTool(AnnotateTool.Select)
+            },
+            onJumpToShape = { shape ->
+                jumpToPageWithHistory(shape.pageIndex)
+                if (editor.mode != EditorMode.Annotate) {
+                    enterMode(EditorMode.Annotate)
+                }
+                uiState.selectedShapeId = shape.id
+                vm.setAnnotateTool(AnnotateTool.Select)
+            },
+            onJumpToStamp = { stamp ->
+                jumpToPageWithHistory(stamp.pageIndex)
+                if (editor.mode != EditorMode.Annotate) {
+                    enterMode(EditorMode.Annotate)
+                }
+                uiState.selectedStampId = stamp.id
+                vm.setAnnotateTool(AnnotateTool.Select)
+            },
+            onEditNote = { note ->
+                uiState.showComments = false
+                uiState.editingNote = note
+                uiState.showStickyNote = true
+            },
+            onEditMarkupNote = { markup ->
+                uiState.showComments = false
+                uiState.editingMarkupForNote = markup
+            },
             onDeleteNote = { note -> vm.deleteNoteAnnotation(note.pageIndex, note.id) },
             onDeleteMarkup = { markup -> vm.deleteTextMarkupAnnotation(markup.pageIndex, markup.id) },
+            onDeleteInk = { ink -> vm.deleteInkAnnotation(ink.pageIndex, ink.id) },
+            onDeleteShape = { shape -> vm.deleteShapeAnnotation(shape.pageIndex, shape.id) },
+            onDeleteStamp = { stamp -> vm.deleteStampAnnotation(stamp.pageIndex, stamp.id) },
+            onExportAnnotations = { format, content ->
+                val ok = exportTextFileAndShare(
+                    context = context,
+                    baseName = doc.name,
+                    extension = format.extension,
+                    mimeType = format.mimeType,
+                    content = content,
+                    chooserTitle = exportChooserTitle,
+                )
+                if (!ok) {
+                    vm.notify(UiText.StringResource(R.string.viewer_comments_export_failed))
+                }
+            },
             onDismiss = { uiState.showComments = false },
+        )
+    }
+
+    uiState.editingMarkupForNote?.let { targetMarkup ->
+        MarkupNoteDialog(
+            markup = targetMarkup,
+            onSave = { updatedContents ->
+                vm.updateTextMarkupContents(targetMarkup.pageIndex, targetMarkup.id, updatedContents)
+            },
+            onDismiss = { uiState.editingMarkupForNote = null },
         )
     }
 
@@ -3979,6 +4180,13 @@ internal fun AnnotateToolStrip(
             onClick = { onSelectTool(AnnotateTool.Strikeout, true) },
         )
         FloatingToolbarIconButton(
+            icon = MaterialSymbols.InkEraser,
+            contentDescription = stringResource(R.string.viewer_tool_eraser),
+            selected = activeTool == AnnotateTool.Eraser,
+            tag = "tool_annotate_eraser",
+            onClick = { onSelectTool(AnnotateTool.Eraser, false) },
+        )
+        FloatingToolbarIconButton(
             icon = MaterialSymbols.Category,
             contentDescription = "Shapes",
             selected = isShape,
@@ -4140,6 +4348,10 @@ internal fun EditorTopBar(
     canRedo: Boolean,
     moreExpanded: Boolean,
     contextualActions: List<Pair<String, () -> Unit>> = emptyList(),
+    autoSaveEnabled: Boolean = false,
+    isAutoSaving: Boolean = false,
+    hasAutoSavedInSession: Boolean = false,
+    onToggleAutoSave: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
     onExitMode: () -> Unit,
@@ -4231,6 +4443,30 @@ internal fun EditorTopBar(
                 MenuActionItem("Bookmarks", onClick = onOutlineBookmarks)
                 MenuActionItem("Comments", onClick = onComments)
                 MenuActionItem("View", onClick = onViewSettings)
+                if (onToggleAutoSave != null) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.viewer_menu_autosave_edits),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            com.mattar.app.designsystem.components.MattarSwitch(
+                                checked = autoSaveEnabled,
+                                onCheckedChange = null,
+                            )
+                        },
+                        onClick = {
+                            onMoreDismiss()
+                            onToggleAutoSave(!autoSaveEnabled)
+                        },
+                        modifier = Modifier.testTag("viewer_menu_autosave_toggle"),
+                    )
+                }
                 MattarMenuDivider()
                 MenuActionItem("Pages", onClick = onPages)
                 MenuActionItem("Crop pages", onClick = onCrop)
@@ -4377,6 +4613,42 @@ internal fun EditorTopBar(
                             onSaveCopy = onExport,
                             modifier = Modifier.padding(start = 2.dp),
                         )
+                    }
+
+                    if (autoSaveEnabled) {
+                        val showSavingStatus = isSaving || isAutoSaving || dirty
+                        val showSavedStatus = !showSavingStatus && hasAutoSavedInSession
+                        if (showSavingStatus || showSavedStatus) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .testTag("viewer_autosave_status"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (showSavedStatus) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Check,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(
+                                        if (showSavingStatus) {
+                                            R.string.viewer_autosave_saving
+                                        } else {
+                                            R.string.viewer_autosave_saved
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (showSavingStatus) scheme.onSurfaceVariant else scheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.weight(1f))

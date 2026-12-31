@@ -1011,4 +1011,49 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
+
+    <!-- Auto-save status and overflow menu toggle -->
+    <string name="viewer_autosave_saving">Saving…</string>
+    <string name="viewer_autosave_saved">Saved</string>
+    <string name="viewer_menu_autosave_edits">Auto-save edits</string>
+
+    <!-- CommentsSheet extensions, markup notes, search, and export -->
+    <string name="viewer_markup_action_note">Note</string>
+    <string name="viewer_markup_note_title">Markup note</string>
+    <string name="viewer_markup_note_placeholder">Add a note to this markup…</string>
+    <string name="viewer_comments_search_placeholder">Search annotations…</string>
+    <string name="viewer_comments_search_clear_cd">Clear annotation search</string>
+    <string name="viewer_comments_filter_all">All</string>
+    <string name="viewer_comments_filter_notes">Notes</string>
+    <string name="viewer_comments_filter_highlights">Highlights</string>
+    <string name="viewer_comments_filter_underlines">Underlines</string>
+    <string name="viewer_comments_filter_strikeouts">Strikethrough</string>
+    <string name="viewer_comments_filter_drawings">Drawings</string>
+    <string name="viewer_comments_filter_shapes">Shapes</string>
+    <string name="viewer_comments_filter_stamps">Stamps</string>
+    <string name="viewer_comments_type_drawing">Drawing</string>
+    <string name="viewer_comments_type_shape">Shape</string>
+    <string name="viewer_comments_type_stamp">Stamp</string>
+    <!-- %1$d is stroke count; %2$d is 1-based page number -->
+    <plurals name="viewer_comments_drawing_subtitle">
+        <item quantity="one">%1$d stroke on page %2$d</item>
+        <item quantity="other">%1$d strokes on page %2$d</item>
+    </plurals>
+    <!-- %1$s is shape name; %2$d is 1-based page number -->
+    <string name="viewer_comments_shape_subtitle">%1$s on page %2$d</string>
+    <!-- %1$s is stamp label; %2$d is 1-based page number -->
+    <string name="viewer_comments_stamp_subtitle">%1$s stamp on page %2$d</string>
+    <string name="viewer_comments_edit_note_cd">Edit note</string>
+    <string name="viewer_comments_export_action">Export</string>
+    <string name="viewer_comments_export_title">Export annotations</string>
+    <string name="viewer_comments_export_markdown">Markdown (.md)</string>
+    <string name="viewer_comments_export_plain_text">Plain text (.txt)</string>
+    <!-- %1$s is document name -->
+    <string name="viewer_comments_export_chooser_title">Export annotations for %1$s</string>
+    <string name="viewer_comments_export_failed">Couldn\'t export annotations</string>
+
+    <!-- Stylus palm rejection, stylus-only mode, and ink eraser -->
+    <string name="editor_stylus_only">Stylus only</string>
+    <string name="editor_stylus_only_subtitle">Finger touches pan and zoom</string>
+    <string name="viewer_tool_eraser">Eraser</string>
 </resources>

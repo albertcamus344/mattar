@@ -261,6 +261,7 @@ fun PdfPageItem(
     pendingNotePosition: Pair<Float, Float>? = null,
     onSelectMarkup: (String?) -> Unit = {},
     onUpdateMarkupColor: (PdfTextMarkupAnnotation, Int) -> Unit = { _, _ -> },
+    onEditMarkupNote: (PdfTextMarkupAnnotation) -> Unit = {},
     onDeleteMarkup: (PdfTextMarkupAnnotation) -> Unit = {},
     vectorBlocks: List<com.mattar.app.model.PdfVectorBlock> = emptyList(),
     selectedVectorId: String? = null,
@@ -276,6 +277,7 @@ fun PdfPageItem(
     penColor: Int = MattarEditorSwatches.Blue,
     penWidth: Float = 3.0f,
     penOpacity: Float = 1.0f,
+    stylusOnlyMode: Boolean = false,
     highlighterColor: Int = MattarEditorSwatches.highlighterPalette.first().argb,
     highlighterWidth: Float = 14.0f,
     highlighterOpacity: Float = 0.38f,
@@ -300,6 +302,7 @@ fun PdfPageItem(
     onSelectInk: (String?) -> Unit = {},
     onUpdateInk: (PdfInkAnnotation) -> Unit = {},
     onDeleteInk: (PdfInkAnnotation) -> Unit = {},
+    onEraseInkAnnotations: (Set<String>) -> Unit = {},
     onSelectShape: (String?) -> Unit = {},
     onUpdateShape: (PdfShapeAnnotation) -> Unit = {},
     onDeleteShape: (PdfShapeAnnotation) -> Unit = {},
@@ -1755,13 +1758,21 @@ fun PdfPageItem(
                 }
             }
 
-            // 3. Instant-commit Pen & Freehand Highlighter layer
+            // 3. Instant-commit Pen, Freehand Highlighter & Whole-Stroke Eraser layer
             val isHighlighterTool = annotateTool == AnnotateTool.Highlighter
             val isPenTool = annotateTool == AnnotateTool.Pen
-            if (isPenTool || isHighlighterTool) {
+            val isEraserTool = annotateTool == AnnotateTool.Eraser
+            if (isPenTool || isHighlighterTool || isEraserTool) {
                 val activeColor = if (isHighlighterTool) highlighterColor else penColor
                 val activeWidthPt = if (isHighlighterTool) highlighterWidth else penWidth
                 val activeOpacity = if (isHighlighterTool) highlighterOpacity else penOpacity
+                val latestStylusOnlyMode by rememberUpdatedState(stylusOnlyMode)
+                val latestPageInks by rememberUpdatedState(pageInks)
+                val latestOnEraseInkAnnotations by rememberUpdatedState(onEraseInkAnnotations)
+                var eraserReticlePx by remember(pageIndex) { mutableStateOf<Offset?>(null) }
+                var erasingHitIds by remember(pageIndex) { mutableStateOf<Set<String>>(emptySet()) }
+                val eraserRadiusPx = with(density) { 14.dp.toPx() }
+                val scheme = MaterialTheme.colorScheme
 
                 ComposeCanvas(
                     modifier = Modifier
@@ -1769,6 +1780,7 @@ fun PdfPageItem(
                         .pointerInput(
                             pageIndex,
                             isHighlighterTool,
+                            isEraserTool,
                             activeColor,
                             activeWidthPt,
                             activeOpacity,
@@ -1776,6 +1788,69 @@ fun PdfPageItem(
                         ) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                val pointerType = down.type
+                                val isTailEraser = pointerType == androidx.compose.ui.input.pointer.PointerType.Eraser
+                                val isErasingGesture = isEraserTool || isTailEraser
+
+                                if (isErasingGesture) {
+                                    if (!isTailEraser && latestStylusOnlyMode &&
+                                        pointerType != androidx.compose.ui.input.pointer.PointerType.Stylus
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    val activeScale = latestScale.coerceAtLeast(0.001f)
+                                    val radiusPt = (eraserRadiusPx / activeScale).coerceAtLeast(6f)
+                                    var prevPt = Offset(down.position.x / activeScale, down.position.y / activeScale)
+                                    var hitIds = findHitInkAnnotationIds(
+                                        annotations = latestPageInks,
+                                        fromPt = prevPt,
+                                        toPt = prevPt,
+                                        radiusPt = radiusPt,
+                                    )
+                                    eraserReticlePx = down.position
+                                    erasingHitIds = hitIds
+                                    var canceledByMultiTouch = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
+                                            canceledByMultiTouch = true
+                                            break
+                                        }
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        if (change.position != change.previousPosition) {
+                                            change.consume()
+                                            eraserReticlePx = change.position
+                                            val curPt = Offset(change.position.x / activeScale, change.position.y / activeScale)
+                                            val newlyHit = findHitInkAnnotationIds(
+                                                annotations = latestPageInks,
+                                                fromPt = prevPt,
+                                                toPt = curPt,
+                                                radiusPt = radiusPt,
+                                            )
+                                            if (newlyHit.isNotEmpty()) {
+                                                hitIds = hitIds + newlyHit
+                                                erasingHitIds = hitIds
+                                            }
+                                            prevPt = curPt
+                                        }
+                                    }
+                                    eraserReticlePx = null
+                                    erasingHitIds = emptySet()
+                                    if (!canceledByMultiTouch && hitIds.isNotEmpty()) {
+                                        latestOnEraseInkAnnotations(hitIds)
+                                    }
+                                    return@awaitEachGesture
+                                }
+
+                                if (!shouldStartInkStroke(pointerType, latestStylusOnlyMode)) {
+                                    return@awaitEachGesture
+                                }
+
                                 val startPos = down.position
                                 activeStrokeBuffer.start(startPos)
                                 var canceledByMultiTouch = false
@@ -1783,7 +1858,7 @@ fun PdfPageItem(
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val pressedCount = event.changes.count { it.pressed }
-                                    if (pressedCount > 1) {
+                                    if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
                                         canceledByMultiTouch = true
                                         activeStrokeBuffer.cancel()
                                         break
@@ -1834,6 +1909,31 @@ fun PdfPageItem(
                             }
                         },
                 ) {
+                    if (erasingHitIds.isNotEmpty()) {
+                        pageInks.forEach { ink ->
+                            if (ink.id in erasingHitIds) {
+                                ink.paths.forEach { inkPath ->
+                                    if (inkPath.points.size >= 2) {
+                                        val dimPath = androidx.compose.ui.graphics.Path().apply {
+                                            moveTo(inkPath.points.first().x * scale, inkPath.points.first().y * scale)
+                                            for (i in 1 until inkPath.points.size) {
+                                                lineTo(inkPath.points[i].x * scale, inkPath.points[i].y * scale)
+                                            }
+                                        }
+                                        drawPath(
+                                            path = dimPath,
+                                            color = scheme.surface.copy(alpha = 0.72f),
+                                            style = Stroke(
+                                                width = ((inkPath.strokeWidth + 2f) * scale).coerceAtLeast(3f),
+                                                cap = StrokeCap.Round,
+                                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     pendingCommittedStrokes.forEach { st ->
                         drawPath(
                             path = st.path,
@@ -1860,6 +1960,19 @@ fun PdfPageItem(
                             androidx.compose.ui.graphics.BlendMode.SrcOver
                         },
                     )
+                    eraserReticlePx?.let { center ->
+                        drawCircle(
+                            color = scheme.error.copy(alpha = 0.14f),
+                            radius = eraserRadiusPx,
+                            center = center,
+                        )
+                        drawCircle(
+                            color = scheme.error,
+                            radius = eraserRadiusPx,
+                            center = center,
+                            style = Stroke(width = 1.75.dp.toPx()),
+                        )
+                    }
                 }
             }
         }
@@ -1947,6 +2060,7 @@ fun PdfPageItem(
                     interactiveSelection = canSelectAnnotations,
                     onSelectMarkup = onSelectMarkup,
                     onRecolorMarkup = onUpdateMarkupColor,
+                    onEditMarkupNote = onEditMarkupNote,
                     onDeleteMarkup = onDeleteMarkup,
                     onSelectedBodyTapAt = { ptX, ptY ->
                         handleCycleOrSelectTap(
@@ -3665,6 +3779,7 @@ internal fun EditableTextMarkupOverlay(
     onSelectMarkup: (String?) -> Unit,
     onRecolorMarkup: (PdfTextMarkupAnnotation, Int) -> Unit,
     onDeleteMarkup: (PdfTextMarkupAnnotation) -> Unit,
+    onEditMarkupNote: (PdfTextMarkupAnnotation) -> Unit = {},
     interactiveSelection: Boolean = true,
     onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
 ) {
@@ -3765,6 +3880,13 @@ internal fun EditableTextMarkupOverlay(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 testTag = "markup_action_pill",
                 trailingContent = {
+                    PillActionItem(
+                        label = stringResource(R.string.viewer_markup_action_note),
+                        contentColor = scheme.primary,
+                        isBold = true,
+                        testTag = "markup_action_note",
+                        onClick = { onEditMarkupNote(markup) },
+                    )
                     PillActionItem(
                         label = "Delete",
                         contentColor = scheme.error,
@@ -4106,4 +4228,106 @@ private fun StickyNotePin(
             }
         }
     }
+}
+
+internal fun shouldStartInkStroke(
+    pointerType: androidx.compose.ui.input.pointer.PointerType,
+    stylusOnlyMode: Boolean,
+): Boolean {
+    if (!stylusOnlyMode) return true
+    return pointerType == androidx.compose.ui.input.pointer.PointerType.Stylus
+}
+
+internal fun shouldCancelInkStrokeOnMultiTouch(
+    initialPointerType: androidx.compose.ui.input.pointer.PointerType,
+    pressedCount: Int,
+): Boolean {
+    if (pressedCount <= 1) return false
+    // When a stroke begins with a stylus or stylus tail eraser, ignore secondary palm/finger pointers.
+    if (initialPointerType == androidx.compose.ui.input.pointer.PointerType.Stylus ||
+        initialPointerType == androidx.compose.ui.input.pointer.PointerType.Eraser
+    ) {
+        return false
+    }
+    return true
+}
+
+internal fun findHitInkAnnotationIds(
+    annotations: List<PdfInkAnnotation>,
+    fromPt: Offset,
+    toPt: Offset,
+    radiusPt: Float,
+): Set<String> {
+    if (annotations.isEmpty()) return emptySet()
+    val safeRadius = radiusPt.coerceAtLeast(1f)
+    val hit = mutableSetOf<String>()
+    for (annotation in annotations) {
+        var matched = false
+        for (path in annotation.paths) {
+            val pts = path.points
+            if (pts.isEmpty()) continue
+            val threshold = safeRadius + (path.strokeWidth * 0.5f).coerceAtLeast(1f)
+            val thresholdSq = threshold * threshold
+            if (pts.size == 1) {
+                val p = Offset(pts[0].x, pts[0].y)
+                if (pointToSegmentDistanceSq(p, fromPt, toPt) <= thresholdSq) {
+                    matched = true
+                    break
+                }
+            } else {
+                for (i in 0 until pts.size - 1) {
+                    val a = Offset(pts[i].x, pts[i].y)
+                    val b = Offset(pts[i + 1].x, pts[i + 1].y)
+                    if (segmentToSegmentDistanceSq(fromPt, toPt, a, b) <= thresholdSq) {
+                        matched = true
+                        break
+                    }
+                }
+                if (matched) break
+            }
+        }
+        if (matched) {
+            hit.add(annotation.id)
+        }
+    }
+    return hit
+}
+
+private fun pointToSegmentDistanceSq(p: Offset, a: Offset, b: Offset): Float {
+    val abX = b.x - a.x
+    val abY = b.y - a.y
+    val lenSq = abX * abX + abY * abY
+    if (lenSq <= 1e-6f) {
+        val dx = p.x - a.x
+        val dy = p.y - a.y
+        return dx * dx + dy * dy
+    }
+    val t = (((p.x - a.x) * abX + (p.y - a.y) * abY) / lenSq).coerceIn(0f, 1f)
+    val projX = a.x + t * abX
+    val projY = a.y + t * abY
+    val dx = p.x - projX
+    val dy = p.y - projY
+    return dx * dx + dy * dy
+}
+
+private fun segmentsIntersect(a: Offset, b: Offset, c: Offset, d: Offset): Boolean {
+    fun cross(o: Offset, u: Offset, v: Offset): Float =
+        (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x)
+
+    val d1 = cross(c, d, a)
+    val d2 = cross(c, d, b)
+    val d3 = cross(a, b, c)
+    val d4 = cross(a, b, d)
+    return ((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) &&
+        ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))
+}
+
+private fun segmentToSegmentDistanceSq(a: Offset, b: Offset, c: Offset, d: Offset): Float {
+    if (segmentsIntersect(a, b, c, d)) return 0f
+    return minOf(
+        pointToSegmentDistanceSq(a, c, d),
+        pointToSegmentDistanceSq(b, c, d),
+        pointToSegmentDistanceSq(c, a, b),
+        pointToSegmentDistanceSq(d, a, b),
+    )
 }

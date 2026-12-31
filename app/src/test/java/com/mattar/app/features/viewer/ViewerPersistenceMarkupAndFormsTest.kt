@@ -144,21 +144,41 @@ class ViewerPersistenceMarkupAndFormsTest {
     }
 
     @Test
-    fun legacyAutoSavePreferenceDoesNotEnableSilentAutosave() {
+    fun autoSaveDefaultsOnV3AndPreservesExplicitV2False() {
         val prefs = app.getSharedPreferences("mattar_user_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("auto_save_enabled", true).commit()
+        prefs.edit()
+            .remove("auto_save_enabled")
+            .remove("auto_save_enabled_v2")
+            .remove("auto_save_enabled_v3")
+            .commit()
 
-        val migrated = UserPreferencesStore(app)
-        assertFalse(
-            "Legacy auto_save_enabled=true must not silently re-enable auto-save",
-            migrated.profile.value.autoSaveEnabled,
+        val freshInstall = UserPreferencesStore(app)
+        assertTrue(
+            "Fresh installs should enable auto-save by default",
+            freshInstall.profile.value.autoSaveEnabled,
         )
 
-        migrated.updateProfile { it.copy(autoSaveEnabled = true) }
+        // Explicit v2=false must be preserved when migrating to v3
+        prefs.edit()
+            .remove("auto_save_enabled_v3")
+            .putBoolean("auto_save_enabled_v2", false)
+            .commit()
+        val preservedOff = UserPreferencesStore(app)
+        assertFalse(
+            "Explicit auto_save_enabled_v2=false must be preserved on migration",
+            preservedOff.profile.value.autoSaveEnabled,
+        )
+
+        // Explicit v3 update persists across reloads
+        preservedOff.updateProfile { it.copy(autoSaveEnabled = true) }
         val explicitlyEnabled = UserPreferencesStore(app)
         assertTrue(explicitlyEnabled.profile.value.autoSaveEnabled)
 
-        prefs.edit().remove("auto_save_enabled").remove("auto_save_enabled_v2").commit()
+        prefs.edit()
+            .remove("auto_save_enabled")
+            .remove("auto_save_enabled_v2")
+            .remove("auto_save_enabled_v3")
+            .commit()
     }
 
     // -------------------------------------------------------------------------

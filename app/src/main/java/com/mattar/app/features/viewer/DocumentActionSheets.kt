@@ -124,7 +124,10 @@ import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.EncryptionConfig
+import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
+import com.mattar.app.model.PdfShapeAnnotation
+import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.StampType
@@ -999,18 +1002,29 @@ fun StickyNoteSheet(
 }
 
 // =================================================================================================
-// 5. CommentsSheet (Filterable Sticky Notes & Text Markups)
+// 5. CommentsSheet (All 5 Annotation Types, Real-Time Search, Inline Note Edit & Offline Export)
 // =================================================================================================
 
-private enum class CommentTypeFilter(val label: String) {
-    All("All"),
-    Notes("Notes"),
-    Highlights("Highlights"),
-    Underlines("Underlines"),
-    Strikeouts("Strikethrough"),
+enum class AnnotationExportFormat(
+    val extension: String,
+    val mimeType: String,
+) {
+    MARKDOWN("md", "text/markdown"),
+    PLAIN_TEXT("txt", "text/plain"),
 }
 
-private sealed class CommentEntry(
+private enum class CommentTypeFilter(@param:StringRes val labelRes: Int) {
+    All(R.string.viewer_comments_filter_all),
+    Notes(R.string.viewer_comments_filter_notes),
+    Highlights(R.string.viewer_comments_filter_highlights),
+    Underlines(R.string.viewer_comments_filter_underlines),
+    Strikeouts(R.string.viewer_comments_filter_strikeouts),
+    Drawings(R.string.viewer_comments_filter_drawings),
+    Shapes(R.string.viewer_comments_filter_shapes),
+    Stamps(R.string.viewer_comments_filter_stamps),
+}
+
+internal sealed class CommentEntry(
     val id: String,
     val pageIndex: Int,
     val colorArgb: Int,
@@ -1018,6 +1032,127 @@ private sealed class CommentEntry(
     class Note(val note: PdfNoteAnnotation) : CommentEntry("note_${note.id}", note.pageIndex, note.color)
 
     class Markup(val markup: PdfTextMarkupAnnotation) : CommentEntry("markup_${markup.id}", markup.pageIndex, markup.color)
+
+    class Ink(val ink: PdfInkAnnotation) : CommentEntry(
+        "ink_${ink.id}",
+        ink.pageIndex,
+        ink.paths.firstOrNull()?.color ?: 0xFF1D4ED8.toInt(),
+    )
+
+    class Shape(val shape: PdfShapeAnnotation) : CommentEntry("shape_${shape.id}", shape.pageIndex, shape.strokeColor)
+
+    class Stamp(val stamp: PdfStampAnnotation) : CommentEntry("stamp_${stamp.id}", stamp.pageIndex, stamp.stampType.colorArgb)
+}
+
+internal fun formatAnnotationsExport(
+    documentName: String,
+    notes: List<PdfNoteAnnotation> = emptyList(),
+    markups: List<PdfTextMarkupAnnotation> = emptyList(),
+    inks: List<PdfInkAnnotation> = emptyList(),
+    shapes: List<PdfShapeAnnotation> = emptyList(),
+    stamps: List<PdfStampAnnotation> = emptyList(),
+    format: AnnotationExportFormat = AnnotationExportFormat.MARKDOWN,
+): String {
+    val entries = buildList {
+        notes.forEach { add(CommentEntry.Note(it)) }
+        markups.forEach { add(CommentEntry.Markup(it)) }
+        inks.forEach { add(CommentEntry.Ink(it)) }
+        shapes.forEach { add(CommentEntry.Shape(it)) }
+        stamps.forEach { add(CommentEntry.Stamp(it)) }
+    }.sortedBy { it.pageIndex }
+
+    val title = documentName.ifBlank { "Document" }
+    val sb = StringBuilder()
+    when (format) {
+        AnnotationExportFormat.MARKDOWN -> {
+            sb.appendLine("# Annotations — $title")
+            sb.appendLine()
+            if (entries.isEmpty()) {
+                sb.appendLine("_No annotations._")
+            } else {
+                entries.groupBy { it.pageIndex }.toSortedMap().forEach { (pageIdx, pageEntries) ->
+                    sb.appendLine("## Page ${pageIdx + 1}")
+                    sb.appendLine()
+                    pageEntries.forEach { entry ->
+                        val (label, body) = exportEntryLabelAndBody(entry)
+                        if (body.isNotBlank()) {
+                            sb.appendLine("- **$label:** $body")
+                        } else {
+                            sb.appendLine("- **$label**")
+                        }
+                    }
+                    sb.appendLine()
+                }
+            }
+        }
+        AnnotationExportFormat.PLAIN_TEXT -> {
+            sb.appendLine("Annotations - $title")
+            sb.appendLine("=".repeat(("Annotations - $title").length))
+            sb.appendLine()
+            if (entries.isEmpty()) {
+                sb.appendLine("No annotations.")
+            } else {
+                entries.groupBy { it.pageIndex }.toSortedMap().forEach { (pageIdx, pageEntries) ->
+                    sb.appendLine("Page ${pageIdx + 1}")
+                    pageEntries.forEach { entry ->
+                        val (label, body) = exportEntryLabelAndBody(entry)
+                        if (body.isNotBlank()) {
+                            sb.appendLine("  [$label] $body")
+                        } else {
+                            sb.appendLine("  [$label]")
+                        }
+                    }
+                    sb.appendLine()
+                }
+            }
+        }
+    }
+    return sb.toString().trimEnd() + "\n"
+}
+
+private fun exportEntryLabelAndBody(entry: CommentEntry): Pair<String, String> = when (entry) {
+    is CommentEntry.Note -> "Sticky note" to entry.note.contents.trim()
+    is CommentEntry.Markup -> {
+        val label = when (entry.markup.type) {
+            TextMarkupType.HIGHLIGHT -> "Highlight"
+            TextMarkupType.UNDERLINE -> "Underline"
+            TextMarkupType.STRIKEOUT -> "Strikethrough"
+        }
+        label to entry.markup.contents.trim()
+    }
+    is CommentEntry.Ink -> {
+        val count = entry.ink.paths.size
+        "Drawing" to if (count == 1) "1 stroke" else "$count strokes"
+    }
+    is CommentEntry.Shape -> "Shape" to entry.shape.type.name
+    is CommentEntry.Stamp -> "Stamp" to (entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label)
+}
+
+internal fun commentEntryMatchesQuery(entry: CommentEntry, query: String): Boolean {
+    val q = query.trim().lowercase(java.util.Locale.US)
+    if (q.isEmpty()) return true
+    val pageText = "page ${entry.pageIndex + 1}"
+    if (pageText.contains(q) || "${entry.pageIndex + 1}" == q) return true
+    return when (entry) {
+        is CommentEntry.Note ->
+            "sticky note".contains(q) || entry.note.contents.lowercase(java.util.Locale.US).contains(q)
+        is CommentEntry.Markup -> {
+            val typeLabel = when (entry.markup.type) {
+                TextMarkupType.HIGHLIGHT -> "highlight"
+                TextMarkupType.UNDERLINE -> "underline"
+                TextMarkupType.STRIKEOUT -> "strikethrough strikeout"
+            }
+            typeLabel.contains(q) || entry.markup.contents.lowercase(java.util.Locale.US).contains(q)
+        }
+        is CommentEntry.Ink -> "drawing ink stroke".contains(q)
+        is CommentEntry.Shape ->
+            "shape".contains(q) || entry.shape.type.name.lowercase(java.util.Locale.US).contains(q)
+        is CommentEntry.Stamp -> {
+            val label = (entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label)
+                .lowercase(java.util.Locale.US)
+            "stamp".contains(q) || label.contains(q)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1030,19 +1165,39 @@ fun CommentsSheet(
     onDeleteNote: (PdfNoteAnnotation) -> Unit,
     onDeleteMarkup: (PdfTextMarkupAnnotation) -> Unit,
     onDismiss: () -> Unit,
+    inks: List<PdfInkAnnotation> = emptyList(),
+    shapes: List<PdfShapeAnnotation> = emptyList(),
+    stamps: List<PdfStampAnnotation> = emptyList(),
+    documentName: String = "",
+    onJumpToInk: (PdfInkAnnotation) -> Unit = {},
+    onJumpToShape: (PdfShapeAnnotation) -> Unit = {},
+    onJumpToStamp: (PdfStampAnnotation) -> Unit = {},
+    onEditNote: ((PdfNoteAnnotation) -> Unit)? = null,
+    onEditMarkupNote: ((PdfTextMarkupAnnotation) -> Unit)? = null,
+    onDeleteInk: (PdfInkAnnotation) -> Unit = {},
+    onDeleteShape: (PdfShapeAnnotation) -> Unit = {},
+    onDeleteStamp: (PdfStampAnnotation) -> Unit = {},
+    onExportAnnotations: ((AnnotationExportFormat, String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var typeFilter by remember { mutableStateOf(CommentTypeFilter.All) }
     var colorFilter by remember { mutableStateOf<Int?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showExportDialog by remember { mutableStateOf(false) }
 
-    val allEntries = remember(notes, markups) {
-        (notes.map { CommentEntry.Note(it) } + markups.map { CommentEntry.Markup(it) })
-            .sortedBy { it.pageIndex }
+    val allEntries = remember(notes, markups, inks, shapes, stamps) {
+        buildList {
+            notes.forEach { add(CommentEntry.Note(it)) }
+            markups.forEach { add(CommentEntry.Markup(it)) }
+            inks.forEach { add(CommentEntry.Ink(it)) }
+            shapes.forEach { add(CommentEntry.Shape(it)) }
+            stamps.forEach { add(CommentEntry.Stamp(it)) }
+        }.sortedBy { it.pageIndex }
     }
     val distinctColors = remember(allEntries) {
         allEntries.map { it.colorArgb or (0xFF shl 24) }.distinct()
     }
-    val filteredEntries = remember(allEntries, typeFilter, colorFilter) {
+    val filteredEntries = remember(allEntries, typeFilter, colorFilter, searchQuery) {
         allEntries.filter { entry ->
             val typeOk = when (typeFilter) {
                 CommentTypeFilter.All -> true
@@ -1050,9 +1205,13 @@ fun CommentsSheet(
                 CommentTypeFilter.Highlights -> entry is CommentEntry.Markup && entry.markup.type == TextMarkupType.HIGHLIGHT
                 CommentTypeFilter.Underlines -> entry is CommentEntry.Markup && entry.markup.type == TextMarkupType.UNDERLINE
                 CommentTypeFilter.Strikeouts -> entry is CommentEntry.Markup && entry.markup.type == TextMarkupType.STRIKEOUT
+                CommentTypeFilter.Drawings -> entry is CommentEntry.Ink
+                CommentTypeFilter.Shapes -> entry is CommentEntry.Shape
+                CommentTypeFilter.Stamps -> entry is CommentEntry.Stamp
             }
             val colorOk = colorFilter == null || (entry.colorArgb or (0xFF shl 24)) == colorFilter
-            typeOk && colorOk
+            val searchOk = commentEntryMatchesQuery(entry, searchQuery)
+            typeOk && colorOk && searchOk
         }
     }
 
@@ -1064,10 +1223,71 @@ fun CommentsSheet(
     ) {
         val commentsListState = rememberLazyListState()
         Column(modifier = Modifier.fillMaxWidth()) {
-            MattarSheetHeader(
-                title = "Comments",
-                subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
-                onDismiss = onDismiss,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    MattarSheetHeader(
+                        title = "Comments",
+                        subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
+                        onDismiss = onDismiss,
+                    )
+                }
+                if (allEntries.isNotEmpty() && onExportAnnotations != null) {
+                    TextButton(
+                        onClick = { showExportDialog = true },
+                        modifier = Modifier.testTag("comments_export_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.viewer_comments_export_action),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            MattarOutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.viewer_comments_search_placeholder),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = MaterialSymbols.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.testTag("comments_search_clear"),
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Close,
+                                contentDescription = stringResource(R.string.viewer_comments_search_clear_cd),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comments_search_field"),
             )
 
             Spacer(Modifier.height(10.dp))
@@ -1077,7 +1297,7 @@ fun CommentsSheet(
             ) {
                 items(CommentTypeFilter.entries) { filter ->
                     MattarFilterChip(
-                        label = filter.label,
+                        label = stringResource(filter.labelRes),
                         selected = typeFilter == filter,
                         onClick = { typeFilter = filter },
                     )
@@ -1152,13 +1372,34 @@ fun CommentsSheet(
                                 TextMarkupType.UNDERLINE -> "Underline"
                                 TextMarkupType.STRIKEOUT -> "Strikethrough"
                             }
+                            is CommentEntry.Ink -> stringResource(R.string.viewer_comments_type_drawing)
+                            is CommentEntry.Shape -> stringResource(R.string.viewer_comments_type_shape)
+                            is CommentEntry.Stamp -> stringResource(R.string.viewer_comments_type_stamp)
                         }
                         val subtitle = when (entry) {
                             is CommentEntry.Note -> entry.note.contents.ifBlank { "Empty note" }
                             is CommentEntry.Markup -> entry.markup.contents.ifBlank {
                                 "${entry.markup.type.label} on page ${entry.markup.pageIndex + 1}"
                             }
+                            is CommentEntry.Ink -> pluralStringResource(
+                                R.plurals.viewer_comments_drawing_subtitle,
+                                entry.ink.paths.size,
+                                entry.ink.paths.size,
+                                entry.ink.pageIndex + 1,
+                            )
+                            is CommentEntry.Shape -> stringResource(
+                                R.string.viewer_comments_shape_subtitle,
+                                entry.shape.type.name,
+                                entry.shape.pageIndex + 1,
+                            )
+                            is CommentEntry.Stamp -> stringResource(
+                                R.string.viewer_comments_stamp_subtitle,
+                                entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label,
+                                entry.stamp.pageIndex + 1,
+                            )
                         }
+                        val canEditNote = (entry is CommentEntry.Note && onEditNote != null) ||
+                            (entry is CommentEntry.Markup && onEditMarkupNote != null)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1169,6 +1410,9 @@ fun CommentsSheet(
                                     when (entry) {
                                         is CommentEntry.Note -> onJumpToNote(entry.note)
                                         is CommentEntry.Markup -> onJumpToMarkup(entry.markup)
+                                        is CommentEntry.Ink -> onJumpToInk(entry.ink)
+                                        is CommentEntry.Shape -> onJumpToShape(entry.shape)
+                                        is CommentEntry.Stamp -> onJumpToStamp(entry.stamp)
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1206,6 +1450,23 @@ fun CommentsSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (canEditNote) {
+                                AccessibleIconAction(
+                                    icon = MaterialSymbols.Edit,
+                                    contentDescription = stringResource(R.string.viewer_comments_edit_note_cd),
+                                    onClick = {
+                                        when (entry) {
+                                            is CommentEntry.Note -> onEditNote?.invoke(entry.note)
+                                            is CommentEntry.Markup -> onEditMarkupNote?.invoke(entry.markup)
+                                            else -> Unit
+                                        }
+                                    },
+                                    visualSize = 36.dp,
+                                    iconSize = 18.dp,
+                                    contentColor = scheme.primary,
+                                    modifier = Modifier.testTag("comment_edit_${entry.id}"),
+                                )
+                            }
                             AccessibleIconAction(
                                 icon = MaterialSymbols.Delete,
                                 contentDescription = "Delete annotation",
@@ -1213,6 +1474,9 @@ fun CommentsSheet(
                                     when (entry) {
                                         is CommentEntry.Note -> onDeleteNote(entry.note)
                                         is CommentEntry.Markup -> onDeleteMarkup(entry.markup)
+                                        is CommentEntry.Ink -> onDeleteInk(entry.ink)
+                                        is CommentEntry.Shape -> onDeleteShape(entry.shape)
+                                        is CommentEntry.Stamp -> onDeleteStamp(entry.stamp)
                                     }
                                 },
                                 visualSize = 36.dp,
@@ -1225,6 +1489,122 @@ fun CommentsSheet(
             }
         }
     }
+
+    if (showExportDialog && onExportAnnotations != null) {
+        MattarAlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            paneTitle = stringResource(R.string.viewer_comments_export_title),
+            title = {
+                Text(
+                    text = stringResource(R.string.viewer_comments_export_title),
+                    color = scheme.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MattarSheetSecondaryButton(
+                        onClick = {
+                            showExportDialog = false
+                            val formatted = formatAnnotationsExport(
+                                documentName = documentName,
+                                notes = notes,
+                                markups = markups,
+                                inks = inks,
+                                shapes = shapes,
+                                stamps = stamps,
+                                format = AnnotationExportFormat.MARKDOWN,
+                            )
+                            onExportAnnotations(AnnotationExportFormat.MARKDOWN, formatted)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comments_export_markdown"),
+                    ) {
+                        Text(stringResource(R.string.viewer_comments_export_markdown))
+                    }
+                    MattarSheetSecondaryButton(
+                        onClick = {
+                            showExportDialog = false
+                            val formatted = formatAnnotationsExport(
+                                documentName = documentName,
+                                notes = notes,
+                                markups = markups,
+                                inks = inks,
+                                shapes = shapes,
+                                stamps = stamps,
+                                format = AnnotationExportFormat.PLAIN_TEXT,
+                            )
+                            onExportAnnotations(AnnotationExportFormat.PLAIN_TEXT, formatted)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comments_export_plain_text"),
+                    ) {
+                        Text(stringResource(R.string.viewer_comments_export_plain_text))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun MarkupNoteDialog(
+    markup: PdfTextMarkupAnnotation,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var noteText by remember(markup.id) { mutableStateOf(markup.contents) }
+    MattarAlertDialog(
+        onDismissRequest = onDismiss,
+        paneTitle = stringResource(R.string.viewer_markup_note_title),
+        title = {
+            Text(
+                text = stringResource(R.string.viewer_markup_note_title),
+                color = scheme.onSurface,
+            )
+        },
+        text = {
+            MattarOutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                placeholder = {
+                    Text(stringResource(R.string.viewer_markup_note_placeholder))
+                },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("markup_note_input"),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(noteText)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("markup_note_save"),
+            ) {
+                Text(
+                    text = stringResource(R.string.common_save),
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
+            }
+        },
+    )
 }
 
 // =================================================================================================

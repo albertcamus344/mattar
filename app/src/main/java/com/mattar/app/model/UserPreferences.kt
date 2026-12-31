@@ -66,7 +66,7 @@ data class UserProfilePreferences(
     val organization: String = "",
     val defaultEditorMode: EditorMode = EditorMode.Read,
     val defaultPageSize: String = "A4",
-    val autoSaveEnabled: Boolean = false,
+    val autoSaveEnabled: Boolean = true,
     val themeMode: String = ThemeMode.SYSTEM.key,
     val useDynamicColor: Boolean = true,
     val accentPalette: String = AccentPalette.OCEAN_BLUE.key,

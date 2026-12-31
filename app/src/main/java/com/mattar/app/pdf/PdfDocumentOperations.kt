@@ -477,6 +477,25 @@ class PdfDocumentOperations(
         }
     }
 
+    fun updateTextMarkupContents(
+        file: File,
+        pageIndex: Int,
+        markupId: String,
+        contents: String,
+    ): Boolean {
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(pageIndex)
+            val annots = page.annotations
+            val targetIdx = findTextMarkupIndex(annots, pageIndex, markupId)
+            if (targetIdx < 0) return@editDocument false
+            val annot = annots[targetIdx]
+            val trimmed = contents.trim()
+            annot.contents = trimmed.ifEmpty { null }
+            true
+        }
+    }
+
     fun deleteTextMarkupAnnotation(file: File, markupId: String, pageIndex: Int): Boolean {
         return PdfBoxMemory.editDocument(file) { doc ->
             if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
@@ -681,6 +700,28 @@ class PdfDocumentOperations(
                     readInkId(annot, pi, idx) == annotationId
             },
         )
+
+    fun deleteInkAnnotations(file: File, pageIndex: Int, annotationIds: Set<String>): Boolean {
+        if (annotationIds.isEmpty()) return false
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(pageIndex)
+            val annots = page.annotations
+            val matchedIndices = mutableListOf<Int>()
+            annots.forEachIndexed { idx, annot ->
+                if (annot.cosObject.getNameAsString(COSName.SUBTYPE) == PDAnnotationMarkup.SUB_TYPE_INK &&
+                    readInkId(annot, pageIndex, idx) in annotationIds
+                ) {
+                    matchedIndices.add(idx)
+                }
+            }
+            if (matchedIndices.isEmpty()) return@editDocument false
+            for (i in matchedIndices.asReversed()) {
+                annots.removeAt(i)
+            }
+            true
+        }
+    }
 
     private fun buildInkAnnotation(
         doc: PDDocument,
