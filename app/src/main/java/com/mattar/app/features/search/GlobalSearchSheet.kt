@@ -143,6 +143,7 @@ fun GlobalSearchSheet(
     onDelete: (PdfDocument) -> Unit = {},
     onShare: (PdfDocument) -> Unit = {},
     onRename: ((PdfDocument, String) -> Unit)? = null,
+    onMoveToFolder: ((PdfDocument) -> Unit)? = null,
     onExportAs: ((PdfDocument) -> Unit)? = null,
     onCompress: ((PdfDocument) -> Unit)? = null,
     onProtect: ((PdfDocument) -> Unit)? = null,
@@ -170,6 +171,7 @@ fun GlobalSearchSheet(
         onDuplicate,
         onShare,
         onRename,
+        onMoveToFolder,
         onExportAs,
         onCompress,
         onProtect,
@@ -188,6 +190,7 @@ fun GlobalSearchSheet(
             } else {
                 null
             },
+            onMoveToFolder = onMoveToFolder,
             onExportAs = onExportAs,
             onCompress = onCompress,
             onProtect = onProtect,

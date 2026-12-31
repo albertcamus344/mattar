@@ -2,6 +2,9 @@ package com.mattar.app.features.tools
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.model.EditorMode
@@ -42,7 +45,11 @@ internal object ToolDocumentPickerCatalog {
             unlockActionLabel = "scan text",
         ),
         "protect" to ToolDocumentPickerSpec(title = "Select file to protect"),
-        "unlock" to ToolDocumentPickerSpec(title = "Select file to unlock"),
+        "unlock" to ToolDocumentPickerSpec(
+            title = "Select file to unlock",
+            requiresUnlock = true,
+            unlockActionLabel = "unlock",
+        ),
         "redact" to ToolDocumentPickerSpec(
             title = "Select file to redact",
             requiresUnlock = true,
@@ -87,11 +94,24 @@ internal fun ToolDocumentPickerHost(
 ) {
     val currentToolKey = activeToolKey ?: return
     val spec = ToolDocumentPickerCatalog.specFor(currentToolKey)
+    val pickerDocuments = remember(documents, currentToolKey) {
+        if (currentToolKey == "unlock") {
+            documents.filter { it.isEncrypted }
+        } else {
+            documents
+        }
+    }
+    val emptyMessage = if (currentToolKey == "unlock") {
+        stringResource(R.string.tools_unlock_picker_empty)
+    } else {
+        null
+    }
     DocumentPickerDialog(
-        documents = documents,
+        documents = pickerDocuments,
         title = spec.title,
         multiSelect = spec.multiSelect,
         onDismiss = onDismiss,
+        emptyMessage = emptyMessage,
         onImportExternalUris = if (vm != null) {
             { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) }
         } else {
@@ -139,7 +159,7 @@ internal fun ToolDocumentPickerHost(
                     }
                     "unlock" -> {
                         if (vm != null) {
-                            vm.removePasswordFromDocumentAsync(first)
+                            toolboxHostState.openUnlock(first)
                         } else {
                             onOpenDocumentWithMode(first, EditorMode.Read)
                         }

@@ -75,6 +75,7 @@ fun DocumentPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<PdfDocument>) -> Unit,
     onImportExternalUris: ((List<android.net.Uri>, (List<PdfDocument>) -> Unit) -> Unit)? = null,
+    emptyMessage: String? = null,
 ) {
     val selected = remember { mutableStateOf(setOf<String>()) }
     var activeCategory by remember { mutableStateOf("All") }
@@ -426,7 +427,7 @@ fun DocumentPickerDialog(
                                                     } else if (pageTabKey != "All") {
                                                         "No PDFs in this folder"
                                                     } else {
-                                                        "No PDFs in library"
+                                                        emptyMessage ?: "No PDFs in library"
                                                     },
                                                     onOpenPdf = if (trimmedQuery.isEmpty()) openExternalPdf else null,
                                                 )

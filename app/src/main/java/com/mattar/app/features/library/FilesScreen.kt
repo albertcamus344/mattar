@@ -83,6 +83,7 @@ import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
 import com.mattar.app.features.tools.ToolboxSheetHost
+import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
@@ -114,6 +115,7 @@ fun FilesScreen(
     onOpenPdf: (() -> Unit)? = null,
     onScanDocument: (() -> Unit)? = null,
     onRegisterFabAction: (((() -> Unit)?) -> Unit)? = null,
+    toolboxHostState: ToolboxSheetHostState? = null,
 ) {
     val context = LocalContext.current
     var filter by rememberSaveable(initialTabKey) { mutableStateOf(initialTabKey ?: "All") }
@@ -244,7 +246,7 @@ fun FilesScreen(
 
     // Dialog / Sheet states
     var showFullFilePicker by remember { mutableStateOf(false) }
-    val toolboxHostState = rememberToolboxSheetHostState()
+    val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
@@ -257,7 +259,7 @@ fun FilesScreen(
         onDuplicate,
         context,
         vm,
-        toolboxHostState,
+        resolvedToolboxHostState,
     ) {
         DocumentRowActions(
             onOpen = onOpenDocument,
@@ -272,17 +274,17 @@ fun FilesScreen(
                 null
             },
             onExportAs = if (vm != null) {
-                { doc -> toolboxHostState.openConvert(doc) }
+                { doc -> resolvedToolboxHostState.openConvert(doc) }
             } else {
                 null
             },
             onCompress = if (vm != null) {
-                { doc -> toolboxHostState.openCompress(doc) }
+                { doc -> resolvedToolboxHostState.openCompress(doc) }
             } else {
                 null
             },
             onProtect = if (vm != null) {
-                { doc -> toolboxHostState.openProtect(doc) }
+                { doc -> resolvedToolboxHostState.openProtect(doc) }
             } else {
                 null
             },
@@ -337,7 +339,7 @@ fun FilesScreen(
                     onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
                     onMergeSelected = {
                         if (selectedDocs.size >= 2) {
-                            toolboxHostState.openMerge(selectedDocs)
+                            resolvedToolboxHostState.openMerge(selectedDocs)
                             selectionState.clear()
                         }
                     },
@@ -715,12 +717,14 @@ fun FilesScreen(
         )
     }
 
-    ToolboxSheetHost(
-        state = toolboxHostState,
-        vm = vm,
-        documents = documents,
-        onOpenDocument = onOpenDocument,
-    )
+    if (toolboxHostState == null) {
+        ToolboxSheetHost(
+            state = resolvedToolboxHostState,
+            vm = vm,
+            documents = documents,
+            onOpenDocument = onOpenDocument,
+        )
+    }
 }
 
 @Composable
@@ -792,7 +796,7 @@ private fun FilesTrashTabContent(
                     }
                     DocumentRow(
                         doc = doc,
-                        onOpen = {},
+                        onOpen = null,
                         showDivider = true,
                         subtitleOverride = "${formatBytes(doc.sizeBytes)} · $expiryText",
                         trailingActions = {

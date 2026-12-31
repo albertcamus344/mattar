@@ -22,7 +22,9 @@ import com.mattar.app.features.viewer.ProtectDocumentSheet
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
+import com.mattar.app.pdf.PdfDocumentSession
 import kotlinx.coroutines.Job
+import java.io.File
 
 sealed interface ActiveToolboxSheet {
     data class Merge(val initialDocs: List<PdfDocument>) : ActiveToolboxSheet
@@ -37,6 +39,8 @@ sealed interface ActiveToolboxSheet {
 
     data class Protect(val doc: PdfDocument) : ActiveToolboxSheet
 
+    data class Unlock(val doc: PdfDocument) : ActiveToolboxSheet
+
     data class Sign(val doc: PdfDocument) : ActiveToolboxSheet
 
     data class ImagePdf(val initialUris: List<Uri> = emptyList()) : ActiveToolboxSheet
@@ -46,6 +50,89 @@ sealed interface ActiveToolboxSheet {
     data class Redact(val doc: PdfDocument) : ActiveToolboxSheet
 
     data class Watermark(val doc: PdfDocument) : ActiveToolboxSheet
+}
+
+data class ViewerToolboxConfig(
+    val currentPageIndex: Int = 0,
+    val previewPdfFile: File? = null,
+    val activeSession: PdfDocumentSession? = null,
+    val showSaveDestinationToggle: Boolean = false,
+    val showFlattenCopyToggle: Boolean = false,
+    val onCropCompleted: ((PdfDocument) -> Unit)? = null,
+    val onProtectCompleted: ((PdfDocument) -> Unit)? = null,
+    val onFlattenCompleted: (() -> Unit)? = null,
+    val onWatermarkCompleted: (() -> Unit)? = null,
+)
+
+@Stable
+class ToolOperationController {
+    var isSubmitting: Boolean by mutableStateOf(false)
+        private set
+    var progress: Float? by mutableStateOf(null)
+        private set
+    var infoMessage: String? by mutableStateOf(null)
+        private set
+    var errorMessage: String? by mutableStateOf(null)
+        private set
+    var activeJob: Job? by mutableStateOf(null)
+        private set
+
+    fun start(initialProgress: Float? = null, launch: () -> Job) {
+        activeJob?.cancel()
+        isSubmitting = true
+        progress = initialProgress
+        infoMessage = null
+        errorMessage = null
+        activeJob = launch()
+    }
+
+    fun updateProgress(value: Float?) {
+        if (isSubmitting) {
+            progress = value
+        }
+    }
+
+    fun onCancelled() {
+        activeJob = null
+        isSubmitting = false
+        progress = null
+    }
+
+    fun cancel() {
+        activeJob?.cancel()
+        onCancelled()
+    }
+
+    fun completeSuccess() {
+        activeJob = null
+        isSubmitting = false
+        progress = null
+    }
+
+    fun completeInfo(message: String) {
+        activeJob = null
+        isSubmitting = false
+        progress = null
+        infoMessage = message
+    }
+
+    fun completeError(message: String) {
+        activeJob = null
+        isSubmitting = false
+        progress = null
+        errorMessage = message
+    }
+}
+
+@Composable
+fun rememberToolOperationController(key: Any?): ToolOperationController {
+    val controller = remember(key) { ToolOperationController() }
+    DisposableEffect(controller) {
+        onDispose {
+            controller.cancel()
+        }
+    }
+    return controller
 }
 
 internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): List<String>? {
@@ -60,6 +147,7 @@ internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): List<Strin
         is ActiveToolboxSheet.Ocr -> listOf("ocr", sheet.doc.id)
         is ActiveToolboxSheet.Convert -> listOf("convert", sheet.doc.id)
         is ActiveToolboxSheet.Protect -> listOf("protect", sheet.doc.id)
+        is ActiveToolboxSheet.Unlock -> listOf("unlock", sheet.doc.id)
         is ActiveToolboxSheet.Sign -> listOf("sign", sheet.doc.id)
         is ActiveToolboxSheet.ImagePdf -> buildList {
             add("image_pdf")
@@ -96,6 +184,7 @@ internal fun restoreActiveToolboxSheet(
         "ocr" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Ocr(it) }
         "convert" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Convert(it) }
         "protect" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Protect(it) }
+        "unlock" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Unlock(it) }
         "sign" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Sign(it) }
         "image_pdf" -> ActiveToolboxSheet.ImagePdf(payload.drop(1).map { it.toUri() })
         "crop" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Crop(it) }
@@ -140,6 +229,10 @@ class ToolboxSheetHostState(
 
     fun openProtect(doc: PdfDocument) {
         update(ActiveToolboxSheet.Protect(doc))
+    }
+
+    fun openUnlock(doc: PdfDocument) {
+        update(ActiveToolboxSheet.Unlock(doc))
     }
 
     fun openSign(doc: PdfDocument) {
@@ -211,6 +304,7 @@ fun ToolboxSheetHost(
     onOpenDocumentWithMode: (PdfDocument, EditorMode) -> Unit = { doc, _ -> onOpenDocument(doc) },
     onCompressCompleted: ((PdfDocument) -> Unit)? = null,
     onProtectCompleted: ((PdfDocument) -> Unit)? = null,
+    viewerConfig: ViewerToolboxConfig? = null,
 ) {
     val resources = LocalResources.current
     val saveConvertedFiles = rememberConvertedFilesSaver(
@@ -228,18 +322,7 @@ fun ToolboxSheetHost(
     val sheet = state.activeSheet ?: return
     if (vm == null) return
 
-    var isSubmitting by remember(sheet) { mutableStateOf(false) }
-    var progress by remember(sheet) { mutableStateOf<Float?>(null) }
-    var infoMessage by remember(sheet) { mutableStateOf<String?>(null) }
-    var errorMessage by remember(sheet) { mutableStateOf<String?>(null) }
-    var activeJob by remember(sheet) { mutableStateOf<Job?>(null) }
-
-    DisposableEffect(sheet) {
-        onDispose {
-            activeJob?.cancel()
-            activeJob = null
-        }
-    }
+    val controller = rememberToolOperationController(sheet)
 
     when (sheet) {
         is ActiveToolboxSheet.Merge -> {
@@ -247,38 +330,26 @@ fun ToolboxSheetHost(
                 initialDocs = sheet.initialDocs,
                 allLibraryDocs = documents,
                 onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) },
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onConfirmMerge = { ordered, title ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.mergeDocumentsConfigured(
-                        docs = ordered,
-                        outputTitle = title,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { mergedDoc ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (mergedDoc != null) {
-                            state.dismiss()
-                        } else {
-                            errorMessage = "Could not merge the selected documents. Please try again."
+                    controller.start {
+                        vm.mergeDocumentsConfigured(
+                            docs = ordered,
+                            outputTitle = title,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { mergedDoc ->
+                            if (mergedDoc != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                            } else {
+                                controller.completeError("Could not merge the selected documents. Please try again.")
+                            }
                         }
                     }
                 },
@@ -290,40 +361,28 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 startWithPagePicker = sheet.startWithPagePicker,
                 password = vm.getCachedPassword(sheet.doc.id),
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onSplitRanges = { ranges, single ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.splitDocumentByRanges(
-                        doc = sheet.doc,
-                        ranges = ranges,
-                        extractIntoSingleDoc = single,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { created ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        val firstCreated = created.firstOrNull()
-                        if (firstCreated != null) {
-                            state.dismiss()
-                        } else {
-                            errorMessage = "Could not save the selected pages. Please try again."
+                    controller.start {
+                        vm.splitDocumentByRanges(
+                            doc = sheet.doc,
+                            ranges = ranges,
+                            extractIntoSingleDoc = single,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { created ->
+                            val firstCreated = created.firstOrNull()
+                            if (firstCreated != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                            } else {
+                                controller.completeError("Could not save the selected pages. Please try again.")
+                            }
                         }
                     }
                 },
@@ -333,52 +392,39 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.Compress -> {
             CompressToolboxSheet(
                 doc = sheet.doc,
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                infoMessage = infoMessage,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                infoMessage = controller.infoMessage,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onCompress = { config, saveAsCopy ->
-                    isSubmitting = true
-                    progress = 0f
-                    infoMessage = null
-                    errorMessage = null
-                    activeJob = vm.compressDocumentWithConfig(
-                        doc = sheet.doc,
-                        config = config,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                        onOutcome = { outcome ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            when (outcome) {
-                                is CompressionOutcome.Compressed -> {
-                                    state.dismiss()
-                                    onCompressCompleted?.invoke(outcome.document)
+                    controller.start(initialProgress = 0f) {
+                        vm.compressDocumentWithConfig(
+                            doc = sheet.doc,
+                            config = config,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                            onOutcome = { outcome ->
+                                when (outcome) {
+                                    is CompressionOutcome.Compressed -> {
+                                        controller.completeSuccess()
+                                        state.dismiss()
+                                        onCompressCompleted?.invoke(outcome.document)
+                                    }
+                                    is CompressionOutcome.AlreadyOptimized -> {
+                                        controller.completeInfo(outcome.message)
+                                    }
+                                    CompressionOutcome.Cancelled -> controller.onCancelled()
+                                    is CompressionOutcome.Failed -> {
+                                        controller.completeError(outcome.message)
+                                    }
                                 }
-                                is CompressionOutcome.AlreadyOptimized -> {
-                                    infoMessage = outcome.message
-                                }
-                                CompressionOutcome.Cancelled -> Unit
-                                is CompressionOutcome.Failed -> {
-                                    errorMessage = outcome.message
-                                }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 },
             )
         }
@@ -389,16 +435,14 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 ocrPipeline = vm.ocrPipeline,
                 password = vm.getCachedPassword(sheet.doc.id),
-                onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE) state.dismiss() },
+                onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE && !controller.isSubmitting) state.dismiss() },
                 submittingAction = ocrSubmittingAction,
-                progress = progress,
-                errorMessage = errorMessage,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
                 onCancel = {
-                    if (ocrSubmittingAction != OcrSubmitAction.NONE) {
-                        activeJob?.cancel()
-                        activeJob = null
+                    if (ocrSubmittingAction != OcrSubmitAction.NONE || controller.isSubmitting) {
+                        controller.cancel()
                         ocrSubmittingAction = OcrSubmitAction.NONE
-                        progress = null
                     } else {
                         state.dismiss()
                     }
@@ -406,87 +450,77 @@ fun ToolboxSheetHost(
                 dismissOnSubmit = false,
                 onEmbedSearchablePdfWithCopy = { res, saveAsCopy ->
                     ocrSubmittingAction = OcrSubmitAction.EMBED_PDF
-                    progress = 0f
-                    errorMessage = null
-                    activeJob = vm.embedOcrLayerAsync(
-                        doc = sheet.doc,
-                        ocrResult = res,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
+                    controller.start(initialProgress = 0f) {
+                        vm.embedOcrLayerAsync(
+                            doc = sheet.doc,
+                            ocrResult = res,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = {
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.onCancelled()
+                            },
+                        ) { updated ->
                             ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                        },
-                    ) { updated ->
-                        activeJob = null
-                        ocrSubmittingAction = OcrSubmitAction.NONE
-                        progress = null
-                        if (updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Could not make this PDF searchable. Please try again."
+                            if (updated != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                                onOpenDocumentWithMode(updated, EditorMode.Read)
+                            } else {
+                                controller.completeError("Could not make this PDF searchable. Please try again.")
+                            }
                         }
                     }
                 },
                 onExportDocxResultWithSaveOption = { res, _ ->
                     ocrSubmittingAction = OcrSubmitAction.EXPORT_DOCX
-                    progress = 0f
-                    errorMessage = null
-                    activeJob = vm.exportOcrResultAsync(
-                        doc = sheet.doc,
-                        ocrResult = res,
-                        formatKey = "docx",
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                        },
-                        onExportReady = { files, mime ->
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                            state.dismiss()
-                            saveConvertedFiles(files, mime)
-                        },
-                        onError = { err ->
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                            errorMessage = err
-                        },
-                    )
+                    controller.start(initialProgress = 0f) {
+                        vm.exportOcrResultAsync(
+                            doc = sheet.doc,
+                            ocrResult = res,
+                            formatKey = "docx",
+                            onProgress = controller::updateProgress,
+                            onCancelled = {
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.onCancelled()
+                            },
+                            onExportReady = { files, mime ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeSuccess()
+                                state.dismiss()
+                                saveConvertedFiles(files, mime)
+                            },
+                            onError = { err ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeError(err)
+                            },
+                        )
+                    }
                 },
                 onExportTxtResultWithSaveOption = { res, _ ->
                     ocrSubmittingAction = OcrSubmitAction.EXPORT_TXT
-                    progress = 0f
-                    errorMessage = null
-                    activeJob = vm.exportOcrResultAsync(
-                        doc = sheet.doc,
-                        ocrResult = res,
-                        formatKey = "txt",
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                        },
-                        onExportReady = { files, mime ->
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                            state.dismiss()
-                            saveConvertedFiles(files, mime)
-                        },
-                        onError = { err ->
-                            activeJob = null
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            progress = null
-                            errorMessage = err
-                        },
-                    )
+                    controller.start(initialProgress = 0f) {
+                        vm.exportOcrResultAsync(
+                            doc = sheet.doc,
+                            ocrResult = res,
+                            formatKey = "txt",
+                            onProgress = controller::updateProgress,
+                            onCancelled = {
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.onCancelled()
+                            },
+                            onExportReady = { files, mime ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeSuccess()
+                                state.dismiss()
+                                saveConvertedFiles(files, mime)
+                            },
+                            onError = { err ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeError(err)
+                            },
+                        )
+                    }
                 },
                 onNotify = vm::notify,
             )
@@ -496,127 +530,151 @@ fun ToolboxSheetHost(
             ConvertToolboxSheet(
                 doc = sheet.doc,
                 password = vm.getCachedPassword(sheet.doc.id),
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                currentPageIndex = viewerConfig?.currentPageIndex,
+                previewPdfFile = viewerConfig?.previewPdfFile,
+                showFlattenCopyToggle = viewerConfig?.showFlattenCopyToggle ?: true,
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
-                    isSubmitting = true
-                    progress = 0f
-                    errorMessage = null
-                    activeJob = vm.convertDocumentAsync(
-                        doc = sheet.doc,
-                        formatKey = formatKey,
-                        dpi = dpi,
-                        saveAsCopy = saveAsCopy,
-                        pageIndices = pageIndices,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                        onExportReady = { files, mime ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            state.dismiss()
-                            saveConvertedFiles(files, mime)
-                        },
-                        onFlattenComplete = { updated ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            if (updated != null) {
-                                state.dismiss()
-                                onOpenDocumentWithMode(updated, EditorMode.Read)
-                            } else {
-                                errorMessage = "Could not lock edits on this document. Please try again."
-                            }
-                        },
-                        onError = { err ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            errorMessage = err
-                        },
-                    )
+                    if (viewerConfig != null && formatKey == "flatten") {
+                        controller.start {
+                            vm.flattenCurrentDocument(
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onComplete = { ok ->
+                                    if (ok) {
+                                        controller.completeSuccess()
+                                        state.dismiss()
+                                        viewerConfig.onFlattenCompleted?.invoke()
+                                    } else {
+                                        controller.completeError("Could not lock edits on this document. Please try again.")
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        controller.start(initialProgress = 0f) {
+                            vm.convertDocumentAsync(
+                                doc = sheet.doc,
+                                formatKey = formatKey,
+                                dpi = dpi,
+                                saveAsCopy = saveAsCopy,
+                                pageIndices = pageIndices,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onExportReady = { files, mime ->
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    saveConvertedFiles(files, mime)
+                                },
+                                onFlattenComplete = { updated ->
+                                    if (updated != null) {
+                                        controller.completeSuccess()
+                                        state.dismiss()
+                                        onOpenDocumentWithMode(updated, EditorMode.Read)
+                                    } else {
+                                        controller.completeError("Could not lock edits on this document. Please try again.")
+                                    }
+                                },
+                                onError = { err ->
+                                    controller.completeError(err)
+                                },
+                            )
+                        }
+                    }
                 },
             )
         }
 
         is ActiveToolboxSheet.Protect -> {
+            val onProtectDone = viewerConfig?.onProtectCompleted ?: onProtectCompleted
             ProtectDocumentSheet(
                 docName = sheet.doc.name,
                 isAlreadyProtected = sheet.doc.isEncrypted,
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onRemovePassword = {
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.removePasswordFromDocumentAsync(
-                        doc = sheet.doc,
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                        onComplete = { updated ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            if (updated != null) {
-                                state.dismiss()
-                                onProtectCompleted?.invoke(updated)
-                            } else {
-                                errorMessage = resources.getString(R.string.vm_password_remove_failed)
-                            }
-                        },
-                    )
+                    controller.start {
+                        vm.removePasswordFromDocumentAsync(
+                            doc = sheet.doc,
+                            saveAsCopy = false,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                            onComplete = { updated ->
+                                if (updated != null) {
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    onProtectDone?.invoke(updated)
+                                } else {
+                                    controller.completeError(resources.getString(R.string.vm_password_remove_failed))
+                                }
+                            },
+                        )
+                    }
                 },
                 onProtect = { config, saveAsCopy ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.protectDocumentAsync(
-                        doc = sheet.doc,
-                        config = config,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                        onComplete = { updated ->
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                            if (updated != null) {
-                                state.dismiss()
-                                onProtectCompleted?.invoke(updated)
-                            } else {
-                                errorMessage = "Could not lock this document. Please try again."
-                            }
-                        },
-                    )
+                    controller.start {
+                        vm.protectDocumentAsync(
+                            doc = sheet.doc,
+                            config = config,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                            onComplete = { updated ->
+                                if (updated != null) {
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    onProtectDone?.invoke(updated)
+                                } else {
+                                    controller.completeError("Could not lock this document. Please try again.")
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
+        is ActiveToolboxSheet.Unlock -> {
+            val onUnlockDone = viewerConfig?.onProtectCompleted ?: onProtectCompleted
+            UnlockDocumentSheet(
+                doc = sheet.doc,
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
+                dismissOnSubmit = false,
+                onUnlock = { saveAsCopy ->
+                    controller.start {
+                        vm.removePasswordFromDocumentAsync(
+                            doc = sheet.doc,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                            onComplete = { updated ->
+                                if (updated != null) {
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    if (onUnlockDone != null) {
+                                        onUnlockDone(updated)
+                                    } else {
+                                        onOpenDocumentWithMode(updated, EditorMode.Read)
+                                    }
+                                } else {
+                                    controller.completeError(resources.getString(R.string.vm_password_remove_failed))
+                                }
+                            },
+                        )
+                    }
                 },
             )
         }
@@ -625,40 +683,28 @@ fun ToolboxSheetHost(
             DigitalSignToolboxSheet(
                 doc = sheet.doc,
                 password = vm.getCachedPassword(sheet.doc.id),
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onCertifyDocumentWithCopy = { certConfig, saveAsCopy ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.signDocumentWithCertAsync(
-                        doc = sheet.doc,
-                        config = certConfig,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { updated ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Digital signing failed. Verify your certificate and try again."
+                    controller.start {
+                        vm.signDocumentWithCertAsync(
+                            doc = sheet.doc,
+                            config = certConfig,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { updated ->
+                            if (updated != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                                onOpenDocumentWithMode(updated, EditorMode.Read)
+                            } else {
+                                controller.completeError("Digital signing failed. Verify your certificate and try again.")
+                            }
                         }
                     }
                 },
@@ -668,40 +714,28 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.ImagePdf -> {
             ImagePdfToolboxSheet(
                 initialUris = sheet.initialUris,
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onCreatePdfFromImages = { uris, title, preset, marginPt ->
-                    isSubmitting = true
-                    progress = 0f
-                    errorMessage = null
-                    activeJob = vm.createPdfFromImagesConfigured(
-                        uris = uris,
-                        title = title,
-                        pageSize = preset.rectangle,
-                        marginPt = marginPt,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { newDoc ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (newDoc != null) {
-                            state.dismiss()
-                        } else {
-                            errorMessage = "Could not create a PDF from the selected images."
+                    controller.start(initialProgress = 0f) {
+                        vm.createPdfFromImagesConfigured(
+                            uris = uris,
+                            title = title,
+                            pageSize = preset.rectangle,
+                            marginPt = marginPt,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { newDoc ->
+                            if (newDoc != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                            } else {
+                                controller.completeError("Could not create a PDF from the selected images.")
+                            }
                         }
                     }
                 },
@@ -710,7 +744,12 @@ fun ToolboxSheetHost(
 
         is ActiveToolboxSheet.Crop -> {
             val editorState by vm.editor.collectAsStateWithLifecycle()
-            val activeCropSession = remember(sheet.doc.id, editorState.doc?.id, editorState.dirty, editorState.session) {
+            val activeCropSession = viewerConfig?.activeSession ?: remember(
+                sheet.doc.id,
+                editorState.doc?.id,
+                editorState.dirty,
+                editorState.session,
+            ) {
                 if (editorState.doc?.id == sheet.doc.id && !editorState.dirty) {
                     editorState.session?.takeUnless { it.isSessionClosed }
                 } else {
@@ -721,40 +760,32 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 password = vm.getCachedPassword(sheet.doc.id),
                 activeSession = activeCropSession,
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isApplying = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isApplying = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.cropDocumentPerPage(
-                        doc = sheet.doc,
-                        cropBoxesByPage = cropBoxesByPage,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { updated ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Could not apply crop to this document. Please try again."
+                    controller.start {
+                        vm.cropDocumentPerPage(
+                            doc = sheet.doc,
+                            cropBoxesByPage = cropBoxesByPage,
+                            saveAsCopy = saveAsCopy,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { updated ->
+                            if (updated != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                                if (viewerConfig?.onCropCompleted != null) {
+                                    viewerConfig.onCropCompleted.invoke(updated)
+                                } else {
+                                    onOpenDocumentWithMode(updated, EditorMode.Read)
+                                }
+                            } else {
+                                controller.completeError("Could not apply crop to this document. Please try again.")
+                            }
                         }
                     }
                 },
@@ -766,42 +797,30 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 pdfOps = vm.pdfOps,
                 extractBlocks = { vm.extractRedactionTextBlocksForDocument(sheet.doc) },
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onScrubPatternsWithPrecomputed = { regexes, query, saveAsCopy, precomputedMatches ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.redactDocumentByPatternsAsync(
-                        doc = sheet.doc,
-                        regexes = regexes,
-                        customQuery = query,
-                        saveAsCopy = saveAsCopy,
-                        precomputedMatches = precomputedMatches,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { count, updated ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (count > 0 && updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Could not redact the matched patterns. Please try again."
+                    controller.start {
+                        vm.redactDocumentByPatternsAsync(
+                            doc = sheet.doc,
+                            regexes = regexes,
+                            customQuery = query,
+                            saveAsCopy = saveAsCopy,
+                            precomputedMatches = precomputedMatches,
+                            onProgress = controller::updateProgress,
+                            onCancelled = controller::onCancelled,
+                        ) { count, updated ->
+                            if (count > 0 && updated != null) {
+                                controller.completeSuccess()
+                                state.dismiss()
+                                onOpenDocumentWithMode(updated, EditorMode.Read)
+                            } else {
+                                controller.completeError("Could not redact the matched patterns. Please try again.")
+                            }
                         }
                     }
                 },
@@ -818,68 +837,98 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 pdfOps = vm.pdfOps,
                 password = vm.getCachedPassword(sheet.doc.id),
-                onDismiss = { if (!isSubmitting) state.dismiss() },
-                isSubmitting = isSubmitting,
-                progress = progress,
-                errorMessage = errorMessage,
-                onCancel = {
-                    activeJob?.cancel()
-                    activeJob = null
-                    isSubmitting = false
-                    progress = null
-                },
+                showSaveDestinationToggle = viewerConfig?.showSaveDestinationToggle ?: true,
+                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                isSubmitting = controller.isSubmitting,
+                progress = controller.progress,
+                errorMessage = controller.errorMessage,
+                onCancel = controller::cancel,
                 dismissOnSubmit = false,
-                onApplyWatermarkWithCopy = { wmConfig, saveAsCopy ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.applyWatermarkAsync(
-                        doc = sheet.doc,
-                        config = wmConfig,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { updated ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Could not apply watermark. Please try again."
+                onApplyWatermark = { wmConfig ->
+                    if (viewerConfig != null) {
+                        controller.start {
+                            vm.addWatermark(
+                                config = wmConfig,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onComplete = { ok ->
+                                    if (ok) {
+                                        controller.completeSuccess()
+                                        state.dismiss()
+                                        viewerConfig.onWatermarkCompleted?.invoke()
+                                    } else {
+                                        controller.completeError("Could not apply watermark. Please try again.")
+                                    }
+                                },
+                            )
                         }
                     }
                 },
-                onApplyBatesWithCopy = { batesConfig, saveAsCopy ->
-                    isSubmitting = true
-                    progress = null
-                    errorMessage = null
-                    activeJob = vm.applyBatesToDocument(
-                        doc = sheet.doc,
-                        config = batesConfig,
-                        saveAsCopy = saveAsCopy,
-                        onProgress = { progress = it },
-                        onCancelled = {
-                            activeJob = null
-                            isSubmitting = false
-                            progress = null
-                        },
-                    ) { updated ->
-                        activeJob = null
-                        isSubmitting = false
-                        progress = null
-                        if (updated != null) {
-                            state.dismiss()
-                            onOpenDocumentWithMode(updated, EditorMode.Read)
-                        } else {
-                            errorMessage = "Could not add page numbering. Please try again."
+                onApplyBates = { batesConfig ->
+                    if (viewerConfig != null) {
+                        controller.start {
+                            vm.addBatesNumberingInEditor(
+                                config = batesConfig,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onComplete = { ok ->
+                                    if (ok) {
+                                        controller.completeSuccess()
+                                        state.dismiss()
+                                        viewerConfig.onWatermarkCompleted?.invoke()
+                                    } else {
+                                        controller.completeError("Could not add page numbering. Please try again.")
+                                    }
+                                },
+                            )
                         }
                     }
+                },
+                onApplyWatermarkWithCopy = if (viewerConfig == null) {
+                    { wmConfig, saveAsCopy ->
+                        controller.start {
+                            vm.applyWatermarkAsync(
+                                doc = sheet.doc,
+                                config = wmConfig,
+                                saveAsCopy = saveAsCopy,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                            ) { updated ->
+                                if (updated != null) {
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    onOpenDocumentWithMode(updated, EditorMode.Read)
+                                } else {
+                                    controller.completeError("Could not apply watermark. Please try again.")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onApplyBatesWithCopy = if (viewerConfig == null) {
+                    { batesConfig, saveAsCopy ->
+                        controller.start {
+                            vm.applyBatesToDocument(
+                                doc = sheet.doc,
+                                config = batesConfig,
+                                saveAsCopy = saveAsCopy,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                            ) { updated ->
+                                if (updated != null) {
+                                    controller.completeSuccess()
+                                    state.dismiss()
+                                    onOpenDocumentWithMode(updated, EditorMode.Read)
+                                } else {
+                                    controller.completeError("Could not add page numbering. Please try again.")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
                 },
             )
         }

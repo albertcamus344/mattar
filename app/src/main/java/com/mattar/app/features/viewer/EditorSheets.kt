@@ -93,8 +93,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -426,6 +429,11 @@ internal fun computeContextualInsertIndex(selectedPages: Set<Int>, pageCount: In
     return if (lastSelected != null) (lastSelected + 1).coerceIn(0, safeCount) else safeCount
 }
 
+/**
+ * Full-screen page organizer sheet for viewing, selecting, rotating, duplicating, deleting,
+ * inserting, and reordering pages via drag-and-drop, the overflow menu (`Move earlier` /
+ * `Move later`), and per-page custom accessibility actions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PagesSheet(
@@ -507,6 +515,31 @@ fun PagesSheet(
     }
 
     val latestPageCount by rememberUpdatedState(pageCount)
+
+    fun commitMove(fromSlot: Int, toSlot: Int, mutatePageOrder: Boolean = true) {
+        if (fromSlot == toSlot) return
+        if (pageOrder.size != latestPageCount) return
+        if (fromSlot !in 0 until latestPageCount || toSlot !in 0 until latestPageCount) return
+        if (fromSlot !in pageOrder.indices || toSlot !in pageOrder.indices) return
+        if (mutatePageOrder) {
+            if (draggingTileId != null) return
+            val moved = pageOrder.removeAt(fromSlot)
+            pageOrder.add(toSlot, moved)
+        }
+        pendingMoveCommits += 1
+        latestOnMove(fromSlot, toSlot)
+        if (selectedPages.isNotEmpty()) {
+            selectedPages = selectedPages.mapNotNull { idx ->
+                val mapped = when {
+                    idx == fromSlot -> toSlot
+                    fromSlot < toSlot && idx in (fromSlot + 1)..toSlot -> idx - 1
+                    fromSlot > toSlot && idx in toSlot until fromSlot -> idx + 1
+                    else -> idx
+                }
+                mapped.takeIf { it in 0 until latestPageCount }
+            }.toSet()
+        }
+    }
 
     fun evaluateSwap(activeTileId: Int) {
         val curSlot = pageOrder.indexOfFirst { it.tileId == activeTileId }
@@ -652,6 +685,36 @@ fun PagesSheet(
                                 DropdownMenuItem(text = { Text(stringResource(R.string.editor_odd_pages)) }, onClick = { choose((0 until pageCount step 2).toSet()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.editor_even_pages)) }, onClick = { choose((1 until pageCount step 2).toSet()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.editor_deselect)) }, onClick = { choose(emptySet()) })
+                                val singleSelectedSlot = selectedPages.singleOrNull()
+                                val canMoveEarlier = pageCount > 1 &&
+                                    draggingTileId == null &&
+                                    singleSelectedSlot != null &&
+                                    singleSelectedSlot > 0
+                                val canMoveLater = pageCount > 1 &&
+                                    draggingTileId == null &&
+                                    singleSelectedSlot != null &&
+                                    singleSelectedSlot < pageCount - 1
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.editor_move_earlier)) },
+                                    enabled = canMoveEarlier,
+                                    onClick = {
+                                        menuOpen = false
+                                        if (singleSelectedSlot != null) {
+                                            commitMove(singleSelectedSlot, singleSelectedSlot - 1)
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.editor_move_later)) },
+                                    enabled = canMoveLater,
+                                    onClick = {
+                                        menuOpen = false
+                                        if (singleSelectedSlot != null) {
+                                            commitMove(singleSelectedSlot, singleSelectedSlot + 1)
+                                        }
+                                    },
+                                )
                             }
                         }
                         IconButton(
@@ -807,23 +870,8 @@ fun PagesSheet(
                                                     }
                                                 }
                                             }
-                                            if (fromSlot != null && toSlot in pageOrder.indices && fromSlot != toSlot &&
-                                                pageOrder.size == latestPageCount &&
-                                                fromSlot in 0 until latestPageCount && toSlot in 0 until latestPageCount
-                                            ) {
-                                                pendingMoveCommits += 1
-                                                latestOnMove(fromSlot, toSlot)
-                                                if (selectedPages.isNotEmpty()) {
-                                                    selectedPages = selectedPages.mapNotNull { idx ->
-                                                        val mapped = when {
-                                                            idx == fromSlot -> toSlot
-                                                            fromSlot < toSlot && idx in (fromSlot + 1)..toSlot -> idx - 1
-                                                            fromSlot > toSlot && idx in toSlot until fromSlot -> idx + 1
-                                                            else -> idx
-                                                        }
-                                                        mapped.takeIf { it in 0 until latestPageCount }
-                                                    }.toSet()
-                                                }
+                                            if (fromSlot != null) {
+                                                commitMove(fromSlot, toSlot, mutatePageOrder = false)
                                             }
                                         },
                                         onDragCancel = {
@@ -883,6 +931,16 @@ fun PagesSheet(
                                                 isSettling -> settleAnim.value
                                                 else -> Offset.Zero
                                             }
+                                        },
+                                        onMoveEarlier = if (draggingTileId == null && pageCount > 1 && slotIndex > 0) {
+                                            { commitMove(slotIndex, slotIndex - 1) }
+                                        } else {
+                                            null
+                                        },
+                                        onMoveLater = if (draggingTileId == null && pageCount > 1 && slotIndex < pageCount - 1) {
+                                            { commitMove(slotIndex, slotIndex + 1) }
+                                        } else {
+                                            null
                                         },
                                     ) {
                                         if (slotIndex in 0 until pageCount) {
@@ -1226,6 +1284,8 @@ private fun PageThumbCard(
     isDragging: Boolean = false,
     isSettling: Boolean = false,
     computeDragTranslation: () -> Offset = { Offset.Zero },
+    onMoveEarlier: (() -> Unit)? = null,
+    onMoveLater: (() -> Unit)? = null,
     onToggleSelect: () -> Unit,
 ) {
     var bitmap by remember(session) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -1263,6 +1323,28 @@ private fun PageThumbCard(
         }
         rawAspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.45f, 1.85f) ?: 0.77f
     }
+    val moveEarlierLabel = stringResource(R.string.editor_move_earlier)
+    val moveLaterLabel = stringResource(R.string.editor_move_later)
+    val reorderActions = remember(onMoveEarlier, onMoveLater, moveEarlierLabel, moveLaterLabel) {
+        buildList {
+            if (onMoveEarlier != null) {
+                add(
+                    CustomAccessibilityAction(label = moveEarlierLabel) {
+                        onMoveEarlier()
+                        true
+                    },
+                )
+            }
+            if (onMoveLater != null) {
+                add(
+                    CustomAccessibilityAction(label = moveLaterLabel) {
+                        onMoveLater()
+                        true
+                    },
+                )
+            }
+        }
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
@@ -1288,7 +1370,12 @@ private fun PageThumbCard(
                     shape = RectangleShape,
                 )
                 .testTag("page_thumb_card_$displayNumber")
-                .semantics { contentDescription = "Page $displayNumber" }
+                .semantics {
+                    contentDescription = "Page $displayNumber"
+                    if (reorderActions.isNotEmpty()) {
+                        customActions = reorderActions
+                    }
+                }
                 .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onToggleSelect() }),
             contentAlignment = Alignment.Center,
         ) {
@@ -1327,6 +1414,7 @@ private fun PageThumbCard(
             text = "$displayNumber",
             modifier = Modifier
                 .alpha(0f)
+                .clearAndSetSemantics {}
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium,
         )

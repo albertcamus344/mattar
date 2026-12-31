@@ -3961,3 +3961,101 @@ internal fun buildFilteredOcrLines(
 
 internal fun joinOcrPreviewLines(lines: List<OcrPreviewLineItem>): String =
     lines.joinToString("\n") { it.text }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UnlockDocumentSheet(
+    doc: PdfDocument,
+    onDismiss: () -> Unit,
+    onUnlock: (saveAsCopy: Boolean) -> Unit,
+    isSubmitting: Boolean = false,
+    progress: Float? = null,
+    errorMessage: String? = null,
+    onCancel: (() -> Unit)? = null,
+    dismissOnSubmit: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var saveAsCopy by remember(doc.id) { mutableStateOf(true) }
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
+
+    fun submitUnlock(copy: Boolean) {
+        if (dismissOnSubmit) onDismiss()
+        onUnlock(copy)
+    }
+
+    MattarActionSheetScaffold(
+        title = stringResource(R.string.tools_unlock_sheet_title),
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        closeEnabled = !isSubmitting,
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.LockOpen,
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        errorMessage = errorMessage,
+        footer = {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(R.string.viewer_protect_unlocking),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        if (!saveAsCopy) {
+                            showOverwriteConfirm = true
+                        } else {
+                            submitUnlock(copy = true)
+                        }
+                    },
+                    modifier = Modifier.testTag("unlock_submit_button"),
+                ) {
+                    Icon(
+                        imageVector = MaterialSymbols.LockOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (saveAsCopy) {
+                                R.string.tools_unlock_save_unlocked_copy
+                            } else {
+                                R.string.viewer_protect_remove_password
+                            },
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.tools_unlock_sheet_description, doc.name),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+        )
+        SaveDestinationSection(
+            saveAsCopy = saveAsCopy,
+            onSaveAsCopyChange = { saveAsCopy = it },
+            wrappedInCard = true,
+            enabled = !isSubmitting,
+        )
+    }
+
+    if (showOverwriteConfirm) {
+        OverwriteConfirmationDialog(
+            docName = doc.name,
+            actionDescription = "removing password protection from",
+            onConfirm = {
+                showOverwriteConfirm = false
+                submitUnlock(copy = false)
+            },
+            onDismiss = { showOverwriteConfirm = false },
+        )
+    }
+}

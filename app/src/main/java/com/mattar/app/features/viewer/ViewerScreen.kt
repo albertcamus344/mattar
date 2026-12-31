@@ -149,10 +149,10 @@ import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.SaveEditorResult
 import com.mattar.app.features.exportTextFileAndShare
-import com.mattar.app.features.rememberConvertedFilesSaver
 import com.mattar.app.features.shareFile
-import com.mattar.app.features.tools.ConvertToolboxSheet
-import com.mattar.app.features.tools.WatermarkBatesToolboxSheet
+import com.mattar.app.features.tools.ToolboxSheetHost
+import com.mattar.app.features.tools.ViewerToolboxConfig
+import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.features.viewer.editor.ContentFormatBar
 import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
@@ -189,7 +189,6 @@ import com.mattar.app.model.formatSignDate
 import com.mattar.app.pdf.printPdfDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -226,7 +225,6 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var showMore by mutableStateOf(false)
     var showOpenInNewTabPicker by mutableStateOf(false)
     var showPages by mutableStateOf(openOrganizerOnStart)
-    var showCrop by mutableStateOf(false)
     var showInlineSearch by mutableStateOf(false)
     var inlineSearchQuery by mutableStateOf("")
     var inlineSearchMatchCase by mutableStateOf(false)
@@ -235,7 +233,6 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var consumedInitialSearchRoute by mutableStateOf(false)
     var showUnsaved by mutableStateOf(false)
     var pendingUnsavedAction by mutableStateOf<PendingUnsavedAction>(PendingUnsavedAction.ExitReadMode)
-    var showConvertSheet by mutableStateOf(false)
     var pendingReplace by mutableStateOf<PdfImageBlock?>(null)
     var pendingAddImage by mutableStateOf(false)
     var pendingImportSignatureImage by mutableStateOf(false)
@@ -247,8 +244,6 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var showFillSignPicker by mutableStateOf(false)
     var showStampPicker by mutableStateOf(false)
     var showStickyNote by mutableStateOf(false)
-    var showWatermark by mutableStateOf(false)
-    var showProtect by mutableStateOf(false)
     var showMetadata by mutableStateOf(false)
     var pendingExternalLinkUri by mutableStateOf<String?>(null)
     var activePlacedSignature by mutableStateOf<Bitmap?>(null)
@@ -527,6 +522,7 @@ fun ViewerScreen(
     val contentSelection by contentEditingCoordinator.selectionSummary.collectAsStateWithLifecycle()
 
     val uiState = remember { ViewerUiState(openOrganizerOnStart) }
+    val viewerToolboxHostState = rememberToolboxSheetHostState()
     val draftHistory = remember(uiState.newTextDraft?.id) { InSessionTextHistory() }
     var draftHistoryRevision by remember(uiState.newTextDraft?.id) { mutableIntStateOf(0) }
     // Page image counts from the last selection/edit pass. Used to distinguish an in-place
@@ -2770,7 +2766,7 @@ fun ViewerScreen(
                                     }
                                 }
                             },
-                            onConvert = { uiState.showConvertSheet = true },
+                            onConvert = { viewerToolboxHostState.openConvert(doc) },
                             onShare = {
                                 scope.launch {
                                     saveMutex.withLock {
@@ -2823,7 +2819,7 @@ fun ViewerScreen(
                             onPages = { uiState.showPages = true },
                             onCrop = {
                                 if (!hasAnyUnsavedChanges) {
-                                    uiState.showCrop = true
+                                    viewerToolboxHostState.openCrop(doc)
                                 } else {
                                     scope.launch {
                                         saveMutex.withLock {
@@ -2840,7 +2836,7 @@ fun ViewerScreen(
                                                 forceSaveEvenIfClean = false,
                                             )
                                             if (saved == OrderedSaveResult.Saved || saved == OrderedSaveResult.NothingToSave) {
-                                                uiState.showCrop = true
+                                                viewerToolboxHostState.openCrop(doc)
                                             } else {
                                                 vm.notify("Save your pending edits before cropping")
                                             }
@@ -2848,8 +2844,8 @@ fun ViewerScreen(
                                     }
                                 }
                             },
-                            onWatermark = { uiState.showWatermark = true },
-                            onProtect = { uiState.showProtect = true },
+                            onWatermark = { viewerToolboxHostState.openWatermark(doc) },
+                            onProtect = { viewerToolboxHostState.openProtect(doc) },
                             onMetadata = { uiState.showMetadata = true },
                         )
                         if (showDocumentTabStrip) {
@@ -3701,89 +3697,46 @@ fun ViewerScreen(
         }
     }
 
-    val saveConvertedFiles = rememberConvertedFilesSaver(
-        onSaved = { count ->
-            vm.notify(
-                com.mattar.app.model.UiText.plural(R.plurals.viewer_saved_converted_files, count, count),
-            )
-        },
-        onError = { msg -> vm.notify(msg) },
-    )
-
-    if (uiState.showConvertSheet) {
-        var convertSubmitting by remember(doc.id) { mutableStateOf(false) }
-        var convertProgress by remember(doc.id) { mutableStateOf<Float?>(null) }
-        var convertError by remember(doc.id) { mutableStateOf<String?>(null) }
-        var convertJob by remember(doc.id) { mutableStateOf<Job?>(null) }
-        DisposableEffect(doc.id) {
-            onDispose {
-                convertJob?.cancel()
-                convertJob = null
-            }
+    val viewerPreviewPdfFile by androidx.compose.runtime.produceState<java.io.File?>(
+        initialValue = null,
+        key1 = editor.workingFile,
+        key2 = editor.version,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            editor.workingFile?.takeIf { it.exists() }
         }
-        val previewPdfFile by androidx.compose.runtime.produceState<java.io.File?>(
-            initialValue = null,
-            key1 = editor.workingFile,
-            key2 = editor.version,
-        ) {
-            value = withContext(Dispatchers.IO) {
-                editor.workingFile?.takeIf { it.exists() }
-            }
-        }
-        ConvertToolboxSheet(
-            doc = doc,
-            onDismiss = { if (!convertSubmitting) uiState.showConvertSheet = false },
-            showFlattenCopyToggle = false,
+    }
+    ToolboxSheetHost(
+        state = viewerToolboxHostState,
+        vm = vm,
+        viewerConfig = ViewerToolboxConfig(
             currentPageIndex = viewportController.currentPage,
-            password = vm.getCachedPassword(doc.id),
-            previewPdfFile = previewPdfFile,
-            isSubmitting = convertSubmitting,
-            progress = convertProgress,
-            errorMessage = convertError,
-            onCancel = {
-                convertJob?.cancel()
-                convertJob = null
-                convertSubmitting = false
-                convertProgress = null
-            },
-            dismissOnSubmit = false,
-            onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
-                if (formatKey == "flatten") {
-                    uiState.showConvertSheet = false
-                    vm.flattenCurrentDocument()
+            previewPdfFile = viewerPreviewPdfFile,
+            activeSession = session?.takeIf { !editor.dirty && !it.isSessionClosed },
+            showSaveDestinationToggle = false,
+            showFlattenCopyToggle = false,
+            onCropCompleted = { updated ->
+                val targetPage = viewportController.currentPage
+                if (updated.id != doc.id) {
+                    onOpenDocument(updated, editor.mode, targetPage)
                 } else {
-                    convertSubmitting = true
-                    convertProgress = 0f
-                    convertError = null
-                    convertJob = vm.convertDocumentAsync(
-                        doc = doc,
-                        formatKey = formatKey,
-                        dpi = dpi,
-                        saveAsCopy = saveAsCopy,
-                        pageIndices = pageIndices,
-                        onProgress = { convertProgress = it },
-                        onCancelled = {
-                            convertJob = null
-                            convertSubmitting = false
-                            convertProgress = null
-                        },
-                        onError = { err ->
-                            convertJob = null
-                            convertSubmitting = false
-                            convertProgress = null
-                            convertError = err
-                        },
-                    ) { files, mime ->
-                        convertJob = null
-                        convertSubmitting = false
-                        convertProgress = null
-                        uiState.showConvertSheet = false
-                        saveConvertedFiles(files, mime)
-                    }
+                    vm.openEditor(updated, editor.mode, initialPage = targetPage)
                 }
             },
-        )
-    }
+            onProtectCompleted = { updated ->
+                val targetPage = viewportController.currentPage
+                if (updated.id != doc.id) {
+                    onOpenDocument(updated, editor.mode, targetPage)
+                } else {
+                    vm.openEditor(updated, editor.mode, initialPage = targetPage)
+                }
+            },
+            onFlattenCompleted = {
+                val targetPage = viewportController.currentPage
+                viewportController.scrollToPage(targetPage)
+            },
+        ),
+    )
 
     if (uiState.showPages) {
         val allLibraryDocs by vm.documents.collectAsStateWithLifecycle()
@@ -3821,44 +3774,6 @@ fun ViewerScreen(
                 vm.insertPagesFromPdfFile(file, pages, atIndex, deleteSourceAfter = deleteAfter)
             },
             passwordForDocument = vm::getCachedPassword,
-        )
-    }
-
-    if (uiState.showCrop) {
-        var cropApplying by remember(doc.id) { mutableStateOf(false) }
-        var cropError by remember(doc.id) { mutableStateOf<String?>(null) }
-        val reusableCropSession = session?.takeIf { !editor.dirty && !it.isSessionClosed }
-        com.mattar.app.features.tools.CropToolFullScreenDialog(
-            doc = doc,
-            password = vm.getCachedPassword(doc.id),
-            activeSession = reusableCropSession,
-            onDismiss = { if (!cropApplying) uiState.showCrop = false },
-            isApplying = cropApplying,
-            errorMessage = cropError,
-            dismissOnSubmit = false,
-            onApplyPerPage = { cropBoxesByPage, saveAsCopy ->
-                cropApplying = true
-                cropError = null
-                vm.cropDocumentPerPage(
-                    doc = doc,
-                    cropBoxesByPage = cropBoxesByPage,
-                    saveAsCopy = saveAsCopy,
-                    onCancelled = { cropApplying = false },
-                ) { updated ->
-                    cropApplying = false
-                    if (updated != null) {
-                        uiState.showCrop = false
-                        val targetPage = viewportController.currentPage
-                        if (updated.id != doc.id) {
-                            onOpenDocument(updated, editor.mode, targetPage)
-                        } else {
-                            vm.openEditor(updated, editor.mode, initialPage = targetPage)
-                        }
-                    } else {
-                        cropError = "Could not apply crop to this document. Please try again."
-                    }
-                }
-            },
         )
     }
 
@@ -4226,32 +4141,6 @@ fun ViewerScreen(
                 }
             } else {
                 null
-            },
-        )
-    }
-
-    if (uiState.showWatermark) {
-        WatermarkBatesToolboxSheet(
-            doc = doc,
-            pdfOps = vm.pdfOps,
-            password = vm.getCachedPassword(doc.id),
-            onDismiss = { uiState.showWatermark = false },
-            showSaveDestinationToggle = false,
-            onApplyWatermark = { config -> vm.addWatermark(config) },
-            onApplyBates = { batesConfig -> vm.addBatesNumberingInEditor(batesConfig) },
-        )
-    }
-
-    if (uiState.showProtect) {
-        ProtectDocumentSheet(
-            docName = doc.name,
-            isAlreadyProtected = doc.isEncrypted,
-            onDismiss = { uiState.showProtect = false },
-            onRemovePassword = {
-                vm.removePasswordFromCurrentDocument()
-            },
-            onProtect = { config, saveAsCopy ->
-                vm.protectDocumentAsync(doc, config, saveAsCopy)
             },
         )
     }

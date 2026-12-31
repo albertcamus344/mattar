@@ -4629,13 +4629,40 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun addWatermark(config: WatermarkConfig) {
-        viewModelScope.launch(Dispatchers.IO) {
-            mutate(
-                "Watermark added",
-                promoteReadModeTo = EditorMode.Edit,
-            ) { work -> pdfOps.addWatermark(work, config) }
+    fun addWatermark(
+        config: WatermarkConfig,
+        onProgress: ((Float?) -> Unit)? = null,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
         }
+        viewModelScope.launch(operationJob + Dispatchers.IO) {
+            try {
+                reportProgress(null)
+                val ok = mutate(
+                    "Watermark added",
+                    promoteReadModeTo = EditorMode.Edit,
+                ) { work -> pdfOps.addWatermark(work, config) }
+                if (!operationJob.isActive) throw CancellationException()
+                reportProgress(1f)
+                withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
+            } catch (ce: CancellationException) {
+                viewModelScope.launch(Dispatchers.Main.immediate) { onCancelled?.invoke() }
+                throw ce
+            } finally {
+                operationJob.complete()
+            }
+        }
+        return operationJob
     }
 
     fun insertBlankPage(atIndex: Int) {
@@ -5667,25 +5694,51 @@ class AppViewModel internal constructor(
         return extracted
     }
 
-    fun flattenCurrentDocument() {
-        viewModelScope.launch(Dispatchers.IO) {
-            var lastResult: PdfDocumentOperations.FlattenResult? = null
-            mutate(
-                label = "Flatten document",
-                successMessage = {
-                    val res = lastResult
-                    if (res != null) {
-                        formatViewerFlattenMessage(res).asString(app)
-                    } else {
-                        app.getString(R.string.vm_flatten_changes_permanent)
+    fun flattenCurrentDocument(
+        onProgress: ((Float?) -> Unit)? = null,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
                     }
-                },
-            ) { file ->
-                val res = pdfOps.flattenDocumentDetailed(file)
-                lastResult = res
-                res.success
+                }
             }
         }
+        viewModelScope.launch(operationJob + Dispatchers.IO) {
+            try {
+                reportProgress(null)
+                var lastResult: PdfDocumentOperations.FlattenResult? = null
+                val ok = mutate(
+                    label = "Flatten document",
+                    successMessage = {
+                        val res = lastResult
+                        if (res != null) {
+                            formatViewerFlattenMessage(res).asString(app)
+                        } else {
+                            app.getString(R.string.vm_flatten_changes_permanent)
+                        }
+                    },
+                ) { file ->
+                    val res = pdfOps.flattenDocumentDetailed(file)
+                    lastResult = res
+                    res.success
+                }
+                if (!operationJob.isActive) throw CancellationException()
+                reportProgress(1f)
+                withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
+            } catch (ce: CancellationException) {
+                viewModelScope.launch(Dispatchers.Main.immediate) { onCancelled?.invoke() }
+                throw ce
+            } finally {
+                operationJob.complete()
+            }
+        }
+        return operationJob
     }
 
     private data class CachedPageTextKey(
@@ -6440,13 +6493,40 @@ class AppViewModel internal constructor(
         return operationJob
     }
 
-    fun addBatesNumberingInEditor(config: BatesNumberingConfig) {
-        viewModelScope.launch(Dispatchers.IO) {
-            mutate(
-                "Page numbering added",
-                promoteReadModeTo = EditorMode.Edit,
-            ) { work -> pdfOps.addBatesNumbering(work, config) }
+    fun addBatesNumberingInEditor(
+        config: BatesNumberingConfig,
+        onProgress: ((Float?) -> Unit)? = null,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ): Job {
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
+                    }
+                }
+            }
         }
+        viewModelScope.launch(operationJob + Dispatchers.IO) {
+            try {
+                reportProgress(null)
+                val ok = mutate(
+                    "Page numbering added",
+                    promoteReadModeTo = EditorMode.Edit,
+                ) { work -> pdfOps.addBatesNumbering(work, config) }
+                if (!operationJob.isActive) throw CancellationException()
+                reportProgress(1f)
+                withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
+            } catch (ce: CancellationException) {
+                viewModelScope.launch(Dispatchers.Main.immediate) { onCancelled?.invoke() }
+                throw ce
+            } finally {
+                operationJob.complete()
+            }
+        }
+        return operationJob
     }
 
     fun applyWatermarkAsync(
@@ -6570,74 +6650,137 @@ class AppViewModel internal constructor(
 
     fun removePasswordFromDocumentAsync(
         doc: PdfDocument,
+        saveAsCopy: Boolean = true,
+        onProgress: ((Float?) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onComplete: ((PdfDocument?) -> Unit)? = null,
     ): Job {
-        return viewModelScope.launch {
-            val isProtected = withContext(Dispatchers.IO) {
-                doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
-            }
-            if (!isProtected) {
-                notify(UiText.StringResource(R.string.vm_document_not_password_protected, doc.name))
-                onComplete?.invoke(null)
-                return@launch
-            }
-            requireUnlockedForTool(
-                docs = listOf(doc),
-                actionLabel = "Unlock",
-                onCancelled = {
-                    if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
-                },
-            ) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    val tempOut = File(workDir, "unlocked_${UUID.randomUUID()}.pdf")
-                    val updated = try {
-                        withBusy("Unlocking ${doc.name}…") {
-                            val activeEditor = _editor.value
-                            val activeWork = activeEditor.workingFile?.takeIf { it.exists() }
-                            val decryptedResult: Pair<File, Int?>? = if (activeEditor.doc?.id == doc.id && activeWork != null) {
-                                activeWork to (activeEditor.session?.pageCount ?: doc.pageCount.takeIf { it > 0 })
-                            } else {
-                                val password = sessionPasswords[doc.id].orEmpty()
-                                when (val decryptRes = PdfPasswordHelper.decryptToFile(doc.file, tempOut, password)) {
-                                    is PdfDecryptResult.Success -> tempOut to decryptRes.pageCount
-                                    else -> null
-                                }
-                            }
-                            if (decryptedResult != null) {
-                                val (sourceFile, knownPageCount) = decryptedResult
-                                store.replaceFile(
-                                    doc = doc,
-                                    source = sourceFile,
-                                    knownPageCount = knownPageCount,
-                                    isEncrypted = false,
-                                )
-                            } else {
-                                null
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    } finally {
-                        if (tempOut.exists()) runCatching { tempOut.delete() }
+        val operationJob = Job(viewModelScope.coroutineContext[Job])
+        val reportProgress: (Float?) -> Unit = { fraction ->
+            if (onProgress != null) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    if (operationJob.isActive) {
+                        onProgress(fraction?.coerceIn(0f, 1f))
                     }
-                    if (updated != null) {
-                        sessionPasswords.remove(doc.id)
-                        sessionEncryptionPolicies.remove(doc.id)
-                        if (_editor.value.doc?.id == doc.id) {
-                            _editor.value = _editor.value.copy(doc = updated, dirty = false)
-                        }
-                        _documents.value = store.documentsFlow.value
-                        notify(UiText.StringResource(R.string.vm_password_removed, updated.name))
-                    } else {
-                        notify(UiText.StringResource(R.string.vm_password_remove_failed))
-                    }
-                    withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
                 }
             }
         }
+        viewModelScope.launch(operationJob) {
+            val isProtected = withContext(Dispatchers.IO) {
+                doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+            }
+            if (!operationJob.isActive) return@launch
+            if (!isProtected) {
+                notify(UiText.StringResource(R.string.vm_document_not_password_protected, doc.name))
+                onComplete?.invoke(null)
+                operationJob.complete()
+                return@launch
+            }
+            val activeEditorSnapshot = _editor.value
+            val isOpenInEditor = activeEditorSnapshot.doc?.id == doc.id && activeEditorSnapshot.workingFile?.exists() == true
+            val runUnlock = {
+                if (operationJob.isActive) {
+                    viewModelScope.launch(operationJob + Dispatchers.IO) {
+                        val tempOut = File(workDir, "unlocked_${UUID.randomUUID()}.pdf")
+                        var destCopy: File? = null
+                        try {
+                            reportProgress(null)
+                            val updated = withBusy("Unlocking ${doc.name}…") {
+                                val activeEditor = _editor.value
+                                val activeWork = activeEditor.workingFile?.takeIf { it.exists() }
+                                val decryptedResult: Pair<File, Int?>? = if (activeEditor.doc?.id == doc.id && activeWork != null) {
+                                    activeWork to (activeEditor.session?.pageCount ?: doc.pageCount.takeIf { it > 0 })
+                                } else {
+                                    val password = sessionPasswords[doc.id].orEmpty()
+                                    when (val decryptRes = PdfPasswordHelper.decryptToFile(doc.file, tempOut, password)) {
+                                        is PdfDecryptResult.Success -> tempOut to decryptRes.pageCount
+                                        else -> null
+                                    }
+                                }
+                                if (!operationJob.isActive) throw CancellationException()
+                                if (decryptedResult != null) {
+                                    val (sourceFile, knownPageCount) = decryptedResult
+                                    if (saveAsCopy) {
+                                        val id = UUID.randomUUID().toString()
+                                        val name = SafeFilePaths.sanitizeDocumentName("Unlocked - ${doc.name}", "Unlocked.pdf")
+                                        val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Unlocked.pdf")
+                                        val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                                        val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                                        destCopy = dest
+                                        sourceFile.copyTo(dest, overwrite = true)
+                                        if (!operationJob.isActive) throw CancellationException()
+                                        store.registerNewDocument(
+                                            id = id,
+                                            name = name,
+                                            file = dest,
+                                            knownPageCount = knownPageCount,
+                                            isEncrypted = false,
+                                        )?.also { newDoc ->
+                                            destCopy = null
+                                            requestSystemSave(listOf(newDoc))
+                                        }
+                                    } else {
+                                        store.replaceFile(
+                                            doc = doc,
+                                            source = sourceFile,
+                                            knownPageCount = knownPageCount,
+                                            isEncrypted = false,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            }
+                            if (!operationJob.isActive) throw CancellationException()
+                            reportProgress(1f)
+                            if (updated != null) {
+                                if (!saveAsCopy) {
+                                    sessionPasswords.remove(doc.id)
+                                    sessionEncryptionPolicies.remove(doc.id)
+                                    if (_editor.value.doc?.id == doc.id) {
+                                        _editor.value = _editor.value.copy(doc = updated, dirty = false)
+                                    }
+                                }
+                                _documents.value = store.documentsFlow.value
+                                notify(
+                                    if (saveAsCopy) {
+                                        UiText.StringResource(R.string.vm_unlock_saved_copy, updated.name)
+                                    } else {
+                                        UiText.StringResource(R.string.vm_password_removed, updated.name)
+                                    },
+                                )
+                            } else {
+                                notify(UiText.StringResource(R.string.vm_password_remove_failed))
+                            }
+                            withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
+                        } catch (e: CancellationException) {
+                            destCopy?.let { if (it.exists()) runCatching { it.delete() } }
+                            throw e
+                        } catch (_: Exception) {
+                            destCopy?.let { if (it.exists()) runCatching { it.delete() } }
+                            notify(UiText.StringResource(R.string.vm_password_remove_failed))
+                            withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+                        } finally {
+                            if (tempOut.exists()) runCatching { tempOut.delete() }
+                            operationJob.complete()
+                        }
+                    }
+                }
+            }
+            if (isOpenInEditor) {
+                runUnlock()
+            } else {
+                requireUnlockedForTool(
+                    docs = listOf(doc),
+                    actionLabel = "Unlock",
+                    onCancelled = {
+                        operationJob.cancel()
+                        if (onCancelled != null) onCancelled() else onComplete?.invoke(null)
+                    },
+                ) { runUnlock() }
+            }
+        }
+        return operationJob
     }
 
     fun signDocumentWithCertAsync(

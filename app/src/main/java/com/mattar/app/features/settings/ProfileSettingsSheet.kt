@@ -104,6 +104,7 @@ private enum class SettingsPickerSheet {
     Theme,
     AccentColor,
     PageSize,
+    ScanExportPageSize,
     ScanExportQuality,
     LibraryLayout,
     OpeningMode,
@@ -291,6 +292,19 @@ fun ProfileSettingsSheet(
                             shape = itemShape,
                             testTag = "settings_page_size_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.PageSize },
+                        )
+                    },
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.DocumentScanner,
+                            title = stringResource(R.string.settings_scan_page_size_title),
+                            trailingText = scanPageSizeDisplayName(
+                                scanExportPageSize = profile.scanExportPageSize,
+                                defaultPageSize = profile.defaultPageSize,
+                            ),
+                            shape = itemShape,
+                            testTag = "settings_scan_page_size_row",
+                            onClick = { activePickerSheet = SettingsPickerSheet.ScanExportPageSize },
                         )
                     },
                     { itemShape ->
@@ -553,18 +567,61 @@ fun ProfileSettingsSheet(
                         testTag = "page_size_$tagSuffix",
                         onClick = {
                             onUpdateProfile { current ->
-                                val clearedOverride = if (
-                                    current.scanExportPageSize.equals(ScanPdfPageSize.A4.name, ignoreCase = true) ||
-                                    current.scanExportPageSize.equals(ScanPdfPageSize.LETTER.name, ignoreCase = true)
-                                ) {
-                                    null
-                                } else {
-                                    current.scanExportPageSize
-                                }
-                                current.copy(
-                                    defaultPageSize = storedValue,
-                                    scanExportPageSize = clearedOverride,
-                                )
+                                current.copy(defaultPageSize = storedValue)
+                            }
+                            activePickerSheet = null
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsPickerSheet.ScanExportPageSize -> {
+            val selectedOverride = profile.scanExportPageSize
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { key ->
+                    ScanPdfPageSize.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+                }
+            val scanPageSizeOptions: List<Triple<String?, String, String>> = listOf(
+                Triple(
+                    null,
+                    "match_default",
+                    stringResource(R.string.settings_scan_page_size_match_default),
+                ),
+                Triple(
+                    ScanPdfPageSize.FIT_SCAN.name,
+                    "fit_scan",
+                    stringResource(R.string.settings_scan_page_size_fit_scan),
+                ),
+                Triple(
+                    ScanPdfPageSize.A4.name,
+                    "a4",
+                    stringResource(R.string.settings_page_size_a4),
+                ),
+                Triple(
+                    ScanPdfPageSize.LETTER.name,
+                    "us_letter",
+                    stringResource(R.string.settings_page_size_us_letter),
+                ),
+            )
+            SettingsRadioDialog(
+                title = stringResource(R.string.settings_scan_page_size_title),
+                onDismiss = { activePickerSheet = null },
+            ) {
+                scanPageSizeOptions.forEach { (storedValue, tagSuffix, label) ->
+                    val isSelected = if (storedValue == null) {
+                        selectedOverride == null
+                    } else {
+                        selectedOverride?.name == storedValue
+                    }
+                    SettingsRadioOptionRow(
+                        label = label,
+                        selected = isSelected,
+                        testTag = "scan_page_size_$tagSuffix",
+                        onClick = {
+                            onUpdateProfile { current ->
+                                current.copy(scanExportPageSize = storedValue)
                             }
                             activePickerSheet = null
                         },
@@ -1084,6 +1141,28 @@ private fun pageSizeDisplayName(pageSize: String): String = when (pageSize) {
     "A4" -> stringResource(R.string.settings_page_size_a4)
     "US Letter" -> stringResource(R.string.settings_page_size_us_letter)
     else -> pageSize
+}
+
+@Composable
+private fun scanPageSizeDisplayName(
+    scanExportPageSize: String?,
+    defaultPageSize: String,
+): String {
+    val parsed = scanExportPageSize
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { key ->
+            ScanPdfPageSize.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+        }
+    return when (parsed) {
+        ScanPdfPageSize.FIT_SCAN -> stringResource(R.string.settings_scan_page_size_fit_scan)
+        ScanPdfPageSize.A4 -> stringResource(R.string.settings_page_size_a4)
+        ScanPdfPageSize.LETTER -> stringResource(R.string.settings_page_size_us_letter)
+        null -> stringResource(
+            R.string.settings_scan_page_size_match_default_summary,
+            pageSizeDisplayName(defaultPageSize),
+        )
+    }
 }
 
 @Composable

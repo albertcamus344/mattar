@@ -1,5 +1,8 @@
 package com.mattar.app.features.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import com.mattar.app.data.ScanPdfPageSize
 import com.mattar.app.designsystem.components.DocumentRow
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.library.FilesScreen
@@ -18,6 +22,7 @@ import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.UserProfilePreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,5 +139,58 @@ class TrashAndSettingsUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("More options").assertDoesNotExist()
+    }
+
+    @Test
+    fun profileSettingsSheet_scanPageSizeShowsFitScanMatchDefaultAndExplicitSelection() {
+        var profile by mutableStateOf(
+            UserProfilePreferences(
+                defaultPageSize = "US Letter",
+                scanExportPageSize = ScanPdfPageSize.FIT_SCAN.name,
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                ProfileSettingsSheet(
+                    profile = profile,
+                    savedSignatures = emptyList(),
+                    onUpdateProfile = { updater -> profile = updater(profile) },
+                    onDeleteSignature = {},
+                    onLoadSignatureBitmap = { null },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially shows Fit to scan
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_scan_page_size_row"))
+        composeRule.onNodeWithTag("settings_scan_page_size_row").assertIsDisplayed()
+        composeRule.onNodeWithText("Fit to scan").assertIsDisplayed()
+
+        // Select Match default page size -> sets scanExportPageSize = null and shows inherited default
+        composeRule.onNodeWithTag("settings_scan_page_size_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scan_page_size_match_default").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertNull(profile.scanExportPageSize)
+        composeRule.onNodeWithText("Match default (US Letter)").assertIsDisplayed()
+
+        // Select explicit A4 -> persists A4
+        composeRule.onNodeWithTag("settings_scan_page_size_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scan_page_size_a4").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ScanPdfPageSize.A4.name, profile.scanExportPageSize)
+        composeRule.onNodeWithText("A4").assertIsDisplayed()
+
+        // Changing Default page size must not clear explicit scanExportPageSize
+        composeRule.onNodeWithTag("settings_page_size_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("page_size_us_letter").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("US Letter", profile.defaultPageSize)
+        assertEquals(ScanPdfPageSize.A4.name, profile.scanExportPageSize)
     }
 }

@@ -81,6 +81,7 @@ import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
 import com.mattar.app.features.tools.ToolDocumentPickerHost
 import com.mattar.app.features.tools.ToolboxSheetHost
+import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
@@ -111,6 +112,8 @@ fun HomeScreen(
     vm: AppViewModel? = null,
     onOpenDocumentWithMode: (PdfDocument, EditorMode) -> Unit = { doc, _ -> onOpenDocument(doc) },
     onTool: (String) -> Unit = {},
+    onLaunchTool: ((String) -> Unit)? = null,
+    toolboxHostState: ToolboxSheetHostState? = null,
     onMergeDocuments: ((List<PdfDocument>) -> Unit)? = null,
     onCompressDocument: ((PdfDocument) -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
@@ -213,17 +216,17 @@ fun HomeScreen(
         }
     }
 
-    // Modal pickers encapsulated inside HomeScreen
+    // Modal pickers encapsulated inside HomeScreen when rendered standalone
     var activePicker by remember { mutableStateOf<String?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
-    val toolboxHostState = rememberToolboxSheetHostState()
+    val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
     val documentRowActions = remember(
         onOpenDocument,
         onToggleFavorite,
         onDuplicate,
         context,
         vm,
-        toolboxHostState,
+        resolvedToolboxHostState,
     ) {
         DocumentRowActions(
             onOpen = onOpenDocument,
@@ -242,17 +245,17 @@ fun HomeScreen(
                 null
             },
             onExportAs = if (vm != null) {
-                { doc -> toolboxHostState.openConvert(doc) }
+                { doc -> resolvedToolboxHostState.openConvert(doc) }
             } else {
                 null
             },
             onCompress = if (vm != null) {
-                { doc -> toolboxHostState.openCompress(doc) }
+                { doc -> resolvedToolboxHostState.openCompress(doc) }
             } else {
                 null
             },
             onProtect = if (vm != null) {
-                { doc -> toolboxHostState.openProtect(doc) }
+                { doc -> resolvedToolboxHostState.openProtect(doc) }
             } else {
                 null
             },
@@ -308,7 +311,7 @@ fun HomeScreen(
             onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
             onMergeSelected = { selectedDocs ->
                 if (selectedDocs.size >= 2) {
-                    if (vm != null) toolboxHostState.openMerge(selectedDocs) else onMergeDocuments?.invoke(selectedDocs)
+                    if (vm != null) resolvedToolboxHostState.openMerge(selectedDocs) else onMergeDocuments?.invoke(selectedDocs)
                     selectionState.clear()
                 }
             },
@@ -343,15 +346,19 @@ fun HomeScreen(
                 }
             },
             onQuickToolClick = { key ->
-                if (key != "scan") {
-                    vm?.prefsStore?.recordToolUsed(key)
-                }
-                when (key) {
-                    "scan" -> onTool("scan")
-                    "merge", "compress", "sign" -> {
-                        activePicker = key
+                if (onLaunchTool != null) {
+                    onLaunchTool(key)
+                } else {
+                    if (key != "scan") {
+                        vm?.prefsStore?.recordToolUsed(key)
                     }
-                    else -> onTool(key)
+                    when (key) {
+                        "scan" -> onTool("scan")
+                        "merge", "compress", "sign" -> {
+                            activePicker = key
+                        }
+                        else -> onTool(key)
+                    }
                 }
             },
         )
@@ -468,26 +475,29 @@ fun HomeScreen(
         }
     }
 
-    // Step 1: Modal pickers handled via shared ToolDocumentPickerHost
-    ToolDocumentPickerHost(
-        activeToolKey = activePicker,
-        onDismiss = { activePicker = null },
-        toolboxHostState = toolboxHostState,
-        vm = vm,
-        documents = documents,
-        onOpenDocumentWithMode = onOpenDocumentWithMode,
-        onMergeDocuments = onMergeDocuments,
-        onCompressDocument = onCompressDocument,
-    )
+    // Standalone fallback hosts when HomeScreen is rendered outside AppNavigation
+    if (onLaunchTool == null) {
+        ToolDocumentPickerHost(
+            activeToolKey = activePicker,
+            onDismiss = { activePicker = null },
+            toolboxHostState = resolvedToolboxHostState,
+            vm = vm,
+            documents = documents,
+            onOpenDocumentWithMode = onOpenDocumentWithMode,
+            onMergeDocuments = onMergeDocuments,
+            onCompressDocument = onCompressDocument,
+        )
+    }
 
-    // Step 2: Dedicated Configuration Sheets
-    ToolboxSheetHost(
-        state = toolboxHostState,
-        vm = vm,
-        documents = documents,
-        onOpenDocument = onOpenDocument,
-        onOpenDocumentWithMode = onOpenDocumentWithMode,
-    )
+    if (toolboxHostState == null) {
+        ToolboxSheetHost(
+            state = resolvedToolboxHostState,
+            vm = vm,
+            documents = documents,
+            onOpenDocument = onOpenDocument,
+            onOpenDocumentWithMode = onOpenDocumentWithMode,
+        )
+    }
 
     val renDoc = renameTarget
     if (renDoc != null && vm != null) {

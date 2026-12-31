@@ -574,6 +574,14 @@
     <string name="viewer_protect_confirm_password">Confirm password</string>
     <string name="viewer_protect_document_permissions">Document permissions</string>
     <string name="viewer_protect_locking" tools:ignore="TypographyEllipsis">Locking PDF...</string>
+    <string name="viewer_protect_unlocking" tools:ignore="TypographyEllipsis">Unlocking PDF...</string>
+    <string name="tools_unlock_sheet_title">Unlock PDF</string>
+    <!-- %1$s is document name -->
+    <string name="tools_unlock_sheet_description">Remove password protection from %1$s so anyone can open and edit it.</string>
+    <string name="tools_unlock_save_unlocked_copy">Save unlocked copy</string>
+    <string name="tools_unlock_picker_empty">No password-protected PDFs in your library. Import one from device storage to unlock it.</string>
+    <!-- %1$s is document name -->
+    <string name="vm_unlock_saved_copy">Saved unlocked copy %1$s</string>
     <string name="viewer_protect_save_locked_copy">Save locked copy</string>
     <string name="viewer_protect_lock_with_password">Lock PDF with password</string>
     <string name="viewer_protect_remove_password">Remove password</string>
@@ -608,6 +616,8 @@
     <string name="editor_odd_pages">Odd pages</string>
     <string name="editor_even_pages">Even pages</string>
     <string name="editor_deselect">Deselect</string>
+    <string name="editor_move_earlier">Move earlier</string>
+    <string name="editor_move_later">Move later</string>
     <string name="editor_blank_page">Blank page</string>
     <string name="editor_from_another_pdf">From another PDF</string>
     <string name="editor_from_device_pdf">From device PDF…</string>
@@ -924,6 +934,11 @@
     <string name="scanner_save_as_default_subtitle">Use these settings for future scans</string>
     <string name="settings_scan_searchable_pdf_title">Searchable PDF by default</string>
     <string name="settings_scan_searchable_pdf_subtitle">Run text recognition automatically on scanned PDFs</string>
+    <string name="settings_scan_page_size_title">Scan page size</string>
+    <string name="settings_scan_page_size_match_default">Match default page size</string>
+    <!-- %1$s is inherited default page size -->
+    <string name="settings_scan_page_size_match_default_summary">Match default (%1$s)</string>
+    <string name="settings_scan_page_size_fit_scan">Fit to scan</string>
     <string name="settings_scan_export_quality_title">Scan export quality</string>
     <string name="settings_scan_quality_compact">Compact</string>
     <string name="settings_scan_quality_standard">Standard</string>

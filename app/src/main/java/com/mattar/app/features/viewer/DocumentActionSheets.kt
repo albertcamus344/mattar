@@ -101,11 +101,11 @@ import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetContent
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarCheckboxRow
 import com.mattar.app.designsystem.components.MattarCheckboxSelectionRow
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
-import com.mattar.app.designsystem.components.MattarErrorBanner
 import com.mattar.app.designsystem.components.MattarExposedDropdownMenu
 import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
@@ -118,6 +118,7 @@ import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
+import com.mattar.app.features.tools.OverwriteConfirmationDialog
 import com.mattar.app.features.tools.SaveDestinationSection
 import com.mattar.app.features.tools.ToolboxSheetProgressSection
 import com.mattar.app.model.AcroFormFieldInfo
@@ -1649,8 +1650,8 @@ fun ProtectDocumentSheet(
     dismissOnSubmit: Boolean = true,
 ) {
     MattarModalBottomSheet(
-        onDismissRequest = onDismiss,
-        scrollable = true,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        scrollable = false,
         paneTitle = "Protect PDF",
     ) {
         ProtectDocumentSheetContent(
@@ -1694,6 +1695,14 @@ internal fun ProtectDocumentSheetContent(
     var canModify by remember { mutableStateOf(false) }
     var saveAsCopy by remember { mutableStateOf(true) }
     var showRemovePasswordConfirm by remember { mutableStateOf(false) }
+    var showOverwriteConfirm by remember { mutableStateOf(false) }
+    var isUnlockingSubmission by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSubmitting) {
+        if (!isSubmitting) {
+            isUnlockingSubmission = false
+        }
+    }
 
     val passwordRequiredError = if (attemptedSubmit && userPassword.isBlank()) "Enter a password to protect this PDF" else null
     val passwordsMismatch = (confirmPassword.isNotEmpty() || attemptedSubmit) && userPassword != confirmPassword
@@ -1717,26 +1726,93 @@ internal fun ProtectDocumentSheetContent(
         label = "protect_strength_color",
     )
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        MattarSheetHeader(
-            title = "Protect PDF",
-            onDismiss = onDismiss,
-            closeEnabled = !isSubmitting,
-            closeContentDescription = "Close protect PDF",
-            leadingIcon = {
-                Icon(
-                    imageVector = MaterialSymbols.Lock,
-                    contentDescription = null,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
-            },
+    fun dispatchProtect(copy: Boolean) {
+        isUnlockingSubmission = false
+        if (dismissOnSubmit) onDismiss()
+        onProtect(
+            EncryptionConfig(
+                userPassword = userPassword,
+                canPrint = canPrint,
+                canExtractContent = canExtract,
+                canModify = canModify,
+            ),
+            copy,
         )
+    }
 
-        Spacer(Modifier.height(16.dp))
+    MattarActionSheetContent(
+        title = "Protect PDF",
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        closeEnabled = !isSubmitting,
+        closeContentDescription = "Close protect PDF",
+        leadingIcon = {
+            Icon(
+                imageVector = MaterialSymbols.Lock,
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        errorMessage = errorMessage,
+        footer = {
+            if (isSubmitting) {
+                ToolboxSheetProgressSection(
+                    statusLabel = stringResource(
+                        if (isUnlockingSubmission) R.string.viewer_protect_unlocking else R.string.viewer_protect_locking,
+                    ),
+                    progress = progress,
+                    onCancel = onCancel,
+                )
+            } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        attemptedSubmit = true
+                        when {
+                            userPassword.isBlank() -> passwordFocusRequester.requestFocus()
+                            userPassword != confirmPassword -> confirmFocusRequester.requestFocus()
+                            !saveAsCopy -> showOverwriteConfirm = true
+                            else -> dispatchProtect(copy = true)
+                        }
+                    },
+                    enabled = isValid,
+                ) {
+                    Icon(
+                        imageVector = MaterialSymbols.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (saveAsCopy) R.string.viewer_protect_save_locked_copy else R.string.viewer_protect_lock_with_password,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
+                if (isAlreadyProtected && onRemovePassword != null) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(Modifier.height(12.dp))
+                    MattarSheetSecondaryButton(
+                        onClick = { showRemovePasswordConfirm = true },
+                        isDestructive = true,
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.LockOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.viewer_protect_remove_password),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        },
+    ) {
         MattarOutlinedTextField(
             value = userPassword,
             onValueChange = { userPassword = it },
@@ -1776,7 +1852,7 @@ internal fun ProtectDocumentSheetContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, start = 4.dp, end = 4.dp),
+                    .padding(start = 4.dp, end = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -1804,8 +1880,6 @@ internal fun ProtectDocumentSheetContent(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
         MattarOutlinedTextField(
             value = confirmPassword,
             onValueChange = { confirmPassword = it },
@@ -1825,51 +1899,49 @@ internal fun ProtectDocumentSheetContent(
             singleLine = true,
         )
 
-        Spacer(Modifier.height(14.dp))
-
         // Grouped permissions card
-        Text(
-            text = stringResource(R.string.viewer_protect_document_permissions),
-            style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = scheme.surfaceContainerLow,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                ProtectPermissionToggleRow(
-                    title = "Allow printing",
-                    checked = canPrint,
-                    onCheckedChange = { canPrint = it },
-                    enabled = !isSubmitting,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = scheme.surfaceContainer,
-                )
-                ProtectPermissionToggleRow(
-                    title = "Allow copying content",
-                    checked = canExtract,
-                    onCheckedChange = { canExtract = it },
-                    enabled = !isSubmitting,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = scheme.surfaceContainer,
-                )
-                ProtectPermissionToggleRow(
-                    title = "Allow editing",
-                    checked = canModify,
-                    onCheckedChange = { canModify = it },
-                    enabled = !isSubmitting,
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.viewer_protect_document_permissions),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = scheme.surfaceContainerLow,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ProtectPermissionToggleRow(
+                        title = "Allow printing",
+                        checked = canPrint,
+                        onCheckedChange = { canPrint = it },
+                        enabled = !isSubmitting,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = scheme.surfaceContainer,
+                    )
+                    ProtectPermissionToggleRow(
+                        title = "Allow copying content",
+                        checked = canExtract,
+                        onCheckedChange = { canExtract = it },
+                        enabled = !isSubmitting,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = scheme.surfaceContainer,
+                    )
+                    ProtectPermissionToggleRow(
+                        title = "Allow editing",
+                        checked = canModify,
+                        onCheckedChange = { canModify = it },
+                        enabled = !isSubmitting,
+                    )
+                }
             }
         }
-
-        Spacer(Modifier.height(12.dp))
 
         SaveDestinationSection(
             saveAsCopy = saveAsCopy,
@@ -1877,78 +1949,18 @@ internal fun ProtectDocumentSheetContent(
             wrappedInCard = true,
             enabled = !isSubmitting,
         )
+    }
 
-        if (errorMessage != null) {
-            Spacer(Modifier.height(12.dp))
-            MattarErrorBanner(message = errorMessage)
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        if (isSubmitting) {
-            ToolboxSheetProgressSection(
-                statusLabel = stringResource(R.string.viewer_protect_locking),
-                progress = progress,
-                onCancel = onCancel,
-            )
-        } else {
-            MattarSheetPrimaryButton(
-                onClick = {
-                    attemptedSubmit = true
-                    when {
-                        userPassword.isBlank() -> passwordFocusRequester.requestFocus()
-                        userPassword != confirmPassword -> confirmFocusRequester.requestFocus()
-                        else -> {
-                            if (dismissOnSubmit) onDismiss()
-                            onProtect(
-                                EncryptionConfig(
-                                    userPassword = userPassword,
-                                    canPrint = canPrint,
-                                    canExtractContent = canExtract,
-                                    canModify = canModify,
-                                ),
-                                saveAsCopy,
-                            )
-                        }
-                    }
-                },
-                enabled = isValid,
-            ) {
-                Icon(
-                    imageVector = MaterialSymbols.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        if (saveAsCopy) R.string.viewer_protect_save_locked_copy else R.string.viewer_protect_lock_with_password,
-                    ),
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
-            if (isAlreadyProtected && onRemovePassword != null) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(Modifier.height(12.dp))
-                MattarSheetSecondaryButton(
-                    onClick = { showRemovePasswordConfirm = true },
-                    isDestructive = true,
-                ) {
-                    Icon(
-                        imageVector = MaterialSymbols.LockOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.viewer_protect_remove_password),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
+    if (showOverwriteConfirm) {
+        OverwriteConfirmationDialog(
+            docName = docName.ifBlank { "this PDF" },
+            actionDescription = "password-protecting",
+            onConfirm = {
+                showOverwriteConfirm = false
+                dispatchProtect(copy = false)
+            },
+            onDismiss = { showOverwriteConfirm = false },
+        )
     }
 
     if (showRemovePasswordConfirm && onRemovePassword != null) {
@@ -1962,6 +1974,7 @@ internal fun ProtectDocumentSheetContent(
                     label = "Remove",
                     onClick = {
                         showRemovePasswordConfirm = false
+                        isUnlockingSubmission = true
                         if (dismissOnSubmit) onDismiss()
                         onRemovePassword()
                     },

@@ -97,6 +97,7 @@ import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarBottomBar
 import com.mattar.app.designsystem.components.MattarNavigationRail
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
+import com.mattar.app.designsystem.components.MoveToFolderSheet
 import com.mattar.app.designsystem.components.ThumbnailPathProvider
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
@@ -596,6 +597,8 @@ fun MattarApp(
                                                 onOpenDocument = { openDocument(it) },
                                                 onOpenDocumentWithMode = { doc, mode -> openDocument(doc, mode) },
                                                 onTool = ::handleToolAction,
+                                                onLaunchTool = ::launchSharedTool,
+                                                toolboxHostState = rootToolboxHostState,
                                                 onToggleFavorite = vm::toggleFavorite,
                                                 onDuplicate = vm::duplicateDocument,
                                                 onDelete = vm::deleteDocument,
@@ -693,6 +696,7 @@ fun MattarApp(
                                                 onOpenPdf = { importLauncher.launch(arrayOf("application/pdf")) },
                                                 onScanDocument = { nav.navigate("scanner") { launchSingleTop = true } },
                                                 onRegisterFabAction = { filesFabAction = it },
+                                                toolboxHostState = rootToolboxHostState,
                                             )
                                         }
                                     }
@@ -749,6 +753,8 @@ fun MattarApp(
                                 composable("search") {
                                     RouteSurface {
                                         val searchIndexRevision by vm.store.searchIndexRevision.collectAsStateWithLifecycle()
+                                        val customFolders by vm.customFolders.collectAsStateWithLifecycle()
+                                        var moveToFolderTarget by remember { mutableStateOf<PdfDocument?>(null) }
                                         GlobalSearchSheet(
                                             documents = documents,
                                             onSearchDeepContent = { q ->
@@ -781,11 +787,25 @@ fun MattarApp(
                                             onDelete = vm::deleteDocument,
                                             onShare = { doc -> shareFile(context, doc.file, resources.getString(R.string.nav_share_chooser_title, doc.name)) },
                                             onRename = vm::renameDocument,
+                                            onMoveToFolder = { doc -> moveToFolderTarget = doc },
                                             onExportAs = { doc -> rootToolboxHostState.openConvert(doc) },
                                             onCompress = { doc -> rootToolboxHostState.openCompress(doc) },
                                             onProtect = { doc -> rootToolboxHostState.openProtect(doc) },
                                             onDismiss = { nav.popBackStack() },
                                         )
+                                        moveToFolderTarget?.let { target ->
+                                            MoveToFolderSheet(
+                                                targetDocuments = listOf(target),
+                                                allDocuments = documents,
+                                                customFolders = customFolders,
+                                                onSelectFolder = { folderName ->
+                                                    vm.moveDocumentToFolder(target, folderName)
+                                                    moveToFolderTarget = null
+                                                },
+                                                onCreateFolder = { name -> vm.addFolder(name) },
+                                                onDismiss = { moveToFolderTarget = null },
+                                            )
+                                        }
                                     }
                                 }
                                 composable("settings") {

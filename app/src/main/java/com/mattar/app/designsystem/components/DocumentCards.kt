@@ -107,7 +107,7 @@ import java.io.File
 @Composable
 fun DocumentRow(
     doc: PdfDocument,
-    onOpen: () -> Unit,
+    onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onToggleFavorite: (() -> Unit)? = null,
     onDuplicate: (() -> Unit)? = null,
@@ -147,25 +147,32 @@ fun DocumentRow(
 
     val selectedStateLabel = stringResource(R.string.selected_state)
     val notSelectedStateLabel = stringResource(R.string.not_selected_state)
+    val isRowInteractive = onOpen != null || onToggleSelect != null || onLongPressSelect != null
     val rowContent: @Composable () -> Unit = {
         val baseModifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(cardBg)
-            .combinedClickable(
-                onClick = {
-                    if (isSelectMode && onToggleSelect != null) {
-                        onToggleSelect()
-                    } else {
-                        onOpen()
-                    }
-                },
-                onLongClick = {
-                    when {
-                        onLongPressSelect != null -> onLongPressSelect()
-                        onToggleSelect != null -> onToggleSelect()
-                    }
+            .then(
+                if (isRowInteractive) {
+                    Modifier.combinedClickable(
+                        onClick = {
+                            if (isSelectMode && onToggleSelect != null) {
+                                onToggleSelect()
+                            } else {
+                                onOpen?.invoke()
+                            }
+                        },
+                        onLongClick = {
+                            when {
+                                onLongPressSelect != null -> onLongPressSelect()
+                                onToggleSelect != null -> onToggleSelect()
+                            }
+                        },
+                    )
+                } else {
+                    Modifier
                 },
             )
             .semantics(mergeDescendants = true) {
