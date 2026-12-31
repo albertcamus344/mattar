@@ -34,7 +34,7 @@ import com.mattar.app.pdf.scene.NativeTextNode
 import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -313,22 +313,32 @@ class Batch2ViewerPerformanceTest {
         session.layoutText("Hello ABC")
         val rev3 = session.contentRevision.value
         val flushed = AtomicInteger(0)
+        val flushRequested = CompletableDeferred<Unit>()
         val previewError = MutableStateFlow<String?>(null)
         runBlocking {
             val job = launch {
-                delay(20)
+                flushRequested.await()
                 session.markPreviewRendered(rev3)
             }
-            val outcome = session.prepareCompiledCommitAwaitingPreview(
-                expectedText = "Hello ABC",
-                expectedFormatting = block.defaultFormatting(),
-                expectedInlineStyleOps = emptyList(),
-                expectedCaretIndex = 9,
-                previewErrorFlow = previewError,
-                onRequestImmediatePreview = { flushed.incrementAndGet() },
-            )
-            job.join()
-            assertTrue(outcome is LiveCommitAttempt.Compiled)
+            try {
+                val outcome = session.prepareCompiledCommitAwaitingPreview(
+                    expectedText = "Hello ABC",
+                    expectedFormatting = block.defaultFormatting(),
+                    expectedInlineStyleOps = emptyList(),
+                    expectedCaretIndex = 9,
+                    previewErrorFlow = previewError,
+                    onRequestImmediatePreview = {
+                        flushed.incrementAndGet()
+                        flushRequested.complete(Unit)
+                    },
+                )
+                assertTrue(outcome is LiveCommitAttempt.Compiled)
+            } finally {
+                if (!flushRequested.isCompleted) {
+                    job.cancel()
+                }
+                job.join()
+            }
         }
         assertEquals(1, flushed.get())
 
