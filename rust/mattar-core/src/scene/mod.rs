@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
 use crate::text::font::FontAtlas;
 use crate::{PdfError, PdfResult};
@@ -784,9 +784,9 @@ pub struct TextStateSnapshot {
 
 impl Default for TextStateSnapshot {
     fn default() -> Self {
-        static DEFAULT_FONT_KEY: std::sync::OnceLock<Arc<str>> = std::sync::OnceLock::new();
+        static DEFAULT_FONT_KEY: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("F1"));
         Self {
-            font_key: Arc::clone(DEFAULT_FONT_KEY.get_or_init(|| Arc::from("F1"))),
+            font_key: Arc::clone(&DEFAULT_FONT_KEY),
             font_size_pt: 12.0,
             char_spacing: 0.0,
             word_spacing: 0.0,
@@ -1048,40 +1048,40 @@ impl GroupNode {
 }
 
 pub(crate) fn empty_arc_string() -> Arc<String> {
-    static EMPTY: OnceLock<Arc<String>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(String::new())))
+    static EMPTY: LazyLock<Arc<String>> = LazyLock::new(|| Arc::new(String::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) fn empty_arc_runs() -> Arc<Vec<StyledTextRun>> {
-    static EMPTY: OnceLock<Arc<Vec<StyledTextRun>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<StyledTextRun>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) fn empty_arc_spans() -> Arc<Vec<(usize, usize)>> {
-    static EMPTY: OnceLock<Arc<Vec<(usize, usize)>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<(usize, usize)>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) type GraphicSpanCtm = ((usize, usize), PdfMatrix);
 
 pub(crate) fn empty_arc_graphic_span_ctms() -> Arc<Vec<GraphicSpanCtm>> {
-    static EMPTY: OnceLock<Arc<Vec<GraphicSpanCtm>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<GraphicSpanCtm>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) fn empty_arc_original_lines() -> Arc<Vec<OriginalLineMetrics>> {
-    static EMPTY: OnceLock<Arc<Vec<OriginalLineMetrics>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<OriginalLineMetrics>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) fn empty_arc_tokens() -> Arc<Vec<OriginalGlyphToken>> {
-    static EMPTY: OnceLock<Arc<Vec<OriginalGlyphToken>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<OriginalGlyphToken>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 pub(crate) fn empty_arc_op_spans() -> Arc<Vec<TextOpSpan>> {
-    static EMPTY: OnceLock<Arc<Vec<TextOpSpan>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+    static EMPTY: LazyLock<Arc<Vec<TextOpSpan>>> = LazyLock::new(|| Arc::new(Vec::new()));
+    Arc::clone(&EMPTY)
 }
 
 #[derive(Debug, Clone)]

@@ -1938,6 +1938,7 @@ impl<'a> BicubicSrc<'a> {
         ]
     }
 
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn sample(&self, x: f32, y: f32) -> [u8; 3] {
         // Clamp sampling coordinates into `[0, w-1] x [0, h-1]`; non-finite (NaN/Inf) coordinates
@@ -1954,14 +1955,6 @@ impl<'a> BicubicSrc<'a> {
         };
         self.sample_clamped(cx, cy)
     }
-}
-
-#[inline]
-pub fn sample_bicubic_rgba_f32(src: &[u8], w: usize, h: usize, x: f32, y: f32) -> [u8; 3] {
-    let Some(view) = BicubicSrc::new(src, w, h) else {
-        return [0, 0, 0];
-    };
-    view.sample(x, y)
 }
 
 /// Solves 8x8 linear system for planar projective homography mapping `from` -> `to`.
@@ -2209,12 +2202,13 @@ mod tests {
             ]
         };
 
+        let src_view = BicubicSrc::new(&src, w, h).expect("valid BicubicSrc");
         let mut max_diff = 0u8;
         for iy in 0..40 {
             let y = 2.0 + iy as f32 * 0.673;
             for ix in 0..40 {
                 let x = 2.0 + ix as f32 * 0.619;
-                let got = sample_bicubic_rgba_f32(&src, w, h, x, y);
+                let got = src_view.sample(x, y);
                 let x0 = x.floor() as isize;
                 let y0 = y.floor() as isize;
                 let wx = exact_weights(x - x0 as f32);
@@ -2728,5 +2722,15 @@ mod tests {
                 "{name}: span-stepped warp_dewarp_scanlines diverged by {max_diff} LSB"
             );
         }
+    }
+
+    #[test]
+    fn bicubic_src_handles_nan_infinity_and_truncated_buffers_safely() {
+        let valid = BicubicSrc::new(&[0; 16], 2, 2).expect("valid 2x2 buffer");
+        assert_eq!(valid.sample(f32::NAN, f32::INFINITY), [0, 0, 0]);
+        assert_eq!(valid.sample(f32::NEG_INFINITY, f32::NAN), [0, 0, 0]);
+        assert!(BicubicSrc::new(&[0; 4], 2, 2).is_none());
+        assert!(BicubicSrc::new(&[0; 16], 0, 2).is_none());
+        assert!(BicubicSrc::new(&[0; 16], 2, 0).is_none());
     }
 }

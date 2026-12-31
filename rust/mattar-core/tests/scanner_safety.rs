@@ -1,8 +1,8 @@
 use mattar_core::scanner::inpaint::remove_border_fingers;
 use mattar_core::scanner::quad::{measure_luma_sharpness, solve_quad_from_mask};
 use mattar_core::scanner::warp::{
-    downsample_box_2x_rgba, prepare_warp, rotate_rgba_90, sample_bicubic_rgba_f32,
-    warp_perspective_bicubic, warp_rotate_and_dewarp_fused,
+    downsample_box_2x_rgba, prepare_warp, rotate_rgba_90, warp_perspective_bicubic,
+    warp_rotate_and_dewarp_fused,
 };
 use mattar_core::scanner::{
     process_scan_page, NeuralDewarpGrid, ScanFilterKind, ScannerOptions, ScannerQuad,
@@ -106,11 +106,6 @@ fn public_scanner_apis_handle_zero_truncated_and_nan_inputs_safely() {
     let (trunc_rot, rw, rh) = rotate_rgba_90(&[1, 2, 3], 4, 4, 90);
     assert!(trunc_rot.is_empty() && rw == 0 && rh == 0);
 
-    assert_eq!(
-        sample_bicubic_rgba_f32(&[0; 16], 2, 2, f32::NAN, f32::INFINITY),
-        [0, 0, 0]
-    );
-    assert_eq!(sample_bicubic_rgba_f32(&[0; 4], 2, 2, 0.5, 0.5), [0, 0, 0]);
     assert!(downsample_box_2x_rgba(&[0; 4], 0, 2, 1, 1).is_empty());
 
     let invalid_grid = NeuralDewarpGrid {

@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use crate::scanner::ScanFilterKind;
 
@@ -550,14 +550,21 @@ fn eval_clean_pixels_fast_8(
     (out_r, out_g, out_b)
 }
 
+struct LabChromaPreamble {
+    orig_l: f32,
+    orig_a: f32,
+    orig_b: f32,
+    chroma_protect: f32,
+    cool_shadow_on_warm: bool,
+}
+
 #[inline(always)]
-fn eval_clean_pixel_fast(
+fn eval_lab_chroma_preamble(
     rl: f32,
     gl: f32,
     bl: f32,
-    scale_l: f32,
     ctx: &CleanPixelCtx<'_>,
-) -> (u8, u8, u8) {
+) -> LabChromaPreamble {
     let cx = (rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) * (1.0 / 0.95047);
     let cy = rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750;
     let cz = (rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) * (1.0 / 1.08883);
@@ -582,15 +589,33 @@ fn eval_clean_pixel_fast(
         rel_a * rel_a + rel_b * rel_b
     };
     let chroma_protect = chroma_protect_fast(rel_c2);
-    let norm_l = (orig_l * scale_l).clamp(0.0, 100.0);
-
-    finish_lab_pixel_branchless(
+    LabChromaPreamble {
         orig_l,
         orig_a,
         orig_b,
-        norm_l,
         chroma_protect,
         cool_shadow_on_warm,
+    }
+}
+
+#[inline(always)]
+fn eval_clean_pixel_fast(
+    rl: f32,
+    gl: f32,
+    bl: f32,
+    scale_l: f32,
+    ctx: &CleanPixelCtx<'_>,
+) -> (u8, u8, u8) {
+    let p = eval_lab_chroma_preamble(rl, gl, bl, ctx);
+    let norm_l = (p.orig_l * scale_l).clamp(0.0, 100.0);
+
+    finish_lab_pixel_branchless(
+        p.orig_l,
+        p.orig_a,
+        p.orig_b,
+        norm_l,
+        p.chroma_protect,
+        p.cool_shadow_on_warm,
         ctx,
     )
 }
@@ -613,34 +638,11 @@ fn eval_clean_pixel_general(
     row_is_edge: &[bool; 480],
     ctx: &CleanPixelCtx<'_>,
 ) -> (u8, u8, u8) {
-    let cx = (rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) * (1.0 / 0.95047);
-    let cy = rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750;
-    let cz = (rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) * (1.0 / 1.08883);
-
-    let lab_fx = lab_f_fast(cx);
-    let lab_fy = lab_f_fast(cy);
-    let lab_fz = lab_f_fast(cz);
-
-    let orig_l = 116.0 * lab_fy - 16.0;
-    let orig_a = 500.0 * (lab_fx - lab_fy);
-    let orig_b = 200.0 * (lab_fy - lab_fz);
-
-    let rel_a = orig_a - ctx.paper_a;
-    let rel_b = orig_b - ctx.paper_b;
-    let orig_c2 = orig_a * orig_a + orig_b * orig_b;
-    let cool_shadow_on_warm = ctx.paper_c2 > 49.0
-        && orig_c2 < 16.0 * 16.0
-        && (orig_a * ctx.paper_a + orig_b * ctx.paper_b) <= ctx.paper_c2;
-    let rel_c2 = if cool_shadow_on_warm {
-        0.0
-    } else {
-        rel_a * rel_a + rel_b * rel_b
-    };
-    let chroma_protect = chroma_protect_fast(rel_c2);
+    let p = eval_lab_chroma_preamble(rl, gl, bl, ctx);
 
     let norm_l = if ctx.has_neutral_bg && !row_is_edge[bx0] {
         let scale_l = row_scale[bx0] + (row_scale[bx1] - row_scale[bx0]) * wx;
-        (orig_l * scale_l).clamp(0.0, 100.0)
+        (p.orig_l * scale_l).clamp(0.0, 100.0)
     } else {
         let local_bg = if row_is_edge[bx0] {
             // Edge-aware 2x2 upsampling across sharp shadow step boundaries prevents
@@ -650,10 +652,11 @@ fn eval_clean_pixel_general(
             let b01 = ctx.bg_smooth[bg_row1 + bx0];
             let b11 = ctx.bg_smooth[bg_row1 + bx1];
             let inv_s2 = 1.0 / (12.0 * 12.0);
-            let w00 = (1.0 - wx) * (1.0 - wy) / (1.0 + (orig_l - b00) * (orig_l - b00) * inv_s2);
-            let w10 = wx * (1.0 - wy) / (1.0 + (orig_l - b10) * (orig_l - b10) * inv_s2);
-            let w01 = (1.0 - wx) * wy / (1.0 + (orig_l - b01) * (orig_l - b01) * inv_s2);
-            let w11 = wx * wy / (1.0 + (orig_l - b11) * (orig_l - b11) * inv_s2);
+            let w00 =
+                (1.0 - wx) * (1.0 - wy) / (1.0 + (p.orig_l - b00) * (p.orig_l - b00) * inv_s2);
+            let w10 = wx * (1.0 - wy) / (1.0 + (p.orig_l - b10) * (p.orig_l - b10) * inv_s2);
+            let w01 = (1.0 - wx) * wy / (1.0 + (p.orig_l - b01) * (p.orig_l - b01) * inv_s2);
+            let w11 = wx * wy / (1.0 + (p.orig_l - b11) * (p.orig_l - b11) * inv_s2);
             let wsum = (w00 + w10 + w01 + w11).max(1e-6);
             ((b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11) / wsum).max(18.0)
         } else {
@@ -664,21 +667,74 @@ fn eval_clean_pixel_general(
         let bg_follow = if ctx.has_neutral_bg {
             1.0 - neutral_p
         } else {
-            chroma_protect.min(1.0 - neutral_p)
+            p.chroma_protect.min(1.0 - neutral_p)
         };
         let effective_bg = local_bg * bg_follow + local_bg.max(ctx.paper_l) * (1.0 - bg_follow);
-        (orig_l / effective_bg.max(18.0) * ctx.target_l).clamp(0.0, 100.0)
+        (p.orig_l / effective_bg.max(18.0) * ctx.target_l).clamp(0.0, 100.0)
     };
 
     finish_lab_pixel_branchless(
-        orig_l,
-        orig_a,
-        orig_b,
+        p.orig_l,
+        p.orig_a,
+        p.orig_b,
         norm_l,
-        chroma_protect,
-        cool_shadow_on_warm,
+        p.chroma_protect,
+        p.cool_shadow_on_warm,
         ctx,
     )
+}
+
+#[inline(always)]
+fn gather_fast_block_8(
+    block: &[u8; 32],
+    ci_blk: &[ColInterp; 8],
+    row_scale: &[f32; 480],
+    srgb_lut: &[f32; 256],
+) -> ([f32; 8], [f32; 8], [f32; 8], [f32; 8]) {
+    let mut rl = [0.0f32; 8];
+    let mut gl = [0.0f32; 8];
+    let mut bl = [0.0f32; 8];
+    let mut sc = [0.0f32; 8];
+    for i in 0..8 {
+        let off = i * 4;
+        rl[i] = srgb_lut[block[off] as usize];
+        gl[i] = srgb_lut[block[off + 1] as usize];
+        bl[i] = srgb_lut[block[off + 2] as usize];
+        let ci = ci_blk[i];
+        let s0 = row_scale[ci.bx0 as usize];
+        sc[i] = s0 + (row_scale[ci.bx1 as usize] - s0) * ci.wx;
+    }
+    (rl, gl, bl, sc)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn scatter_block_8<const COLLECT_HIST: bool>(
+    block: &mut [u8; 32],
+    out_r: &[u8; 8],
+    out_g: &[u8; 8],
+    out_b: &[u8; 8],
+    h0: &mut [u64; 256],
+    h1: &mut [u64; 256],
+    h2: &mut [u64; 256],
+    h3: &mut [u64; 256],
+) {
+    for i in 0..8 {
+        let off = i * 4;
+        block[off] = out_r[i];
+        block[off + 1] = out_g[i];
+        block[off + 2] = out_b[i];
+    }
+    if COLLECT_HIST {
+        h0[luma_bin_u8(out_r[0], out_g[0], out_b[0])] += 1;
+        h1[luma_bin_u8(out_r[1], out_g[1], out_b[1])] += 1;
+        h2[luma_bin_u8(out_r[2], out_g[2], out_b[2])] += 1;
+        h3[luma_bin_u8(out_r[3], out_g[3], out_b[3])] += 1;
+        h0[luma_bin_u8(out_r[4], out_g[4], out_b[4])] += 1;
+        h1[luma_bin_u8(out_r[5], out_g[5], out_b[5])] += 1;
+        h2[luma_bin_u8(out_r[6], out_g[6], out_b[6])] += 1;
+        h3[luma_bin_u8(out_r[7], out_g[7], out_b[7])] += 1;
+    }
 }
 
 #[inline(always)]
@@ -758,36 +814,11 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
         if ctx.has_neutral_bg && !row_has_edge {
             // Fast SIMD-friendly 8-pixel SoA block path (all cells in this row are non-edge).
             for (block, ci_blk) in px_blocks.iter_mut().zip(ci_blocks.iter()) {
-                let mut rl = [0.0f32; 8];
-                let mut gl = [0.0f32; 8];
-                let mut bl = [0.0f32; 8];
-                let mut sc = [0.0f32; 8];
-                for i in 0..8 {
-                    let off = i * 4;
-                    rl[i] = ctx.srgb_lut[block[off] as usize];
-                    gl[i] = ctx.srgb_lut[block[off + 1] as usize];
-                    bl[i] = ctx.srgb_lut[block[off + 2] as usize];
-                    let ci = ci_blk[i];
-                    let s0 = row_scale[ci.bx0 as usize];
-                    sc[i] = s0 + (row_scale[ci.bx1 as usize] - s0) * ci.wx;
-                }
+                let (rl, gl, bl, sc) = gather_fast_block_8(block, ci_blk, &row_scale, ctx.srgb_lut);
                 let (out_r, out_g, out_b) = eval_clean_pixels_fast_8(&rl, &gl, &bl, &sc, ctx);
-                for i in 0..8 {
-                    let off = i * 4;
-                    block[off] = out_r[i];
-                    block[off + 1] = out_g[i];
-                    block[off + 2] = out_b[i];
-                }
-                if COLLECT_HIST {
-                    h0[luma_bin_u8(out_r[0], out_g[0], out_b[0])] += 1;
-                    h1[luma_bin_u8(out_r[1], out_g[1], out_b[1])] += 1;
-                    h2[luma_bin_u8(out_r[2], out_g[2], out_b[2])] += 1;
-                    h3[luma_bin_u8(out_r[3], out_g[3], out_b[3])] += 1;
-                    h0[luma_bin_u8(out_r[4], out_g[4], out_b[4])] += 1;
-                    h1[luma_bin_u8(out_r[5], out_g[5], out_b[5])] += 1;
-                    h2[luma_bin_u8(out_r[6], out_g[6], out_b[6])] += 1;
-                    h3[luma_bin_u8(out_r[7], out_g[7], out_b[7])] += 1;
-                }
+                scatter_block_8::<COLLECT_HIST>(
+                    block, &out_r, &out_g, &out_b, &mut h0, &mut h1, &mut h2, &mut h3,
+                );
             }
             for (px, ci) in px_tail
                 .as_chunks_mut::<4>()
@@ -825,28 +856,14 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                     && !row_is_edge[ci_blk[5].bx0 as usize]
                     && !row_is_edge[ci_blk[6].bx0 as usize]
                     && !row_is_edge[ci_blk[7].bx0 as usize];
-                let mut out_r = [0u8; 8];
-                let mut out_g = [0u8; 8];
-                let mut out_b = [0u8; 8];
-                if blk_fast {
-                    let mut rl = [0.0f32; 8];
-                    let mut gl = [0.0f32; 8];
-                    let mut bl = [0.0f32; 8];
-                    let mut sc = [0.0f32; 8];
-                    for i in 0..8 {
-                        let off = i * 4;
-                        rl[i] = ctx.srgb_lut[block[off] as usize];
-                        gl[i] = ctx.srgb_lut[block[off + 1] as usize];
-                        bl[i] = ctx.srgb_lut[block[off + 2] as usize];
-                        let ci = ci_blk[i];
-                        let s0 = row_scale[ci.bx0 as usize];
-                        sc[i] = s0 + (row_scale[ci.bx1 as usize] - s0) * ci.wx;
-                    }
-                    let (er, eg, eb) = eval_clean_pixels_fast_8(&rl, &gl, &bl, &sc, ctx);
-                    out_r = er;
-                    out_g = eg;
-                    out_b = eb;
+                let (out_r, out_g, out_b) = if blk_fast {
+                    let (rl, gl, bl, sc) =
+                        gather_fast_block_8(block, ci_blk, &row_scale, ctx.srgb_lut);
+                    eval_clean_pixels_fast_8(&rl, &gl, &bl, &sc, ctx)
                 } else {
+                    let mut out_r = [0u8; 8];
+                    let mut out_g = [0u8; 8];
+                    let mut out_b = [0u8; 8];
                     for i in 0..8 {
                         let off = i * 4;
                         let ci = ci_blk[i];
@@ -870,23 +887,11 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                         out_g[i] = g;
                         out_b[i] = b;
                     }
-                }
-                for i in 0..8 {
-                    let off = i * 4;
-                    block[off] = out_r[i];
-                    block[off + 1] = out_g[i];
-                    block[off + 2] = out_b[i];
-                }
-                if COLLECT_HIST {
-                    h0[luma_bin_u8(out_r[0], out_g[0], out_b[0])] += 1;
-                    h1[luma_bin_u8(out_r[1], out_g[1], out_b[1])] += 1;
-                    h2[luma_bin_u8(out_r[2], out_g[2], out_b[2])] += 1;
-                    h3[luma_bin_u8(out_r[3], out_g[3], out_b[3])] += 1;
-                    h0[luma_bin_u8(out_r[4], out_g[4], out_b[4])] += 1;
-                    h1[luma_bin_u8(out_r[5], out_g[5], out_b[5])] += 1;
-                    h2[luma_bin_u8(out_r[6], out_g[6], out_b[6])] += 1;
-                    h3[luma_bin_u8(out_r[7], out_g[7], out_b[7])] += 1;
-                }
+                    (out_r, out_g, out_b)
+                };
+                scatter_block_8::<COLLECT_HIST>(
+                    block, &out_r, &out_g, &out_b, &mut h0, &mut h1, &mut h2, &mut h3,
+                );
             }
             for (px, ci) in px_tail
                 .as_chunks_mut::<4>()
@@ -1511,184 +1516,41 @@ fn compute_neutral_protection(
 
     // Classify extracted border and interior components (every check on `sub_comp` only tests
     // `== comp.comp_id`, so all components are independent and safe to classify in parallel).
-    let mut border_accepted = vec![false; border_comps.len()];
-    let mut interior_accepted = vec![false; interior_comps.len()];
-
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let total_comps = border_comps.len() + interior_comps.len();
-        if total_comps > 1 {
-            let sub_comp_ref: &[u32] = &sub_comp;
-            let border_workers =
-                crate::scanner::scanner_worker_count(border_comps.len(), 1).min(border_comps.len());
-            if border_workers > 1 {
-                let chunk_len = border_comps.len().div_ceil(border_workers);
-                let tasks: Vec<_> = border_comps
-                    .chunks(chunk_len)
-                    .zip(border_accepted.chunks_mut(chunk_len))
-                    .map(|(comps_slice, flags_slice)| {
-                        move || {
-                            for (comp, accepted) in comps_slice.iter().zip(flags_slice.iter_mut()) {
-                                *accepted = is_printed_border_region(
-                                    bg_closed,
-                                    bg_min,
-                                    rgba,
-                                    w,
-                                    h,
-                                    scale,
-                                    srgb_lut,
-                                    sub_comp_ref,
-                                    comp,
-                                    bw,
-                                    bh,
-                                    paper_l,
-                                    dark_thresh,
-                                );
-                            }
-                        }
-                    })
-                    .collect();
-                crate::scanner::run_scanner_tasks(tasks);
-            } else {
-                for (comp, accepted) in border_comps.iter().zip(border_accepted.iter_mut()) {
-                    *accepted = is_printed_border_region(
-                        bg_closed,
-                        bg_min,
-                        rgba,
-                        w,
-                        h,
-                        scale,
-                        srgb_lut,
-                        sub_comp_ref,
-                        comp,
-                        bw,
-                        bh,
-                        paper_l,
-                        dark_thresh,
-                    );
-                }
-            }
-
-            let interior_workers = crate::scanner::scanner_worker_count(interior_comps.len(), 1)
-                .min(interior_comps.len());
-            if interior_workers > 1 {
-                let chunk_len = interior_comps.len().div_ceil(interior_workers);
-                let tasks: Vec<_> = interior_comps
-                    .chunks(chunk_len)
-                    .zip(interior_accepted.chunks_mut(chunk_len))
-                    .map(|(comps_slice, flags_slice)| {
-                        move || {
-                            for (comp, accepted) in comps_slice.iter().zip(flags_slice.iter_mut()) {
-                                *accepted = is_printed_interior_region(
-                                    bg_closed,
-                                    rgba,
-                                    w,
-                                    h,
-                                    scale,
-                                    srgb_lut,
-                                    sub_comp_ref,
-                                    comp,
-                                    bw,
-                                    bh,
-                                    paper_l,
-                                    dark_thresh,
-                                );
-                            }
-                        }
-                    })
-                    .collect();
-                crate::scanner::run_scanner_tasks(tasks);
-            } else {
-                for (comp, accepted) in interior_comps.iter().zip(interior_accepted.iter_mut()) {
-                    *accepted = is_printed_interior_region(
-                        bg_closed,
-                        rgba,
-                        w,
-                        h,
-                        scale,
-                        srgb_lut,
-                        sub_comp_ref,
-                        comp,
-                        bw,
-                        bh,
-                        paper_l,
-                        dark_thresh,
-                    );
-                }
-            }
-        } else {
-            for (comp, accepted) in border_comps.iter().zip(border_accepted.iter_mut()) {
-                *accepted = is_printed_border_region(
-                    bg_closed,
-                    bg_min,
-                    rgba,
-                    w,
-                    h,
-                    scale,
-                    srgb_lut,
-                    &sub_comp,
-                    comp,
-                    bw,
-                    bh,
-                    paper_l,
-                    dark_thresh,
-                );
-            }
-            for (comp, accepted) in interior_comps.iter().zip(interior_accepted.iter_mut()) {
-                *accepted = is_printed_interior_region(
-                    bg_closed,
-                    rgba,
-                    w,
-                    h,
-                    scale,
-                    srgb_lut,
-                    &sub_comp,
-                    comp,
-                    bw,
-                    bh,
-                    paper_l,
-                    dark_thresh,
-                );
-            }
-        }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        for (comp, accepted) in border_comps.iter().zip(border_accepted.iter_mut()) {
-            *accepted = is_printed_border_region(
-                bg_closed,
-                bg_min,
-                rgba,
-                w,
-                h,
-                scale,
-                srgb_lut,
-                &sub_comp,
-                comp,
-                bw,
-                bh,
-                paper_l,
-                dark_thresh,
-            );
-        }
-        for (comp, accepted) in interior_comps.iter().zip(interior_accepted.iter_mut()) {
-            *accepted = is_printed_interior_region(
-                bg_closed,
-                rgba,
-                w,
-                h,
-                scale,
-                srgb_lut,
-                &sub_comp,
-                comp,
-                bw,
-                bh,
-                paper_l,
-                dark_thresh,
-            );
-        }
-    }
+    let allow_parallel = border_comps.len() + interior_comps.len() > 1;
+    let sub_comp_ref: &[u32] = &sub_comp;
+    let border_accepted = classify_regions(&border_comps, allow_parallel, |comp| {
+        is_printed_border_region(
+            bg_closed,
+            bg_min,
+            rgba,
+            w,
+            h,
+            scale,
+            srgb_lut,
+            sub_comp_ref,
+            comp,
+            bw,
+            bh,
+            paper_l,
+            dark_thresh,
+        )
+    });
+    let interior_accepted = classify_regions(&interior_comps, allow_parallel, |comp| {
+        is_printed_interior_region(
+            bg_closed,
+            rgba,
+            w,
+            h,
+            scale,
+            srgb_lut,
+            sub_comp_ref,
+            comp,
+            bw,
+            bh,
+            paper_l,
+            dark_thresh,
+        )
+    });
 
     let mut protected_border = vec![false; n];
     for (comp, &accepted) in border_comps.iter().zip(&border_accepted) {
@@ -2208,6 +2070,41 @@ fn classify_dark_component_common(
 
 /// Returns `true` if a border-connected dark component in `bg_closed` looks like an intentional
 /// printed dark header, footer, sidebar, or banner rather than a cast shadow.
+fn classify_regions<T: Sync, F: Fn(&T) -> bool + Sync>(
+    comps: &[T],
+    allow_parallel: bool,
+    predicate: F,
+) -> Vec<bool> {
+    let mut accepted = vec![false; comps.len()];
+    #[cfg(not(target_arch = "wasm32"))]
+    if allow_parallel {
+        let workers = crate::scanner::scanner_worker_count(comps.len(), 1).min(comps.len());
+        if workers > 1 {
+            let chunk_len = comps.len().div_ceil(workers);
+            let pred = &predicate;
+            let tasks: Vec<_> = comps
+                .chunks(chunk_len)
+                .zip(accepted.chunks_mut(chunk_len))
+                .map(|(comps_slice, flags_slice)| {
+                    move || {
+                        for (comp, flag) in comps_slice.iter().zip(flags_slice.iter_mut()) {
+                            *flag = pred(comp);
+                        }
+                    }
+                })
+                .collect();
+            crate::scanner::run_scanner_tasks(tasks);
+            return accepted;
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = allow_parallel;
+    for (comp, flag) in comps.iter().zip(accepted.iter_mut()) {
+        *flag = predicate(comp);
+    }
+    accepted
+}
+
 #[allow(clippy::too_many_arguments)]
 fn is_printed_border_region(
     bg_closed: &[f32],
@@ -2916,20 +2813,8 @@ fn box_mean_pair_vert_pass(
     for_each_f32_pair_row_chunk_mut(dst_a, dst_b, h, w, min_rows, run_vert);
 }
 
-/// O(N) separable sliding-sum box mean writing into preallocated `dst` and `tmp`.
-fn separable_box_mean_into(
-    src: &[f32],
-    dst: &mut [f32],
-    tmp: &mut [f32],
-    w: usize,
-    h: usize,
-    radius: usize,
-) {
+fn box_mean_horiz_pass(src: &[f32], tmp: &mut [f32], w: usize, h: usize, radius: usize) {
     let n = w * h;
-    if radius == 0 || n == 0 {
-        dst[..n].copy_from_slice(&src[..n]);
-        return;
-    }
     let min_rows = grid_min_rows_per_worker(w, h);
     let run_horiz = |y_start: usize, tmp_chunk: &mut [f32]| {
         let init_end = radius.min(w - 1);
@@ -2957,6 +2842,23 @@ fn separable_box_mean_into(
         }
     };
     for_each_f32_row_chunk_mut(&mut tmp[..n], h, w, min_rows, run_horiz);
+}
+
+/// O(N) separable sliding-sum box mean writing into preallocated `dst` and `tmp`.
+fn separable_box_mean_into(
+    src: &[f32],
+    dst: &mut [f32],
+    tmp: &mut [f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+) {
+    let n = w * h;
+    if radius == 0 || n == 0 {
+        dst[..n].copy_from_slice(&src[..n]);
+        return;
+    }
+    box_mean_horiz_pass(src, tmp, w, h, radius);
     box_mean_vert_pass(&tmp[..n], &mut dst[..n], w, h, radius);
 }
 
@@ -2972,34 +2874,7 @@ fn separable_box_mean_in_place(
     if radius == 0 || n == 0 {
         return;
     }
-    let min_rows = grid_min_rows_per_worker(w, h);
-    let src_ref: &[f32] = &buf[..n];
-    let run_horiz = |y_start: usize, tmp_chunk: &mut [f32]| {
-        let init_end = radius.min(w - 1);
-        for (local_y, drow) in tmp_chunk.chunks_exact_mut(w).enumerate() {
-            let row = (y_start + local_y) * w;
-            let srow = &src_ref[row..row + w];
-            let mut sum = 0.0f32;
-            for &v in &srow[..=init_end] {
-                sum += v;
-            }
-            for (x, slot) in drow.iter_mut().enumerate() {
-                if x > 0 {
-                    let add_x = x + radius;
-                    if add_x < w {
-                        sum += srow[add_x];
-                    }
-                    if x > radius {
-                        sum -= srow[x - radius - 1];
-                    }
-                }
-                let x0 = x.saturating_sub(radius);
-                let x1 = (x + radius).min(w - 1);
-                *slot = sum / (x1 - x0 + 1) as f32;
-            }
-        }
-    };
-    for_each_f32_row_chunk_mut(&mut tmp[..n], h, w, min_rows, run_horiz);
+    box_mean_horiz_pass(&buf[..n], tmp, w, h, radius);
     box_mean_vert_pass(&tmp[..n], &mut buf[..n], w, h, radius);
 }
 
@@ -3147,22 +3022,22 @@ fn separable_box_mean_pair_in_place(
     );
 }
 
-static SRGB_TO_LINEAR_LUT: OnceLock<[f32; 256]> = OnceLock::new();
+static SRGB_TO_LINEAR_LUT: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let v = i as f32 / 255.0;
+        *slot = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+    }
+    lut
+});
 
 #[inline]
 fn srgb_to_linear_lut() -> &'static [f32; 256] {
-    SRGB_TO_LINEAR_LUT.get_or_init(|| {
-        let mut lut = [0.0f32; 256];
-        for (i, slot) in lut.iter_mut().enumerate() {
-            let v = i as f32 / 255.0;
-            *slot = if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            };
-        }
-        lut
-    })
+    &SRGB_TO_LINEAR_LUT
 }
 
 /// Branchless CIE LAB `f(t)` (`t^(1/3)` for `t > 0.008856`, linear otherwise).
@@ -3994,5 +3869,28 @@ mod tests {
             max_lab_l_diff < 0.05 && max_lab_ab_diff < 0.05,
             "Expected LUT LAB accuracy < 0.05, got max_L={max_lab_l_diff:.5}, max_ab={max_lab_ab_diff:.5}"
         );
+    }
+
+    #[test]
+    fn separable_box_mean_into_and_in_place_are_bit_identical() {
+        for &(w, h) in &[(0usize, 0usize), (1, 1), (7, 5), (37, 29)] {
+            let n = w * h;
+            let src: Vec<f32> = (0..n)
+                .map(|i| ((i * 37 + 13) % 251) as f32 * 0.375)
+                .collect();
+            for radius in [0usize, 1, 2, 5, 12] {
+                let mut dst = vec![-1.0f32; n];
+                let mut tmp_into = vec![-2.0f32; n];
+                separable_box_mean_into(&src, &mut dst, &mut tmp_into, w, h, radius);
+
+                let mut in_place = src.clone();
+                let mut tmp_in_place = vec![-3.0f32; n];
+                separable_box_mean_in_place(&mut in_place, &mut tmp_in_place, w, h, radius);
+
+                let dst_bits: Vec<u32> = dst.iter().map(|v| v.to_bits()).collect();
+                let ip_bits: Vec<u32> = in_place.iter().map(|v| v.to_bits()).collect();
+                assert_eq!(dst_bits, ip_bits, "Mismatch for ({w}x{h}) radius={radius}");
+            }
+        }
     }
 }

@@ -3,7 +3,7 @@
 //! and bundled metric-compatible Liberation TrueType outlines for unembedded Standard-14 fonts.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 // Bundled Liberation TrueType programs (Apache/SIL licensed in assets/fonts/)
 // providing exact metric-compatible vector outlines for unembedded PDF Standard-14 fonts.
@@ -841,10 +841,9 @@ fn bundled_face_slot(font: BundledFont) -> usize {
 pub(crate) fn bundled_font_face(
     font: BundledFont,
 ) -> Option<&'static rustybuzz::ttf_parser::Face<'static>> {
-    static FACES: OnceLock<Vec<OnceLock<Option<rustybuzz::ttf_parser::Face<'static>>>>> =
-        OnceLock::new();
-    let faces = FACES.get_or_init(|| (0..BUNDLED_FACE_SLOTS).map(|_| OnceLock::new()).collect());
-    faces[bundled_face_slot(font)]
+    static FACES: [OnceLock<Option<rustybuzz::ttf_parser::Face<'static>>>; BUNDLED_FACE_SLOTS] =
+        [const { OnceLock::new() }; BUNDLED_FACE_SLOTS];
+    FACES[bundled_face_slot(font)]
         .get_or_init(|| rustybuzz::ttf_parser::Face::parse(bundled_font_ttf_bytes(font), 0).ok())
         .as_ref()
 }
@@ -911,12 +910,13 @@ pub fn bundled_width_1000(font: BundledFont, ch: char) -> f32 {
 }
 
 /// Bounded per-face memoization of bundled advance widths (only the 6 Inter/Noto faces).
-static BUNDLED_WIDTH_CACHE: OnceLock<[Mutex<HashMap<u32, f32>>; 6]> = OnceLock::new();
+static BUNDLED_WIDTH_CACHE: LazyLock<[Mutex<HashMap<u32, f32>>; 6]> =
+    LazyLock::new(|| std::array::from_fn(|_| Mutex::new(HashMap::new())));
 const MAX_BUNDLED_WIDTH_CACHE_ENTRIES: usize = 2048;
 
 #[inline]
 fn bundled_width_cache() -> &'static [Mutex<HashMap<u32, f32>>; 6] {
-    BUNDLED_WIDTH_CACHE.get_or_init(|| std::array::from_fn(|_| Mutex::new(HashMap::new())))
+    &BUNDLED_WIDTH_CACHE
 }
 
 #[inline]
@@ -2015,13 +2015,31 @@ const AGL_ENTRIES: &[(&str, char)] = &[
     ("fl", '\u{FB02}'),
 ];
 
-static AGL_MAP: OnceLock<HashMap<&'static str, char>> = OnceLock::new();
-static AGL_REVERSE_MAP: OnceLock<HashMap<char, &'static str>> = OnceLock::new();
-static ZAPF_NAME_MAP: OnceLock<HashMap<&'static str, char>> = OnceLock::new();
+static AGL_MAP: LazyLock<HashMap<&'static str, char>> =
+    LazyLock::new(|| AGL_ENTRIES.iter().copied().collect());
+static AGL_REVERSE_MAP: LazyLock<HashMap<char, &'static str>> = LazyLock::new(|| {
+    let mut m = HashMap::with_capacity(AGL_ENTRIES.len());
+    for &(name, c) in AGL_ENTRIES {
+        m.entry(c).or_insert(name);
+    }
+    m
+});
+static ZAPF_NAME_MAP: LazyLock<HashMap<&'static str, char>> = LazyLock::new(|| {
+    let mut m = HashMap::with_capacity(206);
+    m.insert("a201", '\u{2728}');
+    m.insert("a202", '\u{2753}');
+    m.insert("a203", '\u{2754}');
+    m.insert("a204", '\u{2755}');
+    for b in 0x21u8..=0xFE {
+        if let Some((zname, ch)) = zapf_dingbats_entry(b) {
+            m.insert(zname, ch);
+        }
+    }
+    m
+});
 
 fn agl_name_to_char(name: &str) -> Option<char> {
-    let map = AGL_MAP.get_or_init(|| AGL_ENTRIES.iter().copied().collect());
-    map.get(name).copied()
+    AGL_MAP.get(name).copied()
 }
 
 /// Resolves standardized ZapfDingbats glyph names (`a1`..`a206`, ISO 32000-1 Annex D.6)
@@ -2031,20 +2049,7 @@ fn zapf_dingbats_name_to_char(name: &str) -> Option<char> {
     if bytes.len() < 2 || bytes[0] != b'a' || !bytes[1].is_ascii_digit() {
         return None;
     }
-    let map = ZAPF_NAME_MAP.get_or_init(|| {
-        let mut m = HashMap::with_capacity(206);
-        m.insert("a201", '\u{2728}');
-        m.insert("a202", '\u{2753}');
-        m.insert("a203", '\u{2754}');
-        m.insert("a204", '\u{2755}');
-        for b in 0x21u8..=0xFE {
-            if let Some((zname, ch)) = zapf_dingbats_entry(b) {
-                m.insert(zname, ch);
-            }
-        }
-        m
-    });
-    map.get(name).copied()
+    ZAPF_NAME_MAP.get(name).copied()
 }
 
 /// Maps a Unicode character to its canonical PostScript / Adobe Glyph List name.
@@ -2053,14 +2058,7 @@ pub fn char_to_agl_glyph_name(ch: char) -> Option<&'static str> {
     if (0x20..=0x7E).contains(&cp) {
         return ascii_glyph_name(cp as u8);
     }
-    let map = AGL_REVERSE_MAP.get_or_init(|| {
-        let mut m = HashMap::with_capacity(AGL_ENTRIES.len());
-        for &(name, c) in AGL_ENTRIES {
-            m.entry(c).or_insert(name);
-        }
-        m
-    });
-    map.get(&ch).copied()
+    AGL_REVERSE_MAP.get(&ch).copied()
 }
 
 fn is_allowed_agl_scalar(ch: char) -> bool {

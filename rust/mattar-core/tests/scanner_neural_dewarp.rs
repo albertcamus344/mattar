@@ -1,4 +1,40 @@
-use mattar_core::scanner::{dewarp::remap_neural_grid_bicubic, NeuralDewarpGrid};
+use mattar_core::scanner::{warp::warp_rotate_and_dewarp_fused, NeuralDewarpGrid, ScannerQuad};
+
+fn ref_sample_bicubic_rgba_f32(src: &[u8], w: usize, h: usize, x: f32, y: f32) -> [u8; 3] {
+    let exact_weights = |t: f32| -> [f32; 4] {
+        let t2 = t * t;
+        let t3 = t2 * t;
+        [
+            -0.5 * t3 + t2 - 0.5 * t,
+            1.5 * t3 - 2.5 * t2 + 1.0,
+            -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+            0.5 * t3 - 0.5 * t2,
+        ]
+    };
+    let cx = x.clamp(0.0, (w - 1) as f32);
+    let cy = y.clamp(0.0, (h - 1) as f32);
+    let x0 = cx.floor() as isize;
+    let y0 = cy.floor() as isize;
+    let wx = exact_weights(cx - x0 as f32);
+    let wy = exact_weights(cy - y0 as f32);
+    let mut acc = [0.0f32; 3];
+    for j in 0..4isize {
+        let sy = (y0 + j - 1).clamp(0, (h - 1) as isize) as usize;
+        for i in 0..4isize {
+            let sx = (x0 + i - 1).clamp(0, (w - 1) as isize) as usize;
+            let off = (sy * w + sx) * 4;
+            let weight = wx[i as usize] * wy[j as usize];
+            for c in 0..3 {
+                acc[c] += src[off + c] as f32 * weight;
+            }
+        }
+    }
+    [
+        (acc[0] + 0.5).clamp(0.0, 255.0) as u8,
+        (acc[1] + 0.5).clamp(0.0, 255.0) as u8,
+        (acc[2] + 0.5).clamp(0.0, 255.0) as u8,
+    ]
+}
 
 #[test]
 fn neural_grid_remapper_bypasses_flat_identity_grid() {
@@ -21,15 +57,9 @@ fn neural_grid_remapper_bypasses_flat_identity_grid() {
         grid_h: gh as u32,
         coords,
     };
-    let (out, stats) = remap_neural_grid_bicubic(
-        &rgba,
-        w,
-        h,
-        &grid.coords,
-        grid.grid_w as usize,
-        grid.grid_h as usize,
-        0.85,
-    );
+    let (out, out_w, out_h, stats) =
+        warp_rotate_and_dewarp_fused(&rgba, w, h, ScannerQuad::full_frame(), 0, 2048, &grid, 0.85);
+    assert_eq!((out_w, out_h), (w, h));
     assert_eq!(out.len(), rgba.len());
     assert!(
         !stats.applied,
@@ -72,15 +102,9 @@ fn neural_grid_remapper_bypasses_flat_sidebar_page_unchanged() {
         coords,
     };
 
-    let (out, stats) = remap_neural_grid_bicubic(
-        &rgba,
-        w,
-        h,
-        &grid.coords,
-        grid.grid_w as usize,
-        grid.grid_h as usize,
-        1.0,
-    );
+    let (out, out_w, out_h, stats) =
+        warp_rotate_and_dewarp_fused(&rgba, w, h, ScannerQuad::full_frame(), 0, 2048, &grid, 1.0);
+    assert_eq!((out_w, out_h), (w, h));
     assert!(
         !stats.applied,
         "Flat luma-160 sidebar page with identity neural grid must bypass: {stats:?}"
@@ -135,15 +159,9 @@ fn neural_grid_remapper_straightens_arched_book_grid() {
         coords,
     };
 
-    let (out, stats) = remap_neural_grid_bicubic(
-        &rgba,
-        w,
-        h,
-        &grid.coords,
-        grid.grid_w as usize,
-        grid.grid_h as usize,
-        1.0,
-    );
+    let (out, out_w, out_h, stats) =
+        warp_rotate_and_dewarp_fused(&rgba, w, h, ScannerQuad::full_frame(), 0, 2048, &grid, 1.0);
+    assert_eq!((out_w, out_h), (w, h));
     assert!(
         stats.applied,
         "Curved neural grid should apply dewarping: {stats:?}"
@@ -202,7 +220,7 @@ fn warp_perspective_bicubic_full_frame_within_max_edge_is_exact_identity() {
 #[test]
 fn composed_homography_rotation_and_neural_grid_matches_reference_all_rotations_and_landscape() {
     use mattar_core::scanner::{
-        warp::{prepare_warp, sample_bicubic_rgba_f32, warp_rotate_and_dewarp_fused},
+        warp::{prepare_warp, warp_rotate_and_dewarp_fused},
         NeuralDewarpGrid, ScannerQuad,
     };
 
@@ -309,7 +327,8 @@ fn composed_homography_rotation_and_neural_grid_matches_reference_all_rotations_
 
                 let px = (u * (out_w - 1) as f64).round() as usize;
                 let py = (v * (out_h - 1) as f64).round() as usize;
-                let exp_px = sample_bicubic_rgba_f32(&src, sw, sh, ref_sx as f32, ref_sy as f32);
+                let exp_px =
+                    ref_sample_bicubic_rgba_f32(&src, sw, sh, ref_sx as f32, ref_sy as f32);
                 let off = (py * out_w + px) * 4;
                 for c in 0..3 {
                     let diff = actual[off + c].abs_diff(exp_px[c]);

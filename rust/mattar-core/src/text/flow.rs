@@ -385,73 +385,12 @@ fn finalize_page_obstacles_impl<'a>(
                 let mut h_cov = vec![0i32; h_cov_len];
                 let mut v_cov = vec![0i32; v_cov_len];
 
-                for r in &h_rules {
-                    let cy = r.center_y();
-                    let c_start = xs.partition_point(|&x| {
-                        !matches!(
-                            r.left.partial_cmp(&(x + 6.0)),
-                            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
-                        )
-                    });
-                    let c_end = xs
-                        .partition_point(|&x| r.right >= x - 6.0)
-                        .saturating_sub(1)
-                        .min(num_cols);
-                    if c_start >= c_end {
-                        continue;
-                    }
-                    let mut r_idx = ys.partition_point(|&y| y < cy - 4.0 - 1e-3);
-                    while r_idx < num_y && ys[r_idx] <= cy + 4.0 + 1e-3 {
-                        if (cy - ys[r_idx]).abs() <= 4.0 {
-                            let row_off = r_idx * h_stride;
-                            h_cov[row_off + c_start] += 1;
-                            h_cov[row_off + c_end] -= 1;
-                        }
-                        r_idx += 1;
-                    }
-                }
-                for r_idx in 0..num_y {
-                    let row_off = r_idx * h_stride;
-                    let mut acc = 0i32;
-                    for c_idx in 0..num_cols {
-                        acc += h_cov[row_off + c_idx];
-                        h_cov[row_off + c_idx] = acc;
-                    }
-                }
-
-                for r in &v_rules {
-                    let cx = r.center_x();
-                    let r_start = ys.partition_point(|&y| {
-                        !matches!(
-                            r.top.partial_cmp(&(y + 6.0)),
-                            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
-                        )
-                    });
-                    let r_end = ys
-                        .partition_point(|&y| r.bottom >= y - 6.0)
-                        .saturating_sub(1)
-                        .min(num_rows);
-                    if r_start >= r_end {
-                        continue;
-                    }
-                    let mut c_idx = xs.partition_point(|&x| x < cx - 4.0 - 1e-3);
-                    while c_idx < num_x && xs[c_idx] <= cx + 4.0 + 1e-3 {
-                        if (cx - xs[c_idx]).abs() <= 4.0 {
-                            let col_off = c_idx * v_stride;
-                            v_cov[col_off + r_start] += 1;
-                            v_cov[col_off + r_end] -= 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
-                for c_idx in 0..num_x {
-                    let col_off = c_idx * v_stride;
-                    let mut acc = 0i32;
-                    for r_idx in 0..num_rows {
-                        acc += v_cov[col_off + r_idx];
-                        v_cov[col_off + r_idx] = acc;
-                    }
-                }
+                accumulate_rule_coverage(&h_rules, &ys, &xs, num_cols, h_stride, &mut h_cov, |r| {
+                    (r.center_y(), r.left, r.right)
+                });
+                accumulate_rule_coverage(&v_rules, &xs, &ys, num_rows, v_stride, &mut v_cov, |r| {
+                    (r.center_x(), r.top, r.bottom)
+                });
 
                 // Extract closed rectangular faces (1x1, colspan, rowspan, and 2D merged cells)
                 // by traversing connected components across open grid edges (`h_cov == 0` /
@@ -649,6 +588,51 @@ fn finalize_page_obstacles_impl<'a>(
     (obstacles, footer_ids)
 }
 
+fn accumulate_rule_coverage(
+    rules: &[PdfRect],
+    axis_coords: &[f32],
+    span_coords: &[f32],
+    span_cells: usize,
+    stride: usize,
+    cov: &mut [i32],
+    extract: impl Fn(&PdfRect) -> (f32, f32, f32),
+) {
+    let num_axis = axis_coords.len();
+    for r in rules {
+        let (center, span_start, span_end) = extract(r);
+        let s_start = span_coords.partition_point(|&c| {
+            !matches!(
+                span_start.partial_cmp(&(c + 6.0)),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            )
+        });
+        let s_end = span_coords
+            .partition_point(|&c| span_end >= c - 6.0)
+            .saturating_sub(1)
+            .min(span_cells);
+        if s_start >= s_end {
+            continue;
+        }
+        let mut a_idx = axis_coords.partition_point(|&a| a < center - 4.0 - 1e-3);
+        while a_idx < num_axis && axis_coords[a_idx] <= center + 4.0 + 1e-3 {
+            if (center - axis_coords[a_idx]).abs() <= 4.0 {
+                let off = a_idx * stride;
+                cov[off + s_start] += 1;
+                cov[off + s_end] -= 1;
+            }
+            a_idx += 1;
+        }
+    }
+    for a_idx in 0..num_axis {
+        let off = a_idx * stride;
+        let mut acc = 0i32;
+        for s_idx in 0..span_cells {
+            acc += cov[off + s_idx];
+            cov[off + s_idx] = acc;
+        }
+    }
+}
+
 fn is_off_canvas_decorative(bounds: PdfRect, page_w: f32, page_h: f32) -> bool {
     bounds.left < -OFF_CANVAS_OVERSHOOT_PT
         || bounds.top < -OFF_CANVAS_OVERSHOOT_PT
@@ -656,35 +640,65 @@ fn is_off_canvas_decorative(bounds: PdfRect, page_w: f32, page_h: f32) -> bool {
         || bounds.bottom > page_h + OFF_CANVAS_OVERSHOOT_PT
 }
 
-fn has_horizontal_boundary_between(
-    upper: PdfRect,
-    lower: PdfRect,
+#[derive(Clone, Copy)]
+enum StripAxis {
+    /// Stacked vertically (primary = Y, cross = X), separated by horizontal boundaries.
+    Vertical,
+    /// Adjacent horizontally (primary = X, cross = Y), separated by vertical boundaries.
+    Horizontal,
+}
+
+impl StripAxis {
+    #[inline]
+    fn rect_spans(self, rect: PdfRect) -> (f32, f32, f32, f32) {
+        match self {
+            StripAxis::Vertical => (rect.top, rect.bottom, rect.left, rect.right),
+            StripAxis::Horizontal => (rect.left, rect.right, rect.top, rect.bottom),
+        }
+    }
+
+    #[inline]
+    fn boundary_overlap_floor(self) -> f32 {
+        match self {
+            StripAxis::Vertical => 12.0,
+            StripAxis::Horizontal => 8.0,
+        }
+    }
+}
+
+fn has_boundary_between(
+    first: PdfRect,
+    second: PdfRect,
     boundaries: &[(f32, f32, f32)],
+    axis: StripAxis,
 ) -> bool {
     if boundaries.is_empty() {
         return false;
     }
-    let seam_lo = upper.bottom.min(lower.top) - SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
-    let seam_hi = upper.bottom.max(lower.top) + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
-    let combined_top = upper.top.min(lower.top) + 2.0;
-    let combined_bot = upper.bottom.max(lower.bottom) - 2.0;
-    if combined_top >= combined_bot {
+    let (first_p0, first_p1, first_c0, first_c1) = axis.rect_spans(first);
+    let (second_p0, second_p1, second_c0, second_c1) = axis.rect_spans(second);
+    let seam_lo = first_p1.min(second_p0) - SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
+    let seam_hi = first_p1.max(second_p0) + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
+    let combined_lo = first_p0.min(second_p0) + 2.0;
+    let combined_hi = first_p1.max(second_p1) - 2.0;
+    if combined_lo >= combined_hi {
         return false;
     }
-    let shared_left = upper.left.max(lower.left);
-    let shared_right = upper.right.min(lower.right);
-    let shared_w = shared_right - shared_left;
-    if shared_w <= 0.0 {
+    let shared_c0 = first_c0.max(second_c0);
+    let shared_c1 = first_c1.min(second_c1);
+    let shared_cross = shared_c1 - shared_c0;
+    if shared_cross <= 0.0 {
         return false;
     }
 
-    let mut idx = boundaries.partition_point(|&(y, _, _)| y < seam_lo);
+    let overlap_floor = axis.boundary_overlap_floor();
+    let mut idx = boundaries.partition_point(|&(p, _, _)| p < seam_lo);
     while idx < boundaries.len() && boundaries[idx].0 <= seam_hi {
-        let (by, bl, br) = boundaries[idx];
-        if by > combined_top && by < combined_bot {
-            let overlap = br.min(shared_right) - bl.max(shared_left);
-            let min_span = shared_w.min((br - bl).max(0.0));
-            if overlap >= (min_span * 0.5).max(12.0).min(shared_w) {
+        let (bp, bc0, bc1) = boundaries[idx];
+        if bp > combined_lo && bp < combined_hi {
+            let overlap = bc1.min(shared_c1) - bc0.max(shared_c0);
+            let min_span = shared_cross.min((bc1 - bc0).max(0.0));
+            if overlap >= (min_span * 0.5).max(overlap_floor).min(shared_cross) {
                 return true;
             }
         }
@@ -693,58 +707,21 @@ fn has_horizontal_boundary_between(
     false
 }
 
-fn has_vertical_boundary_between(
-    left_rect: PdfRect,
-    right_rect: PdfRect,
+fn coalesce_shaded_strips(
+    mut shaded: Vec<PageObstacle>,
     boundaries: &[(f32, f32, f32)],
-) -> bool {
-    if boundaries.is_empty() {
-        return false;
-    }
-    let seam_lo = left_rect.right.min(right_rect.left) - SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
-    let seam_hi = left_rect.right.max(right_rect.left) + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT;
-    let combined_left = left_rect.left.min(right_rect.left) + 2.0;
-    let combined_right = left_rect.right.max(right_rect.right) - 2.0;
-    if combined_left >= combined_right {
-        return false;
-    }
-    let shared_top = left_rect.top.max(right_rect.top);
-    let shared_bot = left_rect.bottom.min(right_rect.bottom);
-    let shared_h = shared_bot - shared_top;
-    if shared_h <= 0.0 {
-        return false;
-    }
-
-    let mut idx = boundaries.partition_point(|&(x, _, _)| x < seam_lo);
-    while idx < boundaries.len() && boundaries[idx].0 <= seam_hi {
-        let (bx, bt, bb) = boundaries[idx];
-        if bx > combined_left && bx < combined_right {
-            let overlap = bb.min(shared_bot) - bt.max(shared_top);
-            let min_span = shared_h.min((bb - bt).max(0.0));
-            if overlap >= (min_span * 0.5).max(8.0).min(shared_h) {
-                return true;
-            }
-        }
-        idx += 1;
-    }
-    false
-}
-
-fn coalesce_shaded_strips_vertical(
-    mut shaded: Vec<PageObstacle>,
-    h_boundaries: &[(f32, f32, f32)],
+    axis: StripAxis,
 ) -> (Vec<PageObstacle>, bool) {
     shaded.sort_by(|a, b| {
-        a.bounds_pt
-            .top
-            .total_cmp(&b.bounds_pt.top)
-            .then_with(|| a.bounds_pt.left.total_cmp(&b.bounds_pt.left))
+        let (ap0, _, ac0, _) = axis.rect_spans(a.bounds_pt);
+        let (bp0, _, bc0, _) = axis.rect_spans(b.bounds_pt);
+        ap0.total_cmp(&bp0).then_with(|| ac0.total_cmp(&bc0))
     });
 
     struct ActiveStrip {
         obs: PageObstacle,
-        anchor_left: f32,
-        anchor_right: f32,
+        anchor_c0: f32,
+        anchor_c1: f32,
     }
 
     let mut active: Vec<ActiveStrip> = Vec::new();
@@ -752,11 +729,11 @@ fn coalesce_shaded_strips_vertical(
     let mut merged_any = false;
 
     for cur in shaded {
+        let (cur_p0, _, cur_c0, cur_c1) = axis.rect_spans(cur.bounds_pt);
         let mut i = 0;
         while i < active.len() {
-            if active[i].obs.bounds_pt.bottom + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT
-                < cur.bounds_pt.top
-            {
+            let (_, active_p1, _, _) = axis.rect_spans(active[i].obs.bounds_pt);
+            if active_p1 + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT < cur_p0 {
                 coalesced.push(active.swap_remove(i).obs);
             } else {
                 i += 1;
@@ -764,12 +741,12 @@ fn coalesce_shaded_strips_vertical(
         }
 
         if let Some(cand) = active.iter_mut().find(|cand| {
+            let (_, cand_p1, _, _) = axis.rect_spans(cand.obs.bounds_pt);
             cand.obs.fill_argb == cur.fill_argb
-                && (cand.anchor_left - cur.bounds_pt.left).abs() <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
-                && (cand.anchor_right - cur.bounds_pt.right).abs() <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
-                && cur.bounds_pt.top
-                    <= cand.obs.bounds_pt.bottom + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT
-                && !has_horizontal_boundary_between(cand.obs.bounds_pt, cur.bounds_pt, h_boundaries)
+                && (cand.anchor_c0 - cur_c0).abs() <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
+                && (cand.anchor_c1 - cur_c1).abs() <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
+                && cur_p0 <= cand_p1 + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT
+                && !has_boundary_between(cand.obs.bounds_pt, cur.bounds_pt, boundaries, axis)
         }) {
             cand.obs.bounds_pt.left = cand.obs.bounds_pt.left.min(cur.bounds_pt.left);
             cand.obs.bounds_pt.top = cand.obs.bounds_pt.top.min(cur.bounds_pt.top);
@@ -778,74 +755,10 @@ fn coalesce_shaded_strips_vertical(
             cand.obs.is_container = true;
             merged_any = true;
         } else {
-            let anchor_left = cur.bounds_pt.left;
-            let anchor_right = cur.bounds_pt.right;
             active.push(ActiveStrip {
                 obs: cur,
-                anchor_left,
-                anchor_right,
-            });
-        }
-    }
-    coalesced.extend(active.into_iter().map(|a| a.obs));
-    (coalesced, merged_any)
-}
-
-fn coalesce_shaded_strips_horizontal(
-    mut shaded: Vec<PageObstacle>,
-    v_boundaries: &[(f32, f32, f32)],
-) -> (Vec<PageObstacle>, bool) {
-    shaded.sort_by(|a, b| {
-        a.bounds_pt
-            .left
-            .total_cmp(&b.bounds_pt.left)
-            .then_with(|| a.bounds_pt.top.total_cmp(&b.bounds_pt.top))
-    });
-
-    struct ActiveStrip {
-        obs: PageObstacle,
-        anchor_top: f32,
-        anchor_bottom: f32,
-    }
-
-    let mut active: Vec<ActiveStrip> = Vec::new();
-    let mut coalesced: Vec<PageObstacle> = Vec::with_capacity(shaded.len());
-    let mut merged_any = false;
-
-    for cur in shaded {
-        let mut i = 0;
-        while i < active.len() {
-            if active[i].obs.bounds_pt.right + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT
-                < cur.bounds_pt.left
-            {
-                coalesced.push(active.swap_remove(i).obs);
-            } else {
-                i += 1;
-            }
-        }
-
-        if let Some(cand) = active.iter_mut().find(|cand| {
-            cand.obs.fill_argb == cur.fill_argb
-                && (cand.anchor_top - cur.bounds_pt.top).abs() <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
-                && (cand.anchor_bottom - cur.bounds_pt.bottom).abs()
-                    <= SHADED_STRIP_EDGE_ALIGN_TOL_PT
-                && cur.bounds_pt.left
-                    <= cand.obs.bounds_pt.right + SHADED_STRIP_VERTICAL_TOUCH_TOL_PT
-                && !has_vertical_boundary_between(cand.obs.bounds_pt, cur.bounds_pt, v_boundaries)
-        }) {
-            cand.obs.bounds_pt.left = cand.obs.bounds_pt.left.min(cur.bounds_pt.left);
-            cand.obs.bounds_pt.top = cand.obs.bounds_pt.top.min(cur.bounds_pt.top);
-            cand.obs.bounds_pt.right = cand.obs.bounds_pt.right.max(cur.bounds_pt.right);
-            cand.obs.bounds_pt.bottom = cand.obs.bounds_pt.bottom.max(cur.bounds_pt.bottom);
-            cand.obs.is_container = true;
-            merged_any = true;
-        } else {
-            let anchor_top = cur.bounds_pt.top;
-            let anchor_bottom = cur.bounds_pt.bottom;
-            active.push(ActiveStrip {
-                obs: cur,
-                anchor_top,
-                anchor_bottom,
+                anchor_c0: cur_c0,
+                anchor_c1: cur_c1,
             });
         }
     }
@@ -947,8 +860,10 @@ fn refine_shaded_card_obstacles(
     // 9-slice callout padding tiles) in O(S log S) passes until convergence (bounded to 4 rounds).
     let mut coalesced = shaded;
     for _ in 0..4 {
-        let (after_v, merged_v) = coalesce_shaded_strips_vertical(coalesced, &h_boundaries);
-        let (after_h, merged_h) = coalesce_shaded_strips_horizontal(after_v, &v_boundaries);
+        let (after_v, merged_v) =
+            coalesce_shaded_strips(coalesced, &h_boundaries, StripAxis::Vertical);
+        let (after_h, merged_h) =
+            coalesce_shaded_strips(after_v, &v_boundaries, StripAxis::Horizontal);
         coalesced = after_h;
         if !merged_v && !merged_h {
             break;
@@ -4237,6 +4152,12 @@ pub fn apply_collision_gated_paragraph_flow_checked(
         scene.height_pt,
     );
 
+    #[derive(Clone, Copy)]
+    enum HorizontalDirection {
+        Right,
+        Left,
+    }
+
     // Helper to validate horizontal growth (both rightward and leftward) strictly within the
     // original vertical band (downward growth below `original_bounds_pt.bottom` is validated by
     // `edited_target`).
@@ -4265,28 +4186,52 @@ pub fn apply_collision_gated_paragraph_flow_checked(
         }
         let horiz_bottom_clamped = horiz_bottom.max(horiz_top + 0.5);
 
-        if effective_dx > 0.0 {
-            // `edited_visual_bounds.right` includes the +1.0pt trailing caret-stop width from
-            // `ShapedTextLayout::visual_bounds_pt`, while `is_rect_collision_free` already applies
-            // a 1.0pt horizontal clearance pad to every obstacle and sibling. Trim the caret-stop
-            // overhang so non-overlapping glyphs right up to an adjacent panel edge are not falsely
-            // rejected while true horizontal overlaps remain blocked.
-            let horiz_right =
-                (edited_visual_bounds.right - 1.1).max(edited.original_bounds_pt.right + 0.5);
-            let horiz_target = PdfRect {
-                left: edited.original_bounds_pt.right,
-                top: horiz_top,
-                right: horiz_right,
-                bottom: horiz_bottom_clamped,
+        let check_dir = |dir: HorizontalDirection| -> Option<String> {
+            let horiz_target = match dir {
+                HorizontalDirection::Right => {
+                    // `edited_visual_bounds.right` includes the +1.0pt trailing caret-stop width
+                    // from `ShapedTextLayout::visual_bounds_pt`, while `is_rect_collision_free`
+                    // already applies a 1.0pt horizontal clearance pad to every obstacle and
+                    // sibling. Trim the caret-stop overhang so non-overlapping glyphs right up to
+                    // an adjacent panel edge are not falsely rejected while true horizontal
+                    // overlaps remain blocked.
+                    let horiz_right = (edited_visual_bounds.right - 1.1)
+                        .max(edited.original_bounds_pt.right + 0.5);
+                    PdfRect {
+                        left: edited.original_bounds_pt.right,
+                        top: horiz_top,
+                        right: horiz_right,
+                        bottom: horiz_bottom_clamped,
+                    }
+                }
+                HorizontalDirection::Left => {
+                    let horiz_left = edited_visual_bounds
+                        .left
+                        .min(edited.original_bounds_pt.left - 0.5);
+                    PdfRect {
+                        left: horiz_left,
+                        top: horiz_top,
+                        right: edited.original_bounds_pt.left,
+                        bottom: horiz_bottom_clamped,
+                    }
+                }
             };
-            let exceeds_container_right = edited_enclosing.iter().any(|&enc_idx| {
+            let exceeds_container = edited_enclosing.iter().any(|&enc_idx| {
                 scene.obstacles.get(enc_idx).is_some_and(|obs| {
                     matches!(
                         obs.kind,
                         ObstacleKind::TableCell
                             | ObstacleKind::ShadedCard
                             | ObstacleKind::StrokeBox
-                    ) && horiz_target.right > obs.bounds_pt.right + CONTAINER_CONTAINMENT_SLACK_PT
+                    ) && match dir {
+                        HorizontalDirection::Right => {
+                            horiz_target.right
+                                > obs.bounds_pt.right + CONTAINER_CONTAINMENT_SLACK_PT
+                        }
+                        HorizontalDirection::Left => {
+                            horiz_target.left < obs.bounds_pt.left - CONTAINER_CONTAINMENT_SLACK_PT
+                        }
+                    }
                 })
             });
             let is_preexisting_overlap = |r: PdfRect| -> bool {
@@ -4297,7 +4242,12 @@ pub fn apply_collision_gated_paragraph_flow_checked(
                     bottom: r.bottom + 2.0,
                 };
                 rects_intersect(edited.original_bounds_pt, padded)
-                    && r.left < edited.original_bounds_pt.right - 2.0
+                    && match dir {
+                        HorizontalDirection::Right => {
+                            r.left < edited.original_bounds_pt.right - 2.0
+                        }
+                        HorizontalDirection::Left => r.right > edited.original_bounds_pt.left + 2.0,
+                    }
             };
             let mut horiz_obstacles: Vec<PageObstacle> = Vec::with_capacity(scene.obstacles.len());
             let mut horiz_enclosing: Vec<usize> = Vec::with_capacity(edited_enclosing.len());
@@ -4309,11 +4259,11 @@ pub fn apply_collision_gated_paragraph_flow_checked(
                     obs,
                     &edited_enclosing,
                     &scene.obstacles,
-                ) {
-                    continue;
-                } else if is_preexisting_overlap(obs.bounds_pt) {
-                    // Pre-existing layered background or adjacent rule directly above/below the
-                    // original frame already intersected its clearance box before this edit.
+                ) || is_preexisting_overlap(obs.bounds_pt)
+                {
+                    // Perimeter rule or pre-existing layered background/adjacent rule directly
+                    // above/below the original frame already intersected its clearance box before
+                    // this edit.
                     continue;
                 } else {
                     horiz_obstacles.push(obs.clone());
@@ -4324,7 +4274,7 @@ pub fn apply_collision_gated_paragraph_flow_checked(
                 .copied()
                 .filter(|&r| !is_preexisting_overlap(r))
                 .collect();
-            if exceeds_container_right
+            if exceeds_container
                 || !is_rect_collision_free(
                     horiz_target,
                     &horiz_enclosing,
@@ -4334,88 +4284,32 @@ pub fn apply_collision_gated_paragraph_flow_checked(
                     scene.height_pt,
                 )
             {
-                return Some(
-                    "Horizontal expansion overlaps stationary content or layout bounds to the right. Shorten text or adjust font size."
-                        .to_string(),
-                );
+                let side = match dir {
+                    HorizontalDirection::Right => "to the right",
+                    HorizontalDirection::Left => "to the left",
+                };
+                return Some(format!(
+                    "Horizontal expansion overlaps stationary content or layout bounds {side}. Shorten text or adjust font size."
+                ));
+            }
+            None
+        };
+
+        if effective_dx > 0.0 {
+            if let Some(reason) = check_dir(HorizontalDirection::Right) {
+                return Some(reason);
             }
         }
-
         if effective_dx_left > 0.0 {
-            let horiz_left = edited_visual_bounds
-                .left
-                .min(edited.original_bounds_pt.left - 0.5);
-            let horiz_target_left = PdfRect {
-                left: horiz_left,
-                top: horiz_top,
-                right: edited.original_bounds_pt.left,
-                bottom: horiz_bottom_clamped,
-            };
-            let exceeds_container_left = edited_enclosing.iter().any(|&enc_idx| {
-                scene.obstacles.get(enc_idx).is_some_and(|obs| {
-                    matches!(
-                        obs.kind,
-                        ObstacleKind::TableCell
-                            | ObstacleKind::ShadedCard
-                            | ObstacleKind::StrokeBox
-                    ) && horiz_target_left.left
-                        < obs.bounds_pt.left - CONTAINER_CONTAINMENT_SLACK_PT
-                })
-            });
-            let is_preexisting_overlap_left = |r: PdfRect| -> bool {
-                let padded = PdfRect {
-                    left: r.left - 1.0,
-                    top: r.top - 2.0,
-                    right: r.right + 1.0,
-                    bottom: r.bottom + 2.0,
-                };
-                rects_intersect(edited.original_bounds_pt, padded)
-                    && r.right > edited.original_bounds_pt.left + 2.0
-            };
-            let mut horiz_obstacles_left: Vec<PageObstacle> =
-                Vec::with_capacity(scene.obstacles.len());
-            let mut horiz_enclosing_left: Vec<usize> = Vec::with_capacity(edited_enclosing.len());
-            for (o_idx, obs) in scene.obstacles.iter().enumerate() {
-                if edited_enclosing.contains(&o_idx) {
-                    horiz_enclosing_left.push(horiz_obstacles_left.len());
-                    horiz_obstacles_left.push(obs.clone());
-                } else if is_perimeter_rule_of_enclosing_table_cell(
-                    obs,
-                    &edited_enclosing,
-                    &scene.obstacles,
-                ) || is_preexisting_overlap_left(obs.bounds_pt)
-                {
-                    continue;
-                } else {
-                    horiz_obstacles_left.push(obs.clone());
-                }
-            }
-            let filtered_horiz_blockers_left: Vec<PdfRect> = horiz_blockers
-                .iter()
-                .copied()
-                .filter(|&r| !is_preexisting_overlap_left(r))
-                .collect();
-            if exceeds_container_left
-                || !is_rect_collision_free(
-                    horiz_target_left,
-                    &horiz_enclosing_left,
-                    &horiz_obstacles_left,
-                    &filtered_horiz_blockers_left,
-                    scene.width_pt,
-                    scene.height_pt,
-                )
-            {
-                return Some(
-                    "Horizontal expansion overlaps stationary content or layout bounds to the left. Shorten text or adjust font size."
-                        .to_string(),
-                );
+            if let Some(reason) = check_dir(HorizontalDirection::Left) {
+                return Some(reason);
             }
         }
 
         None
     };
 
-    if effective_dy == 0.0 && !has_active_flow_shift(&scene.root) {
+    let early_horiz_only_outcome = || -> FlowGateOutcome {
         let horiz_blockers: Vec<PdfRect> = frames
             .iter()
             .filter(|f| {
@@ -4426,11 +4320,15 @@ pub fn apply_collision_gated_paragraph_flow_checked(
             })
             .map(|f| f.bounds_pt)
             .collect();
-        return FlowGateOutcome {
+        FlowGateOutcome {
             scene: scene.clone(),
             flow_changed: false,
             obstructed_reason: check_horiz_obstruction(&horiz_blockers),
-        };
+        }
+    };
+
+    if effective_dy == 0.0 && !has_active_flow_shift(&scene.root) {
+        return early_horiz_only_outcome();
     }
 
     // Collect candidate sibling paragraphs in the same column strictly below `edited` in original layout.
@@ -4514,21 +4412,7 @@ pub fn apply_collision_gated_paragraph_flow_checked(
     }
 
     if flow_chain.is_empty() && effective_dy == 0.0 {
-        let horiz_blockers: Vec<PdfRect> = frames
-            .iter()
-            .filter(|f| {
-                f.id != edited.id
-                    && !f.text.trim().is_empty()
-                    && !f.is_invisible()
-                    && !is_frame_fully_clipped_out(f)
-            })
-            .map(|f| f.bounds_pt)
-            .collect();
-        return FlowGateOutcome {
-            scene: scene.clone(),
-            flow_changed: false,
-            obstructed_reason: check_horiz_obstruction(&horiz_blockers),
-        };
+        return early_horiz_only_outcome();
     }
 
     let chain_ids: HashSet<&str> = flow_chain.iter().map(|f| f.id.as_str()).collect();
@@ -8111,5 +7995,157 @@ mod tests {
             "L-shaped 3-cell face must be rejected; only closed 1x1 bottom-right survives, got {l_cells:?}"
         );
         assert!((l_cells[0].left - 150.0).abs() < 1.0 && (l_cells[0].top - 100.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn boundary_overlap_floors_preserve_12pt_horizontal_and_8pt_vertical_thresholds() {
+        // Two stacked vertical strips with shared width 40pt (x: 10..50), seam at y = 50.
+        let upper = PdfRect {
+            left: 10.0,
+            top: 20.0,
+            right: 50.0,
+            bottom: 50.0,
+        };
+        let lower = PdfRect {
+            left: 10.0,
+            top: 50.0,
+            right: 50.0,
+            bottom: 80.0,
+        };
+        // A 10pt horizontal boundary segment sits between 8pt and 12pt:
+        // min_span = 10, (min_span * 0.5).max(12.0).min(40.0) = 12.0 > 10.0 -> must NOT block.
+        assert!(!has_boundary_between(
+            upper,
+            lower,
+            &[(50.0, 20.0, 30.0)],
+            StripAxis::Vertical
+        ));
+        // A 12pt horizontal boundary segment meets the 12.0pt floor -> MUST block.
+        assert!(has_boundary_between(
+            upper,
+            lower,
+            &[(50.0, 20.0, 32.0)],
+            StripAxis::Vertical
+        ));
+
+        // Two adjacent horizontal strips with shared height 40pt (y: 10..50), seam at x = 50.
+        let left_r = PdfRect {
+            left: 20.0,
+            top: 10.0,
+            right: 50.0,
+            bottom: 50.0,
+        };
+        let right_r = PdfRect {
+            left: 50.0,
+            top: 10.0,
+            right: 80.0,
+            bottom: 50.0,
+        };
+        // A 7pt vertical boundary segment is below the 8.0pt floor -> must NOT block.
+        assert!(!has_boundary_between(
+            left_r,
+            right_r,
+            &[(50.0, 20.0, 27.0)],
+            StripAxis::Horizontal
+        ));
+        // An 8pt (and 10pt) vertical boundary segment meets the 8.0pt floor -> MUST block.
+        assert!(has_boundary_between(
+            left_r,
+            right_r,
+            &[(50.0, 20.0, 28.0)],
+            StripAxis::Horizontal
+        ));
+        assert!(has_boundary_between(
+            left_r,
+            right_r,
+            &[(50.0, 20.0, 30.0)],
+            StripAxis::Horizontal
+        ));
+    }
+
+    #[test]
+    fn directional_horizontal_obstruction_reports_side_and_preserves_right_caret_trim() {
+        let edited_rect = PdfRect {
+            left: 150.0,
+            top: 100.0,
+            right: 250.0,
+            bottom: 120.0,
+        };
+        let left_blocker = PdfRect {
+            left: 80.0,
+            top: 100.0,
+            right: 135.0,
+            bottom: 120.0,
+        };
+        let right_blocker = PdfRect {
+            left: 265.0,
+            top: 100.0,
+            right: 330.0,
+            bottom: 120.0,
+        };
+        let scene = make_scene(
+            vec![
+                make_frame("left_sib", left_blocker, "Left", "Left", 0.0),
+                make_frame("edited", edited_rect, "Center", "Center", 0.0),
+                make_frame("right_sib", right_blocker, "Right", "Right", 0.0),
+            ],
+            Vec::new(),
+        );
+
+        // Rightward growth colliding with right_sib reports "to the right".
+        let right_blocked = apply_collision_gated_paragraph_flow_checked(
+            &scene,
+            "edited",
+            PdfRect {
+                left: 150.0,
+                top: 100.0,
+                right: 270.0,
+                bottom: 120.0,
+            },
+        );
+        let right_reason = right_blocked
+            .obstructed_reason
+            .expect("expected rightward obstruction");
+        assert!(
+            right_reason.contains("to the right"),
+            "unexpected rightward reason: {right_reason}"
+        );
+
+        // Rightward caret-stop overhang trim (-1.1pt): right=265.0 trims to 263.9 < 265.0 - 1.0 (264.0)
+        // so non-overlapping glyphs right up to the sibling clearance edge are not falsely rejected.
+        let right_trim_clear = apply_collision_gated_paragraph_flow_checked(
+            &scene,
+            "edited",
+            PdfRect {
+                left: 150.0,
+                top: 100.0,
+                right: 265.0,
+                bottom: 120.0,
+            },
+        );
+        assert!(
+            right_trim_clear.obstructed_reason.is_none(),
+            "expected -1.1pt rightward caret-stop trim to remain unobstructed, got {:?}",
+            right_trim_clear.obstructed_reason
+        );
+
+        // Leftward growth colliding with left_sib reports "to the left".
+        let left_blocked = apply_collision_gated_paragraph_flow_checked(
+            &scene,
+            "edited",
+            PdfRect {
+                left: 130.0,
+                top: 100.0,
+                right: 250.0,
+                bottom: 120.0,
+            },
+        );
+        let left_reason = left_blocked
+            .obstructed_reason
+            .expect("expected leftward obstruction");
+        assert!(
+            left_reason.contains("to the left"),
+            "unexpected leftward reason: {left_reason}"
+        );
     }
 }

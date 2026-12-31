@@ -572,6 +572,41 @@ fn fused_neural_warp_f32_matches_f64_reference_all_rotations() {
         let max_ry = (exp_h - 1) as f64;
         let inv_w = 1.0 / (exp_w - 1).max(1) as f64;
         let inv_h = 1.0 / (exp_h - 1).max(1) as f64;
+        let exact_weights = |t: f32| -> [f32; 4] {
+            let t2 = t * t;
+            let t3 = t2 * t;
+            [
+                -0.5 * t3 + t2 - 0.5 * t,
+                1.5 * t3 - 2.5 * t2 + 1.0,
+                -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+                0.5 * t3 - 0.5 * t2,
+            ]
+        };
+        let ref_sample = |x: f32, y: f32| -> [u8; 3] {
+            let cx = x.clamp(0.0, (sw - 1) as f32);
+            let cy = y.clamp(0.0, (sh - 1) as f32);
+            let x0 = cx.floor() as isize;
+            let y0 = cy.floor() as isize;
+            let wx = exact_weights(cx - x0 as f32);
+            let wy = exact_weights(cy - y0 as f32);
+            let mut acc = [0.0f32; 3];
+            for j in 0..4isize {
+                let sy = (y0 + j - 1).clamp(0, (sh - 1) as isize) as usize;
+                for i in 0..4isize {
+                    let sx = (x0 + i - 1).clamp(0, (sw - 1) as isize) as usize;
+                    let off = (sy * sw + sx) * 4;
+                    let weight = wx[i as usize] * wy[j as usize];
+                    for c in 0..3 {
+                        acc[c] += src[off + c] as f32 * weight;
+                    }
+                }
+            }
+            [
+                (acc[0] + 0.5).clamp(0.0, 255.0) as u8,
+                (acc[1] + 0.5).clamp(0.0, 255.0) as u8,
+                (acc[2] + 0.5).clamp(0.0, 255.0) as u8,
+            ]
+        };
         let mut max_diff = 0u8;
         for y in 0..exp_h {
             let v = y as f64 * inv_h;
@@ -581,7 +616,7 @@ fn fused_neural_warp_f32_matches_f64_reference_all_rotations() {
                 let inv_d = 1.0 / (h[6] * rx + h[7] * ry + 1.0);
                 let sx = ((h[0] * rx + h[1] * ry + h[2]) * inv_d).clamp(0.0, (sw - 1) as f64);
                 let sy = ((h[3] * rx + h[4] * ry + h[5]) * inv_d).clamp(0.0, (sh - 1) as f64);
-                let exp_px = warp::sample_bicubic_rgba_f32(&src, sw, sh, sx as f32, sy as f32);
+                let exp_px = ref_sample(sx as f32, sy as f32);
                 let off = (y * exp_w + x) * 4;
                 for c in 0..3 {
                     max_diff = max_diff.max(actual[off + c].abs_diff(exp_px[c]));
@@ -1127,37 +1162,20 @@ fn neural_dewarp_flat_bypass_avoids_rgba_clone_direct_and_fused() {
     let h = 320usize;
     let id_grid = build_identity_neural_grid(15, 11);
 
-    // 1. Direct remap_neural_grid_bicubic owned Vec passthrough + slice compatibility
-    let buf1 = build_synthetic_page(w, h, 0.0, false);
-    let ptr1 = buf1.as_ptr();
-    let snap1 = buf1.clone();
-    let (out1, stats1) = dewarp::remap_neural_grid_bicubic(
-        buf1,
-        w,
-        h,
-        &id_grid.coords,
-        id_grid.grid_w as usize,
-        id_grid.grid_h as usize,
-        0.85,
-    );
-    assert!(!stats1.applied);
-    assert_eq!(
-        out1.as_ptr(),
-        ptr1,
-        "Expected direct remap_neural_grid_bicubic flat bypass to reuse owned Vec without cloning"
-    );
-    assert_eq!(out1, snap1);
-
-    let (slice_out, slice_stats) = dewarp::remap_neural_grid_bicubic(
+    // 1. Direct warp_rotate_and_dewarp_fused owned Vec passthrough + slice compatibility
+    let snap1 = build_synthetic_page(w, h, 0.0, false);
+    let (slice_out, slice_w, slice_h, slice_stats) = warp::warp_rotate_and_dewarp_fused(
         snap1.as_slice(),
         w,
         h,
-        &id_grid.coords,
-        id_grid.grid_w as usize,
-        id_grid.grid_h as usize,
+        ScannerQuad::full_frame(),
+        0,
+        1024,
+        &id_grid,
         0.85,
     );
     assert!(!slice_stats.applied);
+    assert_eq!((slice_w, slice_h), (w, h));
     assert_eq!(slice_out, snap1);
 
     // 2. Direct warp_rotate_and_dewarp_fused owned Vec passthrough

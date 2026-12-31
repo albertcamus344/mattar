@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{GlyphId, LocationRef, Size};
@@ -66,8 +66,8 @@ pub fn bundled_font_supports_char(font: BundledFont, ch: char) -> bool {
 /// style-matched `primary` -> style-matched `Inter` -> style-matched `NotoSans`.
 ///
 /// Enforces the same BMP (`u16`) and control-character rules as `bundled_font_supports_char`
-/// so edit validation (`FontAtlas::supports_char`), shaping (`shaper.rs`), and outline
-/// generation (`FontAtlas::build_outline_trm`) stay strictly identical.
+/// so shaping (`shaper.rs`) and outline generation (`FontAtlas::build_outline_trm`) stay
+/// strictly identical.
 pub fn resolve_bundled_fallback(primary: BundledFont, ch: char) -> Option<BundledFont> {
     if ch == char::REPLACEMENT_CHARACTER || (ch.is_control() && !ch.is_whitespace()) {
         return None;
@@ -259,8 +259,8 @@ impl Type3CharProcStore {
 }
 
 fn lazy_embedded_sentinel() -> Arc<[u8]> {
-    static SENTINEL: OnceLock<Arc<[u8]>> = OnceLock::new();
-    Arc::clone(SENTINEL.get_or_init(|| Arc::from(&[][..])))
+    static SENTINEL: LazyLock<Arc<[u8]>> = LazyLock::new(|| Arc::from(&[][..]));
+    Arc::clone(&SENTINEL)
 }
 
 struct HydratedEmbeddedFont {
@@ -3898,36 +3898,6 @@ impl FontAtlas {
         Self::bundled_fallback_for_handle(self.get(font_key), font_key, is_bold, is_italic)
     }
 
-    pub fn supports_char(&self, font_key: &str, ch: char, is_bold: bool, is_italic: bool) -> bool {
-        if ch == char::REPLACEMENT_CHARACTER || (ch.is_control() && !ch.is_whitespace()) {
-            return false;
-        }
-        if ch.is_whitespace() {
-            return true;
-        }
-        if u16::try_from(ch as u32).is_err() {
-            return false;
-        }
-        if let Some(handle) = self.get(font_key) {
-            if handle.has_glyph_for_char(ch) {
-                return true;
-            }
-            let fb = Self::bundled_fallback_for_handle(Some(handle), font_key, is_bold, is_italic);
-            return resolve_bundled_fallback(fb, ch).is_some();
-        }
-        if let Some(fb) =
-            bundled_from_fallback_resource_key(font_key).or_else(|| match_bundled_font(font_key))
-        {
-            return resolve_bundled_fallback(bundled_with_style(fb, is_bold, is_italic), ch)
-                .is_some();
-        }
-        resolve_bundled_fallback(
-            BundledFont::Std14(fallback_std14_for_style(false, false, is_bold, is_italic)),
-            ch,
-        )
-        .is_some()
-    }
-
     pub fn pdf_width_1000(&self, font_key: &str, ch: char) -> f32 {
         if let Some(handle) = self.get(font_key) {
             return handle.pdf_width_1000_for_char(ch);
@@ -5616,7 +5586,7 @@ mod tests {
     }
 
     #[test]
-    fn supports_char_and_outline_rendering_accept_fallback_symbols() {
+    fn resolve_bundled_fallback_and_outline_rendering_accept_fallback_symbols() {
         let mut atlas = FontAtlas::new(None);
         atlas.register_font(make_font_handle("F1", "Helvetica"));
         atlas.register_font(make_subsetted_font_handle("F2", "ABCDEF+CustomSubset"));
@@ -5626,17 +5596,23 @@ mod tests {
 
         for ch in ['₹', '✓', '✗', '★'] {
             assert!(
-                atlas.supports_char("F1", ch, false, false),
-                "Standard-14 Helvetica should support U+{:04X}",
+                resolve_bundled_fallback(atlas.bundled_fallback_for("F1", false, false), ch)
+                    .is_some(),
+                "Standard-14 Helvetica should resolve fallback for U+{:04X}",
                 ch as u32
             );
             assert!(
-                atlas.supports_char("F2", ch, true, false),
-                "Subsetted PDF font should support U+{:04X}",
+                resolve_bundled_fallback(atlas.bundled_fallback_for("F2", true, false), ch)
+                    .is_some(),
+                "Subsetted PDF font should resolve fallback for U+{:04X}",
                 ch as u32
             );
             assert!(
-                atlas.supports_char("MattarStd_Helv", ch, false, false),
+                resolve_bundled_fallback(
+                    atlas.bundled_fallback_for("MattarStd_Helv", false, false),
+                    ch,
+                )
+                .is_some(),
                 "Fallback resource key should cascade for U+{:04X}",
                 ch as u32
             );
@@ -5654,8 +5630,12 @@ mod tests {
             );
         }
 
-        // Non-BMP emoji still rejected by supports_char.
-        assert!(!atlas.supports_char("F1", '\u{1F600}', false, false));
+        // Non-BMP emoji still rejected by resolve_bundled_fallback.
+        assert!(resolve_bundled_fallback(
+            atlas.bundled_fallback_for("F1", false, false),
+            '\u{1F600}'
+        )
+        .is_none());
     }
 
     #[test]
@@ -5690,8 +5670,12 @@ mod tests {
             for ch in glyphs {
                 for (override_bold, override_italic, is_bold, is_italic, label) in modes {
                     assert!(
-                        atlas.supports_char(font_key, ch, is_bold, is_italic),
-                        "supports_char expected true for {font_key} U+{:04X} ({label})",
+                        resolve_bundled_fallback(
+                            atlas.bundled_fallback_for(font_key, is_bold, is_italic),
+                            ch,
+                        )
+                        .is_some(),
+                        "resolve_bundled_fallback expected Some for {font_key} U+{:04X} ({label})",
                         ch as u32
                     );
                     let outline = atlas

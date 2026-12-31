@@ -1,5 +1,5 @@
 use crate::scanner::warp::BicubicSrc;
-use crate::scanner::{DewarpStats, RgbaInput};
+use crate::scanner::DewarpStats;
 
 pub const GRID_N: usize = 32;
 const FLAT_CURVATURE_THRESHOLD: f32 = 0.012; // 1.2% of page height
@@ -1520,81 +1520,6 @@ impl NeuralGridRowSamplerF32 {
         let ry = ((by + 1.0) * half_max_y).clamp(0.0, max_y);
         (rx, ry)
     }
-}
-
-/// High-resolution Catmull-Rom bicubic remapping driven by an on-device neural coordinate grid
-/// (e.g., Apache-2.0 UVDoc `45×31×2` backward sampling grid in `[-1, 1]`).
-///
-/// Automatically bypasses warping if the predicted neural grid deviates from identity by less
-/// than `1.0%` of page dimensions (preserving flat pages with zero resampling blur).
-pub fn remap_neural_grid_bicubic(
-    src: impl RgbaInput,
-    w: usize,
-    h: usize,
-    grid_xy: &[f32],
-    grid_w: usize,
-    grid_h: usize,
-    strength: f32,
-) -> (Vec<u8>, DewarpStats) {
-    let Some(rgba_bytes) = w.checked_mul(h).and_then(|n| n.checked_mul(4)) else {
-        return (Vec::new(), DewarpStats::default());
-    };
-    let src_slice = src.as_slice();
-    if src_slice.len() < rgba_bytes {
-        return (src.into_vec(), DewarpStats::default());
-    }
-    let mean_disp = match validate_and_score_neural_grid(w, h, grid_xy, grid_w, grid_h, strength) {
-        Ok(d) => d,
-        Err(stats) => return (src.into_vec(), stats),
-    };
-    let Some(src_view) = BicubicSrc::new(src_slice, w, h) else {
-        return (src.into_vec(), DewarpStats::default());
-    };
-    let s = crate::scanner::filters::sanitize_unit(strength);
-
-    let spine_bias = estimate_spine_bias(src_slice, w, h);
-
-    let mut out = vec![0u8; rgba_bytes];
-    let inv_w = 1.0f32 / (w - 1).max(1) as f32;
-    let inv_h = 1.0f32 / (h - 1).max(1) as f32;
-    let wf = (w - 1) as f32;
-    let hf = (h - 1) as f32;
-    let half_wf = 0.5 * wf;
-    let half_hf = 0.5 * hf;
-    let step_gx = inv_w * (grid_w - 1) as f32;
-    let row_stride = w * 4;
-
-    crate::scanner::for_each_row_chunk_mut(&mut out, h, row_stride, 64, |y_start, chunk| {
-        let mut row_sampler = NeuralGridRowSamplerF32::new(grid_w, grid_h, s);
-        for (local_y, row_buf) in chunk.chunks_exact_mut(row_stride).enumerate() {
-            let y = y_start + local_y;
-            let v = y as f32 * inv_h;
-            row_sampler.prepare_row(grid_xy, v);
-
-            for x in 0..w {
-                let xf = x as f32;
-                let (sx, sy) =
-                    row_sampler.sample_col(xf * step_gx, xf * inv_w, half_wf, half_hf, wf, hf);
-                let px = src_view.sample_clamped(sx, sy);
-
-                let off = x * 4;
-                row_buf[off] = px[0];
-                row_buf[off + 1] = px[1];
-                row_buf[off + 2] = px[2];
-                row_buf[off + 3] = 255;
-            }
-        }
-    });
-
-    apply_spine_gutter_lift(&mut out, w, h, spine_bias, s);
-
-    (
-        out,
-        DewarpStats {
-            applied: true,
-            curvature_score: mean_disp,
-        },
-    )
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
 use crate::pdf::color::{
     classify_color_space, cmyk_to_srgb, color_components_to_srgb, ColorSpaceKind,
@@ -2409,18 +2409,18 @@ impl<'a> BdcProperties<'a> {
 }
 
 fn device_gray_cs_name() -> Arc<str> {
-    static NAME: OnceLock<Arc<str>> = OnceLock::new();
-    Arc::clone(NAME.get_or_init(|| Arc::from("DeviceGray")))
+    static NAME: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("DeviceGray"));
+    Arc::clone(&NAME)
 }
 
 fn device_rgb_cs_name() -> Arc<str> {
-    static NAME: OnceLock<Arc<str>> = OnceLock::new();
-    Arc::clone(NAME.get_or_init(|| Arc::from("DeviceRGB")))
+    static NAME: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("DeviceRGB"));
+    Arc::clone(&NAME)
 }
 
 fn device_cmyk_cs_name() -> Arc<str> {
-    static NAME: OnceLock<Arc<str>> = OnceLock::new();
-    Arc::clone(NAME.get_or_init(|| Arc::from("DeviceCMYK")))
+    static NAME: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("DeviceCMYK"));
+    Arc::clone(&NAME)
 }
 
 fn shared_cs_name(name: &str) -> Arc<str> {

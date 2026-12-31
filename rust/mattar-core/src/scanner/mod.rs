@@ -79,7 +79,7 @@ pub(crate) fn scanner_worker_count(rows: usize, min_rows_per_worker: usize) -> u
 
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_pool {
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
     /// Maximum total concurrent threads (calling thread + up to 3 persistent background workers).
     const MAX_BG_WORKERS: usize = 3;
@@ -112,44 +112,44 @@ mod worker_pool {
         bg_workers: usize,
     }
 
-    static SCANNER_POOL: OnceLock<ScannerWorkerPool> = OnceLock::new();
+    static SCANNER_POOL: LazyLock<ScannerWorkerPool> = LazyLock::new(|| {
+        let max_total = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(MAX_BG_WORKERS + 1);
+        let target_bg = max_total.saturating_sub(1);
+        let shared = Arc::new(PoolShared {
+            state: Mutex::new(PoolState {
+                generation: 0,
+                jobs: [None, None, None],
+                remaining: 0,
+                panicked: false,
+            }),
+            work_available: Condvar::new(),
+            batch_done: Condvar::new(),
+        });
+
+        let mut spawned = 0usize;
+        for worker_idx in 0..target_bg {
+            let worker_shared = Arc::clone(&shared);
+            let builder = std::thread::Builder::new().name(format!("mattar-scan-{worker_idx}"));
+            if builder
+                .spawn(move || worker_loop(worker_idx, worker_shared))
+                .is_ok()
+            {
+                spawned += 1;
+            }
+        }
+
+        ScannerWorkerPool {
+            dispatch_lock: Mutex::new(()),
+            shared,
+            bg_workers: spawned,
+        }
+    });
 
     fn pool() -> &'static ScannerWorkerPool {
-        SCANNER_POOL.get_or_init(|| {
-            let max_total = std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(1)
-                .min(MAX_BG_WORKERS + 1);
-            let target_bg = max_total.saturating_sub(1);
-            let shared = Arc::new(PoolShared {
-                state: Mutex::new(PoolState {
-                    generation: 0,
-                    jobs: [None, None, None],
-                    remaining: 0,
-                    panicked: false,
-                }),
-                work_available: Condvar::new(),
-                batch_done: Condvar::new(),
-            });
-
-            let mut spawned = 0usize;
-            for worker_idx in 0..target_bg {
-                let worker_shared = Arc::clone(&shared);
-                let builder = std::thread::Builder::new().name(format!("mattar-scan-{worker_idx}"));
-                if builder
-                    .spawn(move || worker_loop(worker_idx, worker_shared))
-                    .is_ok()
-                {
-                    spawned += 1;
-                }
-            }
-
-            ScannerWorkerPool {
-                dispatch_lock: Mutex::new(()),
-                shared,
-                bg_workers: spawned,
-            }
-        })
+        &SCANNER_POOL
     }
 
     fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {

@@ -560,30 +560,90 @@ impl PdfSession {
         node_id: &str,
         timestamp_ms: u64,
     ) -> PdfResult<MutationFrame> {
+        self.mutate_editable_text_node(
+            page_index,
+            node_id,
+            "reset",
+            DirtyMask::GLYPHS | DirtyMask::LAYOUT,
+            TextFinalizationMode::Shaped {
+                selection_range: None,
+            },
+            timestamp_ms,
+            |scene| scene.with_reset_text_node(node_id),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mutate_editable_text_node(
+        &mut self,
+        page_index: usize,
+        node_id: &str,
+        history_suffix: &str,
+        dirty_mask: u32,
+        mode: TextFinalizationMode,
+        timestamp_ms: u64,
+        transform: impl FnOnce(&PageScene) -> PdfResult<PageScene>,
+    ) -> PdfResult<MutationFrame> {
         let current_scene = self.ensure_page_scene(page_index)?;
         self.ensure_editable_text_node(page_index, node_id)?;
         let was_promoted = current_scene.promoted_node_ids.contains(node_id);
-        let next_scene = current_scene.with_reset_text_node(node_id)?;
+        let next_scene = transform(&current_scene)?;
         let caret = next_scene
             .find_text_node(node_id)
             .map(|n| n.text.chars().count())
             .unwrap_or(0);
         self.finalize_text_mutation(
             node_id,
-            TextFinalizationMode::Shaped {
-                selection_range: None,
-            },
+            mode,
             TextMutationCommit {
                 page_index,
-                history_key: format!("{node_id}:reset"),
+                history_key: format!("{node_id}:{history_suffix}"),
                 before_scene: current_scene,
                 next_scene,
                 caret_index: caret,
-                dirty_mask: DirtyMask::GLYPHS | DirtyMask::LAYOUT,
+                dirty_mask,
                 was_promoted,
                 timestamp_ms,
             },
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn commit_appearance_scene_mutation(
+        &mut self,
+        page_index: usize,
+        node_id: &str,
+        history_suffix: &str,
+        before_scene: Arc<PageScene>,
+        next_scene: PageScene,
+        evict_layout: bool,
+        timestamp_ms: u64,
+    ) -> MutationFrame {
+        let next_scene = Arc::new(next_scene);
+        self.history.push(
+            page_index,
+            format!("{node_id}:{history_suffix}"),
+            Some(node_id.to_string()),
+            vec![node_id.to_string()],
+            before_scene,
+            Arc::clone(&next_scene),
+            timestamp_ms,
+        );
+        self.scenes.insert(page_index, next_scene);
+        if evict_layout {
+            self.layouts.remove(node_id);
+        }
+        self.revision += 1;
+
+        MutationFrame {
+            revision: self.revision,
+            page_index,
+            dirty_mask: DirtyMask::APPEARANCE,
+            display_list_bytes: Vec::new(),
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
+            needs_static_rebake: true,
+        }
     }
 
     pub fn hit_test(
@@ -1092,29 +1152,16 @@ impl PdfSession {
                 "Text box width must be finite".to_string(),
             ));
         }
-        let current_scene = self.ensure_page_scene(page_index)?;
-        self.ensure_editable_text_node(page_index, node_id)?;
-        let was_promoted = current_scene.promoted_node_ids.contains(node_id);
-        let next_scene = current_scene.with_text_box_width(node_id, new_width_pt)?;
-        let caret = next_scene
-            .find_text_node(node_id)
-            .map(|n| n.text.chars().count())
-            .unwrap_or(0);
-        self.finalize_text_mutation(
+        self.mutate_editable_text_node(
+            page_index,
             node_id,
+            "width",
+            DirtyMask::LAYOUT,
             TextFinalizationMode::Shaped {
                 selection_range: None,
             },
-            TextMutationCommit {
-                page_index,
-                history_key: format!("{node_id}:width"),
-                before_scene: current_scene,
-                next_scene,
-                caret_index: caret,
-                dirty_mask: DirtyMask::LAYOUT,
-                was_promoted,
-                timestamp_ms,
-            },
+            timestamp_ms,
+            |scene| scene.with_text_box_width(node_id, new_width_pt),
         )
     }
 
@@ -1133,30 +1180,16 @@ impl PdfSession {
                 "Text box offset and width must be finite".to_string(),
             ));
         }
-        let current_scene = self.ensure_page_scene(page_index)?;
-        self.ensure_editable_text_node(page_index, node_id)?;
-        let was_promoted = current_scene.promoted_node_ids.contains(node_id);
-        let next_scene =
-            current_scene.with_text_box_left_resize(node_id, delta_x_pt, new_width_pt)?;
-        let caret = next_scene
-            .find_text_node(node_id)
-            .map(|n| n.text.chars().count())
-            .unwrap_or(0);
-        self.finalize_text_mutation(
+        self.mutate_editable_text_node(
+            page_index,
             node_id,
+            "width_left",
+            DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
             TextFinalizationMode::Shaped {
                 selection_range: None,
             },
-            TextMutationCommit {
-                page_index,
-                history_key: format!("{node_id}:width_left"),
-                before_scene: current_scene,
-                next_scene,
-                caret_index: caret,
-                dirty_mask: DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
-                was_promoted,
-                timestamp_ms,
-            },
+            timestamp_ms,
+            |scene| scene.with_text_box_left_resize(node_id, delta_x_pt, new_width_pt),
         )
     }
 
@@ -1168,29 +1201,16 @@ impl PdfSession {
         alignment: TextAlignment,
         timestamp_ms: u64,
     ) -> PdfResult<MutationFrame> {
-        let current_scene = self.ensure_page_scene(page_index)?;
-        self.ensure_editable_text_node(page_index, node_id)?;
-        let was_promoted = current_scene.promoted_node_ids.contains(node_id);
-        let next_scene = current_scene.with_text_alignment(node_id, alignment)?;
-        let caret = next_scene
-            .find_text_node(node_id)
-            .map(|n| n.text.chars().count())
-            .unwrap_or(0);
-        self.finalize_text_mutation(
+        self.mutate_editable_text_node(
+            page_index,
             node_id,
+            "align",
+            DirtyMask::LAYOUT,
             TextFinalizationMode::Shaped {
                 selection_range: None,
             },
-            TextMutationCommit {
-                page_index,
-                history_key: format!("{node_id}:align"),
-                before_scene: current_scene,
-                next_scene,
-                caret_index: caret,
-                dirty_mask: DirtyMask::LAYOUT,
-                was_promoted,
-                timestamp_ms,
-            },
+            timestamp_ms,
+            |scene| scene.with_text_alignment(node_id, alignment),
         )
     }
 
@@ -1347,30 +1367,17 @@ impl PdfSession {
                 "Rotation angle must be finite".to_string(),
             ));
         }
-        let current_scene = self.ensure_page_scene(page_index)?;
-        self.ensure_editable_text_node(page_index, node_id)?;
-        let was_promoted = current_scene.promoted_node_ids.contains(node_id);
-        let next_scene = current_scene.with_rotated_node(node_id, delta_degrees)?;
-        let caret = next_scene
-            .find_text_node(node_id)
-            .map(|n| n.text.chars().count())
-            .unwrap_or(0);
         // Pure geometric rotation: recompute the shaped layout + visual bounds, clear any
         // obstructed_reason, and commit without downward text-reflow collision gating so that
         // rotating a box never triggers a false `LayoutCollision` on siblings below it.
-        self.finalize_text_mutation(
+        self.mutate_editable_text_node(
+            page_index,
             node_id,
+            "rotate",
+            DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
             TextFinalizationMode::Geometric,
-            TextMutationCommit {
-                page_index,
-                history_key: format!("{node_id}:rotate"),
-                before_scene: current_scene,
-                next_scene,
-                caret_index: caret,
-                dirty_mask: DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
-                was_promoted,
-                timestamp_ms,
-            },
+            timestamp_ms,
+            |scene| scene.with_rotated_node(node_id, delta_degrees),
         )
     }
 
@@ -1383,29 +1390,16 @@ impl PdfSession {
     ) -> PdfResult<MutationFrame> {
         let current_scene = self.ensure_page_scene(page_index)?;
         self.ensure_editable_text_node(page_index, node_id)?;
-        let next_scene = Arc::new(current_scene.with_deleted_node(node_id)?);
-        self.history.push(
+        let next_scene = current_scene.with_deleted_node(node_id)?;
+        Ok(self.commit_appearance_scene_mutation(
             page_index,
-            format!("{node_id}:delete"),
-            Some(node_id.to_string()),
-            vec![node_id.to_string()],
-            Arc::clone(&current_scene),
-            Arc::clone(&next_scene),
+            node_id,
+            "delete",
+            current_scene,
+            next_scene,
+            true,
             timestamp_ms,
-        );
-        self.scenes.insert(page_index, next_scene);
-        self.layouts.remove(node_id);
-        self.revision += 1;
-
-        Ok(MutationFrame {
-            revision: self.revision,
-            page_index,
-            dirty_mask: DirtyMask::APPEARANCE,
-            display_list_bytes: Vec::new(),
-            can_undo: self.history.can_undo(),
-            can_redo: self.history.can_redo(),
-            needs_static_rebake: true,
-        })
+        ))
     }
 
     /// Recolors and/or updates the stroke width of an existing `VectorPathNode` in-place.
@@ -1424,33 +1418,21 @@ impl PdfSession {
             ));
         }
         let current_scene = self.ensure_page_scene(page_index)?;
-        let next_scene = Arc::new(current_scene.with_recolored_vector_node(
+        let next_scene = current_scene.with_recolored_vector_node(
             node_id,
             fill_argb,
             stroke_argb,
             stroke_width_pt,
-        )?);
-        self.history.push(
+        )?;
+        Ok(self.commit_appearance_scene_mutation(
             page_index,
-            format!("{node_id}:recolor"),
-            Some(node_id.to_string()),
-            vec![node_id.to_string()],
-            Arc::clone(&current_scene),
-            Arc::clone(&next_scene),
+            node_id,
+            "recolor",
+            current_scene,
+            next_scene,
+            false,
             timestamp_ms,
-        );
-        self.scenes.insert(page_index, next_scene);
-        self.revision += 1;
-
-        Ok(MutationFrame {
-            revision: self.revision,
-            page_index,
-            dirty_mask: DirtyMask::APPEARANCE,
-            display_list_bytes: Vec::new(),
-            can_undo: self.history.can_undo(),
-            can_redo: self.history.can_redo(),
-            needs_static_rebake: true,
-        })
+        ))
     }
     /// draws a solid redaction box, returning both the `MutationFrame` and count of stripped nodes.
     pub fn redact_region(
