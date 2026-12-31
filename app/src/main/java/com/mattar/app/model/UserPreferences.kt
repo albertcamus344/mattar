@@ -52,11 +52,37 @@ enum class PdfPageColorTheme(val key: String, val label: String) {
 enum class PdfViewLayoutMode(val key: String, val label: String) {
     CONTINUOUS_VERTICAL("CONTINUOUS_VERTICAL", "Continuous Vertical"),
     SINGLE_PAGE_HORIZONTAL("SINGLE_PAGE_HORIZONTAL", "Single-Page Horizontal"),
+    REFLOW("REFLOW", "Reflow"),
     ;
+
+    val isFixedLayout: Boolean
+        get() = this != REFLOW
 
     companion object {
         fun fromKey(key: String?): PdfViewLayoutMode =
             entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: CONTINUOUS_VERTICAL
+
+        fun fixedFromKey(key: String?): PdfViewLayoutMode =
+            when (val parsed = fromKey(key)) {
+                REFLOW -> CONTINUOUS_VERTICAL
+                else -> parsed
+            }
+    }
+}
+
+enum class ReflowLineSpacing(
+    val key: String,
+    val label: String,
+    val multiplier: Float,
+) {
+    COMPACT("COMPACT", "Compact", 1.25f),
+    COMFORTABLE("COMFORTABLE", "Comfortable", 1.5f),
+    RELAXED("RELAXED", "Relaxed", 1.85f),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): ReflowLineSpacing =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: COMFORTABLE
     }
 }
 
@@ -72,6 +98,9 @@ data class UserProfilePreferences(
     val accentPalette: String = AccentPalette.OCEAN_BLUE.key,
     val pdfPageColorTheme: String = PdfPageColorTheme.DAY.key,
     val pdfViewLayoutMode: String = PdfViewLayoutMode.CONTINUOUS_VERTICAL.key,
+    val lastFixedPdfViewLayoutMode: String = PdfViewLayoutMode.CONTINUOUS_VERTICAL.key,
+    val reflowFontSizeSp: Float = DEFAULT_REFLOW_FONT_SIZE_SP,
+    val reflowLineSpacing: String = ReflowLineSpacing.COMFORTABLE.key,
     val fitToWidthLocked: Boolean = false,
     val reduceMotion: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
@@ -99,5 +128,14 @@ data class UserProfilePreferences(
             quality = resolvedQuality,
             embedOcrText = scanEmbedOcrText,
         )
+    }
+
+    companion object {
+        const val MIN_REFLOW_FONT_SIZE_SP = 14f
+        const val MAX_REFLOW_FONT_SIZE_SP = 28f
+        const val DEFAULT_REFLOW_FONT_SIZE_SP = 18f
+
+        fun clampReflowFontSizeSp(sizeSp: Float): Float =
+            sizeSp.coerceIn(MIN_REFLOW_FONT_SIZE_SP, MAX_REFLOW_FONT_SIZE_SP)
     }
 }

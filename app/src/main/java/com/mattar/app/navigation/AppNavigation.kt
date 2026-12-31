@@ -885,8 +885,11 @@ fun MattarApp(
                                         val mode = runCatching { EditorMode.valueOf(modeName) }.getOrDefault(EditorMode.Edit)
                                         val doc = documents.firstOrNull { it.id == docId }
                                         val editorState by vm.editor.collectAsStateWithLifecycle()
+                                        val openTabs by vm.openTabs.collectAsStateWithLifecycle()
+                                        val isActiveTabInSession = editorState.doc != null &&
+                                            openTabs.any { it.docId == editorState.doc?.id }
                                         val ready = doc != null &&
-                                            (editorState.doc?.id == docId || editorState.isLoading)
+                                            (editorState.doc?.id == docId || isActiveTabInSession || editorState.isLoading)
 
                                         LaunchedEffect(docId, doc?.id, initialPage, mode) {
                                             val targetMode = if (mode == EditorMode.Organize) EditorMode.Edit else mode

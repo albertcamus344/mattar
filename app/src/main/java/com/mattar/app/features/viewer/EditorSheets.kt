@@ -135,7 +135,9 @@ import com.mattar.app.model.PdfPageColorTheme
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.model.ReflowLineSpacing
 import com.mattar.app.model.TextAlignment
+import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.pdf.PdfDocumentSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1954,6 +1956,10 @@ fun ViewSettingsSheet(
     onDismiss: () -> Unit,
     keepScreenOnWhileReading: Boolean = false,
     onKeepScreenOnWhileReadingChange: ((Boolean) -> Unit)? = null,
+    reflowFontSizeSp: Float = UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP,
+    reflowLineSpacing: ReflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
+    onReflowFontSizeChange: ((Float) -> Unit)? = null,
+    onReflowLineSpacingChange: ((ReflowLineSpacing) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     MattarModalBottomSheet(
@@ -2036,17 +2042,104 @@ fun ViewSettingsSheet(
             )
             Spacer(Modifier.height(6.dp))
             ConnectedButtonGroup(
-                options = listOf("Continuous", "Horizontal"),
-                selectedIndex = if (layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL) 1 else 0,
+                options = listOf(
+                    stringResource(R.string.editor_layout_continuous),
+                    stringResource(R.string.editor_layout_horizontal),
+                    stringResource(R.string.editor_layout_reflow),
+                ),
+                selectedIndex = when (layoutMode) {
+                    PdfViewLayoutMode.CONTINUOUS_VERTICAL -> 0
+                    PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL -> 1
+                    PdfViewLayoutMode.REFLOW -> 2
+                },
                 onSelect = { idx ->
                     onLayoutModeChange(
-                        if (idx == 1) PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL else PdfViewLayoutMode.CONTINUOUS_VERTICAL,
+                        when (idx) {
+                            1 -> PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+                            2 -> PdfViewLayoutMode.REFLOW
+                            else -> PdfViewLayoutMode.CONTINUOUS_VERTICAL
+                        },
                     )
                 },
                 itemTestTag = { idx, _ ->
-                    if (idx == 1) "view_layout_horizontal" else "view_layout_continuous"
+                    when (idx) {
+                        1 -> "view_layout_horizontal"
+                        2 -> "view_layout_reflow"
+                        else -> "view_layout_continuous"
+                    }
                 },
             )
+
+            if (layoutMode == PdfViewLayoutMode.REFLOW) {
+                Spacer(Modifier.height(14.dp))
+                val clampedFontSize = UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.editor_reflow_font_size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.editor_reflow_font_size_value, clampedFontSize.roundToInt()),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.testTag("view_reflow_font_size_value"),
+                    )
+                }
+                Slider(
+                    value = clampedFontSize,
+                    onValueChange = { updated ->
+                        onReflowFontSizeChange?.invoke(
+                            UserProfilePreferences.clampReflowFontSizeSp(updated.roundToInt().toFloat()),
+                        )
+                    },
+                    valueRange = UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP..UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP,
+                    steps = (UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP - UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP).toInt() - 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("view_reflow_font_size_slider"),
+                )
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.editor_reflow_line_spacing),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                ConnectedButtonGroup(
+                    options = listOf(
+                        stringResource(R.string.editor_reflow_spacing_compact),
+                        stringResource(R.string.editor_reflow_spacing_comfortable),
+                        stringResource(R.string.editor_reflow_spacing_relaxed),
+                    ),
+                    selectedIndex = when (reflowLineSpacing) {
+                        ReflowLineSpacing.COMPACT -> 0
+                        ReflowLineSpacing.COMFORTABLE -> 1
+                        ReflowLineSpacing.RELAXED -> 2
+                    },
+                    onSelect = { idx ->
+                        val spacing = when (idx) {
+                            0 -> ReflowLineSpacing.COMPACT
+                            2 -> ReflowLineSpacing.RELAXED
+                            else -> ReflowLineSpacing.COMFORTABLE
+                        }
+                        onReflowLineSpacingChange?.invoke(spacing)
+                    },
+                    itemTestTag = { idx, _ ->
+                        when (idx) {
+                            0 -> "view_reflow_spacing_compact"
+                            2 -> "view_reflow_spacing_relaxed"
+                            else -> "view_reflow_spacing_comfortable"
+                        }
+                    },
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))

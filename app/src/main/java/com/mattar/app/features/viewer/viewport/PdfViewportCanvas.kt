@@ -5,15 +5,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,9 +28,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,13 +70,22 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
+import com.mattar.app.designsystem.theme.PdfPageThemeTokens
+import com.mattar.app.designsystem.theme.contrastInkFor
+import com.mattar.app.model.PdfPageColorTheme
+import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.model.ReflowLineSpacing
+import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.pdf.PdfDocumentSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -94,6 +111,12 @@ fun PdfViewportCanvas(
     onPageIndicatorClick: (() -> Unit)? = null,
     layoutMode: PdfViewLayoutMode = PdfViewLayoutMode.CONTINUOUS_VERTICAL,
     fitToWidthLocked: Boolean = false,
+    isReadMode: Boolean = true,
+    pageColorTheme: PdfPageColorTheme = PdfPageColorTheme.DAY,
+    reflowFontSizeSp: Float = UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP,
+    reflowLineSpacing: ReflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
+    onLoadReflowPageBlocks: (suspend (Int) -> List<PdfTextBlock>)? = null,
+    onViewOriginalPage: ((Int) -> Unit)? = null,
     onPageTap: ((Int) -> Unit)? = null,
     onDoubleTap: ((Int) -> Unit)? = null,
     pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
@@ -131,7 +154,8 @@ fun PdfViewportCanvas(
     val prevPageLabel = stringResource(R.string.previous_page_cd)
     val pageZoomControlsLabel = stringResource(R.string.page_and_zoom_controls_cd)
 
-    val isHorizontal = layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+    val isReflow = layoutMode == PdfViewLayoutMode.REFLOW && isReadMode && onLoadReflowPageBlocks != null
+    val isHorizontal = !isReflow && layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
     val pagerState = rememberPagerState(
         initialPage = initialPagerPage(controller, pageCount),
         pageCount = { pageCount.coerceAtLeast(1) },
@@ -238,7 +262,7 @@ fun PdfViewportCanvas(
                 }
             }
             .then(
-                if (controllerImpl != null) {
+                if (controllerImpl != null && !isReflow) {
                     Modifier.pdfViewportPinchGesture(controllerImpl)
                 } else {
                     Modifier
@@ -259,7 +283,21 @@ fun PdfViewportCanvas(
             )
         }
 
-        if (isHorizontal) {
+        if (isReflow) {
+            ReflowPdfPageViewport(
+                session = session,
+                pageCount = pageCount,
+                version = version,
+                controller = controller,
+                pageColorTheme = pageColorTheme,
+                reflowFontSizeSp = reflowFontSizeSp,
+                reflowLineSpacing = reflowLineSpacing,
+                contentPadding = contentPadding,
+                onLoadReflowPageBlocks = onLoadReflowPageBlocks,
+                onViewOriginalPage = onViewOriginalPage,
+                onPageTap = onPageTap,
+            )
+        } else if (isHorizontal) {
             HorizontalPdfPageViewport(
                 session = session,
                 pageCount = pageCount,
@@ -299,12 +337,14 @@ fun PdfViewportCanvas(
 
         // Floating Material 3 zoom reset pill at top-start whenever zoomed away from 100%
         // so it never overlaps bottom toolbars, style popovers, banners, or format bars.
-        ZoomResetPillOverlay(
-            controller = controller,
-            zoomResetTopInset = zoomResetTopInset,
-            onResetZoom = resetZoomAction,
-            modifier = Modifier.align(Alignment.TopStart),
-        )
+        if (!isReflow) {
+            ZoomResetPillOverlay(
+                controller = controller,
+                zoomResetTopInset = zoomResetTopInset,
+                onResetZoom = resetZoomAction,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+        }
 
         // Dismiss the page/zoom popover when tapping anywhere on the PDF canvas.
         if (showScrubber && popoverVisible) {
@@ -335,6 +375,178 @@ fun PdfViewportCanvas(
                     if (isHorizontal) Alignment.BottomCenter else Alignment.CenterEnd,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+internal fun ReflowPdfPageViewport(
+    session: PdfDocumentSession,
+    pageCount: Int,
+    version: Int,
+    controller: PdfViewportController,
+    pageColorTheme: PdfPageColorTheme,
+    reflowFontSizeSp: Float,
+    reflowLineSpacing: ReflowLineSpacing,
+    contentPadding: PaddingValues,
+    onLoadReflowPageBlocks: suspend (Int) -> List<PdfTextBlock>,
+    onViewOriginalPage: ((Int) -> Unit)? = null,
+    onPageTap: ((Int) -> Unit)? = null,
+) {
+    val tokens = PdfPageThemeTokens.forTheme(pageColorTheme)
+    val inkColor = contrastInkFor(tokens.pageContainer)
+    val mutedInk = inkColor.copy(alpha = 0.68f)
+    val clampedFontSp = UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp)
+    val bodyLineHeightSp = (clampedFontSp * reflowLineSpacing.multiplier).sp
+    val headingFontSp = (clampedFontSp * 1.24f).coerceAtMost(34f)
+    val headingLineHeightSp = (headingFontSp * 1.3f).sp
+
+    val cache = remember(session, version) { ReflowPageCache(ReflowPageCache.DEFAULT_MAX_PAGES) }
+    DisposableEffect(cache) {
+        onDispose { cache.clear() }
+    }
+    val latestLoader = rememberUpdatedState(onLoadReflowPageBlocks)
+    val latestOnPageTap = rememberUpdatedState(onPageTap)
+
+    SelectionContainer {
+        LazyColumn(
+            state = controller.listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.pageContainer)
+                .alwaysVerticalStretchOverscroll(
+                    canScroll = { controller.listState.canScrollForward || controller.listState.canScrollBackward },
+                )
+                .testTag("pdf_reflow_viewport"),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(
+                count = pageCount,
+                key = { idx -> "reflow_page_${idx}_v$version" },
+            ) { pageIndex ->
+                var pageContent by remember(session, version, pageIndex) {
+                    mutableStateOf(cache.get(pageIndex))
+                }
+                LaunchedEffect(session, version, pageIndex) {
+                    val cached = cache.get(pageIndex)
+                    if (cached != null) {
+                        pageContent = cached
+                        return@LaunchedEffect
+                    }
+                    val pageWidthPt = runCatching { session.pageInfo(pageIndex).widthPt }.getOrDefault(612f)
+                    val blocks = withContext(Dispatchers.IO) {
+                        runCatching { latestLoader.value(pageIndex) }.getOrDefault(emptyList())
+                    }
+                    val built = buildReflowPageContent(
+                        pageIndex = pageIndex,
+                        blocks = blocks,
+                        pageWidthPt = pageWidthPt,
+                    )
+                    cache.put(pageIndex, built)
+                    pageContent = built
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(pageIndex) {
+                            detectTapGestures(
+                                onTap = { latestOnPageTap.value?.invoke(pageIndex) },
+                            )
+                        }
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("reflow_page_$pageIndex"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.viewer_reflow_page_marker, pageIndex + 1),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = mutedInk,
+                            modifier = Modifier.testTag("reflow_page_marker_$pageIndex"),
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = inkColor.copy(alpha = 0.14f),
+                        )
+                    }
+
+                    val content = pageContent
+                    when {
+                        content == null -> {
+                            Text(
+                                text = stringResource(R.string.viewer_reflow_loading_page),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mutedInk,
+                                modifier = Modifier
+                                    .padding(vertical = 12.dp)
+                                    .testTag("reflow_page_loading_$pageIndex"),
+                            )
+                        }
+                        content.isScannedFallback -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("reflow_scanned_fallback_card_$pageIndex"),
+                                shape = MaterialTheme.shapes.medium,
+                                color = inkColor.copy(alpha = 0.06f),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.viewer_reflow_scanned_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = inkColor,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.viewer_reflow_scanned_body),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedInk,
+                                    )
+                                    if (onViewOriginalPage != null) {
+                                        Spacer(Modifier.height(4.dp))
+                                        OutlinedButton(
+                                            onClick = { onViewOriginalPage(pageIndex) },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("reflow_view_original_button_$pageIndex"),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.viewer_reflow_view_original_page),
+                                                color = inkColor,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            content.paragraphs.forEachIndexed { paraIdx, paragraph ->
+                                val isHeading = paragraph.kind == ReflowParagraphKind.HEADING
+                                Text(
+                                    text = paragraph.text,
+                                    fontSize = if (isHeading) headingFontSp.sp else clampedFontSp.sp,
+                                    lineHeight = if (isHeading) headingLineHeightSp else bodyLineHeightSp,
+                                    fontWeight = if (isHeading) FontWeight.Bold else FontWeight.Normal,
+                                    color = inkColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("reflow_paragraph_${pageIndex}_$paraIdx"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

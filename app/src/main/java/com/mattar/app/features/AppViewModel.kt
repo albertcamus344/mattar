@@ -468,14 +468,112 @@ class AppViewModel internal constructor(
     private val snapshotDir: File by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         File(app.filesDir, "snapshots").apply { mkdirs() }
     }
-    private val undoJournal: CommandUndoRedoJournal by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    private val legacyUndoJournal: CommandUndoRedoJournal by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CommandUndoRedoJournal(
             sessionDir = snapshotDir,
             maxSteps = 25,
-            maxSnapshotBytes = 96L * 1024L * 1024L,
+            maxSnapshotBytes = TOTAL_TAB_SNAPSHOT_BUDGET_BYTES,
         )
     }
-    private var sessionHasAppliedRedaction: Boolean = false
+    private val undoJournalsByDocId = mutableMapOf<String, CommandUndoRedoJournal>()
+    private val openTabSnapshots = LinkedHashMap<String, DocumentTabSnapshot>()
+    private val _openTabs = MutableStateFlow<List<DocumentTabSnapshot>>(emptyList())
+    val openTabs: StateFlow<List<DocumentTabSnapshot>> = _openTabs.asStateFlow()
+    private val redactedDocIds = mutableSetOf<String>()
+
+    private fun snapshotDirForDoc(docId: String): File =
+        File(snapshotDir, SafeFilePaths.sanitizeFileSegment(docId, "doc"))
+
+    private fun undoJournalForDoc(docId: String): CommandUndoRedoJournal =
+        undoJournalsByDocId.getOrPut(docId) {
+            CommandUndoRedoJournal(
+                sessionDir = snapshotDirForDoc(docId),
+                maxSteps = 25,
+                maxSnapshotBytes = PER_TAB_MAX_SNAPSHOT_BYTES,
+            )
+        }
+
+    private fun activeUndoJournal(): CommandUndoRedoJournal {
+        val docId = _editor.value.doc?.id ?: return legacyUndoJournal
+        return undoJournalForDoc(docId)
+    }
+
+    private fun activeSnapshotDir(): File {
+        val docId = _editor.value.doc?.id ?: return snapshotDir
+        return snapshotDirForDoc(docId)
+    }
+
+    private fun clearDocUndoJournalLocked(docId: String) {
+        undoJournalsByDocId.remove(docId)?.clear()
+        redactedDocIds.remove(docId)
+        val docDir = snapshotDirForDoc(docId)
+        if (docDir.exists()) {
+            runCatching { docDir.deleteRecursively() }
+        }
+    }
+
+    private fun enforceTotalUndoStorageBudgetLocked(protectedDocId: String?) {
+        var totalBytes = undoJournalsByDocId.values.sumOf { it.totalUndoStorageBytes() }
+        if (totalBytes <= TOTAL_TAB_SNAPSHOT_BUDGET_BYTES) return
+        val candidates = openTabSnapshots.values
+            .filter { it.docId != protectedDocId }
+            .sortedWith(compareBy<DocumentTabSnapshot> { it.dirty }.thenBy { it.lastAccessedMs })
+        for (candidate in candidates) {
+            if (totalBytes <= TOTAL_TAB_SNAPSHOT_BUDGET_BYTES) break
+            val journal = undoJournalsByDocId[candidate.docId] ?: continue
+            val bytes = journal.totalUndoStorageBytes()
+            if (bytes > 0L) {
+                journal.clear()
+                val dir = snapshotDirForDoc(candidate.docId)
+                if (dir.exists()) runCatching { dir.deleteRecursively() }
+                totalBytes -= bytes
+            }
+        }
+    }
+
+    private fun publishOpenTabsLocked() {
+        val list = openTabSnapshots.values.toList()
+        _openTabs.value = list
+        if (_editor.value.openTabs != list) {
+            _editor.value = _editor.value.copy(openTabs = list)
+        }
+    }
+
+    private fun syncActiveTabSnapshotLocked(
+        overrideDoc: PdfDocument? = null,
+        overrideMode: EditorMode? = null,
+        touchTimestamp: Boolean = false,
+    ) {
+        val state = _editor.value
+        val doc = overrideDoc ?: state.doc ?: return
+        val existing = openTabSnapshots[doc.id]
+        val now = if (touchTimestamp || existing == null) System.currentTimeMillis() else existing.lastAccessedMs
+        openTabSnapshots[doc.id] = DocumentTabSnapshot(
+            docId = doc.id,
+            doc = doc,
+            workingFile = state.workingFile,
+            workingFileOwned = state.workingFileOwned,
+            isEditorHydrated = state.isEditorHydrated,
+            currentPage = existing?.currentPage ?: state.initialPage,
+            scrollOffset = existing?.scrollOffset ?: state.restoredScrollOffset,
+            zoom = existing?.zoom ?: state.restoredZoom,
+            horizontalScroll = existing?.horizontalScroll ?: state.restoredHorizontalScroll,
+            dirty = state.dirty,
+            mode = overrideMode ?: state.mode,
+            version = state.version,
+            hasAutoSavedInSession = state.hasAutoSavedInSession,
+            lastAccessedMs = now,
+        )
+        publishOpenTabsLocked()
+    }
+
+    private fun anyTabHasDirtyOrUndoStateLocked(): Boolean =
+        _editor.value.dirty ||
+            openTabSnapshots.values.any { it.dirty } ||
+            legacyUndoJournal.canUndo ||
+            legacyUndoJournal.canRedo ||
+            undoJournalsByDocId.values.any { it.canUndo || it.canRedo }
+
     private val lock = Any()
     private val undoRedoMutex = Mutex()
     private val pageTextCache = object : LruCache<CachedPageTextKey, CachedPageText>(SEARCH_CACHE_BYTES) {
@@ -549,7 +647,24 @@ class AppViewModel internal constructor(
             if (startupRecoveryChecked) return
             startupRecoveryChecked = true
             runCatching {
-                val info = undoJournal.readRecoveryInfo() ?: return
+                val candidateJournals = buildList {
+                    add(legacyUndoJournal)
+                    snapshotDir.listFiles()
+                        ?.filter { it.isDirectory }
+                        ?.forEach { dir ->
+                            add(
+                                CommandUndoRedoJournal(
+                                    sessionDir = dir,
+                                    maxSteps = 25,
+                                    maxSnapshotBytes = PER_TAB_MAX_SNAPSHOT_BYTES,
+                                ),
+                            )
+                        }
+                }
+                val matchedPair = candidateJournals.firstNotNullOfOrNull { journal ->
+                    journal.readRecoveryInfo()?.let { info -> journal to info }
+                } ?: return
+                val (recoveryJournal, info) = matchedPair
                 val workPath = info.workingPdfPath ?: return
                 val workFile = File(workPath)
                 val parentSessionName = workFile.parentFile?.name
@@ -558,7 +673,7 @@ class AppViewModel internal constructor(
                     val missingDocName = info.documentId?.let { id ->
                         _documents.value.firstOrNull { it.id == id }?.name ?: store.getDocument(id)?.name
                     }
-                    undoJournal.clear()
+                    recoveryJournal.clear()
                     notify(
                         if (!missingDocName.isNullOrBlank()) {
                             UiText.StringResource(R.string.vm_recovery_missing_temp_named, missingDocName)
@@ -573,7 +688,7 @@ class AppViewModel internal constructor(
                 }
                 if (matchedDoc == null) {
                     runCatching { workFile.delete() }
-                    undoJournal.clear()
+                    recoveryJournal.clear()
                     return
                 }
                 val count = info.editCount.coerceAtLeast(1)
@@ -644,7 +759,15 @@ class AppViewModel internal constructor(
                 runCatching { staleParent.delete() }
             }
             synchronized(lock) {
-                if (undoJournal.readRecoveryInfo()?.workingPdfPath == recovery.workingPdfPath) undoJournal.clear()
+                if (legacyUndoJournal.readRecoveryInfo()?.workingPdfPath == recovery.workingPdfPath) {
+                    legacyUndoJournal.clear()
+                }
+                recovery.documentId?.let { docId ->
+                    val docJournal = undoJournalForDoc(docId)
+                    if (docJournal.readRecoveryInfo()?.workingPdfPath == recovery.workingPdfPath) {
+                        clearDocUndoJournalLocked(docId)
+                    }
+                }
             }
         }
     }
@@ -717,9 +840,7 @@ class AppViewModel internal constructor(
             }
             synchronized(lock) {
                 if (_pendingCrashRecovery.value == null &&
-                    !_editor.value.dirty &&
-                    !undoJournal.canUndo &&
-                    !undoJournal.canRedo &&
+                    !anyTabHasDirtyOrUndoStateLocked() &&
                     inFlightAutoSaveCount.get() == 0
                 ) {
                     val currentSnapshotDir = File(app.filesDir, "snapshots")
@@ -2016,7 +2137,212 @@ class AppViewModel internal constructor(
             .getOrDefault(emptyList())
     }
 
+    suspend fun loadReflowTextBlocksForPage(pageIndex: Int): List<PdfTextBlock> = withContext(Dispatchers.IO) {
+        val state = _editor.value
+        val sourceFile = state.workingFile ?: state.doc?.file ?: return@withContext emptyList()
+        if (pageIndex < 0 || (state.pageCount > 0 && pageIndex >= state.pageCount)) {
+            return@withContext emptyList()
+        }
+        extractTextBlocksForPageUnified(sourceFile, pageIndex, readingOrder = true)
+    }
+
+    private fun exitReflowLayoutIfNeeded(targetMode: EditorMode) {
+        val currentProfile = prefsStore.profile.value
+        val currentLayout = com.mattar.app.model.PdfViewLayoutMode.fromKey(currentProfile.pdfViewLayoutMode)
+        val lastFixed = com.mattar.app.model.PdfViewLayoutMode.fixedFromKey(currentProfile.lastFixedPdfViewLayoutMode)
+        val resolved = com.mattar.app.features.viewer.viewport.resolveLayoutModeForEditorMode(
+            currentLayout = currentLayout,
+            lastFixedLayout = lastFixed,
+            editorMode = targetMode,
+        )
+        if (resolved != currentLayout) {
+            prefsStore.updateProfile { it.copy(pdfViewLayoutMode = resolved.key) }
+        }
+    }
+
+    fun updateActiveTabViewportState(
+        docId: String,
+        currentPage: Int,
+        scrollOffset: Int = 0,
+        zoom: Float = 1.0f,
+        horizontalScroll: Int = 0,
+    ) {
+        synchronized(lock) {
+            val existing = openTabSnapshots[docId] ?: return
+            openTabSnapshots[docId] = existing.copy(
+                currentPage = currentPage.coerceAtLeast(0),
+                scrollOffset = scrollOffset.coerceAtLeast(0),
+                zoom = zoom.coerceIn(1.0f, com.mattar.app.pdf.TiledPageLayout.MAX_ZOOM_RESTING),
+                horizontalScroll = horizontalScroll.coerceAtLeast(0),
+            )
+        }
+    }
+
+    private fun enforceTabLimitLocked(incomingDocId: String) {
+        while (openTabSnapshots.size >= MAX_OPEN_TABS && !openTabSnapshots.containsKey(incomingDocId)) {
+            val activeDocId = _editor.value.doc?.id
+            val candidates = openTabSnapshots.values.filter {
+                it.docId != incomingDocId && it.docId != activeDocId
+            }
+            val victim = candidates
+                .filter { !it.dirty }
+                .minByOrNull { it.lastAccessedMs }
+                ?: candidates.minByOrNull { it.lastAccessedMs }
+                ?: break
+            openTabSnapshots.remove(victim.docId)
+            val victimWork = victim.workingFile
+            if (victim.workingFileOwned && victimWork != null && victimWork != victim.doc.file) {
+                runCatching { victimWork.delete() }
+            }
+            clearDocUndoJournalLocked(victim.docId)
+        }
+    }
+
+    private fun parkActiveTabLocked(
+        previousDocOverride: PdfDocument? = null,
+        previousModeOverride: EditorMode? = null,
+        flushAutoSave: Boolean = true,
+    ) {
+        checkCrashRecoveryOnStartup()
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        val activeState = _editor.value
+        val activeDoc = previousDocOverride ?: activeState.doc
+        if (activeDoc != null) {
+            if (flushAutoSave && prefsStore.profile.value.autoSaveEnabled && activeState.dirty) {
+                if (previousDocOverride != null && activeState.doc?.id != previousDocOverride.id) {
+                    _editor.value = activeState.copy(doc = previousDocOverride)
+                }
+                saveEditorDetailedLocked(silent = true)
+            }
+            syncActiveTabSnapshotLocked(
+                overrideDoc = activeDoc,
+                overrideMode = previousModeOverride,
+                touchTimestamp = true,
+            )
+        }
+        clearPageTextCache()
+        hydrationJob?.cancel()
+        hydrationJob = null
+        rustBackend?.resetSession()
+        val oldSession = _editor.value.session
+        if (oldSession != null) {
+            _editor.value = _editor.value.copy(session = null)
+            runCatching { oldSession.close() }
+        }
+    }
+
+    private fun hydrateTabSnapshotLocked(
+        snapshot: DocumentTabSnapshot,
+        modeOverride: EditorMode? = null,
+        pageOverride: Int? = null,
+    ) {
+        val latestDoc = store.getDocument(snapshot.docId) ?: snapshot.doc
+        val targetMode = modeOverride ?: snapshot.mode
+        val targetPage = (pageOverride ?: snapshot.currentPage).coerceAtLeast(0)
+        val existingWork = snapshot.workingFile
+        val canReuseWork = existingWork != null && existingWork.exists() && existingWork.length() > 0L
+        val resolvedWork: File
+        val resolvedOwned: Boolean
+        when {
+            canReuseWork && (snapshot.workingFileOwned || targetMode == EditorMode.Read) -> {
+                resolvedWork = existingWork
+                resolvedOwned = snapshot.workingFileOwned
+            }
+            targetMode == EditorMode.Read -> {
+                resolvedWork = latestDoc.file
+                resolvedOwned = false
+            }
+            else -> {
+                val candidate = File(workDir, "${latestDoc.id}_${UUID.randomUUID()}.pdf")
+                val copied = runCatching {
+                    latestDoc.file.copyTo(candidate, overwrite = true)
+                    true
+                }.getOrDefault(false)
+                if (!copied) {
+                    runCatching { candidate.delete() }
+                    _editor.value = EditorUiState(
+                        doc = latestDoc,
+                        mode = targetMode,
+                        isLoading = false,
+                        openTabs = openTabSnapshots.values.toList(),
+                        error = app.getString(R.string.vm_save_document_failed),
+                    )
+                    return
+                }
+                resolvedWork = candidate
+                resolvedOwned = true
+            }
+        }
+        openUnlockedWorkingFileLocked(
+            doc = latestDoc,
+            mode = targetMode,
+            work = resolvedWork,
+            initialPage = targetPage,
+            markDirty = snapshot.dirty,
+            initialVersion = snapshot.version,
+            workingFileOwned = resolvedOwned,
+            preserveExistingJournal = true,
+            restoredScrollOffset = if (pageOverride != null) 0 else snapshot.scrollOffset,
+            restoredZoom = snapshot.zoom,
+            restoredHorizontalScroll = snapshot.horizontalScroll,
+            restoredHasAutoSavedInSession = snapshot.hasAutoSavedInSession,
+        )
+    }
+
+    fun switchToTab(docId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { activeDraftCommitHook?.invoke() }
+            synchronized(lock) {
+                if (_editor.value.doc?.id == docId) return@synchronized
+                val target = openTabSnapshots[docId] ?: return@synchronized
+                parkActiveTabLocked(flushAutoSave = true)
+                exitReflowLayoutIfNeeded(target.mode)
+                hydrateTabSnapshotLocked(target)
+            }
+        }
+    }
+
+    fun closeTab(docId: String, flushAutoSave: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (_editor.value.doc?.id == docId) {
+                runCatching { activeDraftCommitHook?.invoke() }
+            }
+            val closedActiveDocId = synchronized(lock) {
+                val isClosingActive = _editor.value.doc?.id == docId
+                if (isClosingActive) {
+                    closeEditorInternal(flushAutoSave = flushAutoSave)
+                    openTabSnapshots.remove(docId)
+                    clearDocUndoJournalLocked(docId)
+                    val nextTab = openTabSnapshots.values.maxByOrNull { it.lastAccessedMs }
+                    if (nextTab != null) {
+                        hydrateTabSnapshotLocked(nextTab)
+                    } else {
+                        _editor.value = EditorUiState()
+                        publishOpenTabsLocked()
+                    }
+                    docId
+                } else {
+                    val removed = openTabSnapshots.remove(docId)
+                    if (removed != null) {
+                        val work = removed.workingFile
+                        if (removed.workingFileOwned && work != null && work != removed.doc.file) {
+                            runCatching { work.delete() }
+                        }
+                        clearDocUndoJournalLocked(docId)
+                        publishOpenTabsLocked()
+                    }
+                    null
+                }
+            }
+            if (closedActiveDocId != null && store.markDocumentOpened(closedActiveDocId) != null) {
+                _documents.value = store.documentsFlow.value
+            }
+        }
+    }
+
     fun openEditor(doc: PdfDocument, mode: EditorMode = EditorMode.Edit, initialPage: Int = 0) {
+        exitReflowLayoutIfNeeded(mode)
         val initialDoc = store.getReadingPosition(doc.id)?.let { pos ->
             val clampedPage = pos.pageIndex.coerceAtLeast(0).let { idx ->
                 if (doc.pageCount > 0) idx.coerceAtMost(doc.pageCount - 1) else idx
@@ -2028,6 +2354,7 @@ class AppViewModel internal constructor(
         } ?: doc
         val requestedPage = initialPage.coerceAtLeast(0)
         val previousDocForFlush = _editor.value.doc?.takeIf { it.id != initialDoc.id }
+        val previousModeForPark = if (previousDocForFlush != null) _editor.value.mode else null
         _editor.value = _editor.value.copy(
             doc = initialDoc,
             mode = mode,
@@ -2037,20 +2364,41 @@ class AppViewModel internal constructor(
             error = null,
         )
         viewModelScope.launch(Dispatchers.IO) {
+            if (previousDocForFlush != null) {
+                runCatching { activeDraftCommitHook?.invoke() }
+            }
             store.markDocumentOpened(doc.id)?.let {
                 _documents.value = store.documentsFlow.value
             }
             val latestDoc = store.getDocument(doc.id) ?: initialDoc
             synchronized(lock) {
-                closeEditorInternal(
-                    flushAutoSave = true,
-                    previousDocOverride = previousDocForFlush,
-                )
+                if (previousDocForFlush != null) {
+                    parkActiveTabLocked(
+                        previousDocOverride = previousDocForFlush,
+                        previousModeOverride = previousModeForPark,
+                        flushAutoSave = true,
+                    )
+                } else if (_editor.value.session != null && _editor.value.doc?.id == latestDoc.id) {
+                    closeEditorInternal(flushAutoSave = true)
+                }
+
+                val existingTab = openTabSnapshots[latestDoc.id]
+                if (existingTab != null && previousDocForFlush != null) {
+                    hydrateTabSnapshotLocked(
+                        snapshot = existingTab,
+                        modeOverride = mode,
+                        pageOverride = if (requestedPage > 0) requestedPage else null,
+                    )
+                    return@synchronized
+                }
+
+                enforceTabLimitLocked(latestDoc.id)
                 _editor.value = EditorUiState(
                     doc = latestDoc,
                     mode = mode,
                     isLoading = true,
                     initialPage = requestedPage,
+                    openTabs = openTabSnapshots.values.toList(),
                 )
                 val isProtected = latestDoc.isEncrypted || PdfPasswordHelper.isPasswordProtected(latestDoc.file)
                 if (isProtected) {
@@ -2234,13 +2582,23 @@ class AppViewModel internal constructor(
         markDirty: Boolean = false,
         initialVersion: Int = 0,
         workingFileOwned: Boolean = true,
+        preserveExistingJournal: Boolean = false,
+        restoredScrollOffset: Int = 0,
+        restoredZoom: Float = 1.0f,
+        restoredHorizontalScroll: Int = 0,
+        restoredHasAutoSavedInSession: Boolean = false,
     ) {
-        sessionHasAppliedRedaction = false
+        val docJournal = undoJournalForDoc(doc.id)
+        if (!preserveExistingJournal) {
+            redactedDocIds.remove(doc.id)
+        }
         clearPageTextCache()
         runCatching {
             val preloadWindow = computePreloadWindow(initialPage, doc.pageCount)
             if (mode == EditorMode.Read) {
-                undoJournal.clear()
+                if (!preserveExistingJournal) {
+                    docJournal.clear()
+                }
                 val session = createEditorSession(work, preloadWindow)
                 val clampedInitialPage = if (session.pageCount > 0) {
                     initialPage.coerceIn(0, session.pageCount - 1)
@@ -2256,13 +2614,20 @@ class AppViewModel internal constructor(
                     pageCount = session.pageCount,
                     mode = mode,
                     dirty = markDirty,
+                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
                     version = initialVersion,
+                    canUndo = docJournal.canUndo,
+                    canRedo = docJournal.canRedo,
                     isLoading = false,
                     requiresPassword = false,
                     passwordError = null,
                     isUnlocking = false,
                     initialPage = clampedInitialPage,
+                    restoredScrollOffset = restoredScrollOffset,
+                    restoredZoom = restoredZoom,
+                    restoredHorizontalScroll = restoredHorizontalScroll,
                 )
+                syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 hydrationJob?.cancel()
                 hydrationJob = viewModelScope.launch(Dispatchers.IO) {
                     if (session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD) {
@@ -2283,9 +2648,11 @@ class AppViewModel internal constructor(
                     }
                 }
             }
-            undoJournal.clear()
-            undoJournal.setSessionContext(doc.id, work.absolutePath)
-            snapshotDir.listFiles()?.forEach { it.delete() }
+            if (!preserveExistingJournal) {
+                docJournal.clear()
+                snapshotDirForDoc(doc.id).listFiles()?.forEach { it.delete() }
+            }
+            docJournal.setSessionContext(doc.id, work.absolutePath)
             val session = createEditorSession(work, preloadWindow)
             val clampedInitialPage = if (session.pageCount > 0) {
                 initialPage.coerceIn(0, session.pageCount - 1)
@@ -2316,13 +2683,20 @@ class AppViewModel internal constructor(
                     savedSignatures = sigs,
                     mode = mode,
                     dirty = markDirty,
+                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
                     version = initialVersion,
+                    canUndo = docJournal.canUndo,
+                    canRedo = docJournal.canRedo,
                     isLoading = false,
                     requiresPassword = false,
                     passwordError = null,
                     isUnlocking = false,
                     initialPage = clampedInitialPage,
+                    restoredScrollOffset = restoredScrollOffset,
+                    restoredZoom = restoredZoom,
+                    restoredHorizontalScroll = restoredHorizontalScroll,
                 )
+                syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
             } else {
                 // Progressive instant open: parse the target initial page immediately so the viewer
                 // renders without stalling on 50–200 page PDFs, then hydrate remaining pages in IO.
@@ -2340,13 +2714,20 @@ class AppViewModel internal constructor(
                     savedSignatures = sigs,
                     mode = mode,
                     dirty = markDirty,
+                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
                     version = initialVersion,
+                    canUndo = docJournal.canUndo,
+                    canRedo = docJournal.canRedo,
                     isLoading = false,
                     requiresPassword = false,
                     passwordError = null,
                     isUnlocking = false,
                     initialPage = clampedInitialPage,
+                    restoredScrollOffset = restoredScrollOffset,
+                    restoredZoom = restoredZoom,
+                    restoredHorizontalScroll = restoredHorizontalScroll,
                 )
+                syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 launchBackgroundEditorHydrationLocked(
                     docId = doc.id,
                     work = work,
@@ -2481,14 +2862,16 @@ class AppViewModel internal constructor(
                 runCatching { candidate.delete() }
                 return null
             }
-            undoJournal.clear()
-            sessionHasAppliedRedaction = false
-            undoJournal.setSessionContext(doc.id, candidate.absolutePath)
-            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
+            val docJournal = undoJournalForDoc(doc.id)
+            docJournal.clear()
+            redactedDocIds.remove(doc.id)
+            docJournal.setSessionContext(doc.id, candidate.absolutePath)
+            snapshotDirForDoc(doc.id).listFiles()?.forEach { runCatching { it.delete() } }
             _editor.value = _editor.value.copy(
                 workingFile = candidate,
                 workingFileOwned = true,
             )
+            syncActiveTabSnapshotLocked()
             candidate
         } else {
             state.workingFile
@@ -2620,7 +3003,20 @@ class AppViewModel internal constructor(
             val closedDocId = synchronized(lock) {
                 val id = _editor.value.doc?.id
                 closeEditorInternal(flushAutoSave = flushAutoSave)
+                // Clean up parked tabs when leaving the viewer entirely.
+                val parked = openTabSnapshots.values.toList()
+                openTabSnapshots.clear()
+                parked.forEach { tab ->
+                    if (tab.docId != id) {
+                        val work = tab.workingFile
+                        if (tab.workingFileOwned && work != null && work != tab.doc.file) {
+                            runCatching { work.delete() }
+                        }
+                        clearDocUndoJournalLocked(tab.docId)
+                    }
+                }
                 _editor.value = EditorUiState()
+                publishOpenTabsLocked()
                 id
             }
             if (closedDocId != null && store.markDocumentOpened(closedDocId) != null) {
@@ -2709,23 +3105,29 @@ class AppViewModel internal constructor(
         val currentDocFile = _editor.value.doc?.file
         val shouldDeleteWork = !flushFailed && _editor.value.workingFileOwned && oldWork != null && oldWork != currentDocFile
         if (!flushFailed) {
-            undoJournal.clear()
-            sessionHasAppliedRedaction = false
-            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
-        }
-        if (oldSession != null || shouldDeleteWork) {
-            viewModelScope.launch(Dispatchers.IO) {
-                kotlinx.coroutines.delay(500)
-                runCatching { oldSession?.close() }
-                if (shouldDeleteWork) {
-                    oldWork?.let { runCatching { it.delete() } }
-                }
+            val closingDocId = _editor.value.doc?.id
+            if (closingDocId != null) {
+                clearDocUndoJournalLocked(closingDocId)
+            } else {
+                legacyUndoJournal.clear()
+                snapshotDir.listFiles()?.forEach { runCatching { if (!it.isDirectory) it.delete() } }
             }
+        }
+        if (oldSession != null) {
+            _editor.value = _editor.value.copy(session = null)
+            runCatching { oldSession.close() }
+        }
+        if (shouldDeleteWork) {
+            oldWork?.let { runCatching { it.delete() } }
         }
     }
 
     fun setMode(mode: EditorMode, currentPage: Int? = null) {
+        exitReflowLayoutIfNeeded(mode)
         _editor.value = _editor.value.copy(mode = mode)
+        synchronized(lock) {
+            syncActiveTabSnapshotLocked()
+        }
         if (mode != EditorMode.Read) {
             viewModelScope.launch(Dispatchers.IO) {
                 synchronized(lock) {
@@ -3317,10 +3719,12 @@ class AppViewModel internal constructor(
             val normalizedEditedPages = editedPages?.takeIf { it.isNotEmpty() }
             val singleEditedPage = normalizedEditedPages?.singleOrNull()
             val cmdId = UUID.randomUUID().toString()
-            val tempBefore = File(snapshotDir, "snapshot_before_$cmdId.pdf")
+            val docSnapshotDir = activeSnapshotDir()
+            val docJournal = activeUndoJournal()
+            val tempBefore = File(docSnapshotDir, "snapshot_before_$cmdId.pdf")
             val revisionPage = singleEditedPage.takeIf { isTextOnly }
             val backupReady = runCatching {
-                snapshotDir.mkdirs()
+                docSnapshotDir.mkdirs()
                 // Production mutators replace working.pdf atomically, so hardlinking preserves the
                 // pre-edit inode without copying and falls back to copying if hardlinks are blocked.
                 linkOrCopyPdfSnapshot(work, tempBefore)
@@ -3333,13 +3737,13 @@ class AppViewModel internal constructor(
                     val baseLength = tempBefore.length()
                     check(work.length() >= baseLength)
                     if (work.length() > baseLength) {
-                        val revisionFile = File(snapshotDir, "revision_$cmdId.pdfdelta")
+                        val revisionFile = File(docSnapshotDir, "revision_$cmdId.pdfdelta")
                         try {
                             java.io.FileInputStream(work).use { input ->
                                 input.channel.position(baseLength)
                                 revisionFile.outputStream().use { output -> input.copyTo(output) }
                             }
-                            undoJournal.pushCommand(
+                            docJournal.pushCommand(
                                 IncrementalPdfEditCommand(label, revisionPage, cmdId, baseLength, revisionFile),
                             )
                         } catch (error: Exception) {
@@ -3349,11 +3753,11 @@ class AppViewModel internal constructor(
                     }
                     tempBefore.delete()
                 } else if (backupReady) {
-                    undoJournal.pushCommand(
+                    docJournal.pushCommand(
                         SnapshotEditCommand(
                             label = label,
                             pageIndex = singleEditedPage,
-                            snapshotDir = snapshotDir,
+                            snapshotDir = docSnapshotDir,
                             initialBeforeSnapshot = tempBefore,
                             initialAfterSnapshot = null,
                             isTextOnly = isTextOnly,
@@ -3363,6 +3767,7 @@ class AppViewModel internal constructor(
                         ),
                     )
                 }
+                enforceTotalUndoStorageBudgetLocked(protectedDocId = state.doc?.id)
                 Unit
             }.isSuccess
             if (!journaled) {
@@ -3374,8 +3779,8 @@ class AppViewModel internal constructor(
                     rustBackend?.resetSession()
                 }
                 _editor.value = _editor.value.copy(
-                    canUndo = undoJournal.canUndo,
-                    canRedo = undoJournal.canRedo,
+                    canUndo = docJournal.canUndo,
+                    canRedo = docJournal.canRedo,
                 )
                 notify(failureMessage())
                 return false
@@ -3568,10 +3973,11 @@ class AppViewModel internal constructor(
                 version = nextVersion,
                 dirty = nextDirty,
                 mode = nextMode,
-                canUndo = undoJournal.canUndo,
-                canRedo = undoJournal.canRedo,
+                canUndo = activeUndoJournal().canUndo,
+                canRedo = activeUndoJournal().canRedo,
                 isLoading = false,
             )
+            syncActiveTabSnapshotLocked()
             val docId = state.doc?.id
             if (canUseScopedRefresh && !state.isEditorHydrated && docId != null) {
                 launchBackgroundEditorHydrationLocked(
@@ -4105,7 +4511,7 @@ class AppViewModel internal constructor(
             }
             if (ok) {
                 synchronized(lock) {
-                    sessionHasAppliedRedaction = true
+                    _editor.value.doc?.id?.let { redactedDocIds.add(it) }
                 }
             }
         }
@@ -4603,12 +5009,13 @@ class AppViewModel internal constructor(
 
     private suspend fun applyJournalStep(isUndo: Boolean): Boolean = withContext(Dispatchers.IO) {
         undoRedoMutex.withLock {
-            val work = synchronized(lock) {
+            val (work, docJournal) = synchronized(lock) {
                 val state = _editor.value
                 if (!state.workingFileOwned) return@synchronized null
-                state.workingFile
+                val file = state.workingFile ?: return@synchronized null
+                file to activeUndoJournal()
             } ?: return@withLock false
-            val step = if (isUndo) undoJournal.undo(work) else undoJournal.redo(work)
+            val step = if (isUndo) docJournal.undo(work) else docJournal.redo(work)
             if (step == null) return@withLock false
             synchronized(lock) {
                 val state = _editor.value
@@ -4721,13 +5128,12 @@ class AppViewModel internal constructor(
             )
         }
 
-        val redactedInSession = sessionHasAppliedRedaction
+        val docJournal = undoJournalForDoc(doc.id)
+        val redactedInSession = redactedDocIds.contains(doc.id)
         if (redactedInSession) {
-            undoJournal.clear()
-            snapshotDir.listFiles()?.forEach { runCatching { it.delete() } }
-            sessionHasAppliedRedaction = false
+            clearDocUndoJournalLocked(doc.id)
         } else {
-            undoJournal.clearRecoveryPointer()
+            docJournal.clearRecoveryPointer()
         }
         var finalDoc = updated
         var savedExternally = false
@@ -4768,7 +5174,7 @@ class AppViewModel internal constructor(
         }
 
         if (redactedInSession) {
-            undoJournal.setSessionContext(finalDoc.id, work.absolutePath)
+            undoJournalForDoc(finalDoc.id).setSessionContext(finalDoc.id, work.absolutePath)
         }
         _editor.value = if (redactedInSession) {
             _editor.value.copy(
@@ -4787,6 +5193,7 @@ class AppViewModel internal constructor(
                 hasAutoSavedInSession = true,
             )
         }
+        syncActiveTabSnapshotLocked(overrideDoc = finalDoc)
         _documents.value = store.documentsFlow.value
         when {
             needsSaveAsFallback -> notify(
@@ -6735,8 +7142,10 @@ class AppViewModel internal constructor(
             sessionPasswords.clear()
             sessionEncryptionPolicies.clear()
             synchronized(lock) {
-                if (!_editor.value.dirty) {
-                    undoJournal.clear()
+                if (!anyTabHasDirtyOrUndoStateLocked()) {
+                    legacyUndoJournal.clear()
+                    undoJournalsByDocId.values.forEach { it.clear() }
+                    undoJournalsByDocId.clear()
                     val currentSnapshotDir = File(app.filesDir, "snapshots")
                     if (currentSnapshotDir.exists()) {
                         currentSnapshotDir.listFiles()?.forEach { file ->
@@ -6771,6 +7180,9 @@ class AppViewModel internal constructor(
         private const val THUMBNAIL_DRAIN_FLUSH_DELAY_MS = 250L
         internal const val DEFAULT_MAX_SEARCH_HITS = 200
         private const val SEARCH_CACHE_BYTES = 4 * 1024 * 1024
+        internal const val MAX_OPEN_TABS = 8
+        private const val PER_TAB_MAX_SNAPSHOT_BYTES = 32L * 1024L * 1024L
+        private const val TOTAL_TAB_SNAPSHOT_BUDGET_BYTES = 96L * 1024L * 1024L
     }
 }
 

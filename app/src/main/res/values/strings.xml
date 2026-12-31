@@ -1056,4 +1056,31 @@
     <string name="editor_stylus_only">Stylus only</string>
     <string name="editor_stylus_only_subtitle">Finger touches pan and zoom</string>
     <string name="viewer_tool_eraser">Eraser</string>
+
+    <!-- Text reflow mode -->
+    <string name="editor_layout_continuous">Continuous</string>
+    <string name="editor_layout_horizontal">Horizontal</string>
+    <string name="editor_layout_reflow">Reflow</string>
+    <string name="editor_reflow_font_size">Font size</string>
+    <!-- %1$d is reflow font size in sp -->
+    <string name="editor_reflow_font_size_value">%1$d sp</string>
+    <string name="editor_reflow_line_spacing">Line spacing</string>
+    <string name="editor_reflow_spacing_compact">Compact</string>
+    <string name="editor_reflow_spacing_comfortable">Comfortable</string>
+    <string name="editor_reflow_spacing_relaxed">Relaxed</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="viewer_reflow_page_marker">Page %1$d</string>
+    <string name="viewer_reflow_loading_page">Extracting text…</string>
+    <string name="viewer_reflow_scanned_title">Image-only page</string>
+    <string name="viewer_reflow_scanned_body">This page has no selectable text to reflow.</string>
+    <string name="viewer_reflow_view_original_page">View original page</string>
+
+    <!-- Multi-document tab strip -->
+    <string name="viewer_menu_open_in_new_tab">Open in new tab</string>
+    <string name="viewer_open_in_new_tab_title">Open in new tab</string>
+    <string name="viewer_tab_add_cd">Open another document in a new tab</string>
+    <!-- %1$s is document name -->
+    <string name="viewer_tab_close_cd">Close tab %1$s</string>
+    <!-- %1$s is document name -->
+    <string name="viewer_tab_dirty_cd">%1$s has unsaved changes</string>
 </resources>

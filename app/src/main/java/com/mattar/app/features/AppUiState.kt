@@ -23,6 +23,23 @@ import com.mattar.app.model.SignTool
 import com.mattar.app.pdf.PdfDocumentSession
 import java.io.File
 
+data class DocumentTabSnapshot(
+    val docId: String,
+    val doc: PdfDocument,
+    val workingFile: File? = null,
+    val workingFileOwned: Boolean = false,
+    val isEditorHydrated: Boolean = false,
+    val currentPage: Int = 0,
+    val scrollOffset: Int = 0,
+    val zoom: Float = 1.0f,
+    val horizontalScroll: Int = 0,
+    val dirty: Boolean = false,
+    val mode: EditorMode = EditorMode.Read,
+    val version: Int = 0,
+    val hasAutoSavedInSession: Boolean = false,
+    val lastAccessedMs: Long = System.currentTimeMillis(),
+)
+
 data class EditorUiState(
     val doc: PdfDocument? = null,
     val workingFile: File? = null,
@@ -73,6 +90,10 @@ data class EditorUiState(
     val passwordError: String? = null,
     val isUnlocking: Boolean = false,
     val initialPage: Int = 0,
+    val restoredScrollOffset: Int = 0,
+    val restoredZoom: Float = 1.0f,
+    val restoredHorizontalScroll: Int = 0,
+    val openTabs: List<DocumentTabSnapshot> = emptyList(),
 )
 
 data class PendingPasswordPrompt(

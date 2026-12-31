@@ -66,6 +66,8 @@ interface PdfViewportController {
 
     fun animateScrollToPage(pageIndex: Int)
 
+    fun restoreViewportState(zoom: Float, horizontalScrollPx: Int) {}
+
     fun screenToPdfPoints(pageIndex: Int, screenOffset: Offset): Offset
 
     fun pdfPointsToScreen(pageIndex: Int, pdfOffset: Offset): Offset
@@ -288,6 +290,23 @@ class PdfViewportControllerImpl(
                 if (horizontalScrollState.value != 0) {
                     horizontalScrollState.scrollTo(0)
                 }
+            }
+        }
+    }
+
+    override fun restoreViewportState(zoom: Float, horizontalScrollPx: Int) {
+        val clampedZoom = zoom.coerceIn(minZoomResting, maxZoomResting)
+        val safeScrollX = if (clampedZoom <= minZoomResting) 0 else horizontalScrollPx.coerceAtLeast(0)
+        _zoomState.value = clampedZoom
+        activeZoomJob?.cancel()
+        activeZoomJob = scope.launch {
+            zoomAnimatable.snapTo(clampedZoom)
+            if (horizontalPagerActive) {
+                activePagerScrollStates?.second?.let { pagerH ->
+                    pagerH.scrollTo(safeScrollX.coerceIn(0, pagerH.maxValue.coerceAtLeast(0)))
+                }
+            } else {
+                applyHorizontalScrollTarget(safeScrollX)
             }
         }
     }

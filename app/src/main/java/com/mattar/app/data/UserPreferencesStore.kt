@@ -6,6 +6,7 @@ import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfPageColorTheme
 import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.model.ReflowLineSpacing
 import com.mattar.app.model.UserProfilePreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,6 +140,18 @@ class UserPreferencesStore(
             pdfViewLayoutMode = PdfViewLayoutMode.fromKey(
                 prefs.getString("pdf_view_layout_mode", PdfViewLayoutMode.CONTINUOUS_VERTICAL.key),
             ).key,
+            lastFixedPdfViewLayoutMode = PdfViewLayoutMode.fixedFromKey(
+                prefs.getString(
+                    KEY_LAST_FIXED_LAYOUT_MODE,
+                    prefs.getString("pdf_view_layout_mode", PdfViewLayoutMode.CONTINUOUS_VERTICAL.key),
+                ),
+            ).key,
+            reflowFontSizeSp = UserProfilePreferences.clampReflowFontSizeSp(
+                prefs.getFloat(KEY_REFLOW_FONT_SIZE_SP, UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP),
+            ),
+            reflowLineSpacing = ReflowLineSpacing.fromKey(
+                prefs.getString(KEY_REFLOW_LINE_SPACING, ReflowLineSpacing.COMFORTABLE.key),
+            ).key,
             fitToWidthLocked = prefs.getBoolean("fit_to_width_locked", false),
             reduceMotion = prefs.getBoolean("reduce_motion", false),
             keepScreenOnWhileReading = prefs.getBoolean("keep_screen_on_while_reading", false),
@@ -166,12 +179,21 @@ class UserPreferencesStore(
             .firstOrNull { it.name.equals(updated.scanExportQuality.trim(), ignoreCase = true) }
             ?.name
             ?: ScanPdfQuality.STANDARD.name
+        val normalizedLayoutMode = PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode)
+        val normalizedLastFixedLayout = if (normalizedLayoutMode.isFixedLayout) {
+            normalizedLayoutMode
+        } else {
+            PdfViewLayoutMode.fixedFromKey(updated.lastFixedPdfViewLayoutMode)
+        }
         val trimmed = updated.copy(
             displayName = updated.displayName.trim(),
             email = updated.email.trim(),
             organization = updated.organization.trim(),
             pdfPageColorTheme = PdfPageColorTheme.fromKey(updated.pdfPageColorTheme).key,
-            pdfViewLayoutMode = PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode).key,
+            pdfViewLayoutMode = normalizedLayoutMode.key,
+            lastFixedPdfViewLayoutMode = normalizedLastFixedLayout.key,
+            reflowFontSizeSp = UserProfilePreferences.clampReflowFontSizeSp(updated.reflowFontSizeSp),
+            reflowLineSpacing = ReflowLineSpacing.fromKey(updated.reflowLineSpacing).key,
             scanExportPageSize = normalizedScanPageSize,
             scanExportQuality = normalizedScanQuality,
         )
@@ -187,6 +209,9 @@ class UserPreferencesStore(
             putString("accent_palette", trimmed.accentPalette)
             putString("pdf_page_color_theme", trimmed.pdfPageColorTheme)
             putString("pdf_view_layout_mode", trimmed.pdfViewLayoutMode)
+            putString(KEY_LAST_FIXED_LAYOUT_MODE, trimmed.lastFixedPdfViewLayoutMode)
+            putFloat(KEY_REFLOW_FONT_SIZE_SP, trimmed.reflowFontSizeSp)
+            putString(KEY_REFLOW_LINE_SPACING, trimmed.reflowLineSpacing)
             putBoolean("fit_to_width_locked", trimmed.fitToWidthLocked)
             putBoolean("reduce_motion", trimmed.reduceMotion)
             putBoolean("keep_screen_on_while_reading", trimmed.keepScreenOnWhileReading)
@@ -298,5 +323,8 @@ class UserPreferencesStore(
         const val KEY_SCAN_EXPORT_PAGE_SIZE = "scan_export_page_size"
         const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
         const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"
+        const val KEY_LAST_FIXED_LAYOUT_MODE = "last_fixed_pdf_view_layout_mode"
+        const val KEY_REFLOW_FONT_SIZE_SP = "reflow_font_size_sp"
+        const val KEY_REFLOW_LINE_SPACING = "reflow_line_spacing"
     }
 }
