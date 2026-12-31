@@ -196,7 +196,7 @@ fn text_and_highlight_opacity_blendmode_preserved() {
         let saved = session.compile_save(mode).expect("save");
         let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
         let slice = reader.pdf_slice(&saved);
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(slice, 0).expect("page 0");
         assert!(
             page.resources.contains_key("ExtGState"),
             "saved PDF ({mode:?}) must contain /ExtGState resource"
@@ -310,7 +310,7 @@ fn translucent_underline_and_strikethrough_emit_stroke_alpha_gs() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let reader = PdfDocumentReader::parse(&saved).expect("parse");
     let slice = reader.pdf_slice(&saved);
-    let page = reader.page(0).expect("page");
+    let page = reader.page(slice, 0).expect("page");
     let stream = reader.read_page_content_bytes(slice, page).expect("stream");
     let stream_str = String::from_utf8_lossy(&stream);
 
@@ -396,7 +396,7 @@ fn multi_run_mixed_alpha_and_blend_mode_roundtrip() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let reader = PdfDocumentReader::parse(&saved).expect("parse");
     let slice = reader.pdf_slice(&saved);
-    let page = reader.page(0).expect("page");
+    let page = reader.page(slice, 0).expect("page");
     let stream = reader.read_page_content_bytes(slice, page).expect("stream");
     let gs_names = assert_all_mattar_gs_resolve(&reader, slice, &page.resources, &stream);
     assert!(
@@ -485,7 +485,7 @@ fn shared_bt_et_sibling_isolation_restores_gs_without_q_q_et_bt() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let reader = PdfDocumentReader::parse(&saved).expect("parse");
     let slice = reader.pdf_slice(&saved);
-    let page = reader.page(0).expect("page");
+    let page = reader.page(slice, 0).expect("page");
     let stream = reader.read_page_content_bytes(slice, page).expect("stream");
     let stream_str = String::from_utf8_lossy(&stream);
 
@@ -559,7 +559,7 @@ fn opaque_normal_text_adds_no_unnecessary_extgstate() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let reader = PdfDocumentReader::parse(&saved).expect("parse");
     let slice = reader.pdf_slice(&saved);
-    let page = reader.page(0).expect("page");
+    let page = reader.page(slice, 0).expect("page");
     let stream = reader.read_page_content_bytes(slice, page).expect("stream");
     let stream_str = String::from_utf8_lossy(&stream);
 
@@ -625,7 +625,7 @@ fn form_xobject_translucent_text_merges_extgstate_resources() {
         let saved = session.compile_save(mode).expect("save");
         let reader = PdfDocumentReader::parse(&saved).expect("parse");
         let slice = reader.pdf_slice(&saved);
-        let page = reader.page(0).expect("page");
+        let page = reader.page(slice, 0).expect("page");
         let xobjects = reader
             .resolve(slice, page.resources.get("XObject").expect("XObject"))
             .and_then(|v| v.as_dict().cloned())

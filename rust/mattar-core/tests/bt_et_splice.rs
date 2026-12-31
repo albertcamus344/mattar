@@ -26,7 +26,7 @@ fn build_pdf(content: &str) -> Vec<u8> {
 fn read_page_stream(pdf: &[u8]) -> Vec<u8> {
     let reader = PdfDocumentReader::parse(pdf).expect("parse pdf");
     let slice = reader.pdf_slice(pdf);
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(slice, 0).expect("page 0");
     reader
         .read_page_content_bytes(slice, page)
         .expect("read content bytes")

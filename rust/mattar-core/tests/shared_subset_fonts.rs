@@ -152,7 +152,7 @@ fn page_fallback_font_refs(
     slice: &[u8],
     page_index: usize,
 ) -> Vec<(String, u32)> {
-    let page = reader.page(page_index).expect("page");
+    let page = reader.page(slice, page_index).expect("page");
     let fonts = page
         .resources
         .get("Font")
@@ -443,7 +443,7 @@ fn nested_form_xobject_shares_subset_font_and_parent_does_not_bind_unused_form_f
             "{label}: parent must reference shared Type0"
         );
 
-        let page = reader_b.page(0).expect("page 0");
+        let page = reader_b.page(slice_b, 0).expect("page 0");
         let xobjs = page
             .resources
             .get("XObject")

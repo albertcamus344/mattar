@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use flate2::{Decompress, FlushDecompress, Status};
@@ -569,19 +569,43 @@ impl ObjStmCache {
     }
 }
 
-/// Fault-tolerant zero-copy PDF COS & XRef reader.
-///
-/// Supports:
+/// Cached internal `/Pages` tree node avoiding repeated dict parsing and `/Resources` merges
+/// across lazy per-page lookups.
+struct CachedPagesNode {
+    media_box: [f32; 4],
+    crop_box: Option<[f32; 4]>,
+    rotate: i32,
+    resources: Arc<BTreeMap<String, CosValue>>,
+    kids: Vec<CosValue>,
+    count: Option<usize>,
+}
+
+/// Page tree storage: either lazily resolved per-page slots backed by `/Pages /Count` metadata
+/// (with transparent fallback to a bounded full walk on malformed `/Count` or cycles) or an
+/// eagerly materialized list when root `/Pages` lacks valid `/Count` metadata.
+enum PageTreeState {
+    Lazy {
+        root_ref: CosValue,
+        declared_count: usize,
+        slots: Vec<OnceLock<ResolvedPage>>,
+        fallback_pages: OnceLock<Vec<ResolvedPage>>,
+    },
+    Eager(Vec<ResolvedPage>),
+}
+
+/// Zero-copy PDF COS object reader supporting:
 /// - Classic `xref` tables with `/Prev` incremental update chains
 /// - PDF 1.5+ Cross-Reference Streams (`/Type /XRef`) and `/ObjStm` compressed objects
-/// - Heuristic `N G obj` recovery scanner for damaged PDFs
+/// - Heuristic `N G obj` recovery scanner for damaged PDFs (deferred lazily for non-bootstrap objects)
 /// - `FlateDecode` and `ASCIIHexDecode` stream decompression
 pub struct PdfDocumentReader {
     header_offset: usize,
     uses_xref_stream: bool,
-    xref: HashMap<u32, XRefEntry>,
+    xref: RwLock<HashMap<u32, XRefEntry>>,
+    xref_repaired: AtomicBool,
     trailer: BTreeMap<String, CosValue>,
-    pages: Vec<ResolvedPage>,
+    page_tree: PageTreeState,
+    pages_node_cache: RwLock<HashMap<u32, Arc<CachedPagesNode>>>,
     struct_tree_meta: OnceLock<Option<StructTreeMeta>>,
     page_struct_maps: Vec<OnceLock<PageStructMapSlot>>,
     struct_tree_index: OnceLock<HashMap<u32, HashMap<i32, McidStructHint>>>,
@@ -600,6 +624,37 @@ pub struct PdfDocumentReader {
     parent_tree_k_index_count: AtomicUsize,
     #[cfg(test)]
     obj_stm_decode_count: AtomicUsize,
+    #[cfg(test)]
+    xref_header_check_count: AtomicUsize,
+    #[cfg(test)]
+    page_resolve_count: AtomicUsize,
+    #[cfg(test)]
+    lazy_xref_repair_count: AtomicUsize,
+}
+
+fn xref_bootstrap_entry_valid(
+    pdf: &[u8],
+    xref: &HashMap<u32, XRefEntry>,
+    obj_num: u32,
+    #[cfg(test)] header_checks: &AtomicUsize,
+) -> bool {
+    match xref.get(&obj_num) {
+        Some(XRefEntry::InUse { offset, generation }) => {
+            #[cfg(test)]
+            header_checks.fetch_add(1, Ordering::Relaxed);
+            xref_inuse_points_to_obj(pdf, obj_num, *offset, *generation)
+        }
+        Some(XRefEntry::Compressed { .. }) => true,
+        Some(XRefEntry::Free) | None => false,
+    }
+}
+
+fn extract_raw_content_streams(dict: &BTreeMap<String, CosValue>) -> Vec<CosValue> {
+    match dict.get("Contents") {
+        Some(CosValue::Array(arr)) => arr.clone(),
+        Some(CosValue::Null) | None => Vec::new(),
+        Some(other) => vec![other.clone()],
+    }
 }
 
 impl PdfDocumentReader {
@@ -624,38 +679,53 @@ impl PdfDocumentReader {
             true
         };
 
-        // Heuristic fallback for broken/linearized PDFs with invalid xref offsets or broken `/Prev` chains.
-        // When the primary xref chain already has live entries, run in fill-missing mode so newer
-        // revision entries (including explicit `f` deletions) are never overridden or resurrected.
+        #[cfg(test)]
+        let bootstrap_header_checks = AtomicUsize::new(0);
+
+        // Validate only bootstrap objects (/Root, /Encrypt, /Pages) at open time so opening a
+        // multi-hundred-page PDF is O(1) instead of validating every InUse xref entry upfront.
+        // Non-bootstrap objects are verified on demand in `read_object`, triggering a one-shot
+        // heuristic repair if a corrupt offset is encountered.
         let has_live_entries = xref.values().any(|entry| !matches!(entry, XRefEntry::Free));
-        let root_unresolvable = match trailer.get("Root") {
-            None => true,
-            Some(CosValue::Ref(obj_num, _)) => !matches!(
-                xref.get(obj_num),
-                Some(XRefEntry::InUse { .. } | XRefEntry::Compressed { .. })
+        let root_valid = match trailer.get("Root") {
+            Some(CosValue::Ref(obj_num, _)) => xref_bootstrap_entry_valid(
+                pdf,
+                &xref,
+                *obj_num,
+                #[cfg(test)]
+                &bootstrap_header_checks,
             ),
-            Some(CosValue::Dict(_)) => false,
-            Some(_) => true,
+            Some(CosValue::Dict(_)) => true,
+            _ => false,
         };
+        let encrypt_valid = match trailer.get("Encrypt") {
+            Some(CosValue::Ref(obj_num, _)) => xref_bootstrap_entry_valid(
+                pdf,
+                &xref,
+                *obj_num,
+                #[cfg(test)]
+                &bootstrap_header_checks,
+            ),
+            _ => true,
+        };
+
+        let mut xref_repaired = false;
         if !has_live_entries {
             scan_indirect_objects_heuristic(pdf, &mut xref, &mut trailer, false)?;
-        } else if xref_broken
-            || root_unresolvable
-            || xref.iter().any(|(&obj_num, entry)| match *entry {
-                XRefEntry::InUse { offset, generation } => {
-                    !xref_inuse_points_to_obj(pdf, obj_num, offset, generation)
-                }
-                XRefEntry::Free | XRefEntry::Compressed { .. } => false,
-            })
-        {
+            xref_repaired = true;
+        } else if xref_broken || !root_valid || !encrypt_valid {
             scan_indirect_objects_heuristic(pdf, &mut xref, &mut trailer, true)?;
+            xref_repaired = true;
         }
+
         let mut reader = Self {
             header_offset: header_pos,
             uses_xref_stream,
-            xref,
+            xref: RwLock::new(xref),
+            xref_repaired: AtomicBool::new(xref_repaired),
             trailer,
-            pages: Vec::new(),
+            page_tree: PageTreeState::Eager(Vec::new()),
+            pages_node_cache: RwLock::new(HashMap::new()),
             struct_tree_meta: OnceLock::new(),
             page_struct_maps: Vec::new(),
             struct_tree_index: OnceLock::new(),
@@ -674,6 +744,12 @@ impl PdfDocumentReader {
             parent_tree_k_index_count: AtomicUsize::new(0),
             #[cfg(test)]
             obj_stm_decode_count: AtomicUsize::new(0),
+            #[cfg(test)]
+            xref_header_check_count: bootstrap_header_checks,
+            #[cfg(test)]
+            page_resolve_count: AtomicUsize::new(0),
+            #[cfg(test)]
+            lazy_xref_repair_count: AtomicUsize::new(0),
         };
         if let Some(encrypt_val) = reader.trailer.get("Encrypt").cloned() {
             if !matches!(encrypt_val, CosValue::Null) {
@@ -708,13 +784,17 @@ impl PdfDocumentReader {
                 }
             }
         }
-        reader.pages = reader.resolve_page_tree(pdf)?;
-        if reader.pages.is_empty() {
+        reader.page_tree = reader.init_page_tree(pdf)?;
+        // Validate page 0 lazily at open time (O(1) for flat trees, O(log N) for balanced trees)
+        // so malformed depth limits, unreadable page 0 /ObjStm streams, or empty trees fail fast
+        // without touching pages 1..N-1.
+        if reader.page_count() == 0 || reader.page(pdf, 0).is_err() {
+            let _ = reader.page(pdf, 0)?;
             return Err(PdfError::InvalidPdf(
                 "Document contains zero pages".to_string(),
             ));
         }
-        reader.page_struct_maps = (0..reader.pages.len()).map(|_| OnceLock::new()).collect();
+        reader.page_struct_maps = (0..reader.page_count()).map(|_| OnceLock::new()).collect();
         Ok(reader)
     }
 
@@ -739,13 +819,55 @@ impl PdfDocumentReader {
     }
 
     pub fn page_count(&self) -> usize {
-        self.pages.len()
+        match &self.page_tree {
+            PageTreeState::Lazy {
+                declared_count,
+                fallback_pages,
+                ..
+            } => fallback_pages
+                .get()
+                .map_or(*declared_count, std::vec::Vec::len),
+            PageTreeState::Eager(pages) => pages.len(),
+        }
     }
 
-    pub fn page(&self, page_index: usize) -> PdfResult<&ResolvedPage> {
-        self.pages
-            .get(page_index)
-            .ok_or(PdfError::PageOutOfBounds(page_index))
+    pub fn page(&self, pdf: &[u8], page_index: usize) -> PdfResult<&ResolvedPage> {
+        match &self.page_tree {
+            PageTreeState::Eager(pages) => pages
+                .get(page_index)
+                .ok_or(PdfError::PageOutOfBounds(page_index)),
+            PageTreeState::Lazy {
+                root_ref,
+                declared_count,
+                slots,
+                fallback_pages,
+            } => {
+                if let Some(fallback) = fallback_pages.get() {
+                    return fallback
+                        .get(page_index)
+                        .ok_or(PdfError::PageOutOfBounds(page_index));
+                }
+                if page_index >= *declared_count {
+                    return Err(PdfError::PageOutOfBounds(page_index));
+                }
+                if let Some(cached) = slots[page_index].get() {
+                    return Ok(cached);
+                }
+                if let Some(resolved) = self.resolve_page_lazy(pdf, root_ref, page_index) {
+                    let _ = slots[page_index].set(resolved);
+                    return Ok(slots[page_index].get().expect("page slot just initialized"));
+                }
+                // `/Count` was inaccurate or a cycle/malformed subtree was encountered:
+                // fall back once to the bounded, cycle-safe full walk.
+                let all_pages = self.resolve_page_tree(pdf)?;
+                let _ = fallback_pages.set(all_pages);
+                fallback_pages
+                    .get()
+                    .expect("fallback pages just initialized")
+                    .get(page_index)
+                    .ok_or(PdfError::PageOutOfBounds(page_index))
+            }
+        }
     }
 
     pub fn trailer(&self) -> &BTreeMap<String, CosValue> {
@@ -753,7 +875,23 @@ impl PdfDocumentReader {
     }
 
     pub(crate) fn max_xref_obj_num(&self) -> Option<u32> {
-        self.xref.keys().copied().max()
+        self.xref
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .copied()
+            .max()
+    }
+
+    fn try_lazy_xref_repair(&self, pdf: &[u8]) {
+        if self.xref_repaired.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        #[cfg(test)]
+        self.lazy_xref_repair_count.fetch_add(1, Ordering::Relaxed);
+        let mut xref_guard = self.xref.write().unwrap_or_else(|e| e.into_inner());
+        let mut dummy_trailer = BTreeMap::new();
+        let _ = scan_indirect_objects_heuristic(pdf, &mut xref_guard, &mut dummy_trailer, true);
     }
 
     /// Resolves an indirect reference (`N G R`) or returns a direct `CosValue` clone.
@@ -774,18 +912,56 @@ impl PdfDocumentReader {
 
     /// Reads and parses indirect object `obj_num` from the zero-copy PDF byte slice.
     pub fn read_object(&self, pdf: &[u8], obj_num: u32) -> Option<CosValue> {
-        match *self.xref.get(&obj_num)? {
+        let mut entry = self
+            .xref
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&obj_num)
+            .copied();
+
+        // Explicit Free tombstones must never be resurrected by heuristic repair.
+        if matches!(entry, Some(XRefEntry::Free)) {
+            return None;
+        }
+
+        let needs_repair = match entry {
+            Some(XRefEntry::InUse { offset, generation }) => {
+                #[cfg(test)]
+                self.xref_header_check_count.fetch_add(1, Ordering::Relaxed);
+                !xref_inuse_points_to_obj(pdf, obj_num, offset, generation)
+            }
+            None => true,
+            Some(XRefEntry::Compressed { .. } | XRefEntry::Free) => false,
+        };
+
+        if needs_repair && !self.xref_repaired.load(Ordering::Acquire) {
+            self.try_lazy_xref_repair(pdf);
+            entry = self
+                .xref
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&obj_num)
+                .copied();
+        }
+
+        match entry? {
             XRefEntry::InUse { offset, generation } => {
                 if offset >= pdf.len() {
                     return None;
                 }
-                let mut cursor = Lexer::with_xref(pdf, offset, &self.xref);
-                let _num = cursor.read_object()?;
-                let _gen = cursor.read_object()?;
-                if cursor.read_keyword_bytes() != Some(b"obj") {
-                    return None;
-                }
-                let mut val = cursor.read_object()?;
+                let mut val = {
+                    let xref_guard = self.xref.read().unwrap_or_else(|e| e.into_inner());
+                    let mut cursor = Lexer::with_xref(pdf, offset, &xref_guard);
+                    let num = cursor.read_object()?.as_int()?;
+                    let gen = cursor.read_object()?.as_int()?;
+                    if num != i64::from(obj_num) || gen != i64::from(generation) {
+                        return None;
+                    }
+                    if cursor.read_keyword_bytes() != Some(b"obj") {
+                        return None;
+                    }
+                    cursor.read_object()?
+                };
                 if let Some(ref dec) = self.decryptor {
                     if Some(obj_num) != dec.encrypt_obj_num() {
                         let is_xref_stream = val
@@ -865,11 +1041,15 @@ impl PdfDocumentReader {
             Some(cached) => cached,
             None => {
                 // Reject compressed /ObjStm containers to prevent recursion deadlocks
-                // on malformed PDFs.
-                if !matches!(
-                    self.xref.get(&stream_obj_num),
+                // on malformed PDFs. Release read lock before calling `read_object`.
+                let is_inuse = matches!(
+                    self.xref
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get(&stream_obj_num),
                     Some(XRefEntry::InUse { .. })
-                ) {
+                );
+                if !is_inuse {
                     return None;
                 }
                 let obj_stm = self.read_object(pdf, stream_obj_num)?;
@@ -985,32 +1165,380 @@ impl PdfDocumentReader {
             )));
         }
         let mut combined = Vec::new();
-        for stream_ref in &page.content_streams {
+        let mut stream_count: usize = 0;
+        let mut queue: VecDeque<CosValue> = page.content_streams.iter().cloned().collect();
+        let mut expanded_indirect_array = false;
+
+        while let Some(stream_ref) = queue.pop_front() {
             let resolved = self
-                .resolve(pdf, stream_ref)
+                .resolve(pdf, &stream_ref)
                 .ok_or_else(|| PdfError::InvalidPdf("Unresolvable page content stream".into()))?;
-            let sep_len = usize::from(!combined.is_empty());
-            let Some(remaining) = combined
-                .len()
-                .checked_add(sep_len)
-                .and_then(|used| max_bytes.checked_sub(used))
-            else {
-                return Err(PdfError::InvalidPdf(format!(
-                    "Page content stream exceeds {max_bytes} byte limit"
-                )));
-            };
-            let chunk = self.decode_content_stream_with_budget(pdf, &resolved, remaining)?;
-            if chunk.len() > remaining {
-                return Err(PdfError::InvalidPdf(format!(
-                    "Page content stream exceeds {max_bytes} byte limit"
-                )));
+            match resolved {
+                CosValue::Null => continue,
+                CosValue::Array(arr) if !expanded_indirect_array => {
+                    expanded_indirect_array = true;
+                    if arr.len().saturating_add(queue.len()) > MAX_PAGE_CONTENT_STREAMS {
+                        return Err(PdfError::InvalidPdf(format!(
+                            "Page content stream count {} exceeds limit {}",
+                            arr.len().saturating_add(queue.len()),
+                            MAX_PAGE_CONTENT_STREAMS
+                        )));
+                    }
+                    for item in arr.into_iter().rev() {
+                        queue.push_front(item);
+                    }
+                    continue;
+                }
+                other => {
+                    stream_count += 1;
+                    if stream_count > MAX_PAGE_CONTENT_STREAMS {
+                        return Err(PdfError::InvalidPdf(format!(
+                            "Page content stream count {stream_count} exceeds limit {MAX_PAGE_CONTENT_STREAMS}"
+                        )));
+                    }
+                    let sep_len = usize::from(!combined.is_empty());
+                    let Some(remaining) = combined
+                        .len()
+                        .checked_add(sep_len)
+                        .and_then(|used| max_bytes.checked_sub(used))
+                    else {
+                        return Err(PdfError::InvalidPdf(format!(
+                            "Page content stream exceeds {max_bytes} byte limit"
+                        )));
+                    };
+                    let chunk = self.decode_content_stream_with_budget(pdf, &other, remaining)?;
+                    if chunk.len() > remaining {
+                        return Err(PdfError::InvalidPdf(format!(
+                            "Page content stream exceeds {max_bytes} byte limit"
+                        )));
+                    }
+                    if !combined.is_empty() {
+                        combined.push(b'\n');
+                    }
+                    combined.extend_from_slice(&chunk);
+                }
             }
-            if !combined.is_empty() {
-                combined.push(b'\n');
-            }
-            combined.extend_from_slice(&chunk);
         }
         Ok(combined)
+    }
+
+    fn init_page_tree(&self, pdf: &[u8]) -> PdfResult<PageTreeState> {
+        let root_ref = self
+            .trailer
+            .get("Root")
+            .ok_or_else(|| PdfError::InvalidPdf("Trailer missing /Root catalog".to_string()))?;
+        let catalog = self
+            .resolve(pdf, root_ref)
+            .ok_or_else(|| PdfError::InvalidPdf("Cannot resolve /Root catalog".to_string()))?;
+        let pages_ref = catalog
+            .as_dict()
+            .and_then(|d| d.get("Pages"))
+            .ok_or_else(|| PdfError::InvalidPdf("Catalog missing /Pages".to_string()))?;
+
+        // Attempt O(1) lazy page-tree initialization from root `/Pages` `/Count` metadata.
+        if let Some(root_dict) = self.resolve(pdf, pages_ref).and_then(|v| v.into_dict()) {
+            let node_type = root_dict
+                .get("Type")
+                .and_then(|v| v.as_name())
+                .unwrap_or("");
+            if node_type == "Pages" || root_dict.contains_key("Kids") {
+                let declared_count = root_dict
+                    .get("Count")
+                    .and_then(|v| self.resolve(pdf, v))
+                    .and_then(|v| v.as_int())
+                    .and_then(|c| usize::try_from(c).ok());
+                let kids = root_dict
+                    .get("Kids")
+                    .and_then(|v| self.resolve(pdf, v))
+                    .and_then(|v| v.into_array());
+                if let (Some(count), Some(kids_arr)) = (declared_count, kids) {
+                    if 1usize.saturating_add(kids_arr.len()) > MAX_PAGE_TREE_NODES {
+                        return Err(PdfError::InvalidPdf(format!(
+                            "Page tree exceeds maximum node limit of {MAX_PAGE_TREE_NODES}"
+                        )));
+                    }
+                    if count > 0 && count <= MAX_PAGE_TREE_NODES && !kids_arr.is_empty() {
+                        let default_box = [0.0, 0.0, 612.0, 792.0];
+                        let media_box = root_dict
+                            .get("MediaBox")
+                            .and_then(|v| self.resolve_box(pdf, v))
+                            .unwrap_or(default_box);
+                        let crop_box = root_dict
+                            .get("CropBox")
+                            .and_then(|v| self.resolve_box(pdf, v));
+                        let rotate = root_dict
+                            .get("Rotate")
+                            .and_then(|v| self.resolve(pdf, v))
+                            .and_then(|v| v.as_int())
+                            .map(|r| r.rem_euclid(360) as i32)
+                            .unwrap_or(0);
+                        let empty_res = Arc::new(BTreeMap::new());
+                        let root_resources = self
+                            .merge_inherited_resources(pdf, &root_dict, &empty_res)
+                            .map(Arc::new)
+                            .unwrap_or(empty_res);
+                        if let Some((root_obj_num, _)) = pages_ref.as_ref() {
+                            if root_obj_num != 0 {
+                                self.pages_node_cache
+                                    .write()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .insert(
+                                        root_obj_num,
+                                        Arc::new(CachedPagesNode {
+                                            media_box,
+                                            crop_box,
+                                            rotate,
+                                            resources: root_resources,
+                                            kids: kids_arr,
+                                            count: Some(count),
+                                        }),
+                                    );
+                            }
+                        }
+                        let slots = (0..count).map(|_| OnceLock::new()).collect();
+                        return Ok(PageTreeState::Lazy {
+                            root_ref: pages_ref.clone(),
+                            declared_count: count,
+                            slots,
+                            fallback_pages: OnceLock::new(),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Fall back to bounded eager walk when root `/Pages` lacks valid `/Count` or `/Kids`.
+        let mut out = Vec::new();
+        self.walk_page_node(pdf, pages_ref, &mut out)?;
+        Ok(PageTreeState::Eager(out))
+    }
+
+    fn merge_inherited_resources(
+        &self,
+        pdf: &[u8],
+        dict: &BTreeMap<String, CosValue>,
+        inherited_resources: &Arc<BTreeMap<String, CosValue>>,
+    ) -> Option<BTreeMap<String, CosValue>> {
+        dict.get("Resources")
+            .and_then(|v| self.resolve(pdf, v))
+            .and_then(|res_val| res_val.into_dict())
+            .map(|res_dict| {
+                let mut resources = (**inherited_resources).clone();
+                for (k, v) in &res_dict {
+                    // Deep-merge resource sub-dictionaries (/Font, /XObject, /ExtGState, /ColorSpace,
+                    // /Pattern, /Shading, /Properties) so inherited parent resources survive child overrides.
+                    let merged = if let Some(parent_val) = resources.get(k) {
+                        let parent_resolved = self.resolve(pdf, parent_val);
+                        let child_resolved = self.resolve(pdf, v);
+                        match (
+                            parent_resolved.as_ref().and_then(|p| p.as_dict()),
+                            child_resolved.as_ref().and_then(|c| c.as_dict()),
+                        ) {
+                            (Some(p_dict), Some(c_dict)) => {
+                                let mut combined = p_dict.clone();
+                                for (ck, cv) in c_dict {
+                                    combined.insert(ck.clone(), cv.clone());
+                                }
+                                Some(CosValue::Dict(combined))
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    resources.insert(k.clone(), merged.unwrap_or_else(|| v.clone()));
+                }
+                resources
+            })
+    }
+
+    fn select_kid_for_index(
+        &self,
+        pdf: &[u8],
+        kids: &[CosValue],
+        mut rem: usize,
+        visited: &HashSet<u32>,
+    ) -> Option<(CosValue, usize, usize)> {
+        for (kid_idx, kid) in kids.iter().enumerate() {
+            let kid_obj = kid.as_ref().map(|(n, _)| n).unwrap_or(0);
+            if kid_obj != 0 && visited.contains(&kid_obj) {
+                return None; // Cycle -> trigger safe full-walk fallback
+            }
+            if kid_obj != 0 {
+                if let Some(cached) = self
+                    .pages_node_cache
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&kid_obj)
+                    .cloned()
+                {
+                    let kid_count = cached.count?;
+                    if rem < kid_count {
+                        return Some((kid.clone(), kid_idx, rem));
+                    }
+                    rem -= kid_count;
+                    continue;
+                }
+            }
+
+            let node = self.resolve(pdf, kid)?;
+            let dict = node.as_dict()?;
+            let node_type = dict.get("Type").and_then(|v| v.as_name()).unwrap_or("");
+            if node_type == "Pages" || dict.contains_key("Kids") {
+                let kid_count = dict
+                    .get("Count")
+                    .and_then(|v| self.resolve(pdf, v))
+                    .and_then(|v| v.as_int())
+                    .and_then(|c| usize::try_from(c).ok())?;
+                if rem < kid_count {
+                    return Some((kid.clone(), kid_idx, rem));
+                }
+                rem -= kid_count;
+            } else {
+                if rem == 0 {
+                    return Some((kid.clone(), kid_idx, 0));
+                }
+                rem -= 1;
+            }
+        }
+        None
+    }
+
+    fn resolve_page_lazy(
+        &self,
+        pdf: &[u8],
+        root_ref: &CosValue,
+        target_index: usize,
+    ) -> Option<ResolvedPage> {
+        let default_box = [0.0, 0.0, 612.0, 792.0];
+        let mut cur_ref = root_ref.clone();
+        let mut parent_obj_num: u32 = 0;
+        let mut inline_kid_index: Option<usize> = None;
+        let mut inherited_media = default_box;
+        let mut inherited_crop: Option<[f32; 4]> = None;
+        let mut inherited_rotate: i32 = 0;
+        let mut inherited_resources = Arc::new(BTreeMap::new());
+        let mut rem = target_index;
+        let mut visited: HashSet<u32> = HashSet::new();
+        let mut depth: usize = 0;
+
+        loop {
+            if depth > MAX_PAGE_TREE_DEPTH {
+                return None;
+            }
+            let obj_num = cur_ref.as_ref().map(|(n, _)| n).unwrap_or(0);
+            if obj_num != 0 && !visited.insert(obj_num) {
+                return None; // Cycle -> trigger safe full-walk fallback
+            }
+
+            if obj_num != 0 {
+                if let Some(cached_node) = self
+                    .pages_node_cache
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&obj_num)
+                    .cloned()
+                {
+                    let (next_ref, next_kid_idx, next_rem) =
+                        self.select_kid_for_index(pdf, &cached_node.kids, rem, &visited)?;
+                    cur_ref = next_ref;
+                    parent_obj_num = obj_num;
+                    inline_kid_index = Some(next_kid_idx);
+                    inherited_media = cached_node.media_box;
+                    inherited_crop = cached_node.crop_box;
+                    inherited_rotate = cached_node.rotate;
+                    inherited_resources = Arc::clone(&cached_node.resources);
+                    rem = next_rem;
+                    depth += 1;
+                    continue;
+                }
+            }
+
+            let node = self.resolve(pdf, &cur_ref)?;
+            let dict = node.as_dict()?;
+
+            let media_box = dict
+                .get("MediaBox")
+                .and_then(|v| self.resolve_box(pdf, v))
+                .unwrap_or(inherited_media);
+            let crop_box = dict
+                .get("CropBox")
+                .and_then(|v| self.resolve_box(pdf, v))
+                .or(inherited_crop);
+            let rotate = dict
+                .get("Rotate")
+                .and_then(|v| self.resolve(pdf, v))
+                .and_then(|v| v.as_int())
+                .map(|r| r.rem_euclid(360) as i32)
+                .unwrap_or(inherited_rotate);
+            let merged_resources = self.merge_inherited_resources(pdf, dict, &inherited_resources);
+
+            let node_type = dict.get("Type").and_then(|v| v.as_name()).unwrap_or("");
+            if node_type == "Pages" || dict.contains_key("Kids") {
+                let kids = match dict.get("Kids").and_then(|v| self.resolve(pdf, v)) {
+                    Some(CosValue::Array(arr)) => arr,
+                    _ => return None,
+                };
+                let child_resources = match merged_resources {
+                    Some(res) => Arc::new(res),
+                    None => Arc::clone(&inherited_resources),
+                };
+                let count = dict
+                    .get("Count")
+                    .and_then(|v| self.resolve(pdf, v))
+                    .and_then(|v| v.as_int())
+                    .and_then(|c| usize::try_from(c).ok());
+                if obj_num != 0 {
+                    let cached = Arc::new(CachedPagesNode {
+                        media_box,
+                        crop_box,
+                        rotate,
+                        resources: Arc::clone(&child_resources),
+                        kids: kids.clone(),
+                        count,
+                    });
+                    self.pages_node_cache
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(obj_num, cached);
+                }
+                let (next_ref, next_kid_idx, next_rem) =
+                    self.select_kid_for_index(pdf, &kids, rem, &visited)?;
+                cur_ref = next_ref;
+                parent_obj_num = obj_num;
+                inline_kid_index = Some(next_kid_idx);
+                inherited_media = media_box;
+                inherited_crop = crop_box;
+                inherited_rotate = rotate;
+                inherited_resources = child_resources;
+                rem = next_rem;
+                depth += 1;
+            } else {
+                if rem != 0 {
+                    return None;
+                }
+                #[cfg(test)]
+                self.page_resolve_count.fetch_add(1, Ordering::Relaxed);
+                let resources = merged_resources.unwrap_or_else(|| (*inherited_resources).clone());
+                let content_streams = extract_raw_content_streams(dict);
+                let struct_parents = dict
+                    .get("StructParents")
+                    .and_then(|v| self.resolve(pdf, v))
+                    .and_then(|v| v.as_int());
+                return Some(ResolvedPage {
+                    page_index: target_index,
+                    obj_num,
+                    parent_obj_num,
+                    inline_kid_index: if obj_num == 0 { inline_kid_index } else { None },
+                    media_box,
+                    crop_box: crop_box.unwrap_or(media_box),
+                    rotate_deg: rotate,
+                    resources,
+                    content_streams,
+                    struct_parents,
+                });
+            }
+        }
     }
 
     fn resolve_page_tree(&self, pdf: &[u8]) -> PdfResult<Vec<ResolvedPage>> {
@@ -1192,17 +1720,7 @@ impl PdfDocumentReader {
             } else {
                 let resources =
                     merged_resources.unwrap_or_else(|| (*frame.inherited_resources).clone());
-                let content_streams = match dict.get("Contents") {
-                    Some(c @ CosValue::Ref(_, _)) => match self.resolve(pdf, c) {
-                        Some(CosValue::Array(arr)) => arr,
-                        Some(CosValue::Null) => Vec::new(),
-                        _ => vec![c.clone()],
-                    },
-                    Some(CosValue::Array(arr)) => arr.clone(),
-                    Some(CosValue::Null) => Vec::new(),
-                    Some(other) => vec![other.clone()],
-                    None => Vec::new(),
-                };
+                let content_streams = extract_raw_content_streams(dict);
                 let struct_parents = dict
                     .get("StructParents")
                     .and_then(|v| self.resolve(pdf, v))
@@ -1254,7 +1772,8 @@ impl PdfDocumentReader {
         bytes: &[u8],
         page_index: usize,
     ) -> Option<&HashMap<i32, McidStructHint>> {
-        let resolved_page = self.pages.get(page_index)?;
+        let pdf = self.pdf_slice(bytes);
+        let resolved_page = self.page(pdf, page_index).ok()?;
         let meta = self.get_or_init_struct_tree_meta(bytes)?;
 
         if let (Some(struct_parents_key), Some(_)) =
@@ -4629,8 +5148,8 @@ mod tests {
     fn parent_tree_resolves_single_page_without_full_walk_and_preserves_order() {
         let bytes = build_parent_tree_tagged_multipage_pdf(5, None, false, false);
         let reader = PdfDocumentReader::parse(&bytes).expect("parse tagged PDF");
-        assert_eq!(reader.page(0).unwrap().struct_parents, Some(0));
-        assert_eq!(reader.page(4).unwrap().struct_parents, Some(4));
+        assert_eq!(reader.page(&bytes, 0).unwrap().struct_parents, Some(0));
+        assert_eq!(reader.page(&bytes, 4).unwrap().struct_parents, Some(4));
 
         // Resolve only page 0 via ParentTree.
         let p0 = reader
@@ -5877,7 +6396,7 @@ mod tests {
         assert_eq!(reader.page_count(), 1);
         assert_eq!(reader.max_xref_obj_num(), Some(12));
 
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(&pdf, 0).expect("page 0");
         assert_eq!(page.obj_num, 3);
         let content_bytes = reader
             .read_page_content_bytes(&pdf, page)
@@ -6070,7 +6589,7 @@ mod tests {
         let reader = PdfDocumentReader::parse(&pdf)
             .expect("damaged xref with only free object 0 must fall back to heuristic scan");
         assert_eq!(reader.page_count(), 1);
-        assert_eq!(reader.page(0).expect("page 0").obj_num, 3);
+        assert_eq!(reader.page(&pdf, 0).expect("page 0").obj_num, 3);
     }
 
     #[test]
@@ -6152,7 +6671,7 @@ mod tests {
         ]);
 
         let reader = PdfDocumentReader::parse(&pdf).expect("parse bomb PDF structure");
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(&pdf, 0).expect("page 0");
         let res = reader.read_page_content_bytes(&pdf, page);
         assert!(
             matches!(res, Err(PdfError::InvalidPdf(_))),
@@ -6473,7 +6992,7 @@ mod tests {
         assert_eq!(reader.page_count(), 3);
 
         // Verify left-to-right pre-order traversal: obj 4, obj 5, obj 6
-        let p0 = reader.page(0).expect("page 0");
+        let p0 = reader.page(&pdf, 0).expect("page 0");
         assert_eq!(p0.obj_num, 4);
         assert_eq!(p0.page_index, 0);
         assert_eq!(p0.media_box, [0.0, 0.0, 600.0, 800.0]);
@@ -6488,7 +7007,7 @@ mod tests {
         assert_eq!(p0_fonts.get("F2"), Some(&CosValue::Ref(11, 0)));
         assert_eq!(p0_fonts.get("F3"), Some(&CosValue::Ref(12, 0)));
 
-        let p1 = reader.page(1).expect("page 1");
+        let p1 = reader.page(&pdf, 1).expect("page 1");
         assert_eq!(p1.obj_num, 5);
         assert_eq!(p1.page_index, 1);
         assert_eq!(p1.media_box, [0.0, 0.0, 600.0, 800.0]);
@@ -6503,7 +7022,7 @@ mod tests {
         assert_eq!(p1_fonts.get("F2"), Some(&CosValue::Ref(11, 0)));
         assert!(!p1_fonts.contains_key("F3"));
 
-        let p2 = reader.page(2).expect("page 2");
+        let p2 = reader.page(&pdf, 2).expect("page 2");
         assert_eq!(p2.obj_num, 6);
         assert_eq!(p2.page_index, 2);
         assert_eq!(p2.media_box, [0.0, 0.0, 400.0, 500.0]);
@@ -6545,7 +7064,7 @@ mod tests {
         );
         let reader = PdfDocumentReader::parse(&pdf).expect("cyclic page tree should terminate");
         assert_eq!(reader.page_count(), 1);
-        assert_eq!(reader.page(0).expect("page 0").obj_num, 4);
+        assert_eq!(reader.page(&pdf, 0).expect("page 0").obj_num, 4);
     }
 
     #[test]
@@ -7107,7 +7626,8 @@ mod tests {
         let pdf_comp = build_pdf_with_raw_obj_stm(1, first as i64, &payload, &[(10, 0)], &[]);
         let reader_comp = PdfDocumentReader::parse(&pdf_comp).expect("parse compressed xref");
         let stream_src = b"<< /Length 10 0 R >>\nstream\nBT ETendstream";
-        let mut lex = Lexer::with_xref(stream_src, 0, &reader_comp.xref);
+        let xref_guard = reader_comp.xref.read().unwrap();
+        let mut lex = Lexer::with_xref(stream_src, 0, &xref_guard);
         match lex.read_object() {
             Some(CosValue::Stream {
                 data_range: (s, e), ..
@@ -7312,5 +7832,237 @@ mod tests {
         let stream_dict = stream_val.into_dict().expect("stream into_dict");
         assert_eq!(stream_dict.get("Length"), Some(&CosValue::Int(0)));
         assert!(CosValue::Int(5).into_dict().is_none());
+    }
+
+    #[test]
+    fn lazy_open_validates_bootstrap_only_and_skips_untouched_pages() {
+        // Build a balanced 2-level 40-page PDF (4 intermediate /Pages x 10 /Page leaves),
+        // with page 25 using an indirect /Contents array [streamA, streamB].
+        let mut objects: Vec<(u32, Vec<u8>)> = Vec::new();
+        objects.push((1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()));
+
+        let mut group_nums = Vec::new();
+        let mut next_obj: u32 = 3;
+        let mut page_obj_nums = Vec::new();
+        let mut indirect_contents_arr_obj: u32 = 0;
+
+        // Reserve 4 intermediate /Pages objects
+        for _ in 0..4 {
+            group_nums.push(next_obj);
+            next_obj += 1;
+        }
+        let root_kids: String = group_nums
+            .iter()
+            .map(|n| format!("{n} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        objects.push((
+            2,
+            format!("<< /Type /Pages /Kids [{root_kids}] /Count 40 /MediaBox [0 0 612 792] >>")
+                .into_bytes(),
+        ));
+
+        for (g_idx, &group_obj) in group_nums.iter().enumerate() {
+            let mut kid_refs = Vec::new();
+            for leaf in 0..10 {
+                let page_idx = g_idx * 10 + leaf;
+                let page_obj = next_obj;
+                next_obj += 1;
+                kid_refs.push(format!("{page_obj} 0 R"));
+                page_obj_nums.push(page_obj);
+
+                if page_idx == 25 {
+                    let s1_obj = next_obj;
+                    let s2_obj = next_obj + 1;
+                    let arr_obj = next_obj + 2;
+                    next_obj += 3;
+                    indirect_contents_arr_obj = arr_obj;
+                    let b1 = b"BT (PartA) Tj ET";
+                    let b2 = b"BT (PartB) Tj ET";
+                    objects.push((
+                        s1_obj,
+                        format!(
+                            "<< /Length {} >>\nstream\n{}\nendstream",
+                            b1.len(),
+                            std::str::from_utf8(b1).unwrap()
+                        )
+                        .into_bytes(),
+                    ));
+                    objects.push((
+                        s2_obj,
+                        format!(
+                            "<< /Length {} >>\nstream\n{}\nendstream",
+                            b2.len(),
+                            std::str::from_utf8(b2).unwrap()
+                        )
+                        .into_bytes(),
+                    ));
+                    objects.push((arr_obj, format!("[{s1_obj} 0 R {s2_obj} 0 R]").into_bytes()));
+                    objects.push((
+                        page_obj,
+                        format!(
+                            "<< /Type /Page /Parent {group_obj} 0 R /Contents {arr_obj} 0 R >>"
+                        )
+                        .into_bytes(),
+                    ));
+                } else {
+                    let stream_obj = next_obj;
+                    next_obj += 1;
+                    let body = format!("BT (Page {page_idx}) Tj ET");
+                    objects.push((
+                        stream_obj,
+                        format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len())
+                            .into_bytes(),
+                    ));
+                    objects.push((
+                        page_obj,
+                        format!(
+                            "<< /Type /Page /Parent {group_obj} 0 R /Contents {stream_obj} 0 R >>"
+                        )
+                        .into_bytes(),
+                    ));
+                }
+            }
+            objects.push((
+                group_obj,
+                format!(
+                    "<< /Type /Pages /Parent 2 0 R /Kids [{}] /Count 10 >>",
+                    kid_refs.join(" ")
+                )
+                .into_bytes(),
+            ));
+        }
+
+        let pdf = crate::test_pdf_builder::build_pdf_with_options(
+            objects,
+            crate::test_pdf_builder::PdfBuildOptions {
+                version: "1.7",
+                ..Default::default()
+            },
+        );
+
+        let reader = PdfDocumentReader::parse(&pdf).expect("parse 40-page PDF");
+        assert_eq!(reader.page_count(), 40);
+        // Only page 0 should have been resolved at open time; pages 1..39 remain untouched.
+        assert_eq!(reader.page_resolve_count.load(Ordering::Relaxed), 1);
+        assert_eq!(reader.lazy_xref_repair_count.load(Ordering::Relaxed), 0);
+        // Bootstrap + page 0 path checks a tiny constant number of objects, far fewer than the 86+ total objects.
+        let checks_after_open = reader.xref_header_check_count.load(Ordering::Relaxed);
+        assert!(
+            checks_after_open <= 12,
+            "expected <= 12 xref header checks on 40-page open, got {checks_after_open}"
+        );
+
+        // Resolving page 25 lazily resolves only page 25 and caches it in OnceLock.
+        let p25 = reader.page(&pdf, 25).expect("page 25");
+        assert_eq!(p25.page_index, 25);
+        assert_eq!(p25.obj_num, page_obj_nums[25]);
+        assert_eq!(
+            p25.content_streams,
+            vec![CosValue::Ref(indirect_contents_arr_obj, 0)]
+        );
+        assert_eq!(reader.page_resolve_count.load(Ordering::Relaxed), 2);
+
+        // Repeat lookup hits OnceLock with zero additional page resolves.
+        let p25_again = reader.page(&pdf, 25).expect("page 25 cached");
+        assert_eq!(p25_again.obj_num, p25.obj_num);
+        assert_eq!(reader.page_resolve_count.load(Ordering::Relaxed), 2);
+
+        // Indirect /Contents array is expanded lazily when reading page content bytes.
+        let content = reader
+            .read_page_content_bytes(&pdf, p25)
+            .expect("read indirect /Contents array");
+        assert_eq!(content, b"BT (PartA) Tj ET\nBT (PartB) Tj ET");
+    }
+
+    #[test]
+    fn lazy_xref_repair_recovers_corrupt_non_bootstrap_object_without_resurrecting_free() {
+        // Build a 2-page PDF where bootstrap objects (/Root=1, /Pages=2, page0=3) have valid xref
+        // offsets, page1=4 has a corrupted xref offset, and obj 5 is an explicit Free tombstone
+        // even though a stale `5 0 obj` appears in the file body.
+        let mut pdf = b"%PDF-1.7\n".to_vec();
+        let off1 = pdf.len();
+        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        let off2 = pdf.len();
+        pdf.extend_from_slice(
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 612 792] >>\nendobj\n",
+        );
+        let off3 = pdf.len();
+        pdf.extend_from_slice(b"3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n");
+        let _real_off4 = pdf.len();
+        pdf.extend_from_slice(b"4 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 90 >>\nendobj\n");
+        // Stale deleted object 5 in the byte stream (must stay deleted because xref marks it `f`).
+        pdf.extend_from_slice(b"5 0 obj\n<< /Stale true >>\nendobj\n");
+
+        let xref_pos = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 6\n");
+        pdf.extend_from_slice(b"0000000000 65535 f \n");
+        pdf.extend_from_slice(format!("{off1:010} 00000 n \n").as_bytes());
+        pdf.extend_from_slice(format!("{off2:010} 00000 n \n").as_bytes());
+        pdf.extend_from_slice(format!("{off3:010} 00000 n \n").as_bytes());
+        // Corrupt offset for obj 4 (points into middle of obj 1).
+        pdf.extend_from_slice(format!("{:010} 00000 n \n", off1 + 5).as_bytes());
+        // Explicit Free tombstone for obj 5.
+        pdf.extend_from_slice(b"0000000000 65535 f \n");
+        pdf.extend_from_slice(
+            format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n")
+                .as_bytes(),
+        );
+
+        let reader = PdfDocumentReader::parse(&pdf).expect("parse with corrupt non-bootstrap xref");
+        assert_eq!(reader.page_count(), 2);
+        // Open did NOT run heuristic repair because bootstrap + page 0 were valid.
+        assert_eq!(reader.lazy_xref_repair_count.load(Ordering::Relaxed), 0);
+
+        // Reading explicit Free object 5 returns None and does NOT trigger repair.
+        assert!(reader.read_object(&pdf, 5).is_none());
+        assert_eq!(reader.lazy_xref_repair_count.load(Ordering::Relaxed), 0);
+
+        // Resolving page 1 hits the corrupt offset and triggers one-shot lazy xref repair.
+        let p1 = reader.page(&pdf, 1).expect("page 1 recovered lazily");
+        assert_eq!(p1.obj_num, 4);
+        assert_eq!(p1.rotate_deg, 90);
+        assert_eq!(reader.lazy_xref_repair_count.load(Ordering::Relaxed), 1);
+
+        // Explicit Free object 5 is STILL None after lazy xref repair (never resurrected).
+        assert!(reader.read_object(&pdf, 5).is_none());
+    }
+
+    #[test]
+    fn lazy_page_tree_falls_back_safely_on_wrong_count() {
+        // Root /Pages claims /Count 5, intermediate /Pages claims /Count 5, but only 2 real pages exist.
+        let objects = vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 5 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Pages /Parent 2 0 R /Kids [4 0 R 5 0 R] /Count 5 >>".to_vec(),
+            ),
+            (
+                4,
+                b"<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>".to_vec(),
+            ),
+            (
+                5,
+                b"<< /Type /Page /Parent 3 0 R /MediaBox [0 0 500 700] >>".to_vec(),
+            ),
+        ];
+        let pdf = crate::test_pdf_builder::build_pdf_with_options(
+            objects,
+            crate::test_pdf_builder::PdfBuildOptions {
+                version: "1.7",
+                ..Default::default()
+            },
+        );
+
+        let reader = PdfDocumentReader::parse(&pdf).expect("parse with wrong /Count");
+        assert_eq!(reader.page(&pdf, 0).expect("page 0").obj_num, 4);
+        assert_eq!(reader.page(&pdf, 1).expect("page 1").obj_num, 5);
+        // Requesting page 2 detects the count mismatch, falls back to full walk, and reports out-of-bounds.
+        assert!(matches!(
+            reader.page(&pdf, 2),
+            Err(PdfError::PageOutOfBounds(2))
+        ));
+        assert_eq!(reader.page_count(), 2);
     }
 }

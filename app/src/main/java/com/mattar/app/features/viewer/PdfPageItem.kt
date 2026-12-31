@@ -132,10 +132,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
@@ -149,6 +151,7 @@ import androidx.compose.foundation.Canvas as ComposeCanvas
 // Visual comparison tests run natively with PDFium in Rust.
 
 internal const val ZOOM_RENDER_DEBOUNCE_MS = 140L
+internal const val LIVE_PREVIEW_DEBOUNCE_MS = 200L
 private val STANDARD_PAGE_MARGINS_PT = floatArrayOf(36f, 72f)
 
 /**
@@ -312,8 +315,9 @@ fun PdfPageItem(
     onDropShapeAt: (ShapeType, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
     onSignTapAt: (Float, Float) -> Unit = { _, _ -> },
     onFormFieldTap: (AcroFormFieldInfo) -> Unit = {},
-    activeZoom: Float = 1f,
-    visibleNormRect: RectF? = null,
+    zoomBucket: Int = 1,
+    zoomProvider: () -> Float = { 1f },
+    visibleNormRectProvider: () -> RectF? = { null },
     tiledBitmapCache: TiledPageBitmapCache? = null,
     activeFormFieldName: String? = null,
     activeFormDraftText: String = "",
@@ -505,136 +509,20 @@ fun PdfPageItem(
                 filterQuality = FilterQuality.Medium,
             )
             // High-zoom (1.4x–8x) viewport-tiled rendering layer composited over the instant base bitmap.
-            if (activeZoom >= TiledPageLayout.TILED_RENDER_MIN_ZOOM && tiledBitmapCache != null && readyBitmap != null) {
-                val zoomBucket = TiledPageLayout.quantizeZoomBucket(activeZoom)
-                val rawBaseWidthPx = (widthPx / activeZoom.coerceAtLeast(1f)).roundToInt()
-                val base1xWidthPx = (((rawBaseWidthPx + 127) / 128) * 128).coerceIn(512, PdfDocumentSession.MAX_RENDER_WIDTH)
-                val base1xHeightPx = (base1xWidthPx * (info.heightPt / info.widthPt)).roundToInt().coerceAtLeast(1)
-                val effectiveVisible = visibleNormRect ?: RectF(0f, 0f, 1f, 1f)
-                val visibleTiles = remember(
-                    pageIndex,
-                    version,
-                    zoomBucket,
-                    base1xWidthPx,
-                    base1xHeightPx,
-                    effectiveVisible.left,
-                    effectiveVisible.top,
-                    effectiveVisible.right,
-                    effectiveVisible.bottom,
-                ) {
-                    TiledPageLayout.computeVisibleTileSpecs(
-                        pageIndex = pageIndex,
-                        docVersion = version,
-                        zoom = activeZoom,
-                        basePageWidthPx = base1xWidthPx,
-                        basePageHeightPx = base1xHeightPx,
-                        visibleNormRect = effectiveVisible,
-                    )
-                }
-                val latestVisibleTiles by rememberUpdatedState(visibleTiles)
-                var tileRenderTick by remember(session, pageIndex, version) { mutableIntStateOf(0) }
-                // Keep a single sequential render queue per zoom bucket so small pans update priority
-                // without cancelling in-flight PDFium tile renders.
-                LaunchedEffect(session, pageIndex, version, zoomBucket, base1xWidthPx, base1xHeightPx) {
-                    tiledBitmapCache.evictVersionMismatch(version)
-                    val failedKeys = HashSet<com.mattar.app.pdf.TileKey>()
-                    while (true) {
-                        val nextSpec = latestVisibleTiles.firstOrNull {
-                            it.key !in failedKeys && tiledBitmapCache.get(it.key) == null
-                        }
-                        if (nextSpec == null) {
-                            androidx.compose.runtime.snapshotFlow { latestVisibleTiles }
-                                .first { specs ->
-                                    specs.any { it.key !in failedKeys && tiledBitmapCache.get(it.key) == null }
-                                }
-                            continue
-                        }
-                        val rendered = session.renderTileSuspend(nextSpec, tiledBitmapCache)
-                        if (rendered != null) {
-                            tileRenderTick++
-                        } else {
-                            failedKeys.add(nextSpec.key)
-                        }
-                    }
-                }
-                val tileFallbackHolder = remember(tiledBitmapCache, session, pageIndex, version) {
-                    object {
-                        var lastBucket: Int = zoomBucket
-                        var lastSpecs: List<com.mattar.app.pdf.TileSpec> = emptyList()
-                        var fallbackSpecs: List<com.mattar.app.pdf.TileSpec> = emptyList()
-                    }
-                }
-                if (tileFallbackHolder.lastBucket != zoomBucket) {
-                    tileFallbackHolder.fallbackSpecs = tileFallbackHolder.lastSpecs.filter { spec ->
-                        tiledBitmapCache.get(spec.key)?.let { !it.isRecycled } == true
-                    }
-                    tileFallbackHolder.lastBucket = zoomBucket
-                }
-                tileFallbackHolder.lastSpecs = visibleTiles
-                val tileImageCache = remember(tiledBitmapCache, session, pageIndex, version) {
-                    mutableMapOf<com.mattar.app.pdf.TileKey, Pair<android.graphics.Bitmap, androidx.compose.ui.graphics.ImageBitmap>>()
-                }
-                @Suppress("UNUSED_EXPRESSION")
-                tileRenderTick
-                val allCurrentCached = visibleTiles.isNotEmpty() && visibleTiles.all { spec ->
-                    tiledBitmapCache.get(spec.key)?.let { !it.isRecycled } == true
-                }
-                if (allCurrentCached) {
-                    tileFallbackHolder.fallbackSpecs = emptyList()
-                }
-                val activeFallbackSpecs = if (allCurrentCached) {
-                    emptyList()
-                } else {
-                    tileFallbackHolder.fallbackSpecs.filter { spec ->
-                        tiledBitmapCache.get(spec.key)?.let { !it.isRecycled } == true
-                    }
-                }
-                val tilesToDraw = if (activeFallbackSpecs.isEmpty()) visibleTiles else activeFallbackSpecs + visibleTiles
-                val activeTileKeys = remember(visibleTiles, activeFallbackSpecs) {
-                    HashSet<com.mattar.app.pdf.TileKey>(visibleTiles.size + activeFallbackSpecs.size).apply {
-                        for (spec in visibleTiles) add(spec.key)
-                        for (spec in activeFallbackSpecs) add(spec.key)
-                    }
-                }
-                androidx.compose.runtime.SideEffect {
-                    tileImageCache.entries.removeAll { (key, entry) ->
-                        key !in activeTileKeys || entry.first.isRecycled
-                    }
-                }
-                val density = LocalDensity.current
-                val pageHeightPx = with(density) { heightDp.toPx() }.coerceAtLeast(1f)
-                for (spec in tilesToDraw) {
-                    val tileBitmap = tiledBitmapCache.get(spec.key)?.takeIf { !it.isRecycled }
-                    if (tileBitmap == null) {
-                        tileImageCache.remove(spec.key)
-                        continue
-                    }
-                    val cachedEntry = tileImageCache[spec.key]
-                    val tileImageBitmap = if (cachedEntry != null && cachedEntry.first === tileBitmap) {
-                        cachedEntry.second
-                    } else {
-                        tileBitmap.asImageBitmap().also { tileImageCache[spec.key] = tileBitmap to it }
-                    }
-                    // Snap tile edges to integer pixels to eliminate 1 px seams between adjacent tiles.
-                    val leftPx = kotlin.math.floor(spec.normLeft * widthPx).toInt()
-                    val topPx = kotlin.math.floor(spec.normTop * pageHeightPx).toInt()
-                    val rightPx = kotlin.math.ceil(spec.normRight * widthPx).toInt().coerceAtLeast(leftPx + 1)
-                    val bottomPx = kotlin.math.ceil(spec.normBottom * pageHeightPx).toInt().coerceAtLeast(topPx + 1)
-                    val tileLeftDp = with(density) { leftPx.toDp() }
-                    val tileTopDp = with(density) { topPx.toDp() }
-                    val tileWidthDp = with(density) { (rightPx - leftPx).toDp() }
-                    val tileHeightDp = with(density) { (bottomPx - topPx).toDp() }
-                    Image(
-                        bitmap = tileImageBitmap,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .offset(x = tileLeftDp, y = tileTopDp)
-                            .size(width = tileWidthDp, height = tileHeightDp),
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = pageColorFilter,
-                        filterQuality = FilterQuality.Medium,
-                    )
-                }
+            if (zoomBucket >= 2 && tiledBitmapCache != null && readyBitmap != null) {
+                PdfPageTileLayer(
+                    session = session,
+                    pageIndex = pageIndex,
+                    version = version,
+                    widthPx = widthPx,
+                    pageAspectRatio = info.heightPt / info.widthPt,
+                    zoomBucket = zoomBucket,
+                    zoomProvider = zoomProvider,
+                    visibleNormRectProvider = visibleNormRectProvider,
+                    tiledBitmapCache = tiledBitmapCache,
+                    pageColorFilter = pageColorFilter,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         } else {
             when (bitmap) {
@@ -2115,6 +2003,247 @@ private data class CompiledPreviewFrame(
     val bitmap: android.graphics.Bitmap,
 )
 
+/**
+ * Isolated leaf composable that manages high-zoom (1.4x–8x) tile scheduling and draws ready tiles
+ * in a single [ComposeCanvas] pass.
+ *
+ * Reads [zoomProvider], [visibleNormRectProvider], and the internal render tick exclusively inside
+ * `derivedStateOf` / `snapshotFlow` / draw scope so tile completion and continuous zoom changes
+ * never trigger recomposition of the parent [PdfPageItem].
+ */
+@Composable
+internal fun PdfPageTileLayer(
+    session: PdfDocumentSession,
+    pageIndex: Int,
+    version: Int,
+    widthPx: Int,
+    pageAspectRatio: Float,
+    zoomBucket: Int,
+    zoomProvider: () -> Float,
+    visibleNormRectProvider: () -> RectF?,
+    tiledBitmapCache: TiledPageBitmapCache,
+    pageColorFilter: ColorFilter?,
+    modifier: Modifier = Modifier,
+) {
+    val visibleTilesState = remember(
+        pageIndex,
+        version,
+        widthPx,
+        pageAspectRatio,
+        zoomBucket,
+        zoomProvider,
+        visibleNormRectProvider,
+    ) {
+        androidx.compose.runtime.derivedStateOf {
+            if (zoomBucket < 2) {
+                emptyList()
+            } else {
+                val activeZoom = zoomProvider()
+                if (activeZoom < TiledPageLayout.TILED_RENDER_MIN_ZOOM) {
+                    emptyList()
+                } else {
+                    val rawBaseWidthPx = (widthPx / activeZoom.coerceAtLeast(1f)).roundToInt()
+                    val base1xWidthPx = (((rawBaseWidthPx + 127) / 128) * 128)
+                        .coerceIn(512, PdfDocumentSession.MAX_RENDER_WIDTH)
+                    val base1xHeightPx = (base1xWidthPx * pageAspectRatio).roundToInt().coerceAtLeast(1)
+                    val effectiveVisible = visibleNormRectProvider() ?: RectF(0f, 0f, 1f, 1f)
+                    TiledPageLayout.computeVisibleTileSpecs(
+                        pageIndex = pageIndex,
+                        docVersion = version,
+                        zoom = activeZoom,
+                        basePageWidthPx = base1xWidthPx,
+                        basePageHeightPx = base1xHeightPx,
+                        visibleNormRect = effectiveVisible,
+                    )
+                }
+            }
+        }
+    }
+
+    val tileRenderTick = remember(session, pageIndex, version) { mutableIntStateOf(0) }
+
+    // Keep a single sequential render queue per zoom bucket so small pans update priority
+    // without cancelling in-flight PDFium tile renders.
+    LaunchedEffect(session, pageIndex, version, zoomBucket, tiledBitmapCache, visibleTilesState) {
+        tiledBitmapCache.evictVersionMismatch(version)
+        val failedKeys = HashSet<com.mattar.app.pdf.TileKey>()
+        while (true) {
+            val nextSpec = visibleTilesState.value.firstOrNull {
+                it.key !in failedKeys && tiledBitmapCache.get(it.key) == null
+            }
+            if (nextSpec == null) {
+                androidx.compose.runtime.snapshotFlow { visibleTilesState.value }
+                    .first { specs ->
+                        specs.any { it.key !in failedKeys && tiledBitmapCache.get(it.key) == null }
+                    }
+                continue
+            }
+            val rendered = session.renderTileSuspend(nextSpec, tiledBitmapCache)
+            if (rendered != null) {
+                tileRenderTick.intValue++
+            } else {
+                failedKeys.add(nextSpec.key)
+            }
+        }
+    }
+
+    val tileFallbackHolder = remember(tiledBitmapCache, session, pageIndex, version) {
+        object {
+            var lastBucket: Int = zoomBucket
+            var lastSpecs: List<com.mattar.app.pdf.TileSpec> = emptyList()
+            var fallbackSpecs: List<com.mattar.app.pdf.TileSpec> = emptyList()
+        }
+    }
+    val tileImageCache = remember(tiledBitmapCache, session, pageIndex, version) {
+        mutableMapOf<com.mattar.app.pdf.TileKey, Pair<Bitmap, androidx.compose.ui.graphics.ImageBitmap>>()
+    }
+
+    ComposeCanvas(modifier = modifier) {
+        // Subscribe draw phase to tile completion ticks without recomposing the composable.
+        @Suppress("UNUSED_EXPRESSION")
+        tileRenderTick.intValue
+
+        val currentSpecs = visibleTilesState.value
+        if (tileFallbackHolder.lastBucket != zoomBucket) {
+            tileFallbackHolder.fallbackSpecs = tileFallbackHolder.lastSpecs
+            tileFallbackHolder.lastBucket = zoomBucket
+        }
+        tileFallbackHolder.lastSpecs = currentSpecs
+
+        val canvasWidth = size.width
+        val canvasHeight = size.height
+        if (canvasWidth <= 0f || canvasHeight <= 0f) return@ComposeCanvas
+
+        val readyCurrent = ArrayList<Pair<com.mattar.app.pdf.TileSpec, Bitmap>>(currentSpecs.size)
+        val activeKeys = HashSet<com.mattar.app.pdf.TileKey>(currentSpecs.size + tileFallbackHolder.fallbackSpecs.size)
+
+        // At most one TiledPageBitmapCache.get() per tile per draw frame.
+        for (spec in currentSpecs) {
+            activeKeys.add(spec.key)
+            val bmp = tiledBitmapCache.get(spec.key)?.takeIf { !it.isRecycled }
+            if (bmp != null) {
+                readyCurrent.add(spec to bmp)
+            } else {
+                tileImageCache.remove(spec.key)
+            }
+        }
+
+        val allCurrentCached = currentSpecs.isNotEmpty() && readyCurrent.size == currentSpecs.size
+        if (allCurrentCached) {
+            tileFallbackHolder.fallbackSpecs = emptyList()
+        }
+
+        fun drawTileBitmap(spec: com.mattar.app.pdf.TileSpec, tileBitmap: Bitmap) {
+            val cachedEntry = tileImageCache[spec.key]
+            val tileImageBitmap = if (cachedEntry != null && cachedEntry.first === tileBitmap) {
+                cachedEntry.second
+            } else {
+                tileBitmap.asImageBitmap().also { tileImageCache[spec.key] = tileBitmap to it }
+            }
+            // Snap tile edges to integer pixels to eliminate 1 px seams between adjacent tiles.
+            val leftPx = kotlin.math.floor(spec.normLeft * canvasWidth).toInt()
+            val topPx = kotlin.math.floor(spec.normTop * canvasHeight).toInt()
+            val rightPx = kotlin.math.ceil(spec.normRight * canvasWidth).toInt().coerceAtLeast(leftPx + 1)
+            val bottomPx = kotlin.math.ceil(spec.normBottom * canvasHeight).toInt().coerceAtLeast(topPx + 1)
+            drawImage(
+                image = tileImageBitmap,
+                dstOffset = IntOffset(leftPx, topPx),
+                dstSize = IntSize(rightPx - leftPx, bottomPx - topPx),
+                colorFilter = pageColorFilter,
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+
+        if (!allCurrentCached && tileFallbackHolder.fallbackSpecs.isNotEmpty()) {
+            val survivingFallbacks = ArrayList<com.mattar.app.pdf.TileSpec>(tileFallbackHolder.fallbackSpecs.size)
+            for (fbSpec in tileFallbackHolder.fallbackSpecs) {
+                if (fbSpec.key in activeKeys) continue
+                activeKeys.add(fbSpec.key)
+                val fbBitmap = tiledBitmapCache.get(fbSpec.key)?.takeIf { !it.isRecycled }
+                if (fbBitmap != null) {
+                    survivingFallbacks.add(fbSpec)
+                    drawTileBitmap(fbSpec, fbBitmap)
+                } else {
+                    tileImageCache.remove(fbSpec.key)
+                }
+            }
+            tileFallbackHolder.fallbackSpecs = survivingFallbacks
+        }
+
+        for ((spec, bmp) in readyCurrent) {
+            drawTileBitmap(spec, bmp)
+        }
+
+        if (tileImageCache.size > activeKeys.size) {
+            tileImageCache.entries.removeAll { (key, entry) ->
+                key !in activeKeys || entry.first.isRecycled
+            }
+        }
+    }
+}
+
+/**
+ * Double-buffer pool for live in-place text preview bitmaps.
+ *
+ * A bitmap retired from Compose state is held in [pendingRetireBitmap] until Compose commits the
+ * replacement frame (signaled via [promotePendingToSpare] from a `SideEffect`), ensuring a bitmap
+ * is never overwritten or recycled while still referenced by an active Compose draw pass.
+ */
+internal class PreviewBitmapDoubleBuffer {
+    private var spareBitmap: Bitmap? = null
+    private var pendingRetireBitmap: Bitmap? = null
+
+    fun takeSpareForRender(): Bitmap? {
+        val candidate = spareBitmap
+        spareBitmap = null
+        return candidate?.takeIf { !it.isRecycled }
+    }
+
+    fun returnUnusedSpare(bitmap: Bitmap?) {
+        if (bitmap == null || bitmap.isRecycled) return
+        val existing = spareBitmap
+        if (existing === bitmap) return
+        if (existing != null && !existing.isRecycled) {
+            runCatching { existing.recycle() }
+        }
+        spareBitmap = bitmap
+    }
+
+    fun retireDisplayedBitmap(bitmap: Bitmap?) {
+        if (bitmap == null || bitmap.isRecycled) return
+        if (bitmap === pendingRetireBitmap || bitmap === spareBitmap) return
+        val previousPending = pendingRetireBitmap
+        pendingRetireBitmap = bitmap
+        if (previousPending != null && previousPending !== bitmap && !previousPending.isRecycled) {
+            runCatching { previousPending.recycle() }
+        }
+    }
+
+    fun promotePendingToSpare() {
+        val pending = pendingRetireBitmap ?: return
+        pendingRetireBitmap = null
+        if (pending.isRecycled) return
+        val existingSpare = spareBitmap
+        if (existingSpare != null && existingSpare !== pending && !existingSpare.isRecycled) {
+            runCatching { existingSpare.recycle() }
+        }
+        spareBitmap = pending
+    }
+
+    fun clearAndRecycleDetached() {
+        val spare = spareBitmap
+        spareBitmap = null
+        if (spare != null && !spare.isRecycled) {
+            runCatching { spare.recycle() }
+        }
+        val pending = pendingRetireBitmap
+        pendingRetireBitmap = null
+        if (pending != null && pending !== spare && !pending.isRecycled) {
+            runCatching { pending.recycle() }
+        }
+    }
+}
+
 private enum class TextGesture { Tap, DoubleTap }
 
 /**
@@ -2687,10 +2816,54 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
     var previewError by remember(workingFile?.absolutePath, selectedBlock.id, selectedBlock.text, version) {
         mutableStateOf<String?>(null)
     }
+    val previewBufferPool = remember(workingFile?.absolutePath, selectedBlock.id, selectedBlock.text, version) {
+        PreviewBitmapDoubleBuffer()
+    }
+    val previewFlushSeq = remember(workingFile?.absolutePath, selectedBlock.id, selectedBlock.text, version) {
+        MutableStateFlow(0L)
+    }
+    val requestImmediatePreviewFlush = remember(previewFlushSeq) {
+        { previewFlushSeq.value = previewFlushSeq.value + 1L }
+    }
+
+    // Flush debounce immediately when formatting toggles or inline style ops change.
+    val lastFormattingKey = remember(workingFile?.absolutePath, selectedBlock.id, version) {
+        object {
+            var initialized = false
+            var formatting = activeFormatting
+            var ops = coordSelection.inlineStyleOps
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(activeFormatting, coordSelection.inlineStyleOps) {
+        if (!lastFormattingKey.initialized) {
+            lastFormattingKey.initialized = true
+            lastFormattingKey.formatting = activeFormatting
+            lastFormattingKey.ops = coordSelection.inlineStyleOps
+        } else if (lastFormattingKey.formatting != activeFormatting || lastFormattingKey.ops != coordSelection.inlineStyleOps) {
+            lastFormattingKey.formatting = activeFormatting
+            lastFormattingKey.ops = coordSelection.inlineStyleOps
+            requestImmediatePreviewFlush()
+        }
+    }
+
+    // Promote retired bitmaps into the reusable spare slot only after Compose commits the new frame.
+    androidx.compose.runtime.SideEffect {
+        previewBufferPool.promotePendingToSpare()
+    }
+
+    androidx.compose.runtime.DisposableEffect(previewBufferPool) {
+        onDispose {
+            lastValidPreview = null
+            previewBufferPool.clearAndRecycleDetached()
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(isEditUnmodified, selectedBlock.id, version) {
         if (isEditUnmodified) {
+            val detached = lastValidPreview?.bitmap
             lastValidPreview = null
             previewError = null
+            previewBufferPool.retireDisplayedBitmap(detached)
         }
     }
     androidx.compose.runtime.LaunchedEffect(
@@ -2700,7 +2873,6 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
         renderWidthPx,
         version,
         liveGlyphSession,
-        contentRev,
         isEditUnmodified,
         livePreviewRetryNonce,
     ) {
@@ -2713,52 +2885,88 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
             previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message
             return@LaunchedEffect
         }
-        if (contentRev <= 0L) {
-            return@LaunchedEffect
-        }
-        val compiled = withContext(Dispatchers.IO) {
-            live.compilePreviewPdf()
-        }
-        coroutineContext.ensureActive()
-        when (compiled) {
-            is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Compiled -> {
-                if (compiled.contentRevision < live.contentRevision.value) {
-                    return@LaunchedEffect
+        var handledFlushSeq = previewFlushSeq.value
+        val forceImmediateRetry = livePreviewRetryNonce > 0
+        live.contentRevision.collectLatest { rev ->
+            if (rev <= 0L) {
+                return@collectLatest
+            }
+            val currentFlush = previewFlushSeq.value
+            val bypassDebounce = forceImmediateRetry || currentFlush > handledFlushSeq
+            if (bypassDebounce) {
+                handledFlushSeq = currentFlush
+            } else {
+                withTimeoutOrNull(LIVE_PREVIEW_DEBOUNCE_MS) {
+                    previewFlushSeq.first { it > handledFlushSeq }
                 }
-                val rendered = withContext(Dispatchers.IO) {
-                    session.renderMemoryPdfPage(
-                        pdfBytes = compiled.pdfBytes,
-                        pageIndex = compiled.pageIndex,
-                        targetWidthPx = renderWidthPx,
-                    )
+                handledFlushSeq = previewFlushSeq.value
+            }
+            coroutineContext.ensureActive()
+            val compiled = withContext(Dispatchers.IO) {
+                live.compilePreviewPdf(expectedRevision = rev)
+            }
+            coroutineContext.ensureActive()
+            when (compiled) {
+                is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Stale -> {
+                    // Superseded by a newer revision before native compile started.
                 }
-                coroutineContext.ensureActive()
-                if (rendered != null && !rendered.isRecycled) {
-                    val prev = lastValidPreview
-                    if (prev == null ||
-                        prev.renderWidthPx != renderWidthPx ||
-                        compiled.contentRevision >= prev.contentRevision
-                    ) {
-                        lastValidPreview = CompiledPreviewFrame(
-                            blockId = selectedBlock.id,
-                            workingFilePath = wf.absolutePath,
-                            version = version,
-                            renderWidthPx = renderWidthPx,
-                            contentRevision = compiled.contentRevision,
-                            bitmap = rendered,
-                        )
-                        live.markPreviewRendered(compiled.contentRevision)
+                is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Compiled -> {
+                    if (compiled.contentRevision < live.contentRevision.value) {
+                        return@collectLatest
                     }
-                    previewError = null
-                } else {
-                    previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_RENDER_FAILED).message
+                    val reuseCandidate = previewBufferPool.takeSpareForRender()
+                    val rendered = try {
+                        withContext(Dispatchers.IO) {
+                            session.renderMemoryPdfPage(
+                                pdfBytes = compiled.pdfBytes,
+                                pageIndex = compiled.pageIndex,
+                                targetWidthPx = renderWidthPx,
+                                reuseBitmap = reuseCandidate,
+                            )
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        previewBufferPool.returnUnusedSpare(reuseCandidate)
+                        throw ce
+                    }
+                    if (reuseCandidate != null && reuseCandidate !== rendered) {
+                        if (rendered == null) {
+                            previewBufferPool.returnUnusedSpare(reuseCandidate)
+                        } else if (!reuseCandidate.isRecycled) {
+                            runCatching { reuseCandidate.recycle() }
+                        }
+                    }
+                    coroutineContext.ensureActive()
+                    if (rendered != null && !rendered.isRecycled) {
+                        val prev = lastValidPreview
+                        if (prev == null ||
+                            prev.renderWidthPx != renderWidthPx ||
+                            compiled.contentRevision >= prev.contentRevision
+                        ) {
+                            val supersededBitmap = prev?.bitmap?.takeIf { it !== rendered }
+                            lastValidPreview = CompiledPreviewFrame(
+                                blockId = selectedBlock.id,
+                                workingFilePath = wf.absolutePath,
+                                version = version,
+                                renderWidthPx = renderWidthPx,
+                                contentRevision = compiled.contentRevision,
+                                bitmap = rendered,
+                            )
+                            previewBufferPool.retireDisplayedBitmap(supersededBitmap)
+                            live.markPreviewRendered(compiled.contentRevision)
+                        } else if (rendered !== prev.bitmap) {
+                            previewBufferPool.returnUnusedSpare(rendered)
+                        }
+                        previewError = null
+                    } else {
+                        previewError = ViewerErrorMapper.map(ViewerErrorCode.LIVE_PREVIEW_RENDER_FAILED).message
+                    }
                 }
-            }
-            is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Collision -> {
-                previewError = null
-            }
-            is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Failed -> {
-                previewError = compiled.message
+                is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Collision -> {
+                    previewError = null
+                }
+                is com.mattar.app.pdf.LivePdfGlyphSession.PreviewCompileResult.Failed -> {
+                    previewError = compiled.message
+                }
             }
         }
     }
@@ -2788,6 +2996,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                         expectedInlineStyleOps = ops,
                         expectedCaretIndex = caretIndex,
                         previewErrorFlow = previewErrorFlow,
+                        onRequestImmediatePreview = requestImmediatePreviewFlush,
                     )
                 }
             }

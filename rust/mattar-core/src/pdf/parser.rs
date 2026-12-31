@@ -4936,7 +4936,7 @@ mod tests {
         let content = vec![b' '; 1024];
         let pdf_bytes = build_flate_single_page_pdf(&content);
         let reader = PdfDocumentReader::parse(&pdf_bytes).expect("parse PDF");
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(&pdf_bytes, 0).expect("page 0");
 
         let exact = reader
             .read_page_content_bytes_with_budget(&pdf_bytes, page, 1024)

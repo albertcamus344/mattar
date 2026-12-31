@@ -432,7 +432,7 @@ fn build_arabic_type0_pdf() -> Vec<u8> {
 fn read_page_stream_text(bytes: &[u8], page_index: usize) -> String {
     let reader = PdfDocumentReader::parse(bytes).expect("PdfDocumentReader::parse");
     let pdf = reader.pdf_slice(bytes);
-    let page = reader.page(page_index).expect("reader.page");
+    let page = reader.page(pdf, page_index).expect("reader.page");
     let decoded = reader
         .read_page_content_bytes(pdf, page)
         .expect("read_page_content_bytes");
@@ -442,7 +442,7 @@ fn read_page_stream_text(bytes: &[u8], page_index: usize) -> String {
 fn assert_type0_subset_font_present(bytes: &[u8], page_index: usize, key_prefix: &str) {
     let reader = PdfDocumentReader::parse(bytes).expect("PdfDocumentReader::parse");
     let pdf = reader.pdf_slice(bytes);
-    let page = reader.page(page_index).expect("reader.page");
+    let page = reader.page(pdf, page_index).expect("reader.page");
     let fonts_val = page
         .resources
         .get("Font")

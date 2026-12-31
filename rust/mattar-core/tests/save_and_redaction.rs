@@ -158,7 +158,7 @@ fn resolved_dict(
 }
 
 fn page_annotations(reader: &PdfDocumentReader, pdf: &[u8]) -> Vec<BTreeMap<String, CosValue>> {
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(pdf, 0).expect("page 0");
     let page_obj = reader.read_object(pdf, page.obj_num).expect("page object");
     let Some(annots) = page_obj.as_dict().and_then(|d| d.get("Annots")) else {
         return Vec::new();
@@ -223,7 +223,7 @@ fn collect_strings(reader: &PdfDocumentReader, pdf: &[u8]) -> String {
 fn forced_splice_preserves_untouched_third_party_decorated_frame() {
     let pdf = build_decoration_fixture();
     let (original_reader, original_pdf) = parse(&pdf);
-    let original_page = original_reader.page(0).expect("page 0");
+    let original_page = original_reader.page(original_pdf, 0).expect("page 0");
     let original_stream = original_reader
         .read_page_content_bytes(original_pdf, original_page)
         .expect("original content");
@@ -251,7 +251,7 @@ fn forced_splice_preserves_untouched_third_party_decorated_frame() {
         .expect("forced splice save");
 
     let (reader, saved_pdf) = parse(&saved);
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(saved_pdf, 0).expect("page 0");
     let saved_stream = reader
         .read_page_content_bytes(saved_pdf, page)
         .expect("saved content");
@@ -310,7 +310,7 @@ fn full_optimize_preserves_catalog_trailer_navigation_forms_and_metadata() {
         .resolve(saved_pdf, &first["Dest"])
         .and_then(|v| v.as_array().map(|a| a.to_vec()))
         .expect("outline destination");
-    let dest_page = reader.page(0).expect("page 0").obj_num;
+    let dest_page = reader.page(saved_pdf, 0).expect("page 0").obj_num;
     assert_eq!(dest[0], CosValue::Ref(dest_page, 0));
 
     let labels = resolved_dict(&reader, saved_pdf, &catalog["PageLabels"]);
@@ -350,7 +350,7 @@ fn full_optimize_preserves_catalog_trailer_navigation_forms_and_metadata() {
 
     let annots = page_annotations(&reader, saved_pdf);
     assert_eq!(annots.len(), 3, "full optimize dropped page annotations");
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(saved_pdf, 0).expect("page 0");
     let page_obj = reader.read_object(saved_pdf, page.obj_num).expect("page");
     assert!(
         page_obj.as_dict().is_some_and(|d| d.contains_key("Thumb")),
@@ -463,7 +463,7 @@ fn redaction_forces_full_rewrite_strips_intersecting_annotations_and_reopens_cle
         Some("KEEP_FIELD_VALUE".into())
     );
 
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(saved_pdf, 0).expect("page 0");
     let page_obj = reader.read_object(saved_pdf, page.obj_num).expect("page");
     let page_dict = page_obj.as_dict().expect("page dict");
     assert!(
@@ -587,7 +587,10 @@ fn full_optimize_copies_untouched_page_contents_verbatim() {
 
     // Page 1: single indirect stream ref must be copied verbatim (no /Filter added by flate_compress).
     let page1_obj = reader
-        .read_object(saved_pdf, reader.page(1).expect("page 1").obj_num)
+        .read_object(
+            saved_pdf,
+            reader.page(saved_pdf, 1).expect("page 1").obj_num,
+        )
         .expect("page 1 obj");
     let page1_contents = page1_obj
         .as_dict()
@@ -612,7 +615,10 @@ fn full_optimize_copies_untouched_page_contents_verbatim() {
 
     // Page 2: multi-stream /Contents array must preserve array structure and copy each stream verbatim.
     let page2_obj = reader
-        .read_object(saved_pdf, reader.page(2).expect("page 2").obj_num)
+        .read_object(
+            saved_pdf,
+            reader.page(saved_pdf, 2).expect("page 2").obj_num,
+        )
         .expect("page 2 obj");
     let page2_contents = page2_obj
         .as_dict()
@@ -647,7 +653,10 @@ fn full_optimize_copies_untouched_page_contents_verbatim() {
 
     // Page 3: absent /Contents must remain cleanly omitted.
     let page3_obj = reader
-        .read_object(saved_pdf, reader.page(3).expect("page 3").obj_num)
+        .read_object(
+            saved_pdf,
+            reader.page(saved_pdf, 3).expect("page 3").obj_num,
+        )
         .expect("page 3 obj");
     assert!(
         !page3_obj
@@ -758,7 +767,10 @@ fn full_optimize_rewrites_and_redacts_form_xobjects_in_single_pass() {
         let (reader, saved_pdf) = parse(&saved);
         // Untouched page 1 must still be copied verbatim without recompression.
         let p1_obj = reader
-            .read_object(saved_pdf, reader.page(1).expect("page 1").obj_num)
+            .read_object(
+                saved_pdf,
+                reader.page(saved_pdf, 1).expect("page 1").obj_num,
+            )
             .expect("page 1 obj");
         let CosValue::Ref(p1_stream_num, _) = *p1_obj
             .as_dict()
@@ -822,7 +834,7 @@ fn full_optimize_rewrites_and_redacts_form_xobjects_in_single_pass() {
         }
 
         // Verify the rewritten inherited-resource Form XObject has no back-reference to parent forms.
-        let page0 = reader.page(0).expect("page 0");
+        let page0 = reader.page(saved_pdf, 0).expect("page 0");
         let xobjects = page0
             .resources
             .get("XObject")
@@ -1099,7 +1111,7 @@ fn redaction_partially_masks_raw_and_flate_images_and_removes_undecodable_or_ful
         .compile_save(SaveMode::Incremental)
         .expect("save partial rgb");
     let (reader, saved_pdf) = parse(&saved);
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(saved_pdf, 0).expect("page 0");
     let xobjs = reader
         .resolve(saved_pdf, page.resources.get("XObject").expect("XObject"))
         .and_then(|v| v.as_dict().cloned())
@@ -1191,7 +1203,7 @@ fn redaction_partially_masks_raw_and_flate_images_and_removes_undecodable_or_ful
         .resolve(
             g_pdf,
             g_reader
-                .page(0)
+                .page(g_pdf, 0)
                 .expect("p0")
                 .resources
                 .get("XObject")
@@ -1296,10 +1308,10 @@ fn redaction_partially_masks_raw_and_flate_images_and_removes_undecodable_or_ful
     let saved_full = full_session
         .compile_save(SaveMode::FullOptimize)
         .expect("save full cover");
-    let (f_reader, _f_pdf) = parse(&saved_full);
+    let (f_reader, f_pdf) = parse(&saved_full);
     assert!(
         !f_reader
-            .page(0)
+            .page(f_pdf, 0)
             .expect("p0")
             .resources
             .contains_key("XObject"),
@@ -1593,7 +1605,7 @@ fn preview_page_redacts_top_level_image_and_handles_multi_image_object_collision
         .expect("full save");
 
     let (prev_reader, prev_slice) = parse(&preview_bytes.pdf_bytes);
-    let prev_page = prev_reader.page(0).expect("prev page 0");
+    let prev_page = prev_reader.page(prev_slice, 0).expect("prev page 0");
     let prev_xobjs = prev_reader
         .resolve(
             prev_slice,
@@ -1614,7 +1626,7 @@ fn preview_page_redacts_top_level_image_and_handles_multi_image_object_collision
         .expect("decode prev pixels");
 
     let (full_reader, full_slice) = parse(&full_bytes);
-    let full_page = full_reader.page(0).expect("full page 0");
+    let full_page = full_reader.page(full_slice, 0).expect("full page 0");
     let full_xobjs = full_reader
         .resolve(
             full_slice,
@@ -1702,7 +1714,7 @@ fn preview_page_redacts_top_level_image_and_handles_multi_image_object_collision
         .expect("full save collision");
 
     let (r2, s2) = parse(&preview2.pdf_bytes);
-    let p2 = r2.page(0).expect("page 0");
+    let p2 = r2.page(s2, 0).expect("page 0");
     let xobjs2 = r2
         .resolve(s2, p2.resources.get("XObject").expect("XObject"))
         .and_then(|v| v.as_dict().cloned())
@@ -1725,7 +1737,7 @@ fn preview_page_redacts_top_level_image_and_handles_multi_image_object_collision
     );
 
     let (rf2, sf2) = parse(&full2);
-    let pf2 = rf2.page(0).expect("full page 0");
+    let pf2 = rf2.page(sf2, 0).expect("full page 0");
     let xobjs_f2 = rf2
         .resolve(sf2, pf2.resources.get("XObject").expect("XObject"))
         .and_then(|v| v.as_dict().cloned())
@@ -1783,7 +1795,7 @@ fn redaction_partially_masks_dct_gray_rgb_cmyk_and_chained_filters() {
         .compile_save(SaveMode::FullOptimize)
         .expect("save gray dct");
     let (reader, slice) = parse(&saved);
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(slice, 0).expect("page 0");
     let xobjs = reader
         .resolve(slice, page.resources.get("XObject").expect("XObject"))
         .and_then(|v| v.as_dict().cloned())
@@ -1870,7 +1882,12 @@ fn redaction_partially_masks_dct_gray_rgb_cmyk_and_chained_filters() {
     let xobjs_rgb = r_rgb
         .resolve(
             s_rgb,
-            r_rgb.page(0).unwrap().resources.get("XObject").unwrap(),
+            r_rgb
+                .page(s_rgb, 0)
+                .unwrap()
+                .resources
+                .get("XObject")
+                .unwrap(),
         )
         .and_then(|v| v.as_dict().cloned())
         .unwrap();
@@ -1935,7 +1952,12 @@ fn redaction_partially_masks_dct_gray_rgb_cmyk_and_chained_filters() {
     let xobjs_cmyk = r_cmyk
         .resolve(
             s_cmyk,
-            r_cmyk.page(0).unwrap().resources.get("XObject").unwrap(),
+            r_cmyk
+                .page(s_cmyk, 0)
+                .unwrap()
+                .resources
+                .get("XObject")
+                .unwrap(),
         )
         .and_then(|v| v.as_dict().cloned())
         .unwrap();
@@ -2007,7 +2029,12 @@ fn redaction_partially_masks_iccbased_indexed_and_smask_images() {
     let xobjs_icc = r_icc
         .resolve(
             b_icc,
-            r_icc.page(0).unwrap().resources.get("XObject").unwrap(),
+            r_icc
+                .page(b_icc, 0)
+                .unwrap()
+                .resources
+                .get("XObject")
+                .unwrap(),
         )
         .and_then(|v| v.as_dict().cloned())
         .unwrap();
@@ -2093,7 +2120,12 @@ fn redaction_partially_masks_iccbased_indexed_and_smask_images() {
     let xobjs_idx = r_idx
         .resolve(
             b_idx,
-            r_idx.page(0).unwrap().resources.get("XObject").unwrap(),
+            r_idx
+                .page(b_idx, 0)
+                .unwrap()
+                .resources
+                .get("XObject")
+                .unwrap(),
         )
         .and_then(|v| v.as_dict().cloned())
         .unwrap();
@@ -2182,7 +2214,11 @@ fn redaction_partially_masks_iccbased_indexed_and_smask_images() {
     let xobjs_sm = r_sm
         .resolve(
             b_sm,
-            r_sm.page(0).unwrap().resources.get("XObject").unwrap(),
+            r_sm.page(b_sm, 0)
+                .unwrap()
+                .resources
+                .get("XObject")
+                .unwrap(),
         )
         .and_then(|v| v.as_dict().cloned())
         .unwrap();
@@ -2253,7 +2289,7 @@ fn redaction_corrupt_and_oversized_dct_fall_back_to_whole_image_removal() {
         .expect("save corrupt dct");
     let (r_c, b_c) = parse(&saved_corrupt);
     assert!(
-        r_c.page(0)
+        r_c.page(b_c, 0)
             .unwrap()
             .resources
             .get("XObject")
@@ -2302,7 +2338,7 @@ fn redaction_corrupt_and_oversized_dct_fall_back_to_whole_image_removal() {
         .expect("save oversized dct");
     let (r_b, b_b) = parse(&saved_big);
     assert!(
-        r_b.page(0)
+        r_b.page(b_b, 0)
             .unwrap()
             .resources
             .get("XObject")

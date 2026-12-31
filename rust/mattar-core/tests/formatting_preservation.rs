@@ -161,7 +161,7 @@ fn painted_text_block(content: &str) -> &str {
 /// The page content stream of `pdf` as text.
 fn page_content_text(pdf: &[u8]) -> String {
     let (reader, slice) = parse(pdf);
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(slice, 0).expect("page 0");
     let stream = reader
         .read_page_content_bytes(slice, page)
         .expect("page content bytes");

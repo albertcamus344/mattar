@@ -199,7 +199,7 @@ fn build_bare_cid_cff(cids: &[u16]) -> Vec<u8> {
 fn page_stream_text(pdf: &[u8], page_idx: usize) -> String {
     let reader = PdfDocumentReader::parse(pdf).expect("parse PDF");
     let slice = reader.pdf_slice(pdf);
-    let page = reader.page(page_idx).expect("page");
+    let page = reader.page(slice, page_idx).expect("page");
     let raw = reader.read_page_content_bytes(slice, page).expect("stream");
     String::from_utf8_lossy(&raw).into_owned()
 }

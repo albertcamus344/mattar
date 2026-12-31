@@ -291,7 +291,7 @@ impl SceneToPdfCompiler {
         preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
     ) -> PdfResult<(Vec<u8>, usize)> {
         let pdf_slice = reader.pdf_slice(original_bytes);
-        let resolved = reader.page(scene.page_index)?;
+        let resolved = reader.page(pdf_slice, scene.page_index)?;
         if requires_full_incremental_preview(reader, pdf_slice, resolved) {
             if !scene.has_effective_mutations() {
                 return Ok((original_bytes.to_vec(), scene.page_index));
@@ -339,7 +339,7 @@ impl SceneToPdfCompiler {
         preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
     ) -> PdfResult<Vec<u8>> {
         let pdf_slice = reader.pdf_slice(original_bytes);
-        let resolved = reader.page(scene.page_index)?;
+        let resolved = reader.page(pdf_slice, scene.page_index)?;
         if let Some(cache) = preview_template_cache {
             let template = if let Some(existing) = cache.get(&scene.page_index) {
                 Arc::clone(existing)
@@ -385,7 +385,7 @@ impl SceneToPdfCompiler {
         raw_content: &[u8],
     ) -> PdfResult<LayerPreviewPdfs> {
         let pdf_slice = reader.pdf_slice(original_pdf);
-        let resolved = reader.page(scene.page_index)?;
+        let resolved = reader.page(pdf_slice, scene.page_index)?;
         let promoted_rects = collect_promoted_text_rects(&scene.root, &scene.promoted_node_ids);
 
         let (underlay_annots, overlay_annots) =
@@ -753,7 +753,7 @@ impl SceneToPdfCompiler {
             let page_obj = next_obj_num;
             page_obj_nums.push(page_obj);
             next_obj_num += 1;
-            if let Ok(resolved) = reader.page(page_index) {
+            if let Ok(resolved) = reader.page(pdf_slice, page_index) {
                 if resolved.obj_num > 0 {
                     obj_remap.insert(resolved.obj_num, page_obj);
                     page_obj_to_index.insert(resolved.obj_num, page_index);
@@ -770,7 +770,7 @@ impl SceneToPdfCompiler {
             if rects.is_empty() {
                 continue;
             }
-            let resolved = reader.page(page_index)?;
+            let resolved = reader.page(pdf_slice, page_index)?;
             let orig_dict = reader.read_page_dict(pdf_slice, resolved).ok_or_else(|| {
                 PdfError::InvalidPdf(format!(
                     "Redaction cannot verify page {page_index}: page object is unreadable"
@@ -932,7 +932,7 @@ impl SceneToPdfCompiler {
         )?;
 
         for (page_index, &page_obj) in page_obj_nums.iter().enumerate() {
-            let resolved = reader.page(page_index)?;
+            let resolved = reader.page(pdf_slice, page_index)?;
             let orig_page = (resolved.obj_num > 0)
                 .then(|| reader.read_object(pdf_slice, resolved.obj_num))
                 .flatten();
@@ -1261,7 +1261,7 @@ impl SceneToPdfCompiler {
 
         let mut inline_parent_updates: BTreeMap<u32, Vec<(usize, CosValue)>> = BTreeMap::new();
         for (&page_index, scene) in dirty_pages {
-            let resolved = reader.page(page_index)?;
+            let resolved = reader.page(pdf_slice, page_index)?;
             let raw_content = raw_source.get_or_read(page_index, reader, pdf_slice, resolved)?;
             let mut resources = resolved.resources.clone();
             let (spliced_stream, _) = FormCompiler {
@@ -6346,7 +6346,7 @@ fn field_intersects_redaction(
     if rects.is_empty() {
         return Ok(false);
     }
-    let page = reader.page(page_index)?;
+    let page = reader.page(pdf_slice, page_index)?;
     let Some(bounds) =
         annotation_visual_bounds(reader, pdf_slice, dict, page.crop_box, page.rotate_deg)?
     else {
@@ -7594,7 +7594,9 @@ mod tests {
             PdfDocumentReader::parse(&scratch.underlay_pdf).expect("parse underlay");
         assert_eq!(underlay_reader.page_count(), 1);
         let underlay_slice = underlay_reader.pdf_slice(&scratch.underlay_pdf);
-        let underlay_page = underlay_reader.page(0).expect("underlay page 0");
+        let underlay_page = underlay_reader
+            .page(underlay_slice, 0)
+            .expect("underlay page 0");
         let xobjs = underlay_page
             .resources
             .get("XObject")
@@ -7731,7 +7733,10 @@ mod tests {
             "ephemeral preview content stream must omit /Filter /FlateDecode"
         );
         let preview_decoded = preview_reader
-            .read_page_content_bytes(preview_slice, preview_reader.page(0).expect("page 0"))
+            .read_page_content_bytes(
+                preview_slice,
+                preview_reader.page(preview_slice, 0).expect("page 0"),
+            )
             .expect("decode preview content");
         assert_eq!(preview_decoded, stream);
 
@@ -7752,7 +7757,10 @@ mod tests {
             "ephemeral underlay content stream must omit /Filter /FlateDecode"
         );
         let underlay_decoded = underlay_reader
-            .read_page_content_bytes(underlay_slice, underlay_reader.page(0).expect("page 0"))
+            .read_page_content_bytes(
+                underlay_slice,
+                underlay_reader.page(underlay_slice, 0).expect("page 0"),
+            )
             .expect("decode underlay content");
         assert_eq!(underlay_decoded, stream);
     }
@@ -7969,7 +7977,7 @@ mod tests {
         );
 
         // Page 0 points to a newly allocated content stream (> 15) and reflects the edit.
-        let page0 = reopened.page(0).expect("reopened page 0");
+        let page0 = reopened.page(&saved, 0).expect("reopened page 0");
         let page0_dict = reopened
             .read_object(&saved, page0.obj_num)
             .and_then(|v| v.into_dict())
@@ -8003,7 +8011,7 @@ mod tests {
                 .and_then(|v| v.as_name()),
             Some("Helvetica")
         );
-        let page1 = reopened.page(1).expect("reopened page 1");
+        let page1 = reopened.page(&saved, 1).expect("reopened page 1");
         assert_eq!(page1.obj_num, 15);
         let reopened_p1_bytes = reopened
             .read_page_content_bytes(&saved, page1)
@@ -8207,7 +8215,7 @@ mod tests {
             .expect("full optimize save");
         let reader = PdfDocumentReader::parse(&saved).expect("parse saved inline pdf");
         let decompressed = reader
-            .read_page_content_bytes(&saved, reader.page(0).expect("page 0"))
+            .read_page_content_bytes(&saved, reader.page(&saved, 0).expect("page 0"))
             .expect("read decompressed content");
         assert!(
             !decompressed
@@ -8790,7 +8798,7 @@ mod tests {
 
         // Verify surviving annotation and Form XObject are still present (just scrubbed of /AF and /AA).
         let reader = PdfDocumentReader::parse(&saved).expect("parse redacted pdf");
-        let page0 = reader.page(0).expect("page 0");
+        let page0 = reader.page(&saved, 0).expect("page 0");
         let page0_dict = reader
             .read_object(&saved, page0.obj_num)
             .and_then(|v| v.into_dict())
@@ -8926,7 +8934,7 @@ mod tests {
             "non-redacting save keeps Catalog /AA"
         );
 
-        let page0 = reader.page(0).expect("page 0");
+        let page0 = reader.page(&saved, 0).expect("page 0");
         let page0_dict = reader
             .read_object(&saved, page0.obj_num)
             .and_then(|v| v.into_dict())
@@ -9329,7 +9337,7 @@ mod tests {
         // Verify literal string, hex string, comment, and inline image payload bytes are untouched.
         let reader = PdfDocumentReader::parse(&saved).expect("parse saved pdf");
         let stream = reader
-            .read_page_content_bytes(&saved, reader.page(0).expect("page 0"))
+            .read_page_content_bytes(&saved, reader.page(&saved, 0).expect("page 0"))
             .expect("read content stream");
         assert!(stream
             .windows(b"(Literal Q \\(Q\\) text)".len())
@@ -9423,7 +9431,7 @@ mod tests {
 
         let reader = PdfDocumentReader::parse(&saved).expect("parse saved pdf");
         let stream = reader
-            .read_page_content_bytes(&saved, reader.page(0).expect("page 0"))
+            .read_page_content_bytes(&saved, reader.page(&saved, 0).expect("page 0"))
             .expect("read content stream");
         let stream_str = String::from_utf8_lossy(&stream);
         assert!(
@@ -9609,7 +9617,7 @@ mod tests {
         .expect("incremental save");
 
         let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-        let page = saved_reader.page(0).expect("page 0");
+        let page = saved_reader.page(&saved, 0).expect("page 0");
         let content = saved_reader
             .read_page_content_bytes(saved_reader.pdf_slice(&saved), page)
             .expect("read content");
@@ -10043,7 +10051,10 @@ mod tests {
                 );
             }
             let opt_page0 = opt_reader
-                .read_object(opt_slice, opt_reader.page(0).expect("opt page 0").obj_num)
+                .read_object(
+                    opt_slice,
+                    opt_reader.page(opt_slice, 0).expect("opt page 0").obj_num,
+                )
                 .and_then(|v| v.into_dict())
                 .expect("opt page 0 dict");
             for key in ["Metadata", "StructParents", "B", "Thumb", "PieceInfo"] {
@@ -10137,7 +10148,7 @@ mod tests {
         }
 
         let page0 = reader
-            .read_object(slice, reader.page(0).expect("page 0").obj_num)
+            .read_object(slice, reader.page(slice, 0).expect("page 0").obj_num)
             .and_then(|v| v.into_dict())
             .expect("page 0 dict");
         for key in ["Thumb", "PieceInfo", "Metadata", "StructParents", "B"] {
@@ -10145,7 +10156,7 @@ mod tests {
         }
 
         let page1 = reader
-            .read_object(slice, reader.page(1).expect("page 1").obj_num)
+            .read_object(slice, reader.page(slice, 1).expect("page 1").obj_num)
             .and_then(|v| v.into_dict())
             .expect("page 1 dict");
         for key in ["StructParents", "B"] {
@@ -10354,7 +10365,7 @@ mod tests {
             let opt_reader =
                 PdfDocumentReader::parse(&opt_pdf).expect("parse non-redacted full optimize");
             let opt_slice = opt_reader.pdf_slice(&opt_pdf);
-            let opt_page = opt_reader.page(0).expect("opt page 0");
+            let opt_page = opt_reader.page(opt_slice, 0).expect("opt page 0");
             let opt_stream = opt_reader
                 .read_page_content_bytes(opt_slice, opt_page)
                 .expect("opt page 0 stream");
@@ -10417,7 +10428,7 @@ mod tests {
 
         let reader = PdfDocumentReader::parse(&output_pdf).expect("parse redacted pdf");
         let slice = reader.pdf_slice(&output_pdf);
-        let page0 = reader.page(0).expect("redacted page 0");
+        let page0 = reader.page(slice, 0).expect("redacted page 0");
         let decoded_page_stream = reader
             .read_page_content_bytes(slice, page0)
             .expect("decode redacted page 0 stream");
@@ -10872,7 +10883,7 @@ mod tests {
         );
         let reader = Arc::new(PdfDocumentReader::parse(&pdf_bytes).expect("parse pdf"));
         let source: Arc<dyn crate::ByteSource> = Arc::new(pdf_bytes.clone());
-        let resolved = reader.page(0).expect("page 0");
+        let resolved = reader.page(&pdf_bytes, 0).expect("page 0");
         let raw_content = reader
             .read_page_content_bytes(&pdf_bytes, resolved)
             .expect("raw content");

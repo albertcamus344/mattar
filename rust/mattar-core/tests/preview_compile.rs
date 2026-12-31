@@ -93,7 +93,9 @@ fn preview_preserves_artwork_over_edited_text_and_clipped_translucent_graphics()
 
     let prev_reader = PdfDocumentReader::parse(&preview.pdf_bytes).expect("parse preview");
     assert_eq!(prev_reader.page_count(), 1);
-    let prev_page = prev_reader.page(0).expect("page 0");
+    let prev_page = prev_reader
+        .page(prev_reader.pdf_slice(&preview.pdf_bytes), 0)
+        .expect("page 0");
     let prev_stream = prev_reader
         .read_page_content_bytes(prev_reader.pdf_slice(&preview.pdf_bytes), prev_page)
         .expect("read preview stream");
@@ -112,7 +114,9 @@ fn preview_preserves_artwork_over_edited_text_and_clipped_translucent_graphics()
     // Preview content stream matches full incremental save stream byte-for-byte.
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-    let saved_page = saved_reader.page(0).expect("saved page 0");
+    let saved_page = saved_reader
+        .page(saved_reader.pdf_slice(&saved), 0)
+        .expect("saved page 0");
     let saved_stream = saved_reader
         .read_page_content_bytes(saved_reader.pdf_slice(&saved), saved_page)
         .expect("read saved stream");
@@ -147,7 +151,9 @@ fn preview_handles_form_xobjects_and_noop_edit_entry() {
     session.promote_node(0, &nodes[0].id).expect("promote");
     let noop_preview = session.compile_preview_page(0).expect("noop preview");
     let noop_reader = PdfDocumentReader::parse(&noop_preview.pdf_bytes).expect("parse noop");
-    let noop_page = noop_reader.page(0).expect("noop page");
+    let noop_page = noop_reader
+        .page(noop_reader.pdf_slice(&noop_preview.pdf_bytes), 0)
+        .expect("noop page");
     let noop_stream = noop_reader
         .read_page_content_bytes(noop_reader.pdf_slice(&noop_preview.pdf_bytes), noop_page)
         .expect("noop stream");
@@ -254,10 +260,11 @@ fn preview_falls_back_to_exact_incremental_for_catalog_ocg_and_preserves_page_gr
     let compact_reader =
         PdfDocumentReader::parse(&compact_preview.pdf_bytes).expect("parse compact");
     assert_eq!(compact_reader.page_count(), 1);
+    let compact_slice = compact_reader.pdf_slice(&compact_preview.pdf_bytes);
     let compact_page_obj = compact_reader
         .read_object(
-            compact_reader.pdf_slice(&compact_preview.pdf_bytes),
-            compact_reader.page(0).unwrap().obj_num,
+            compact_slice,
+            compact_reader.page(compact_slice, 0).unwrap().obj_num,
         )
         .expect("page obj");
     assert!(compact_page_obj.as_dict().unwrap().contains_key("Group"));
@@ -297,11 +304,9 @@ fn preview_falls_back_to_exact_incremental_for_catalog_ocg_and_preserves_page_gr
         ocg_catalog.as_dict().unwrap().contains_key("OCProperties"),
         "1-page preview should clone Catalog /OCProperties"
     );
+    let ocg_slice = ocg_reader.pdf_slice(&ocg_preview.pdf_bytes);
     let ocg_page_obj = ocg_reader
-        .read_object(
-            ocg_reader.pdf_slice(&ocg_preview.pdf_bytes),
-            ocg_reader.page(0).unwrap().obj_num,
-        )
+        .read_object(ocg_slice, ocg_reader.page(ocg_slice, 0).unwrap().obj_num)
         .expect("ocg preview page obj");
     assert!(ocg_page_obj.as_dict().unwrap().contains_key("Group"));
     let mut reopened =

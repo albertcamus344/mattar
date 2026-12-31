@@ -339,11 +339,11 @@ impl PdfSession {
         if let Some(existing) = self.scenes.get(&page_index) {
             return Ok(Arc::clone(existing));
         }
-        let resolved_page = self.reader.page(page_index)?.clone();
+        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        let resolved_page = self.reader.page(pdf_slice, page_index)?.clone();
         let raw_content = if let Some(cached) = self.page_content_cache.get(&page_index) {
             Arc::clone(cached)
         } else {
-            let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
             let decoded: Arc<[u8]> = Arc::from(
                 self.reader
                     .read_page_content_bytes(pdf_slice, &resolved_page)?,
@@ -608,7 +608,7 @@ impl PdfSession {
             Arc::clone(cached)
         } else {
             let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
-            let resolved = self.reader.page(page_index)?;
+            let resolved = self.reader.page(pdf_slice, page_index)?;
             let decoded: Arc<[u8]> =
                 Arc::from(self.reader.read_page_content_bytes(pdf_slice, resolved)?);
             self.page_content_cache
@@ -841,7 +841,8 @@ impl PdfSession {
         }
 
         let current_scene = self.ensure_page_scene(req.page_index)?;
-        let resolved_page = self.reader.page(req.page_index)?.clone();
+        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        let resolved_page = self.reader.page(pdf_slice, req.page_index)?.clone();
         let safe_font_size = req.font_size_pt.clamp(4.0, 144.0);
         let box_width = req.width_pt.max(safe_font_size * 2.0);
         let leading_pt = safe_font_size * req.line_spacing_scale.clamp(0.8, 3.0);
@@ -1496,8 +1497,8 @@ impl PdfSession {
             }
         }
         let mut maskable_image_ids: HashSet<String> = HashSet::new();
-        if let Ok(resolved_page) = self.reader.page(page_index) {
-            let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        if let Ok(resolved_page) = self.reader.page(pdf_slice, page_index) {
             Self::collect_maskable_image_ids(
                 &self.reader,
                 pdf_slice,
@@ -1687,7 +1688,7 @@ impl PdfSession {
             Arc::clone(cached)
         } else {
             let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
-            let resolved = self.reader.page(page_index)?;
+            let resolved = self.reader.page(pdf_slice, page_index)?;
             let decoded: Arc<[u8]> =
                 Arc::from(self.reader.read_page_content_bytes(pdf_slice, resolved)?);
             self.page_content_cache

@@ -901,7 +901,9 @@ class PdfDocumentSession internal constructor(
     /**
      * Renders [pageIndex] from an in-memory compiled PDF byte array using this session's
      * PDFium instance and exact dimension/stride-alignment sampling as [renderPage], avoiding
-     * disk scratch files.
+     * disk scratch files. When [reuseBitmap] is mutable, non-recycled, ARGB_8888, and matches
+     * the computed render dimensions, it is cleared and reused in place instead of allocating
+     * a fresh [Bitmap].
      */
     fun renderMemoryPdfPage(
         pdfBytes: ByteArray,
@@ -909,6 +911,7 @@ class PdfDocumentSession internal constructor(
         targetWidthPx: Int,
         renderAnnot: Boolean = true,
         backgroundColor: Int = Color.WHITE,
+        reuseBitmap: Bitmap? = null,
     ): Bitmap? {
         if (isClosed || pdfBytes.isEmpty()) return null
         val requested = targetWidthPx.coerceIn(MIN_RENDER_WIDTH, MAX_RENDER_WIDTH)
@@ -924,7 +927,17 @@ class PdfDocumentSession internal constructor(
                 doc.readPageInfo(pageIndex)
             }
             val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
-            val bitmap = bitmapFactory(renderW, renderH, backgroundColor)
+            val canReuse = reuseBitmap != null &&
+                !reuseBitmap.isRecycled &&
+                reuseBitmap.isMutable &&
+                reuseBitmap.width == renderW &&
+                reuseBitmap.height == renderH &&
+                reuseBitmap.config == Bitmap.Config.ARGB_8888
+            val bitmap = if (canReuse) {
+                reuseBitmap!!.apply { eraseColor(backgroundColor) }
+            } else {
+                bitmapFactory(renderW, renderH, backgroundColor)
+            }
 
             val rendered = try {
                 synchronized(nativeLock) {
@@ -937,13 +950,13 @@ class PdfDocumentSession internal constructor(
                     }
                 }
             } catch (t: Throwable) {
-                if (!bitmap.isRecycled) bitmap.recycle()
+                if (!canReuse && !bitmap.isRecycled) bitmap.recycle()
                 throw t
             }
             if (rendered) {
                 bitmap
             } else {
-                if (!bitmap.isRecycled) bitmap.recycle()
+                if (!canReuse && !bitmap.isRecycled) bitmap.recycle()
                 null
             }
         } catch (_: OutOfMemoryError) {

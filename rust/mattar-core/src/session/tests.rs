@@ -104,7 +104,7 @@ fn equal_advance_replacement_preserves_the_original_text_show_context() {
         .expect("save PDF");
     assert!(saved.starts_with(&source));
     let reader = PdfDocumentReader::parse(&saved).expect("read saved PDF");
-    let page = reader.page(0).expect("get saved page");
+    let page = reader.page(&saved, 0).expect("get saved page");
     let content = reader
         .read_page_content_bytes(reader.pdf_slice(&saved), page)
         .expect("decode saved stream");
@@ -133,7 +133,7 @@ fn equal_advance_replacement_preserves_original_tj_adjustments_and_operands() {
         .expect("save PDF");
     assert!(saved.starts_with(&source));
     let reader = PdfDocumentReader::parse(&saved).expect("read saved PDF");
-    let page = reader.page(0).expect("get saved page");
+    let page = reader.page(&saved, 0).expect("get saved page");
     let content = reader
         .read_page_content_bytes(reader.pdf_slice(&saved), page)
         .expect("decode saved stream");
@@ -164,7 +164,9 @@ fn cmyk_text_keeps_source_paint_across_same_advance_and_reflow() {
     let raw = reader
         .read_page_content_bytes(
             reader.pdf_slice(&preview.pdf_bytes),
-            reader.page(preview.page_index).expect("page"),
+            reader
+                .page(reader.pdf_slice(&preview.pdf_bytes), preview.page_index)
+                .expect("page"),
         )
         .expect("decode preview stream");
     assert_eq!(
@@ -183,7 +185,12 @@ fn cmyk_text_keeps_source_paint_across_same_advance_and_reflow() {
     let reflow_raw = reflow_reader
         .read_page_content_bytes(
             reflow_reader.pdf_slice(&reflow_preview.pdf_bytes),
-            reflow_reader.page(reflow_preview.page_index).expect("page"),
+            reflow_reader
+                .page(
+                    reflow_reader.pdf_slice(&reflow_preview.pdf_bytes),
+                    reflow_preview.page_index,
+                )
+                .expect("page"),
         )
         .expect("decode reflow stream");
     let reflow_str = String::from_utf8_lossy(&reflow_raw);
@@ -269,7 +276,9 @@ fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while
     let raw = reader
         .read_page_content_bytes(
             reader.pdf_slice(&preview.pdf_bytes),
-            reader.page(preview.page_index).expect("page"),
+            reader
+                .page(reader.pdf_slice(&preview.pdf_bytes), preview.page_index)
+                .expect("page"),
         )
         .expect("decode preview stream");
     let text = String::from_utf8_lossy(&raw);
@@ -319,7 +328,9 @@ fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while
     let saved_raw = saved_reader
         .read_page_content_bytes(
             saved_reader.pdf_slice(&saved),
-            saved_reader.page(0).expect("page 0"),
+            saved_reader
+                .page(saved_reader.pdf_slice(&saved), 0)
+                .expect("page 0"),
         )
         .expect("decode saved stream");
     let saved_text = String::from_utf8_lossy(&saved_raw);
@@ -427,7 +438,9 @@ fn underlay_uses_3_tr_suppression_and_clones_inherited_resources() {
         .build_layer_preview_pdfs(0)
         .expect("build layer previews");
     let underlay_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
-    let underlay_page = underlay_reader.page(0).expect("underlay page 0");
+    let underlay_page = underlay_reader
+        .page(&previews.underlay_pdf, 0)
+        .expect("underlay page 0");
 
     // Both inherited /F1 and page-local /F2 must be cloned into the 1-page underlay /Resources
     let font_dict = underlay_page
@@ -516,7 +529,7 @@ fn noop_edit_preserves_content_stream_byte_for_byte() {
     let orig_bytes = sample_multiline_inherited_resources_pdf();
     let orig_reader = PdfDocumentReader::parse(&orig_bytes).expect("parse orig");
     let orig_stream = orig_reader
-        .read_page_content_bytes(&orig_bytes, orig_reader.page(0).unwrap())
+        .read_page_content_bytes(&orig_bytes, orig_reader.page(&orig_bytes, 0).unwrap())
         .expect("orig stream");
 
     let mut session = PdfSession::open(Arc::new(orig_bytes), None).expect("open");
@@ -530,7 +543,7 @@ fn noop_edit_preserves_content_stream_byte_for_byte() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
     let saved_stream = saved_reader
-        .read_page_content_bytes(&saved, saved_reader.page(0).unwrap())
+        .read_page_content_bytes(&saved, saved_reader.page(&saved, 0).unwrap())
         .expect("saved stream");
 
     assert_eq!(
@@ -672,7 +685,7 @@ fn std14_afm_widths_and_bundled_outlines_preserve_glyph_spacing() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
     let saved_stream = saved_reader
-        .read_page_content_bytes(&saved, saved_reader.page(0).unwrap())
+        .read_page_content_bytes(&saved, saved_reader.page(&saved, 0).unwrap())
         .expect("read saved stream");
     let stream_str = String::from_utf8_lossy(&saved_stream);
     assert!(
@@ -709,7 +722,7 @@ fn forced_splice_and_graphics_state_mirroring_faux_bold_and_clip() {
         .expect("forced splice save");
     let forced_reader = PdfDocumentReader::parse(&forced).expect("parse forced");
     let forced_stream = forced_reader
-        .read_page_content_bytes(&forced, forced_reader.page(0).unwrap())
+        .read_page_content_bytes(&forced, forced_reader.page(&forced, 0).unwrap())
         .expect("read forced stream");
     let s = String::from_utf8_lossy(&forced_stream);
     assert!(s.contains("2 Tr\n"), "Forced splice emits 2 Tr");
@@ -898,7 +911,7 @@ fn type3_fontmatrix_scales_widths_and_type0_missing_space_emits_pure_tj() {
     ]);
 
     let reader = PdfDocumentReader::parse(&t3_pdf).expect("parse type3");
-    let page = reader.page(0).unwrap();
+    let page = reader.page(&t3_pdf, 0).unwrap();
     let f5_val = reader
         .resolve(&t3_pdf, page.resources.get("Font").unwrap())
         .unwrap()
@@ -968,7 +981,7 @@ fn type3_fontmatrix_scales_widths_and_type0_missing_space_emits_pure_tj() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let sr = PdfDocumentReader::parse(&saved).expect("parse saved");
     let ss = sr
-        .read_page_content_bytes(&saved, sr.page(0).unwrap())
+        .read_page_content_bytes(&saved, sr.page(&saved, 0).unwrap())
         .expect("stream");
     let s = String::from_utf8_lossy(&ss);
     assert!(
@@ -1011,7 +1024,10 @@ fn multi_span_same_baseline_grouping_absorbs_bridge_ws_and_excludes_trailing_ws(
     let previews = session.build_layer_preview_pdfs(0).expect("layer previews");
     let ur = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
     let us = ur
-        .read_page_content_bytes(&previews.underlay_pdf, ur.page(0).unwrap())
+        .read_page_content_bytes(
+            &previews.underlay_pdf,
+            ur.page(&previews.underlay_pdf, 0).unwrap(),
+        )
         .expect("underlay stream");
     let ustr = String::from_utf8_lossy(&us);
     assert!(
@@ -1343,7 +1359,10 @@ fn sequential_multi_edit_round_trip_reloads_and_emits_moving_caret_and_fresh_und
         .expect("layer_preview2");
     let ur = PdfDocumentReader::parse(&previews2.underlay_pdf).expect("parse underlay2");
     let us = ur
-        .read_page_content_bytes(&previews2.underlay_pdf, ur.page(0).unwrap())
+        .read_page_content_bytes(
+            &previews2.underlay_pdf,
+            ur.page(&previews2.underlay_pdf, 0).unwrap(),
+        )
         .expect("underlay2 stream");
     let ustr = String::from_utf8_lossy(&us);
     assert!(
@@ -1487,7 +1506,7 @@ fn zero_width_word_placeholder_emits_compensating_tj_adjustment() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
     let saved_stream = reader
-        .read_page_content_bytes(&saved, reader.page(0).unwrap())
+        .read_page_content_bytes(&saved, reader.page(&saved, 0).unwrap())
         .expect("saved stream");
     let stream_str = String::from_utf8_lossy(&saved_stream);
     assert!(
@@ -1570,7 +1589,7 @@ fn type0_partial_encoding_extends_the_original_truetype_program() {
     for mode in [SaveMode::Incremental, SaveMode::FullOptimize] {
         let saved = session.compile_save(mode).expect("compile save");
         let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(&saved, 0).expect("page 0");
         let font_dict = page
             .resources
             .get("Font")
@@ -1962,7 +1981,7 @@ fn bundled_outline_ttf_and_font_handle_borrow_static_slices_without_heap_copy() 
     ]);
 
     let reader = PdfDocumentReader::parse(&pdf).expect("parse minimal font PDF");
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(&pdf, 0).expect("page 0");
     let fonts_dict = reader
         .resolve(&pdf, page.resources.get("Font").expect("Font resources"))
         .expect("resolve Font dict")
@@ -2026,7 +2045,10 @@ fn multi_span_escaped_paren_line_round_trips_without_duplicate_paren() {
     let previews = session.build_layer_preview_pdfs(0).expect("layer previews");
     let u_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
     let u_stream = u_reader
-        .read_page_content_bytes(&previews.underlay_pdf, u_reader.page(0).unwrap())
+        .read_page_content_bytes(
+            &previews.underlay_pdf,
+            u_reader.page(&previews.underlay_pdf, 0).unwrap(),
+        )
         .expect("underlay stream");
     let u_str = String::from_utf8_lossy(&u_stream);
     assert_eq!(
@@ -2409,7 +2431,10 @@ fn collision_gated_flow_pushes_clear_siblings_and_gates_obstacles() {
     let u_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
     let u_stream = String::from_utf8_lossy(
         &u_reader
-            .read_page_content_bytes(&previews.underlay_pdf, u_reader.page(0).unwrap())
+            .read_page_content_bytes(
+                &previews.underlay_pdf,
+                u_reader.page(&previews.underlay_pdf, 0).unwrap(),
+            )
             .unwrap(),
     )
     .into_owned();
@@ -3026,7 +3051,7 @@ fn form_underlay_preserves_untouched_form_verbatim_and_splits_overlapping_annots
     let underlay_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
     assert_eq!(underlay_reader.page_count(), 1);
     let u_slice = underlay_reader.pdf_slice(&previews.underlay_pdf);
-    let u_page = underlay_reader.page(0).expect("underlay page");
+    let u_page = underlay_reader.page(u_slice, 0).expect("underlay page");
     let u_dict = underlay_reader
         .read_object(u_slice, u_page.obj_num)
         .and_then(|v| v.as_dict().cloned())
@@ -3084,7 +3109,7 @@ fn form_underlay_preserves_untouched_form_verbatim_and_splits_overlapping_annots
         .expect("overlapping highlight must emit overlay_pdf");
     let overlay_reader = PdfDocumentReader::parse(&overlay).expect("parse overlay");
     let o_slice = overlay_reader.pdf_slice(&overlay);
-    let o_page = overlay_reader.page(0).expect("overlay page");
+    let o_page = overlay_reader.page(o_slice, 0).expect("overlay page");
     let o_dict = overlay_reader
         .read_object(o_slice, o_page.obj_num)
         .and_then(|v| v.as_dict().cloned())
@@ -3332,7 +3357,7 @@ fn layer_overlay_splits_overlapping_highlight_annots() {
         .overlay_pdf
         .expect("overlapping Highlight annot must produce a transparent overlay PDF");
     let overlay_reader = PdfDocumentReader::parse(&overlay).expect("parse overlay");
-    let overlay_page = overlay_reader.page(0).expect("overlay page");
+    let overlay_page = overlay_reader.page(&overlay, 0).expect("overlay page");
     let overlay_dict = overlay_reader
         .read_object(&overlay, overlay_page.obj_num)
         .and_then(|v| v.as_dict().cloned())
@@ -3506,7 +3531,7 @@ fn inline_style_font_family_switch_to_inter_and_notosans_round_trips() {
         for mode in [SaveMode::Incremental, SaveMode::FullOptimize] {
             let saved = session.compile_save(mode).expect("save");
             let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-            let page = reader.page(0).expect("page 0");
+            let page = reader.page(&saved, 0).expect("page 0");
             let font_dict = page
                 .resources
                 .get("Font")
@@ -3603,7 +3628,7 @@ fn highlight_color_edit_and_clear_round_trips_after_reopen() {
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-    let saved_page = saved_reader.page(0).expect("page 0");
+    let saved_page = saved_reader.page(&saved, 0).expect("page 0");
     let saved_stream = saved_reader
         .read_page_content_bytes(&saved, saved_page)
         .expect("stream");
@@ -3656,7 +3681,7 @@ fn highlight_color_edit_and_clear_round_trips_after_reopen() {
         .compile_save(SaveMode::Incremental)
         .expect("save cleared");
     let cleared_reader = PdfDocumentReader::parse(&cleared_saved).expect("parse cleared");
-    let cleared_page = cleared_reader.page(0).expect("page 0");
+    let cleared_page = cleared_reader.page(&cleared_saved, 0).expect("page 0");
     let cleared_stream = cleared_reader
         .read_page_content_bytes(&cleared_saved, cleared_page)
         .expect("stream");
@@ -3733,7 +3758,7 @@ fn underline_and_strikethrough_toggle_off_after_reopen() {
         .expect("save 2");
     let r2 = PdfDocumentReader::parse(&saved2).expect("parse 2");
     let s2 = String::from_utf8_lossy(
-        &r2.read_page_content_bytes(&saved2, r2.page(0).unwrap())
+        &r2.read_page_content_bytes(&saved2, r2.page(&saved2, 0).unwrap())
             .unwrap(),
     )
     .into_owned();
@@ -4229,7 +4254,10 @@ fn vector_path_extract_recolor_move_delete_and_excludes_decorations() {
     let ul_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse ul");
     let ul_stream = String::from_utf8_lossy(
         &ul_reader
-            .read_page_content_bytes(&previews.underlay_pdf, ul_reader.page(0).unwrap())
+            .read_page_content_bytes(
+                &previews.underlay_pdf,
+                ul_reader.page(&previews.underlay_pdf, 0).unwrap(),
+            )
             .unwrap(),
     )
     .into_owned();
@@ -4554,7 +4582,10 @@ fn multiline_four_line_highlight_underline_strike_reattaches_and_clears_cleanly(
     let cleared_reader = PdfDocumentReader::parse(&saved_cleared).expect("parse cleared");
     let cleared_stream = String::from_utf8_lossy(
         &cleared_reader
-            .read_page_content_bytes(&saved_cleared, cleared_reader.page(0).unwrap())
+            .read_page_content_bytes(
+                &saved_cleared,
+                cleared_reader.page(&saved_cleared, 0).unwrap(),
+            )
             .unwrap(),
     )
     .into_owned();
@@ -4593,7 +4624,7 @@ fn multiline_four_line_highlight_underline_strike_reattaches_and_clears_cleanly(
     let del_reader = PdfDocumentReader::parse(&saved_del).expect("parse deleted");
     let del_stream = String::from_utf8_lossy(
         &del_reader
-            .read_page_content_bytes(&saved_del, del_reader.page(0).unwrap())
+            .read_page_content_bytes(&saved_del, del_reader.page(&saved_del, 0).unwrap())
             .unwrap(),
     )
     .into_owned();
@@ -4781,7 +4812,9 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
         .reader
         .read_page_content_bytes(
             sess.reader.pdf_slice(sess.source.as_slice()),
-            sess.reader.page(0).unwrap(),
+            sess.reader
+                .page(sess.reader.pdf_slice(sess.source.as_slice()), 0)
+                .unwrap(),
         )
         .expect("read page 0 content");
     let previews = crate::pdf::compiler::SceneToPdfCompiler::build_layer_preview_pdfs_with_raw(
@@ -4794,7 +4827,10 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
     let ul_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse ul");
     let ul_stream = String::from_utf8_lossy(
         &ul_reader
-            .read_page_content_bytes(&previews.underlay_pdf, ul_reader.page(0).unwrap())
+            .read_page_content_bytes(
+                &previews.underlay_pdf,
+                ul_reader.page(&previews.underlay_pdf, 0).unwrap(),
+            )
             .unwrap(),
     )
     .into_owned();
@@ -4823,7 +4859,7 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
     let saved_stream = String::from_utf8_lossy(
         &saved_reader
-            .read_page_content_bytes(&saved, saved_reader.page(0).unwrap())
+            .read_page_content_bytes(&saved, saved_reader.page(&saved, 0).unwrap())
             .unwrap(),
     )
     .into_owned();
@@ -6149,7 +6185,7 @@ fn disjoint_same_color_highlights_produce_separate_rects_and_round_trip() {
         .expect("save cleared");
     let cleared_reader = PdfDocumentReader::parse(&cleared).expect("parse cleared");
     let cleared_stream = cleared_reader
-        .read_page_content_bytes(&cleared, cleared_reader.page(0).unwrap())
+        .read_page_content_bytes(&cleared, cleared_reader.page(&cleared, 0).unwrap())
         .expect("stream");
     assert!(
         !String::from_utf8_lossy(&cleared_stream).contains("/MattarHighlight"),
@@ -6209,7 +6245,7 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let saved_reader = PdfDocumentReader::parse(&saved).expect("parse saved");
     let saved_stream = saved_reader
-        .read_page_content_bytes(&saved, saved_reader.page(0).unwrap())
+        .read_page_content_bytes(&saved, saved_reader.page(&saved, 0).unwrap())
         .expect("stream");
     let saved_str = String::from_utf8_lossy(&saved_stream);
     assert!(
@@ -6282,7 +6318,7 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
         .expect("save deleted");
     let del_reader = PdfDocumentReader::parse(&deleted).expect("parse deleted");
     let del_stream = del_reader
-        .read_page_content_bytes(&deleted, del_reader.page(0).unwrap())
+        .read_page_content_bytes(&deleted, del_reader.page(&deleted, 0).unwrap())
         .expect("del stream");
     assert!(
         !String::from_utf8_lossy(&del_stream).contains("/MattarHighlight"),
@@ -6609,7 +6645,10 @@ fn image_transform_singular_ctm_emits_original_op_without_nested_cm() {
         .reader
         .read_page_content_bytes(
             reopened.reader.pdf_slice(reopened.source.as_slice()),
-            reopened.reader.page(0).expect("page 0"),
+            reopened
+                .reader
+                .page(reopened.reader.pdf_slice(reopened.source.as_slice()), 0)
+                .expect("page 0"),
         )
         .expect("read saved page 0 content");
     let stream_text = String::from_utf8_lossy(&raw_content);
@@ -7528,7 +7567,7 @@ fn materialize_node_highlight_preserves_untouched_runs_on_subrange_edit_and_clea
         .compile_save(SaveMode::Incremental)
         .expect("save incremental");
     let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(&saved, 0).expect("page 0");
     let content = reader
         .read_page_content_bytes(reader.pdf_slice(&saved), page)
         .expect("read content");

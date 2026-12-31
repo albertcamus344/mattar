@@ -243,6 +243,10 @@ class LivePdfGlyphSession internal constructor(
             val contentRevision: Long,
             val message: String,
         ) : PreviewCompileResult
+
+        data class Stale(
+            val contentRevision: Long,
+        ) : PreviewCompileResult
     }
 
     /** True when live typing and preview compilation run on native Rust `mattar-core`. */
@@ -252,9 +256,14 @@ class LivePdfGlyphSession internal constructor(
     /**
      * Compiles the active page at the current Rust scene revision into a preview PDF payload
      * matching `compileSave`, gating against layout collisions and unsupported glyphs.
+     * When [expectedRevision] is supplied and [latestContentRevision] has already advanced past it,
+     * returns [PreviewCompileResult.Stale] without invoking `compilePreviewPage`.
      */
-    fun compilePreviewPdf(): PreviewCompileResult = synchronized(lock) {
+    fun compilePreviewPdf(expectedRevision: Long? = null): PreviewCompileResult = synchronized(lock) {
         val rev = latestContentRevision
+        if (expectedRevision != null && rev != expectedRevision) {
+            return@synchronized PreviewCompileResult.Stale(rev)
+        }
         if (closed) {
             return@synchronized PreviewCompileResult.Failed(
                 rev,
@@ -509,6 +518,7 @@ class LivePdfGlyphSession internal constructor(
         expectedCaretIndex: Int,
         previewErrorFlow: StateFlow<String?>? = null,
         timeoutMs: Long = DEFAULT_PREVIEW_WAIT_TIMEOUT_MS,
+        onRequestImmediatePreview: (() -> Unit)? = null,
     ): com.mattar.app.features.viewer.viewport.LiveCommitAttempt {
         val sync = withContext(dispatcher) {
             syncDraftForCommit(
@@ -526,6 +536,9 @@ class LivePdfGlyphSession internal constructor(
             return com.mattar.app.features.viewer.viewport.LiveCommitAttempt.Blocked(
                 "The live preview is still updating",
             )
+        }
+        if (renderedContentRevision.value != targetRevision) {
+            onRequestImmediatePreview?.invoke()
         }
 
         val errFlow = previewErrorFlow ?: MutableStateFlow(null)

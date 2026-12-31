@@ -356,7 +356,7 @@ pub fn simple_truetype_pdf(
 pub fn page_stream_bytes(pdf: &[u8], page_idx: usize) -> Vec<u8> {
     let reader = PdfDocumentReader::parse(pdf).expect("parse PDF");
     let slice = reader.pdf_slice(pdf);
-    let page = reader.page(page_idx).expect("page");
+    let page = reader.page(slice, page_idx).expect("page");
     reader
         .read_page_content_bytes(slice, page)
         .expect("decoded page content")

@@ -181,6 +181,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1596,28 +1597,43 @@ fun ViewerScreen(
                     }
                 }
                 val pageSlice = remember(pageOverlays, index) { pageOverlays.sliceForPage(index) }
-                val activeZoom by viewportController.zoomState.collectAsStateWithLifecycle()
+                val zoomBucketFlow = remember(viewportController) {
+                    viewportController.zoomState
+                        .map { com.mattar.app.pdf.TiledPageLayout.quantizeZoomBucket(it) }
+                        .distinctUntilChanged()
+                }
+                val zoomBucket by zoomBucketFlow.collectAsStateWithLifecycle(
+                    initialValue = com.mattar.app.pdf.TiledPageLayout.quantizeZoomBucket(1f),
+                )
                 val latestHostScope by androidx.compose.runtime.rememberUpdatedState(hostScope)
-                val visibleNormRect by remember(index, listState, viewportController) {
-                    androidx.compose.runtime.derivedStateOf {
+                val zoomProvider = remember(viewportController) {
+                    { viewportController.zoomState.value }
+                }
+                val visibleNormRectProvider = remember(index, listState, viewportController) {
+                    {
                         val z = viewportController.zoomState.value
                         if (z < com.mattar.app.pdf.TiledPageLayout.TILED_RENDER_MIN_ZOOM) {
-                            return@derivedStateOf null
+                            null
+                        } else {
+                            val hs = latestHostScope
+                            val vpBounds = hs.visiblePageBoundsDpProvider()
+                            if (vpBounds == null) {
+                                null
+                            } else {
+                                val safePageW = hs.pageWidthDp.value.coerceAtLeast(1f)
+                                val safePageH = hs.pageHeightDp.value.coerceAtLeast(1f)
+                                val leftFrac = (vpBounds.left / safePageW).coerceIn(0f, 1f)
+                                val rightFrac = (vpBounds.right / safePageW).coerceIn(leftFrac, 1f)
+                                val topFrac = (vpBounds.top / safePageH).coerceIn(0f, 1f)
+                                val bottomFrac = (vpBounds.bottom / safePageH).coerceIn(topFrac, 1f)
+                                val steps = 32f
+                                val qLeft = kotlin.math.floor((leftFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
+                                val qTop = kotlin.math.floor((topFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
+                                val qRight = kotlin.math.ceil((rightFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
+                                val qBottom = kotlin.math.ceil((bottomFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
+                                RectF(qLeft, qTop, qRight, qBottom)
+                            }
                         }
-                        val hs = latestHostScope
-                        val vpBounds = hs.visiblePageBoundsDpProvider() ?: return@derivedStateOf null
-                        val safePageW = hs.pageWidthDp.value.coerceAtLeast(1f)
-                        val safePageH = hs.pageHeightDp.value.coerceAtLeast(1f)
-                        val leftFrac = (vpBounds.left / safePageW).coerceIn(0f, 1f)
-                        val rightFrac = (vpBounds.right / safePageW).coerceIn(leftFrac, 1f)
-                        val topFrac = (vpBounds.top / safePageH).coerceIn(0f, 1f)
-                        val bottomFrac = (vpBounds.bottom / safePageH).coerceIn(topFrac, 1f)
-                        val steps = 32f
-                        val qLeft = kotlin.math.floor((leftFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
-                        val qTop = kotlin.math.floor((topFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
-                        val qRight = kotlin.math.ceil((rightFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
-                        val qBottom = kotlin.math.ceil((bottomFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
-                        RectF(qLeft, qTop, qRight, qBottom)
                     }
                 }
                 PdfPageItem(
@@ -2130,8 +2146,9 @@ fun ViewerScreen(
                     inlineBannerPulseNonce = inlineBannerPulseNonce,
                     accessibleInputEnabled = screenReaderOn,
                     onLoadPageTextBlocks = vm::loadTextBlocksForPageIfNeeded,
-                    activeZoom = activeZoom,
-                    visibleNormRect = visibleNormRect,
+                    zoomBucket = zoomBucket,
+                    zoomProvider = zoomProvider,
+                    visibleNormRectProvider = visibleNormRectProvider,
                     tiledBitmapCache = tiledBitmapCache,
                     activeFormFieldName = uiState.activeFormFieldName,
                     activeFormDraftText = uiState.activeFormDraftText,

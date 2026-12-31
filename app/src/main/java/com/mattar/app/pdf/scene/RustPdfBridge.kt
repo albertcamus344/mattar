@@ -36,6 +36,7 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.concurrent.locks.ReentrantLock
 import com.mattar.app.model.TextAlignment as ModelTextAlignment
 
 /**
@@ -925,15 +926,24 @@ class RustPdfEditingBackend(
         }
     }
 
-    private val sessionLock = Any()
+    private val sessionLock = ReentrantLock(true)
     private var activeSession: NativePdfSession? = null
     private var activeFileKey: String? = null
 
-    fun ensureSession(file: File): NativePdfSession = synchronized(sessionLock) {
+    private inline fun <T> withSessionLock(block: () -> T): T {
+        sessionLock.lock()
+        return try {
+            block()
+        } finally {
+            sessionLock.unlock()
+        }
+    }
+
+    fun ensureSession(file: File): NativePdfSession = withSessionLock {
         val key = sessionKey(file)
         val existing = activeSession
         if (existing != null && activeFileKey == key) {
-            return existing
+            return@withSessionLock existing
         }
         runCatching { existing?.close() }
         val opened = sessionFactory.openFile(file)
@@ -949,7 +959,7 @@ class RustPdfEditingBackend(
      */
     fun openIsolatedSession(file: File): NativePdfSession {
         val key = sessionKey(file)
-        val forked = synchronized(sessionLock) {
+        val forked = withSessionLock {
             val cached = activeSession?.takeIf { activeFileKey == key } as? UniFfiPdfSession
             cached?.forkForEdit()
         }
@@ -961,14 +971,14 @@ class RustPdfEditingBackend(
     private inline fun <T> withLockedSession(
         file: File,
         block: (NativePdfSession) -> T,
-    ): T = synchronized(sessionLock) {
+    ): T = withSessionLock {
         block(ensureSession(file))
     }
 
     private inline fun <T> withLockedMutation(
         file: File,
         block: (NativePdfSession) -> T,
-    ): T = synchronized(sessionLock) {
+    ): T = withSessionLock {
         try {
             block(ensureSession(file))
         } finally {
@@ -1321,16 +1331,16 @@ class RustPdfEditingBackend(
         )
     }
 
-    fun commitTextEdit(file: File, request: TextEditRequest): TextEditOutcome = synchronized(sessionLock) {
-        validateUnsupportedScript(request)?.let { return@synchronized it }
+    fun commitTextEdit(file: File, request: TextEditRequest): TextEditOutcome = withSessionLock {
+        validateUnsupportedScript(request)?.let { return@withSessionLock it }
         val block = request.block
         val prepared = prepareTextEdit(request)
-        if (!prepared.hasChanges) return@synchronized TextEditOutcome.NoChange
+        if (!prepared.hasChanges) return@withSessionLock TextEditOutcome.NoChange
 
         runCatching {
             val session = ensureSession(file)
             val nodeId = resolveNodeId(session, block)
-                ?: return@synchronized TextEditOutcome.Unsupported("Text node could not be located in page stream")
+                ?: return@withSessionLock TextEditOutcome.Unsupported("Text node could not be located in page stream")
             var latestFrame: SceneMutationResult? = null
             val text = request.text
             if (prepared.textChanged) {
@@ -1355,7 +1365,7 @@ class RustPdfEditingBackend(
             }
             session.checkTextEditFidelity(block.pageIndex, nodeId)?.let { reason ->
                 resetSession()
-                return@synchronized TextEditOutcome.Unsupported(reason)
+                return@withSessionLock TextEditOutcome.Unsupported(reason)
             }
             val collisionMsg = session.checkTextCollision(request.block.pageIndex, nodeId)
                 ?: if (latestFrame != null && (latestFrame.dirtyMask and DirtyMask.COLLISION) != 0) {
@@ -1365,7 +1375,7 @@ class RustPdfEditingBackend(
                 }
             if (collisionMsg != null) {
                 resetSession()
-                return@synchronized TextEditOutcome.Failed(collisionMsg)
+                return@withSessionLock TextEditOutcome.Failed(collisionMsg)
             }
             val savePayload = session.compileSaveDelta(SaveMode.INCREMENTAL)
             writeSavePayloadAtomically(file, savePayload)
@@ -1386,9 +1396,9 @@ class RustPdfEditingBackend(
      * and a single incremental save and atomic disk write.
      */
     fun commitTextEditsBatch(file: File, requests: List<TextEditRequest>): BatchTextEditResult =
-        synchronized(sessionLock) {
+        withSessionLock {
             if (requests.isEmpty()) {
-                return@synchronized BatchTextEditResult(outcomes = emptyList(), saved = false)
+                return@withSessionLock BatchTextEditResult(outcomes = emptyList(), saved = false)
             }
 
             var session: NativePdfSession? = null
@@ -1536,16 +1546,16 @@ class RustPdfEditingBackend(
         file: File,
         payload: CompiledSavePayload,
         baseRevisionStamp: BaseRevisionFileStamp,
-    ): TextEditOutcome = synchronized(sessionLock) {
+    ): TextEditOutcome = withSessionLock {
         runCatching {
             val baseSize = file.length()
             if (baseSize == 0L || !baseRevisionStamp.matches(file)) {
-                return@synchronized TextEditOutcome.Failed(
+                return@withSessionLock TextEditOutcome.Failed(
                     "The document changed while editing. Reopen the text to try again.",
                 )
             }
             if (payload is CompiledSavePayload.NoChange) {
-                return@synchronized TextEditOutcome.NoChange
+                return@withSessionLock TextEditOutcome.NoChange
             }
             writeSavePayloadAtomically(file, payload)
             resetSession()
@@ -1554,9 +1564,9 @@ class RustPdfEditingBackend(
     }
 
     /** Typed text insertion that surfaces read-only / collision / IO errors. */
-    fun addTextOutcome(file: File, request: AddTextRequest): TextEditOutcome = synchronized(sessionLock) {
+    fun addTextOutcome(file: File, request: AddTextRequest): TextEditOutcome = withSessionLock {
         if (request.text.isBlank()) {
-            return@synchronized TextEditOutcome.Failed("Text content cannot be empty")
+            return@withSessionLock TextEditOutcome.Failed("Text content cannot be empty")
         }
         runCatching {
             val session = ensureSession(file)
@@ -1867,7 +1877,7 @@ class RustPdfEditingBackend(
     }
 
     fun resetSession() {
-        synchronized(sessionLock) {
+        withSessionLock {
             runCatching { activeSession?.close() }
             activeSession = null
             activeFileKey = null

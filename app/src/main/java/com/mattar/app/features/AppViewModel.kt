@@ -2133,6 +2133,7 @@ class AppViewModel internal constructor(
                     session = session,
                     expectedVersion = initialVersion,
                     initialPage = clampedInitialPage,
+                    initialPageText = targetPageText,
                     initialPageVectors = targetPageVectors,
                 )
             }
@@ -2181,6 +2182,7 @@ class AppViewModel internal constructor(
         session: PdfDocumentSession,
         expectedVersion: Int,
         initialPage: Int,
+        initialPageText: List<PdfTextBlock>? = null,
         initialPageVectors: List<PdfVectorBlock>? = null,
     ) {
         hydrationJob?.cancel()
@@ -2191,7 +2193,15 @@ class AppViewModel internal constructor(
             runCatching {
                 session.hydratePageDimensions(shouldContinue = { isActive })
                 ensureActive()
-                val allText = extractTextBlocksUnified(work)
+                val allText = (0 until session.pageCount).flatMap { pageIndex ->
+                    ensureActive()
+                    if (pageIndex == initialPage && initialPageText != null) {
+                        initialPageText
+                    } else {
+                        extractTextBlocksForPageUnified(work, pageIndex)
+                    }
+                }
+                ensureActive()
                 val metadata = metadataLoader.load(work)
                 val allVectors = (0 until session.pageCount).flatMap { pageIndex ->
                     ensureActive()
@@ -2311,6 +2321,7 @@ class AppViewModel internal constructor(
                         session = session,
                         expectedVersion = expectedVersion,
                         initialPage = targetPage,
+                        initialPageText = targetPageText,
                         initialPageVectors = targetPageVectors,
                     )
                 }
@@ -3754,7 +3765,23 @@ class AppViewModel internal constructor(
 
     suspend fun fillAcroFormFieldAwait(fieldName: String, value: String): Boolean =
         withContext(Dispatchers.IO) {
-            mutate("Field updated", silentSuccess = true) { work -> pdfOps.fillAcroFormField(work, fieldName, value) }
+            val resolvedPages = _editor.value.formFields
+                .asSequence()
+                .filter { it.fullyQualifiedName == fieldName }
+                .map { it.pageIndex }
+                .toSet()
+            val scopedPages = resolvedPages.takeIf { it.isNotEmpty() }
+            val affectedDomains = if (scopedPages != null) {
+                setOf(EditorRefreshDomain.FORMS)
+            } else {
+                EditorRefreshDomain.ALL
+            }
+            mutate(
+                label = "Field updated",
+                editedPages = scopedPages,
+                affectedDomains = affectedDomains,
+                silentSuccess = true,
+            ) { work -> pdfOps.fillAcroFormField(work, fieldName, value) }
         }
 
     fun fillAcroFormField(fieldName: String, value: String) {

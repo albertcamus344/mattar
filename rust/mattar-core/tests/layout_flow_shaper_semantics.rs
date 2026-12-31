@@ -457,7 +457,7 @@ fn tw_justified_paragraph_coalesces_runs_reflows_realigns_and_saves_cleanly() {
         .compile_save(SaveMode::Incremental)
         .expect("save Tw pdf");
     let reader = PdfDocumentReader::parse(&saved).expect("parse saved");
-    let page = reader.page(0).expect("page 0");
+    let page = reader.page(&saved, 0).expect("page 0");
     let content = reader
         .read_page_content_bytes(&saved, page)
         .expect("content bytes");

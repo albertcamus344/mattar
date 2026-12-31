@@ -2470,7 +2470,7 @@ mod tests {
         let pdf = minimal_std14_pdf("Times-Bold");
         let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("parse minimal PDF"));
         let source: Arc<dyn crate::ByteSource> = Arc::new(pdf.clone());
-        let page = reader.page(0).expect("resolve page 0");
+        let page = reader.page(&pdf, 0).expect("resolve page 0");
         let raw_content = reader
             .read_page_content_bytes(&pdf, page)
             .expect("read page content");
@@ -2692,7 +2692,7 @@ mod tests {
             .compile_save(SaveMode::Incremental)
             .expect("compile_save should succeed");
         let reader = crate::pdf::cos::PdfDocumentReader::parse(&saved).expect("parse saved");
-        let page = reader.page(0).expect("page 0");
+        let page = reader.page(&saved, 0).expect("page 0");
         let saved_stream = String::from_utf8_lossy(
             &reader
                 .read_page_content_bytes(reader.pdf_slice(&saved), page)
@@ -2807,7 +2807,7 @@ mod tests {
         let pdf = minimal_std14_pdf("Helvetica");
         let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("parse minimal PDF"));
         let source: Arc<dyn crate::ByteSource> = Arc::new(pdf.clone());
-        let page = reader.page(0).expect("resolve page 0");
+        let page = reader.page(&pdf, 0).expect("resolve page 0");
         let raw_content = reader
             .read_page_content_bytes(&pdf, page)
             .expect("read page content");
