@@ -1,4 +1,4 @@
-use mattar_core::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+use mattar_core::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
 /// Corpus test exercising every stage of the Rust scanner pipeline together:
 /// perspective bicubic warp -> orthogonal rotation -> curved-book dewarp -> border thumb

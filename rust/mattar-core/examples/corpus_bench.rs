@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -400,7 +400,6 @@ fn original_for_page(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn pdfium_validate(
     pdfium: Option<&Pdfium>,
     bind_error: &str,
@@ -960,12 +959,12 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
                 );
                 let mut orig_render: Option<Rendered> = None;
                 let mut orig_err: Option<String> = None;
-                if let Some((p, _, _)) = page0_render_spec {
-                    if let Some(dims) = page_dims.get(&p).copied() {
-                        let (r, e) = original_for_page(&mut originals, p, dims);
-                        orig_render = r;
-                        orig_err = e;
-                    }
+                if let Some((p, _, _)) = page0_render_spec
+                    && let Some(dims) = page_dims.get(&p).copied()
+                {
+                    let (r, e) = original_for_page(&mut originals, p, dims);
+                    orig_render = r;
+                    orig_err = e;
                 }
                 let pdfium_val = pdfium_validate(
                     pdfium.as_ref(),
@@ -1316,14 +1315,14 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
             let t0 = Instant::now();
             let add_res = trial.add_text_node(req);
             let (add_op, added) = finish_op(t0, add_res);
-            if add_op.ok {
-                if let Some(added) = added {
-                    add_session = Some(trial);
-                    add_result = Some(added);
-                    last_attempt_op = add_op.clone();
-                    chosen_pos = (x, y);
-                    break;
-                }
+            if add_op.ok
+                && let Some(added) = added
+            {
+                add_session = Some(trial);
+                add_result = Some(added);
+                last_attempt_op = add_op.clone();
+                chosen_pos = (x, y);
+                break;
             }
             placement_failures.push(Json::obj(vec![
                 ("x_pt", Json::Num(f64::from(x))),

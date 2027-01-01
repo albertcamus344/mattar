@@ -1,6 +1,6 @@
 use mattar_core::scanner::{
-    measure_luma_sharpness, process_scan_page, solve_quad_from_mask, ScanFilterKind,
-    ScannerOptions, ScannerQuad,
+    ScanFilterKind, ScannerOptions, ScannerQuad, measure_luma_sharpness, process_scan_page,
+    solve_quad_from_mask,
 };
 
 #[test]
@@ -383,8 +383,8 @@ fn warp_bicubic_4x_downscale_preserves_1px_lines_without_moire() {
 
 #[test]
 fn warp_rotate_and_dewarp_fused_4x_downscale_preserves_1px_lines() {
-    use mattar_core::scanner::warp::warp_rotate_and_dewarp_fused;
     use mattar_core::scanner::NeuralDewarpGrid;
+    use mattar_core::scanner::warp::warp_rotate_and_dewarp_fused;
 
     let sw = 1600usize;
     let sh = 2000usize;
@@ -451,7 +451,7 @@ fn warp_rotate_and_dewarp_fused_4x_downscale_preserves_1px_lines() {
 #[test]
 fn warp_bicubic_1to1_and_upscaled_preserve_full_sharpness() {
     use mattar_core::scanner::warp::{
-        prepare_warp, warp_perspective_bicubic, warp_with_optional_dewarp_bicubic, PreparedWarp,
+        PreparedWarp, prepare_warp, warp_perspective_bicubic, warp_with_optional_dewarp_bicubic,
     };
 
     let sw = 128usize;

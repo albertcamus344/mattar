@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use crate::scanner::geometry;
-use crate::scanner::quad::{solve_quad_from_mask_with_bridge_with_workspace, QuadSolveWorkspace};
+use crate::scanner::quad::{QuadSolveWorkspace, solve_quad_from_mask_with_bridge_with_workspace};
 use crate::scanner::{PageDetectResult, ScannerQuad};
 
 /// Reusable scratch workspace for [`detect_page_quad_with_workspace`].
@@ -217,11 +217,12 @@ pub fn detect_page_quad_with_workspace(
             let max_x = ref_q.tr_x.max(ref_q.br_x).clamp(0.15, 1.0);
             let mut roi_x0 = (min_x + 0.05).clamp(0.08, 0.88);
             let mut roi_x1 = (max_x - 0.05).clamp((roi_x0 + 0.06).min(0.92), 0.92);
-            if let Some(cur_sp) = spine {
-                if cur_sp.x0 >= roi_x0 && cur_sp.x0 <= roi_x1 {
-                    roi_x0 = (cur_sp.x0 - 0.08).max(roi_x0);
-                    roi_x1 = (cur_sp.x0 + 0.08).min(roi_x1);
-                }
+            if let Some(cur_sp) = spine
+                && cur_sp.x0 >= roi_x0
+                && cur_sp.x0 <= roi_x1
+            {
+                roi_x0 = (cur_sp.x0 - 0.08).max(roi_x0);
+                roi_x1 = (cur_sp.x0 + 0.08).min(roi_x1);
             }
             if let Some(sp_roi) = detect_angled_spine_in_span_ext(
                 &valley_map,
@@ -232,40 +233,24 @@ pub fn detect_page_quad_with_workspace(
                 7.5,
                 0.45,
                 0.46,
-            ) {
-                if spine.is_none_or(|cur| sp_roi.score > cur.score) {
-                    spine = Some(sp_roi);
-                }
+            ) && spine.is_none_or(|cur| sp_roi.score > cur.score)
+            {
+                spine = Some(sp_roi);
             }
         }
         // Wide-spread geometric prior: an open 2-page book in portrait/landscape has
         // physical aspect ratio W/H >= 1.10 (covering tall paperbacks and wider spreads).
         // Search the central 48% of the wide quad with a calibrated crease threshold.
         if spine.is_none() && quad_phys_aspect(ref_q, src_w, src_h) >= 1.10 {
-            let min_x = ref_q.tl_x.min(ref_q.bl_x).clamp(0.0, 0.9);
-            let max_x = ref_q.tr_x.max(ref_q.br_x).clamp(0.1, 1.0);
-            let q_w = (max_x - min_x).max(0.2);
-            let sx0 = (min_x + q_w * 0.26).clamp(0.16, 0.74);
-            let sx1 = (min_x + q_w * 0.74).clamp(0.26, 0.84);
-            let already_scanned_wide =
-                scanned_wide_spans[..scanned_wide_len]
-                    .iter()
-                    .any(|&(pys, pye, psx0, psx1)| {
-                        (ys - pys).abs() <= 0.04
-                            && (ye - pye).abs() <= 0.04
-                            && (sx0 - psx0).abs() <= 0.03
-                            && (sx1 - psx1).abs() <= 0.03
-                    });
-            if !already_scanned_wide {
-                if scanned_wide_len < scanned_wide_spans.len() {
-                    scanned_wide_spans[scanned_wide_len] = (ys, ye, sx0, sx1);
-                    scanned_wide_len += 1;
-                }
-                if let Some(sp_wide) =
-                    detect_angled_spine_in_span_ext(&valley_map, ys, ye, sx0, sx1, 6.0, 0.45, 0.52)
-                {
-                    spine = Some(sp_wide);
-                }
+            let (sx0, sx1) = wide_span_x_bounds(ref_q);
+            if try_record_wide_span(
+                &mut scanned_wide_spans,
+                &mut scanned_wide_len,
+                (ys, ye, sx0, sx1),
+            ) && let Some(sp_wide) =
+                detect_angled_spine_in_span_ext(&valley_map, ys, ye, sx0, sx1, 6.0, 0.45, 0.52)
+            {
+                spine = Some(sp_wide);
             }
         }
     }
@@ -277,12 +262,11 @@ pub fn detect_page_quad_with_workspace(
     // 5a. ML candidate (+ spine-clipped ML candidate if a book spine cuts through it).
     if let Some(mq) = valid_ml {
         direct_candidates.push(mq);
-        if let Some(sp) = spine {
-            if let Some(clipped) = clip_quad_to_spine(mq, sp, smooth, w, h) {
-                if is_plausible_quad(clipped) {
-                    direct_candidates.push(clipped);
-                }
-            }
+        if let Some(sp) = spine
+            && let Some(clipped) = clip_quad_to_spine(mq, sp, smooth, w, h)
+            && is_plausible_quad(clipped)
+        {
+            direct_candidates.push(clipped);
         }
     }
 
@@ -294,12 +278,11 @@ pub fn detect_page_quad_with_workspace(
     //     regressing single sheets near bright desk clutter.
     for mq in [mask_quad, bridged_mask_quad].into_iter().flatten() {
         direct_candidates.push(mq);
-        if let Some(sp) = spine {
-            if let Some(clipped) = clip_quad_to_spine(mq, sp, smooth, w, h) {
-                if is_plausible_quad(clipped) {
-                    direct_candidates.push(clipped);
-                }
-            }
+        if let Some(sp) = spine
+            && let Some(clipped) = clip_quad_to_spine(mq, sp, smooth, w, h)
+            && is_plausible_quad(clipped)
+        {
+            direct_candidates.push(clipped);
         }
     }
 
@@ -453,14 +436,11 @@ pub fn detect_page_quad_with_workspace(
         };
     }
 
-    // 7a. When a book spine was already detected in Stage 4b, run spine-guided double-page
-    //     spread detection before Stage 7 snapping so confirmed spreads skip redundant
-    //     `snap_quad_edges` on `best_quad` (which spread detection discards).
-    if let Some(sp) = spine {
-        if let Some((left_q, right_q, spread_conf)) = detect_double_page_spread(
+    let try_double_page_result = |sp: SpineCandidate, candidate_best_quad: ScannerQuad| {
+        let (left_q, right_q, spread_conf) = detect_double_page_spread(
             &direct_candidates,
             &line_coarse_scores,
-            best_quad,
+            candidate_best_quad,
             valid_ml,
             mask_quad,
             bridged_mask_quad,
@@ -472,39 +452,47 @@ pub fn detect_page_quad_with_workspace(
             w,
             h,
             high_thresh,
-        ) {
-            return PageDetectResult {
-                quad: clamp_quad(left_q),
-                secondary_quad: Some(clamp_quad(right_q)),
-                confidence: spread_conf,
-                detected: true,
-                is_book_page: true,
-                spine_detected: true,
-                is_double_page: true,
-            };
-        }
+        )?;
+        Some(PageDetectResult {
+            quad: clamp_quad(left_q),
+            secondary_quad: Some(clamp_quad(right_q)),
+            confidence: spread_conf,
+            detected: true,
+            is_book_page: true,
+            spine_detected: true,
+            is_double_page: true,
+        })
+    };
+
+    // 7a. When a book spine was already detected in Stage 4b, run spine-guided double-page
+    //     spread detection before Stage 7 snapping so confirmed spreads skip redundant
+    //     `snap_quad_edges` on `best_quad` (which spread detection discards).
+    if let Some(sp) = spine
+        && let Some(res) = try_double_page_result(sp, best_quad)
+    {
+        return res;
     }
 
     // 7. Local sub-pixel edge-normal snapping on the winning quad.
-    if let Some(snapped) = snap_quad_edges(best_quad, smooth, gx, gy, w, h, spine) {
-        if is_plausible_quad(snapped) {
-            let (snap_score, snap_edge, snap_spine) = score_candidate_quad(
-                snapped,
-                smooth,
-                gx,
-                gy,
-                w,
-                h,
-                high_thresh,
-                spine,
-                valid_ml,
-                ml_confidence,
-            );
-            if snap_score >= best_score - 0.015 && snap_edge >= best_edge_score - 0.02 {
-                best_quad = snapped;
-                best_score = snap_score.max(best_score);
-                best_aligned_to_spine = snap_spine;
-            }
+    if let Some(snapped) = snap_quad_edges(best_quad, smooth, gx, gy, w, h, spine)
+        && is_plausible_quad(snapped)
+    {
+        let (snap_score, snap_edge, snap_spine) = score_candidate_quad(
+            snapped,
+            smooth,
+            gx,
+            gy,
+            w,
+            h,
+            high_thresh,
+            spine,
+            valid_ml,
+            ml_confidence,
+        );
+        if snap_score >= best_score - 0.015 && snap_edge >= best_edge_score - 0.02 {
+            best_quad = snapped;
+            best_score = snap_score.max(best_score);
+            best_aligned_to_spine = snap_spine;
         }
     }
 
@@ -521,50 +509,18 @@ pub fn detect_page_quad_with_workspace(
     let mut spread_spine = spine;
     if spread_spine.is_none() && detected && quad_phys_aspect(best_quad, src_w, src_h) >= 1.10 {
         let (ys, ye) = span_from_quad(best_quad);
-        let min_x = best_quad.tl_x.min(best_quad.bl_x).clamp(0.0, 0.9);
-        let max_x = best_quad.tr_x.max(best_quad.br_x).clamp(0.1, 1.0);
-        let q_w = (max_x - min_x).max(0.2);
-        let sx0 = (min_x + q_w * 0.26).clamp(0.16, 0.74);
-        let sx1 = (min_x + q_w * 0.74).clamp(0.26, 0.84);
-        let already_scanned_wide =
-            scanned_wide_spans[..scanned_wide_len]
-                .iter()
-                .any(|&(pys, pye, psx0, psx1)| {
-                    (ys - pys).abs() <= 0.04
-                        && (ye - pye).abs() <= 0.04
-                        && (sx0 - psx0).abs() <= 0.03
-                        && (sx1 - psx1).abs() <= 0.03
-                });
-        if !already_scanned_wide {
+        let (sx0, sx1) = wide_span_x_bounds(best_quad);
+        if try_record_wide_span(
+            &mut scanned_wide_spans,
+            &mut scanned_wide_len,
+            (ys, ye, sx0, sx1),
+        ) {
             spread_spine =
                 detect_angled_spine_in_span_ext(&valley_map, ys, ye, sx0, sx1, 6.0, 0.45, 0.52);
-            if let Some(sp) = spread_spine {
-                if let Some((left_q, right_q, spread_conf)) = detect_double_page_spread(
-                    &direct_candidates,
-                    &line_coarse_scores,
-                    best_quad,
-                    valid_ml,
-                    mask_quad,
-                    bridged_mask_quad,
-                    sp,
-                    grid,
-                    smooth,
-                    gx,
-                    gy,
-                    w,
-                    h,
-                    high_thresh,
-                ) {
-                    return PageDetectResult {
-                        quad: clamp_quad(left_q),
-                        secondary_quad: Some(clamp_quad(right_q)),
-                        confidence: spread_conf,
-                        detected: true,
-                        is_book_page: true,
-                        spine_detected: true,
-                        is_double_page: true,
-                    };
-                }
+            if let Some(sp) = spread_spine
+                && let Some(res) = try_double_page_result(sp, best_quad)
+            {
+                return res;
             }
         }
     }
@@ -601,18 +557,17 @@ pub fn detect_page_quad_with_workspace(
                 w,
                 h,
                 high_thresh,
-            ) {
-                if spread_conf >= 0.50 {
-                    return PageDetectResult {
-                        quad: clamp_quad(top_q),
-                        secondary_quad: Some(clamp_quad(bot_q)),
-                        confidence: spread_conf,
-                        detected: true,
-                        is_book_page: true,
-                        spine_detected: true,
-                        is_double_page: true,
-                    };
-                }
+            ) && spread_conf >= 0.50
+            {
+                return PageDetectResult {
+                    quad: clamp_quad(top_q),
+                    secondary_quad: Some(clamp_quad(bot_q)),
+                    confidence: spread_conf,
+                    detected: true,
+                    is_book_page: true,
+                    spine_detected: true,
+                    is_double_page: true,
+                };
             }
         }
     }
@@ -942,46 +897,46 @@ fn detect_double_page_spread(
         };
 
     // Local sub-pixel edge snapping on both halves independently
-    if let Some(snapped) = snap_quad_edges(left_q, smooth, gx, gy, w, h, Some(sp)) {
-        if is_plausible_quad(snapped) {
-            let (s_sc, s_edge, _) = score_candidate_quad(
-                snapped,
-                smooth,
-                gx,
-                gy,
-                w,
-                h,
-                high_thresh,
-                Some(sp),
-                None,
-                0.0,
-            );
-            if s_sc >= left_sc - 0.015 {
-                left_q = snapped;
-                left_sc = s_sc.max(left_sc);
-                left_edge = s_edge.max(left_edge);
-            }
+    if let Some(snapped) = snap_quad_edges(left_q, smooth, gx, gy, w, h, Some(sp))
+        && is_plausible_quad(snapped)
+    {
+        let (s_sc, s_edge, _) = score_candidate_quad(
+            snapped,
+            smooth,
+            gx,
+            gy,
+            w,
+            h,
+            high_thresh,
+            Some(sp),
+            None,
+            0.0,
+        );
+        if s_sc >= left_sc - 0.015 {
+            left_q = snapped;
+            left_sc = s_sc.max(left_sc);
+            left_edge = s_edge.max(left_edge);
         }
     }
-    if let Some(snapped) = snap_quad_edges(right_q, smooth, gx, gy, w, h, Some(sp)) {
-        if is_plausible_quad(snapped) {
-            let (s_sc, s_edge, _) = score_candidate_quad(
-                snapped,
-                smooth,
-                gx,
-                gy,
-                w,
-                h,
-                high_thresh,
-                Some(sp),
-                None,
-                0.0,
-            );
-            if s_sc >= right_sc - 0.015 {
-                right_q = snapped;
-                right_sc = s_sc.max(right_sc);
-                right_edge = s_edge.max(right_edge);
-            }
+    if let Some(snapped) = snap_quad_edges(right_q, smooth, gx, gy, w, h, Some(sp))
+        && is_plausible_quad(snapped)
+    {
+        let (s_sc, s_edge, _) = score_candidate_quad(
+            snapped,
+            smooth,
+            gx,
+            gy,
+            w,
+            h,
+            high_thresh,
+            Some(sp),
+            None,
+            0.0,
+        );
+        if s_sc >= right_sc - 0.015 {
+            right_q = snapped;
+            right_sc = s_sc.max(right_sc);
+            right_edge = s_edge.max(right_edge);
         }
     }
 
@@ -1018,77 +973,171 @@ fn detect_double_page_spread(
     Some((left_q, right_q, spread_conf))
 }
 
-/// Verifies that a candidate book spine exhibits sustained dark gutter shading across
-/// inter-line whitespace along the vertical overlap of `left_q` and `right_q`.
-/// Rejects single landscape sheets where dark center samples only occur on intermittent text rows.
-fn has_continuous_spine_gutter(
-    sp: SpineCandidate,
-    left_q: ScannerQuad,
-    right_q: ScannerQuad,
+#[inline]
+fn wide_span_x_bounds(q: ScannerQuad) -> (f32, f32) {
+    let min_x = q.tl_x.min(q.bl_x).clamp(0.0, 0.9);
+    let max_x = q.tr_x.max(q.br_x).clamp(0.1, 1.0);
+    let q_w = (max_x - min_x).max(0.2);
+    let sx0 = (min_x + q_w * 0.26).clamp(0.16, 0.74);
+    let sx1 = (min_x + q_w * 0.74).clamp(0.26, 0.84);
+    (sx0, sx1)
+}
+
+fn try_record_wide_span(
+    scanned: &mut [(f32, f32, f32, f32); 4],
+    scanned_len: &mut usize,
+    span: (f32, f32, f32, f32),
+) -> bool {
+    let (ys, ye, sx0, sx1) = span;
+    let already_scanned = scanned[..*scanned_len]
+        .iter()
+        .any(|&(pys, pye, psx0, psx1)| {
+            (ys - pys).abs() <= 0.04
+                && (ye - pye).abs() <= 0.04
+                && (sx0 - psx0).abs() <= 0.03
+                && (sx1 - psx1).abs() <= 0.03
+        });
+    if already_scanned {
+        return false;
+    }
+    if *scanned_len < scanned.len() {
+        scanned[*scanned_len] = span;
+        *scanned_len += 1;
+    }
+    true
+}
+
+#[inline]
+fn luma_std_dev(vals: &[f32]) -> f32 {
+    let n = vals.len() as f32;
+    let mean = vals.iter().sum::<f32>() / n;
+    let var = vals.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / n;
+    var.sqrt()
+}
+
+#[derive(Clone, Copy)]
+enum GutterAxis {
+    Vertical,
+    Horizontal,
+}
+
+#[derive(Clone, Copy)]
+struct SpineGutterConfig {
+    axis: GutterAxis,
+    pad_frac: f32,
+    min_gutter_valley: f32,
+    max_center_std: Option<f32>,
+    min_dip_frac: f32,
+    min_max_run: usize,
+    min_thirds_covered: usize,
+    require_margin_dips: bool,
+}
+
+fn has_continuous_gutter_along_axis(
+    line: (f32, f32, f32),
+    span_start: f32,
+    span_end: f32,
     img: &[f32],
     w: usize,
     h: usize,
+    cfg: SpineGutterConfig,
 ) -> bool {
-    if sp.a.abs() < 1e-4 {
+    let (a, b, c) = line;
+    let primary_coeff = match cfg.axis {
+        GutterAxis::Vertical => a,
+        GutterAxis::Horizontal => b,
+    };
+    if primary_coeff.abs() < 1e-4 {
         return false;
     }
-    let y_top = left_q.tr_y.max(right_q.tl_y).clamp(0.02, 0.90);
-    let y_bot = left_q.br_y.min(right_q.bl_y).clamp(0.10, 0.98);
-    if y_bot - y_top < 0.16 {
+    if span_end - span_start < 0.16 {
         return false;
     }
-    let pad = (y_bot - y_top) * 0.08;
-    let y_start = y_top + pad;
-    let y_end = y_bot - pad;
+    let pad = (span_end - span_start) * cfg.pad_frac;
+    let s_start = span_start + pad;
+    let s_end = span_end - pad;
 
     let wf = w as f32;
     let hf = h as f32;
+    let perp_dim = match cfg.axis {
+        GutterAxis::Vertical => wf,
+        GutterAxis::Horizontal => hf,
+    };
     let offs = [
-        (wf * 0.025).max(2.0),
-        (wf * 0.042).max(3.5),
-        (wf * 0.060).max(5.0),
-        (wf * 0.078).max(6.5),
-        (wf * 0.095).max(8.0),
+        (perp_dim * 0.025).max(2.0),
+        (perp_dim * 0.042).max(3.5),
+        (perp_dim * 0.060).max(5.0),
+        (perp_dim * 0.078).max(6.5),
+        (perp_dim * 0.095).max(8.0),
     ];
     let max_off = offs[4];
     const SAMPLES: usize = 32;
 
-    let mut stations: [(usize, f32, f32); SAMPLES] = [(0, 0.0, 0.0); SAMPLES];
+    let mut stations: [(usize, f32, f32, f32); SAMPLES] = [(0, 0.0, 0.0, 0.0); SAMPLES];
     let mut flank_mins: [f32; SAMPLES] = [0.0; SAMPLES];
     let mut valid_count = 0usize;
 
     for i in 0..SAMPLES {
-        let yn = y_start + (y_end - y_start) * (i as f32 / (SAMPLES - 1) as f32);
-        let xn = -(sp.b * yn + sp.c) / sp.a;
-        let x = xn * (wf - 1.0);
-        let y = yn * (hf - 1.0);
-        if x - max_off < 1.0 || x + max_off >= wf - 2.0 {
-            continue;
-        }
+        let sn = s_start + (s_end - s_start) * (i as f32 / (SAMPLES - 1) as f32);
+        let (center, flank_min) = match cfg.axis {
+            GutterAxis::Vertical => {
+                let yn = sn;
+                let xn = -(b * yn + c) / a;
+                let x = xn * (wf - 1.0);
+                let y = yn * (hf - 1.0);
+                if x - max_off < 1.0 || x + max_off >= wf - 2.0 {
+                    continue;
+                }
+                let c0 = sample_bilinear(img, w, h, x - 1.0, y);
+                let c1 = sample_bilinear(img, w, h, x, y);
+                let c2 = sample_bilinear(img, w, h, x + 1.0, y);
+                let left = median_of_5([
+                    sample_bilinear(img, w, h, x - offs[0], y),
+                    sample_bilinear(img, w, h, x - offs[1], y),
+                    sample_bilinear(img, w, h, x - offs[2], y),
+                    sample_bilinear(img, w, h, x - offs[3], y),
+                    sample_bilinear(img, w, h, x - offs[4], y),
+                ]);
+                let right = median_of_5([
+                    sample_bilinear(img, w, h, x + offs[0], y),
+                    sample_bilinear(img, w, h, x + offs[1], y),
+                    sample_bilinear(img, w, h, x + offs[2], y),
+                    sample_bilinear(img, w, h, x + offs[3], y),
+                    sample_bilinear(img, w, h, x + offs[4], y),
+                ]);
+                (0.25 * c0 + 0.5 * c1 + 0.25 * c2, left.min(right))
+            }
+            GutterAxis::Horizontal => {
+                let xn = sn;
+                let yn = -(a * xn + c) / b;
+                let x = xn * (wf - 1.0);
+                let y = yn * (hf - 1.0);
+                if y - max_off < 1.0 || y + max_off >= hf - 2.0 {
+                    continue;
+                }
+                let c0 = sample_bilinear(img, w, h, x, y - 1.0);
+                let c1 = sample_bilinear(img, w, h, x, y);
+                let c2 = sample_bilinear(img, w, h, x, y + 1.0);
+                let up = median_of_5([
+                    sample_bilinear(img, w, h, x, y - offs[0]),
+                    sample_bilinear(img, w, h, x, y - offs[1]),
+                    sample_bilinear(img, w, h, x, y - offs[2]),
+                    sample_bilinear(img, w, h, x, y - offs[3]),
+                    sample_bilinear(img, w, h, x, y - offs[4]),
+                ]);
+                let dn = median_of_5([
+                    sample_bilinear(img, w, h, x, y + offs[0]),
+                    sample_bilinear(img, w, h, x, y + offs[1]),
+                    sample_bilinear(img, w, h, x, y + offs[2]),
+                    sample_bilinear(img, w, h, x, y + offs[3]),
+                    sample_bilinear(img, w, h, x, y + offs[4]),
+                ]);
+                (0.25 * c0 + 0.5 * c1 + 0.25 * c2, up.min(dn))
+            }
+        };
 
-        let c0 = sample_bilinear(img, w, h, x - 1.0, y);
-        let c1 = sample_bilinear(img, w, h, x, y);
-        let c2 = sample_bilinear(img, w, h, x + 1.0, y);
-        let center = 0.25 * c0 + 0.5 * c1 + 0.25 * c2;
-
-        let left = median_of_5([
-            sample_bilinear(img, w, h, x - offs[0], y),
-            sample_bilinear(img, w, h, x - offs[1], y),
-            sample_bilinear(img, w, h, x - offs[2], y),
-            sample_bilinear(img, w, h, x - offs[3], y),
-            sample_bilinear(img, w, h, x - offs[4], y),
-        ]);
-        let right = median_of_5([
-            sample_bilinear(img, w, h, x + offs[0], y),
-            sample_bilinear(img, w, h, x + offs[1], y),
-            sample_bilinear(img, w, h, x + offs[2], y),
-            sample_bilinear(img, w, h, x + offs[3], y),
-            sample_bilinear(img, w, h, x + offs[4], y),
-        ]);
-
-        let flank_min = left.min(right);
         let valley = flank_min - center;
-        stations[valid_count] = (i, flank_min, valley);
+        stations[valid_count] = (i, flank_min, valley, center);
         flank_mins[valid_count] = flank_min;
         valid_count += 1;
     }
@@ -1105,23 +1154,26 @@ fn has_continuous_spine_gutter(
     }
     let whitespace_floor = (paper_luma - 10.0).max(76.0);
     let shadow_floor = (paper_luma * 0.72).max(76.0);
-    let min_gutter_valley = 5.0f32;
 
     let mut ws_count = 0usize;
     let mut ws_dip_count = 0usize;
     let mut cur_run = 0usize;
     let mut max_run = 0usize;
     let mut third_dips = [0usize; 3];
+    let mut start_margin_dips = 0usize;
+    let mut end_margin_dips = 0usize;
+    let mut center_vals = [0.0f32; SAMPLES];
 
-    for &(idx, flank_min, valley) in &stations[..valid_count] {
-        // Focus on inter-line whitespace rows where both flanks are bright paper
-        // (and include smoothly shadowed paper rows that still exhibit a gutter dip),
-        // excluding rows where dense printed text darkens the flanks.
-        let is_paper_row = flank_min >= whitespace_floor
-            || (flank_min >= shadow_floor && valley >= min_gutter_valley);
-        if is_paper_row {
+    for &(idx, flank_min, valley, center) in &stations[..valid_count] {
+        // Focus on inter-line whitespace stations where both flanks are bright paper
+        // (and include smoothly shadowed paper stations that still exhibit a gutter dip),
+        // excluding stations where dense printed text darkens the flanks.
+        let is_paper_station = flank_min >= whitespace_floor
+            || (flank_min >= shadow_floor && valley >= cfg.min_gutter_valley);
+        if is_paper_station {
+            center_vals[ws_count] = center;
             ws_count += 1;
-            if valley >= min_gutter_valley {
+            if valley >= cfg.min_gutter_valley {
                 ws_dip_count += 1;
                 cur_run += 1;
                 if cur_run > max_run {
@@ -1129,6 +1181,12 @@ fn has_continuous_spine_gutter(
                 }
                 let third = ((idx * 3) / SAMPLES).min(2);
                 third_dips[third] += 1;
+                if idx < 2 {
+                    start_margin_dips += 1;
+                }
+                if idx >= SAMPLES - 2 {
+                    end_margin_dips += 1;
+                }
             } else {
                 cur_run = 0;
             }
@@ -1138,10 +1196,52 @@ fn has_continuous_spine_gutter(
     if ws_count < 8 {
         return false;
     }
+    if let Some(max_std) = cfg.max_center_std
+        && luma_std_dev(&center_vals[..ws_count]) > max_std
+    {
+        return false;
+    }
+
     let ws_dip_frac = ws_dip_count as f32 / ws_count as f32;
     let thirds_covered = third_dips.iter().filter(|&&c| c >= 2).count();
 
-    ws_dip_frac >= 0.58 && max_run >= 4 && thirds_covered >= 2
+    ws_dip_frac >= cfg.min_dip_frac
+        && max_run >= cfg.min_max_run
+        && thirds_covered >= cfg.min_thirds_covered
+        && (!cfg.require_margin_dips || (start_margin_dips >= 1 && end_margin_dips >= 1))
+}
+
+/// Verifies that a candidate book spine exhibits sustained dark gutter shading across
+/// inter-line whitespace along the vertical overlap of `left_q` and `right_q`.
+/// Rejects single landscape sheets where dark center samples only occur on intermittent text rows.
+fn has_continuous_spine_gutter(
+    sp: SpineCandidate,
+    left_q: ScannerQuad,
+    right_q: ScannerQuad,
+    img: &[f32],
+    w: usize,
+    h: usize,
+) -> bool {
+    let y_top = left_q.tr_y.max(right_q.tl_y).clamp(0.02, 0.90);
+    let y_bot = left_q.br_y.min(right_q.bl_y).clamp(0.10, 0.98);
+    has_continuous_gutter_along_axis(
+        (sp.a, sp.b, sp.c),
+        y_top,
+        y_bot,
+        img,
+        w,
+        h,
+        SpineGutterConfig {
+            axis: GutterAxis::Vertical,
+            pad_frac: 0.08,
+            min_gutter_valley: 5.0,
+            max_center_std: None,
+            min_dip_frac: 0.58,
+            min_max_run: 4,
+            min_thirds_covered: 2,
+            require_margin_dips: false,
+        },
+    )
 }
 
 fn downsample_luma(
@@ -1402,7 +1502,7 @@ fn extract_line_segments(
     let mut visited = Vec::new();
     let mut vis_w = 0;
     let mut vis_h = 0;
-    let mut gen = 0;
+    let mut generation = 0;
     let mut queue = Vec::new();
     let mut points = Vec::new();
     extract_line_segments_into(
@@ -1416,7 +1516,7 @@ fn extract_line_segments(
         &mut visited,
         &mut vis_w,
         &mut vis_h,
-        &mut gen,
+        &mut generation,
         &mut queue,
         &mut points,
     )
@@ -1434,7 +1534,7 @@ fn extract_line_segments_into(
     visited: &mut Vec<u32>,
     vis_w: &mut usize,
     vis_h: &mut usize,
-    gen: &mut u32,
+    generation: &mut u32,
     queue: &mut Vec<(u16, u16)>,
     points: &mut Vec<(f32, f32, f32)>,
 ) -> Vec<BoundaryLine> {
@@ -1447,14 +1547,14 @@ fn extract_line_segments_into(
         visited.resize(n, 0);
         *vis_w = w;
         *vis_h = h;
-        *gen = 1;
-    } else if *gen == u32::MAX || *gen == 0 {
+        *generation = 1;
+    } else if *generation == u32::MAX || *generation == 0 {
         visited.fill(0);
-        *gen = 1;
+        *generation = 1;
     } else {
-        *gen += 1;
+        *generation += 1;
     }
-    let cur_gen = *gen;
+    let cur_gen = *generation;
     if queue.capacity() < 256 {
         queue.reserve(256 - queue.capacity());
     }
@@ -2136,7 +2236,6 @@ fn median_of_5(a: [f32; 5]) -> f32 {
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn eval_spine_line(
     map: &SpineValleyMap,
     x0_norm: f32,
@@ -2148,7 +2247,72 @@ fn eval_spine_line(
     eval_spine_line_n::<26>(map, x0_norm, tan_theta, y_start, y_end, min_valley)
 }
 
-#[allow(clippy::too_many_arguments)]
+fn score_spine_cells<const SAMPLES: usize>(
+    cells: &[SpineCell],
+    flank_mins: &mut [f32],
+    min_valley: f32,
+    paper_min_luma: f32,
+    min_valid: usize,
+    min_paper: usize,
+    min_dips: usize,
+) -> (f32, f32) {
+    let valid_count = cells.len();
+    if valid_count < min_valid {
+        return (0.0, 0.0);
+    }
+
+    // Estimate reference paper luma (75th percentile of flank_min) so dense printed text rows
+    // on the flanks do not dilute the spine valley fraction across inter-line paper rows.
+    flank_mins[..valid_count].sort_by(|a, b| a.total_cmp(b));
+    let paper_luma = flank_mins[(valid_count * 3) / 4];
+    if paper_luma < paper_min_luma {
+        return (0.0, 0.0);
+    }
+    let paper_floor = (paper_luma * 0.72).max(paper_min_luma);
+
+    let mut paper_count = 0usize;
+    let mut dip_count = 0usize;
+    let mut valley_sum = 0.0f32;
+    let mut center_vals = [0.0f32; SAMPLES];
+    let mut center_count = 0usize;
+
+    for &cell in cells {
+        // True book spine: bright paper on BOTH flanks and a consistent crease between them.
+        // Only accumulate center_vals on on-paper dip samples (never off-paper dark desk samples)
+        // so dark background margins do not inflate std_c.
+        if cell.flank_min >= paper_floor && cell.flank_max >= 88.0 {
+            paper_count += 1;
+            if cell.valley >= min_valley {
+                dip_count += 1;
+                valley_sum += cell.valley.min(75.0);
+                if center_count < center_vals.len() {
+                    center_vals[center_count] = cell.center;
+                    center_count += 1;
+                }
+            }
+        }
+    }
+
+    if paper_count < min_paper || dip_count < min_dips || center_count == 0 {
+        return (0.0, 0.0);
+    }
+
+    let vfrac = dip_count as f32 / paper_count as f32;
+    let mean_valley = valley_sum / dip_count as f32;
+
+    let std_c = luma_std_dev(&center_vals[..center_count]);
+    // Reject alternating dark-text / white-paper lines whose character/word gaps cause
+    // high luma variance along the candidate line.
+    if std_c > 42.0 {
+        return (0.0, 0.0);
+    }
+
+    let continuity = (1.0 - (std_c / 48.0)).clamp(0.35, 1.0);
+    let depth_score = ((mean_valley - (min_valley * 0.7)) / 36.0).clamp(0.0, 1.0);
+    let score = (vfrac * 0.58 + depth_score * 0.30 + continuity * 0.12).clamp(0.0, 1.0);
+    (score, vfrac)
+}
+
 fn eval_spine_line_n<const SAMPLES: usize>(
     map: &SpineValleyMap,
     x0_norm: f32,
@@ -2197,70 +2361,20 @@ fn eval_spine_line_n<const SAMPLES: usize>(
         x += dx;
     }
 
-    if valid_rows < min_valid || raw_dip_rows < min_dips {
+    if raw_dip_rows < min_dips {
         return (0.0, 0.0);
     }
-
-    // Estimate reference paper luma (75th percentile of flank_min) so dense printed text rows
-    // on the flanks do not dilute the spine valley fraction across inter-line paper rows.
-    flank_mins[..valid_rows].sort_by(|a, b| a.total_cmp(b));
-    let paper_luma = flank_mins[(valid_rows * 3) / 4];
-    if paper_luma < 72.0 {
-        return (0.0, 0.0);
-    }
-    let paper_floor = (paper_luma * 0.72).max(72.0);
-
-    let mut paper_rows = 0usize;
-    let mut dip_rows = 0usize;
-    let mut valley_sum = 0.0f32;
-    let mut center_vals = [0.0f32; SAMPLES];
-    let mut center_count = 0usize;
-
-    for &cell in &row_data[..valid_rows] {
-        // True book spine: bright paper on BOTH flanks and a consistent crease between them.
-        // Only accumulate center_vals on on-paper dip rows (never off-paper dark desk rows)
-        // so dark background margins do not inflate std_c.
-        if cell.flank_min >= paper_floor && cell.flank_max >= 88.0 {
-            paper_rows += 1;
-            if cell.valley >= min_valley {
-                dip_rows += 1;
-                valley_sum += cell.valley.min(75.0);
-                if center_count < center_vals.len() {
-                    center_vals[center_count] = cell.center;
-                    center_count += 1;
-                }
-            }
-        }
-    }
-
-    if paper_rows < min_paper || dip_rows < min_dips {
-        return (0.0, 0.0);
-    }
-
-    let vfrac = dip_rows as f32 / paper_rows as f32;
-    let mean_valley = valley_sum / dip_rows as f32;
-
-    let mean_c = center_vals[..center_count].iter().sum::<f32>() / center_count as f32;
-    let var_c = center_vals[..center_count]
-        .iter()
-        .map(|&v| (v - mean_c) * (v - mean_c))
-        .sum::<f32>()
-        / center_count as f32;
-    let std_c = var_c.sqrt();
-    // Reject alternating dark-text / white-paper columns that mimic a spine valley
-    // only on text rows (high vertical luma variance along the candidate line).
-    if std_c > 42.0 {
-        return (0.0, 0.0);
-    }
-
-    let continuity = (1.0 - (std_c / 48.0)).clamp(0.35, 1.0);
-
-    let depth_score = ((mean_valley - (min_valley * 0.7)) / 36.0).clamp(0.0, 1.0);
-    let score = (vfrac * 0.58 + depth_score * 0.30 + continuity * 0.12).clamp(0.0, 1.0);
-    (score, vfrac)
+    score_spine_cells::<SAMPLES>(
+        &row_data[..valid_rows],
+        &mut flank_mins[..valid_rows],
+        min_valley,
+        72.0,
+        min_valid,
+        min_paper,
+        min_dips,
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn eval_horizontal_spine_line(
     map: &HorizontalSpineValleyMap,
     y0_norm: f32,
@@ -2302,61 +2416,18 @@ fn eval_horizontal_spine_line(
         y += dy;
     }
 
-    if valid_cols < 14 || raw_dip_cols < 8 {
+    if raw_dip_cols < 8 {
         return (0.0, 0.0);
     }
-
-    flank_mins[..valid_cols].sort_by(|a, b| a.total_cmp(b));
-    let paper_luma = flank_mins[(valid_cols * 3) / 4];
-    if paper_luma < 76.0 {
-        return (0.0, 0.0);
-    }
-    let paper_floor = (paper_luma * 0.72).max(76.0);
-
-    let mut paper_cols = 0usize;
-    let mut dip_cols = 0usize;
-    let mut valley_sum = 0.0f32;
-    let mut center_vals = [0.0f32; SAMPLES];
-    let mut center_count = 0usize;
-
-    for &cell in &col_data[..valid_cols] {
-        if cell.flank_min >= paper_floor && cell.flank_max >= 88.0 {
-            paper_cols += 1;
-            if cell.valley >= min_valley {
-                dip_cols += 1;
-                valley_sum += cell.valley.min(75.0);
-                if center_count < center_vals.len() {
-                    center_vals[center_count] = cell.center;
-                    center_count += 1;
-                }
-            }
-        }
-    }
-
-    if paper_cols < 10 || dip_cols < 8 || center_count == 0 {
-        return (0.0, 0.0);
-    }
-
-    let vfrac = dip_cols as f32 / paper_cols as f32;
-    let mean_valley = valley_sum / dip_cols as f32;
-
-    let mean_c = center_vals[..center_count].iter().sum::<f32>() / center_count as f32;
-    let var_c = center_vals[..center_count]
-        .iter()
-        .map(|&v| (v - mean_c) * (v - mean_c))
-        .sum::<f32>()
-        / center_count as f32;
-    let std_c = var_c.sqrt();
-    // Reject printed horizontal text lines whose character/word gaps cause high luma variance
-    // across on-paper columns along the candidate line.
-    if std_c > 42.0 {
-        return (0.0, 0.0);
-    }
-
-    let continuity = (1.0 - (std_c / 48.0)).clamp(0.35, 1.0);
-    let depth_score = ((mean_valley - (min_valley * 0.7)) / 36.0).clamp(0.0, 1.0);
-    let score = (vfrac * 0.58 + depth_score * 0.30 + continuity * 0.12).clamp(0.0, 1.0);
-    (score, vfrac)
+    score_spine_cells::<SAMPLES>(
+        &col_data[..valid_cols],
+        &mut flank_mins[..valid_cols],
+        min_valley,
+        76.0,
+        14,
+        10,
+        8,
+    )
 }
 
 /// Verifies that a candidate horizontal book spine exhibits sustained dark gutter shading across
@@ -2373,142 +2444,29 @@ fn has_continuous_horizontal_spine_gutter(
     w: usize,
     h: usize,
 ) -> bool {
-    if b.abs() < 1e-4 {
-        return false;
-    }
     let x_left = top_q.bl_x.max(bot_q.tl_x).clamp(0.02, 0.90);
     let x_right = top_q.br_x.min(bot_q.tr_x).clamp(0.10, 0.98);
-    if x_right - x_left < 0.16 {
-        return false;
-    }
     // Use a narrow 3% inset so both left and right page margins are sampled: a real horizontal
     // book binding crease extends edge-to-edge across margins, whereas printed text rows stop
     // at margins and have inter-word gaps.
-    let pad = (x_right - x_left) * 0.03;
-    let x_start = x_left + pad;
-    let x_end = x_right - pad;
-
-    let wf = w as f32;
-    let hf = h as f32;
-    let offs = [
-        (hf * 0.025).max(2.0),
-        (hf * 0.042).max(3.5),
-        (hf * 0.060).max(5.0),
-        (hf * 0.078).max(6.5),
-        (hf * 0.095).max(8.0),
-    ];
-    let max_off = offs[4];
-    const SAMPLES: usize = 32;
-
-    let mut stations: [(usize, f32, f32, f32); SAMPLES] = [(0, 0.0, 0.0, 0.0); SAMPLES];
-    let mut flank_mins: [f32; SAMPLES] = [0.0; SAMPLES];
-    let mut valid_count = 0usize;
-
-    for i in 0..SAMPLES {
-        let xn = x_start + (x_end - x_start) * (i as f32 / (SAMPLES - 1) as f32);
-        let yn = -(a * xn + c) / b;
-        let x = xn * (wf - 1.0);
-        let y = yn * (hf - 1.0);
-        if y - max_off < 1.0 || y + max_off >= hf - 2.0 {
-            continue;
-        }
-
-        let c0 = sample_bilinear(img, w, h, x, y - 1.0);
-        let c1 = sample_bilinear(img, w, h, x, y);
-        let c2 = sample_bilinear(img, w, h, x, y + 1.0);
-        let center = 0.25 * c0 + 0.5 * c1 + 0.25 * c2;
-
-        let up = median_of_5([
-            sample_bilinear(img, w, h, x, y - offs[0]),
-            sample_bilinear(img, w, h, x, y - offs[1]),
-            sample_bilinear(img, w, h, x, y - offs[2]),
-            sample_bilinear(img, w, h, x, y - offs[3]),
-            sample_bilinear(img, w, h, x, y - offs[4]),
-        ]);
-        let dn = median_of_5([
-            sample_bilinear(img, w, h, x, y + offs[0]),
-            sample_bilinear(img, w, h, x, y + offs[1]),
-            sample_bilinear(img, w, h, x, y + offs[2]),
-            sample_bilinear(img, w, h, x, y + offs[3]),
-            sample_bilinear(img, w, h, x, y + offs[4]),
-        ]);
-
-        let flank_min = up.min(dn);
-        let valley = flank_min - center;
-        stations[valid_count] = (i, flank_min, valley, center);
-        flank_mins[valid_count] = flank_min;
-        valid_count += 1;
-    }
-
-    if valid_count < 16 {
-        return false;
-    }
-
-    flank_mins[..valid_count].sort_by(|a, b| a.total_cmp(b));
-    let paper_luma = flank_mins[(valid_count * 3) / 4];
-    if paper_luma < 76.0 {
-        return false;
-    }
-    let whitespace_floor = (paper_luma - 10.0).max(76.0);
-    let shadow_floor = (paper_luma * 0.72).max(76.0);
-    let min_gutter_valley = 6.0f32;
-
-    let mut ws_count = 0usize;
-    let mut ws_dip_count = 0usize;
-    let mut cur_run = 0usize;
-    let mut max_run = 0usize;
-    let mut third_dips = [0usize; 3];
-    let mut left_margin_dips = 0usize;
-    let mut right_margin_dips = 0usize;
-    let mut center_vals = [0.0f32; SAMPLES];
-
-    for &(idx, flank_min, valley, center) in &stations[..valid_count] {
-        let is_paper_col = flank_min >= whitespace_floor
-            || (flank_min >= shadow_floor && valley >= min_gutter_valley);
-        if is_paper_col {
-            center_vals[ws_count] = center;
-            ws_count += 1;
-            if valley >= min_gutter_valley {
-                ws_dip_count += 1;
-                cur_run += 1;
-                if cur_run > max_run {
-                    max_run = cur_run;
-                }
-                let third = ((idx * 3) / SAMPLES).min(2);
-                third_dips[third] += 1;
-                if idx < 2 {
-                    left_margin_dips += 1;
-                }
-                if idx >= SAMPLES - 2 {
-                    right_margin_dips += 1;
-                }
-            } else {
-                cur_run = 0;
-            }
-        }
-    }
-
-    if ws_count < 8 {
-        return false;
-    }
-    let mean_c = center_vals[..ws_count].iter().sum::<f32>() / ws_count as f32;
-    let var_c = center_vals[..ws_count]
-        .iter()
-        .map(|&v| (v - mean_c) * (v - mean_c))
-        .sum::<f32>()
-        / ws_count as f32;
-    if var_c.sqrt() > 42.0 {
-        return false;
-    }
-
-    let ws_dip_frac = ws_dip_count as f32 / ws_count as f32;
-    let thirds_covered = third_dips.iter().filter(|&&c| c >= 2).count();
-
-    ws_dip_frac >= 0.72
-        && max_run >= 6
-        && thirds_covered == 3
-        && left_margin_dips >= 1
-        && right_margin_dips >= 1
+    has_continuous_gutter_along_axis(
+        (a, b, c),
+        x_left,
+        x_right,
+        img,
+        w,
+        h,
+        SpineGutterConfig {
+            axis: GutterAxis::Horizontal,
+            pad_frac: 0.03,
+            min_gutter_valley: 6.0,
+            max_center_std: Some(42.0),
+            min_dip_frac: 0.72,
+            min_max_run: 6,
+            min_thirds_covered: 3,
+            require_margin_dips: true,
+        },
+    )
 }
 
 /// Detects a horizontal book-spine valley across a tall sideways 2-page spread
@@ -3239,11 +3197,7 @@ impl LineEdgeProfile {
                 u0 = u0.max(x_y0.min(x_y1));
                 u1 = u1.min(x_y0.max(x_y1));
             }
-            if u1 - u0 < 1e-3 {
-                (0.0, 1.0)
-            } else {
-                (u0, u1)
-            }
+            if u1 - u0 < 1e-3 { (0.0, 1.0) } else { (u0, u1) }
         } else {
             let mut u0 = 0.0f32;
             let mut u1 = 1.0f32;
@@ -3253,11 +3207,7 @@ impl LineEdgeProfile {
                 u0 = u0.max(y_x0.min(y_x1));
                 u1 = u1.min(y_x0.max(y_x1));
             }
-            if u1 - u0 < 1e-3 {
-                (0.0, 1.0)
-            } else {
-                (u0, u1)
-            }
+            if u1 - u0 < 1e-3 { (0.0, 1.0) } else { (u0, u1) }
         };
 
         let span = (u_end - u_start).max(1e-5);
@@ -3732,17 +3682,17 @@ fn aggregate_quad_score(
 
     // ML prior agreement term (strong anchor for DocAligner FastViT-T8 when not crossing spine).
     let mut ml_term = 0.0f32;
-    if let Some(mq) = ml_quad {
-        if ml_confidence >= 0.30 {
-            let dist = mean_corner_distance(quad, mq);
-            let agree = (1.0 - dist / 0.16).clamp(0.0, 1.0);
-            let weight = if ml_confidence >= 0.55 && spine_term >= 0.0 {
-                0.24
-            } else {
-                0.18
-            };
-            ml_term = weight * ml_confidence.clamp(0.0, 1.0) * agree;
-        }
+    if let Some(mq) = ml_quad
+        && ml_confidence >= 0.30
+    {
+        let dist = mean_corner_distance(quad, mq);
+        let agree = (1.0 - dist / 0.16).clamp(0.0, 1.0);
+        let weight = if ml_confidence >= 0.55 && spine_term >= 0.0 {
+            0.24
+        } else {
+            0.18
+        };
+        ml_term = weight * ml_confidence.clamp(0.0, 1.0) * agree;
     }
 
     let total =
@@ -4195,24 +4145,23 @@ fn snap_quad_edges(
         let in_ny = tx;
 
         // If this side is already snapped to the confirmed book spine, keep the exact spine line.
-        if let Some(sp) = spine {
-            if (s == 1 || s == 3)
-                && spine_signed_dist(sp, ax, ay).abs() < 0.036
-                && spine_signed_dist(sp, bx, by).abs() < 0.036
-            {
-                refined_lines[s] = BoundaryLine {
-                    a: sp.a,
-                    b: sp.b,
-                    c: sp.c,
-                    mx: sp.x0,
-                    my: 0.5,
-                    tx: sp.b,
-                    ty: -sp.a,
-                    strength: 1.0,
-                    is_virtual: false,
-                };
-                continue;
-            }
+        if let Some(sp) = spine
+            && (s == 1 || s == 3)
+            && spine_signed_dist(sp, ax, ay).abs() < 0.036
+            && spine_signed_dist(sp, bx, by).abs() < 0.036
+        {
+            refined_lines[s] = BoundaryLine {
+                a: sp.a,
+                b: sp.b,
+                c: sp.c,
+                mx: sp.x0,
+                my: 0.5,
+                tx: sp.b,
+                ty: -sp.a,
+                strength: 1.0,
+                is_virtual: false,
+            };
+            continue;
         }
 
         // Infer side polarity from wider interior-vs-exterior bands outside search_radius
@@ -4876,25 +4825,25 @@ pub fn refine_quad_highres(
             ));
         }
 
-        if edge_pts.len() >= 10 {
-            if let Some((a, b, c)) = geometry::fit_huber_line(&edge_pts, 0.0045, 5, 1e-9) {
-                // Ensure refined line didn't rotate wildly (> 8 deg) from the initial side
-                let ref_tx = b as f32;
-                let ref_ty = -a as f32;
-                let dot = (ref_tx * tx + ref_ty * ty).abs();
-                if dot >= (8.0f32).to_radians().cos() {
-                    fitted_lines[s] = BoundaryLine {
-                        a: a as f32,
-                        b: b as f32,
-                        c: c as f32,
-                        mx: def_mx,
-                        my: def_my,
-                        tx: ref_tx,
-                        ty: ref_ty,
-                        strength: 1.0,
-                        is_virtual: false,
-                    };
-                }
+        if edge_pts.len() >= 10
+            && let Some((a, b, c)) = geometry::fit_huber_line(&edge_pts, 0.0045, 5, 1e-9)
+        {
+            // Ensure refined line didn't rotate wildly (> 8 deg) from the initial side
+            let ref_tx = b as f32;
+            let ref_ty = -a as f32;
+            let dot = (ref_tx * tx + ref_ty * ty).abs();
+            if dot >= (8.0f32).to_radians().cos() {
+                fitted_lines[s] = BoundaryLine {
+                    a: a as f32,
+                    b: b as f32,
+                    c: c as f32,
+                    mx: def_mx,
+                    my: def_my,
+                    tx: ref_tx,
+                    ty: ref_ty,
+                    strength: 1.0,
+                    is_virtual: false,
+                };
             }
         }
     }
@@ -6180,5 +6129,170 @@ mod tests {
             "Single page corner accuracy regressed: err={err:.4}, quad={:?}",
             res_s.quad
         );
+    }
+
+    #[test]
+    fn score_spine_cells_respects_vertical_vs_horizontal_thresholds_and_std_guard() {
+        // 1. Paper luma between 72.0 and 76.0 passes vertical (72.0) but fails horizontal (76.0).
+        let dim_paper_cells = [SpineCell {
+            valley: 20.0,
+            center: 50.0,
+            flank_min: 74.0,
+            flank_max: 95.0,
+        }; 20];
+        let mut flank_mins_v = [74.0f32; 20];
+        let (v_score, v_frac) =
+            score_spine_cells::<20>(&dim_paper_cells, &mut flank_mins_v, 7.5, 72.0, 14, 8, 6);
+        assert!(
+            v_score > 0.5 && (v_frac - 1.0).abs() < 1e-6,
+            "Vertical threshold (72.0) should accept flank_min=74.0: score={v_score}, vfrac={v_frac}"
+        );
+        let mut flank_mins_h = [74.0f32; 20];
+        let (h_score, h_frac) =
+            score_spine_cells::<20>(&dim_paper_cells, &mut flank_mins_h, 7.5, 76.0, 14, 10, 8);
+        assert_eq!(
+            (h_score, h_frac),
+            (0.0, 0.0),
+            "Horizontal threshold (76.0) must reject flank_min=74.0"
+        );
+
+        // 2. High center luma variance (std_c > 42.0) must be rejected.
+        let mut alternating_cells = [SpineCell {
+            valley: 25.0,
+            center: 40.0,
+            flank_min: 200.0,
+            flank_max: 210.0,
+        }; 20];
+        for (idx, cell) in alternating_cells.iter_mut().enumerate() {
+            cell.center = if idx % 2 == 0 { 30.0 } else { 150.0 };
+        }
+        let mut flank_mins_alt = [200.0f32; 20];
+        assert!(luma_std_dev(&[30.0, 150.0]) > 42.0);
+        assert_eq!(
+            score_spine_cells::<20>(&alternating_cells, &mut flank_mins_alt, 7.5, 72.0, 14, 8, 6),
+            (0.0, 0.0),
+            "Alternating text/paper center variance (std_c > 42.0) must be rejected"
+        );
+    }
+
+    #[test]
+    fn continuous_gutter_checks_std_guard_and_horizontal_margin_dip_gating() {
+        let w = 160usize;
+        let h = 160usize;
+        let top_q = ScannerQuad {
+            tl_x: 0.1,
+            tl_y: 0.1,
+            tr_x: 0.9,
+            tr_y: 0.1,
+            br_x: 0.9,
+            br_y: 0.5,
+            bl_x: 0.1,
+            bl_y: 0.5,
+        };
+        let bot_q = ScannerQuad {
+            tl_x: 0.1,
+            tl_y: 0.5,
+            tr_x: 0.9,
+            tr_y: 0.5,
+            br_x: 0.9,
+            br_y: 0.9,
+            bl_x: 0.1,
+            bl_y: 0.9,
+        };
+        // Full-width horizontal crease along y = 0.5 (0*x + 1*y - 0.5 = 0).
+        let mut img_full = vec![220.0f32; w * h];
+        let y_mid = h / 2;
+        for y in (y_mid - 1)..=(y_mid + 1) {
+            for x in 0..w {
+                img_full[y * w + x] = 175.0;
+            }
+        }
+        assert!(
+            has_continuous_horizontal_spine_gutter(0.0, 1.0, -0.5, top_q, bot_q, &img_full, w, h),
+            "Full edge-to-edge horizontal crease should pass margin dip gating"
+        );
+
+        // Missing left/right margin dips (like printed text stopping at margins) must fail.
+        let mut img_no_margins = vec![220.0f32; w * h];
+        let x0 = (w as f32 * 0.20) as usize;
+        let x1 = (w as f32 * 0.80) as usize;
+        for y in (y_mid - 1)..=(y_mid + 1) {
+            for x in x0..x1 {
+                img_no_margins[y * w + x] = 175.0;
+            }
+        }
+        assert!(
+            !has_continuous_horizontal_spine_gutter(
+                0.0,
+                1.0,
+                -0.5,
+                top_q,
+                bot_q,
+                &img_no_margins,
+                w,
+                h
+            ),
+            "Horizontal crease missing margin dips must be rejected"
+        );
+
+        // High center luma variance (std_c > 42.0) along horizontal crease must fail.
+        let mut img_noisy_center = vec![220.0f32; w * h];
+        for y in (y_mid - 1)..=(y_mid + 1) {
+            for x in 0..w {
+                img_noisy_center[y * w + x] = if (x / 4) % 2 == 0 { 40.0 } else { 190.0 };
+            }
+        }
+        assert!(
+            !has_continuous_horizontal_spine_gutter(
+                0.0,
+                1.0,
+                -0.5,
+                top_q,
+                bot_q,
+                &img_noisy_center,
+                w,
+                h
+            ),
+            "Horizontal crease with center std_c > 42.0 must be rejected"
+        );
+    }
+
+    #[test]
+    fn wide_span_deduplication_and_bounds_behave_consistently() {
+        let q = ScannerQuad {
+            tl_x: 0.10,
+            tl_y: 0.12,
+            tr_x: 0.90,
+            tr_y: 0.12,
+            br_x: 0.90,
+            br_y: 0.88,
+            bl_x: 0.10,
+            bl_y: 0.88,
+        };
+        let (sx0, sx1) = wide_span_x_bounds(q);
+        assert!((sx0 - 0.308).abs() < 1e-4 && (sx1 - 0.692).abs() < 1e-4);
+
+        let mut scanned = [(0.0, 0.0, 0.0, 0.0); 4];
+        let mut len = 0usize;
+        assert!(try_record_wide_span(
+            &mut scanned,
+            &mut len,
+            (0.12, 0.88, sx0, sx1)
+        ));
+        assert_eq!(len, 1);
+        // Within tolerance (dy <= 0.04, dx <= 0.03) -> deduplicated.
+        assert!(!try_record_wide_span(
+            &mut scanned,
+            &mut len,
+            (0.15, 0.85, sx0 + 0.02, sx1 - 0.02)
+        ));
+        assert_eq!(len, 1);
+        // Outside tolerance -> recorded as distinct span.
+        assert!(try_record_wide_span(
+            &mut scanned,
+            &mut len,
+            (0.20, 0.88, sx0, sx1)
+        ));
+        assert_eq!(len, 2);
     }
 }

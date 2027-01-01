@@ -1,7 +1,7 @@
 use crate::scanner::dewarp::{DewarpGrid, GRID_N};
 use crate::scanner::{
-    dewarp, for_each_row_chunk_mut, for_each_row_chunk_uninit_mut, DewarpStats, NeuralDewarpGrid,
-    RgbaInput, ScannerQuad,
+    DewarpStats, NeuralDewarpGrid, RgbaInput, ScannerQuad, dewarp, for_each_row_chunk_mut,
+    for_each_row_chunk_uninit_mut,
 };
 use std::mem::MaybeUninit;
 
@@ -660,6 +660,55 @@ fn write_white_uninit(row_buf: &mut [MaybeUninit<u8>], off: usize) {
     row_buf[off + 3].write(255);
 }
 
+#[inline(always)]
+fn write_sampled_or_white_uninit<F>(
+    row_buf: &mut [MaybeUninit<u8>],
+    off: usize,
+    sx: f32,
+    sy: f32,
+    inv_d: f32,
+    src_bounds: (f32, f32),
+    sample_px: &F,
+) where
+    F: Fn(f32, f32, f32) -> [u8; 3],
+{
+    let (max_sx, max_sy) = src_bounds;
+    if is_in_source_bounds(sx, sy, max_sx, max_sy) {
+        let px = sample_px(sx, sy, inv_d);
+        write_rgba_uninit(row_buf, off, px);
+    } else {
+        write_white_uninit(row_buf, off);
+    }
+}
+
+#[inline(always)]
+fn write_projective_or_white_uninit<F>(
+    row_buf: &mut [MaybeUninit<u8>],
+    off: usize,
+    num_x: f32,
+    num_y: f32,
+    denom: f32,
+    src_bounds: (f32, f32),
+    sample_px: &F,
+) where
+    F: Fn(f32, f32, f32) -> [u8; 3],
+{
+    if denom.abs() >= 1e-6 {
+        let inv_d = 1.0 / denom;
+        write_sampled_or_white_uninit(
+            row_buf,
+            off,
+            num_x * inv_d,
+            num_y * inv_d,
+            inv_d,
+            src_bounds,
+            sample_px,
+        );
+    } else {
+        write_white_uninit(row_buf, off);
+    }
+}
+
 /// Monomorphized parallel projective scanline loop preserving `for_each_row_chunk_uninit_mut`
 /// while hoisting mipmap dispatch outside inner pixel loops.
 ///
@@ -667,7 +716,6 @@ fn write_white_uninit(row_buf: &mut [MaybeUninit<u8>], off: usize) {
 /// `(sx, sy)` linearly per pixel without per-pixel `1.0 / denom` divisions.
 /// Writes every byte in `out[..dst_h * row_stride]` (when `row_stride == dst_w * 4`).
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn warp_projective_scanlines<F>(
     out: &mut [MaybeUninit<u8>],
     dst_w: usize,
@@ -679,7 +727,6 @@ fn warp_projective_scanlines<F>(
 ) where
     F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
 {
-    let (max_sx, max_sy) = src_bounds;
     let is_affine = h[6].abs() < 1e-9 && h[7].abs() < 1e-9;
     if is_affine {
         let step_x = h[0];
@@ -690,13 +737,15 @@ fn warp_projective_scanlines<F>(
                 let mut sx = h[1] * yf + h[2];
                 let mut sy = h[4] * yf + h[5];
                 for x in 0..dst_w {
-                    let off = x * 4;
-                    if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                        let px = sample_px(sx, sy, 1.0);
-                        write_rgba_uninit(row_buf, off, px);
-                    } else {
-                        write_white_uninit(row_buf, off);
-                    }
+                    write_sampled_or_white_uninit(
+                        row_buf,
+                        x * 4,
+                        sx,
+                        sy,
+                        1.0,
+                        src_bounds,
+                        &sample_px,
+                    );
                     sx += step_x;
                     sy += step_y;
                 }
@@ -713,20 +762,15 @@ fn warp_projective_scanlines<F>(
             let mut num_y = h[4] * yf + h[5];
             let mut denom = h[7] * yf + 1.0;
             for x in 0..dst_w {
-                let off = x * 4;
-                if denom.abs() >= 1e-6 {
-                    let inv_d = 1.0 / denom;
-                    let sx = num_x * inv_d;
-                    let sy = num_y * inv_d;
-                    if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                        let px = sample_px(sx, sy, inv_d);
-                        write_rgba_uninit(row_buf, off, px);
-                    } else {
-                        write_white_uninit(row_buf, off);
-                    }
-                } else {
-                    write_white_uninit(row_buf, off);
-                }
+                write_projective_or_white_uninit(
+                    row_buf,
+                    x * 4,
+                    num_x,
+                    num_y,
+                    denom,
+                    src_bounds,
+                    &sample_px,
+                );
                 num_x += h[0];
                 num_y += h[3];
                 denom += h[6];
@@ -750,13 +794,9 @@ fn compute_dewarp_cell_ends(dst_w: usize) -> [usize; GRID_N] {
     ends
 }
 
-/// Monomorphized parallel dewarp scanline loop stepping linearly across the 32 horizontal cells
-/// of `DewarpGridRow` without per-pixel `sample_u` calls, with an affine fast path when
-/// `h[6].abs() < 1e-9 && h[7].abs() < 1e-9`.
-/// Writes every byte in `out[..dst_h * row_stride]` (when `row_stride == dst_w * 4`).
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn warp_dewarp_scanlines<F>(
+fn warp_dewarp_scanlines_impl<const IS_AFFINE: bool, F>(
     out: &mut [MaybeUninit<u8>],
     dst_w: usize,
     dst_h: usize,
@@ -768,7 +808,6 @@ fn warp_dewarp_scanlines<F>(
 ) where
     F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
 {
-    let (max_sx, max_sy) = src_bounds;
     let inv_w = 1.0f32 / (dst_w - 1).max(1) as f32;
     let inv_h = 1.0f32 / (dst_h - 1).max(1) as f32;
     let wf = dst_w as f32;
@@ -777,86 +816,6 @@ fn warp_dewarp_scanlines<F>(
     let max_wy = (dst_h - 1) as f32;
     let step_gx = inv_w * GRID_N as f32;
     let cell_ends = compute_dewarp_cell_ends(dst_w);
-    let is_affine = h[6].abs() < 1e-9 && h[7].abs() < 1e-9;
-
-    if is_affine {
-        for_each_row_chunk_uninit_mut(out, dst_h, row_stride, 64, |y_start, chunk| {
-            for (local_y, row_buf) in chunk.chunks_exact_mut(row_stride).enumerate() {
-                let y = y_start + local_y;
-                let v = y as f32 * inv_h;
-                let grid_row = grid.row_for_v(v);
-                let yf = y as f32;
-
-                let mut x_start = 0usize;
-                for (cell, &x_end) in cell_ends.iter().enumerate() {
-                    if x_start >= x_end {
-                        continue;
-                    }
-                    let gx0 = x_start as f32 * step_gx - cell as f32;
-                    let dx0 = grid_row.dx[cell];
-                    let ddx = grid_row.dx[cell + 1] - dx0;
-                    let dy0 = grid_row.dy[cell];
-                    let ddy = grid_row.dy[cell + 1] - dy0;
-
-                    let wx_start = x_start as f32 + (dx0 + ddx * gx0) * wf;
-                    let step_wx = 1.0 + ddx * step_gx * wf;
-                    let wy_start = yf + (dy0 + ddy * gx0) * hf;
-                    let step_wy = ddy * step_gx * hf;
-                    let span_last = (x_end - x_start - 1) as f32;
-                    let wx_end = wx_start + step_wx * span_last;
-                    let wy_end = wy_start + step_wy * span_last;
-
-                    let span_in_bounds = wx_start >= 0.0
-                        && wx_start <= max_wx
-                        && wx_end >= 0.0
-                        && wx_end <= max_wx
-                        && wy_start >= 0.0
-                        && wy_start <= max_wy
-                        && wy_end >= 0.0
-                        && wy_end <= max_wy;
-
-                    if span_in_bounds {
-                        let mut sx = h[0] * wx_start + h[1] * wy_start + h[2];
-                        let mut sy = h[3] * wx_start + h[4] * wy_start + h[5];
-                        let step_sx = h[0] * step_wx + h[1] * step_wy;
-                        let step_sy = h[3] * step_wx + h[4] * step_wy;
-                        for x in x_start..x_end {
-                            let off = x * 4;
-                            if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                                let px = sample_px(sx, sy, 1.0);
-                                write_rgba_uninit(row_buf, off, px);
-                            } else {
-                                write_white_uninit(row_buf, off);
-                            }
-                            sx += step_sx;
-                            sy += step_sy;
-                        }
-                    } else {
-                        let mut wx_u = wx_start;
-                        let mut wy_u = wy_start;
-                        for x in x_start..x_end {
-                            let off = x * 4;
-                            let wx = wx_u.clamp(0.0, max_wx);
-                            let wy = wy_u.clamp(0.0, max_wy);
-                            let sx = h[0] * wx + h[1] * wy + h[2];
-                            let sy = h[3] * wx + h[4] * wy + h[5];
-                            if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                                let px = sample_px(sx, sy, 1.0);
-                                write_rgba_uninit(row_buf, off, px);
-                            } else {
-                                write_white_uninit(row_buf, off);
-                            }
-                            wx_u += step_wx;
-                            wy_u += step_wy;
-                        }
-                    }
-
-                    x_start = x_end;
-                }
-            }
-        });
-        return;
-    }
 
     for_each_row_chunk_uninit_mut(out, dst_h, row_stride, 64, |y_start, chunk| {
         for (local_y, row_buf) in chunk.chunks_exact_mut(row_stride).enumerate() {
@@ -894,30 +853,45 @@ fn warp_dewarp_scanlines<F>(
                     && wy_end <= max_wy;
 
                 if span_in_bounds {
-                    let mut num_x = h[0] * wx_start + h[1] * wy_start + h[2];
-                    let mut num_y = h[3] * wx_start + h[4] * wy_start + h[5];
-                    let mut denom = h[6] * wx_start + h[7] * wy_start + 1.0;
-                    let step_nx = h[0] * step_wx + h[1] * step_wy;
-                    let step_ny = h[3] * step_wx + h[4] * step_wy;
-                    let step_d = h[6] * step_wx + h[7] * step_wy;
-                    for x in x_start..x_end {
-                        let off = x * 4;
-                        if denom.abs() >= 1e-6 {
-                            let inv_d = 1.0 / denom;
-                            let sx = num_x * inv_d;
-                            let sy = num_y * inv_d;
-                            if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                                let px = sample_px(sx, sy, inv_d);
-                                write_rgba_uninit(row_buf, off, px);
-                            } else {
-                                write_white_uninit(row_buf, off);
-                            }
-                        } else {
-                            write_white_uninit(row_buf, off);
+                    if IS_AFFINE {
+                        let mut sx = h[0] * wx_start + h[1] * wy_start + h[2];
+                        let mut sy = h[3] * wx_start + h[4] * wy_start + h[5];
+                        let step_sx = h[0] * step_wx + h[1] * step_wy;
+                        let step_sy = h[3] * step_wx + h[4] * step_wy;
+                        for x in x_start..x_end {
+                            write_sampled_or_white_uninit(
+                                row_buf,
+                                x * 4,
+                                sx,
+                                sy,
+                                1.0,
+                                src_bounds,
+                                &sample_px,
+                            );
+                            sx += step_sx;
+                            sy += step_sy;
                         }
-                        num_x += step_nx;
-                        num_y += step_ny;
-                        denom += step_d;
+                    } else {
+                        let mut num_x = h[0] * wx_start + h[1] * wy_start + h[2];
+                        let mut num_y = h[3] * wx_start + h[4] * wy_start + h[5];
+                        let mut denom = h[6] * wx_start + h[7] * wy_start + 1.0;
+                        let step_nx = h[0] * step_wx + h[1] * step_wy;
+                        let step_ny = h[3] * step_wx + h[4] * step_wy;
+                        let step_d = h[6] * step_wx + h[7] * step_wy;
+                        for x in x_start..x_end {
+                            write_projective_or_white_uninit(
+                                row_buf,
+                                x * 4,
+                                num_x,
+                                num_y,
+                                denom,
+                                src_bounds,
+                                &sample_px,
+                            );
+                            num_x += step_nx;
+                            num_y += step_ny;
+                            denom += step_d;
+                        }
                     }
                 } else {
                     let mut wx_u = wx_start;
@@ -926,19 +900,17 @@ fn warp_dewarp_scanlines<F>(
                         let off = x * 4;
                         let wx = wx_u.clamp(0.0, max_wx);
                         let wy = wy_u.clamp(0.0, max_wy);
-                        let denom = h[6] * wx + h[7] * wy + 1.0;
-                        if denom.abs() >= 1e-6 {
-                            let inv_d = 1.0 / denom;
-                            let sx = (h[0] * wx + h[1] * wy + h[2]) * inv_d;
-                            let sy = (h[3] * wx + h[4] * wy + h[5]) * inv_d;
-                            if is_in_source_bounds(sx, sy, max_sx, max_sy) {
-                                let px = sample_px(sx, sy, inv_d);
-                                write_rgba_uninit(row_buf, off, px);
-                            } else {
-                                write_white_uninit(row_buf, off);
-                            }
+                        let num_x = h[0] * wx + h[1] * wy + h[2];
+                        let num_y = h[3] * wx + h[4] * wy + h[5];
+                        if IS_AFFINE {
+                            write_sampled_or_white_uninit(
+                                row_buf, off, num_x, num_y, 1.0, src_bounds, &sample_px,
+                            );
                         } else {
-                            write_white_uninit(row_buf, off);
+                            let denom = h[6] * wx + h[7] * wy + 1.0;
+                            write_projective_or_white_uninit(
+                                row_buf, off, num_x, num_y, denom, src_bounds, &sample_px,
+                            );
                         }
                         wx_u += step_wx;
                         wy_u += step_wy;
@@ -949,6 +921,35 @@ fn warp_dewarp_scanlines<F>(
             }
         }
     });
+}
+
+/// Monomorphized parallel dewarp scanline loop stepping linearly across the 32 horizontal cells
+/// of `DewarpGridRow` without per-pixel `sample_u` calls, with an affine fast path when
+/// `h[6].abs() < 1e-9 && h[7].abs() < 1e-9`.
+/// Writes every byte in `out[..dst_h * row_stride]` (when `row_stride == dst_w * 4`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn warp_dewarp_scanlines<F>(
+    out: &mut [MaybeUninit<u8>],
+    dst_w: usize,
+    dst_h: usize,
+    row_stride: usize,
+    src_bounds: (f32, f32),
+    h: &[f32; 8],
+    grid: &DewarpGrid,
+    sample_px: F,
+) where
+    F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
+{
+    if h[6].abs() < 1e-9 && h[7].abs() < 1e-9 {
+        warp_dewarp_scanlines_impl::<true, F>(
+            out, dst_w, dst_h, row_stride, src_bounds, h, grid, sample_px,
+        );
+    } else {
+        warp_dewarp_scanlines_impl::<false, F>(
+            out, dst_w, dst_h, row_stride, src_bounds, h, grid, sample_px,
+        );
+    }
 }
 
 /// Executes a single Catmull-Rom bicubic resampling pass composing perspective homography,
@@ -2656,6 +2657,12 @@ mod tests {
                 1,
                 12,
                 [1.0, 0.0, 2.0, 0.0, 1.0, 2.0, 0.0, 0.0],
+            ),
+            (
+                "narrow_width_1_projective",
+                1,
+                12,
+                [1.0, 0.0, 2.0, 0.0, 1.0, 2.0, 4e-4, -3e-4],
             ),
             (
                 "narrow_width_7",

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use mattar_core::scene::{unsupported_script_in, SceneNode, TextAlignment};
+use mattar_core::scene::{SceneNode, TextAlignment, unsupported_script_in};
 use mattar_core::text::font::FontAtlas;
 use mattar_core::text::shaper::PdfTextShaper;
 use mattar_core::{AddTextRequest, PdfError, PdfSession, SaveMode};

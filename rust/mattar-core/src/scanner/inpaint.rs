@@ -1025,11 +1025,7 @@ fn compute_inward_taper_ratio(
                 .min(slice_taper(&row_counts, false));
         }
     }
-    if taper.is_finite() {
-        taper
-    } else {
-        1.0
-    }
+    if taper.is_finite() { taper } else { 1.0 }
 }
 
 struct InteriorShading {

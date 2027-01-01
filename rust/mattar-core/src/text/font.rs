@@ -9,20 +9,19 @@ use skrifa::setting::VariationSetting;
 use skrifa::{FontRef, MetadataProvider, Tag};
 
 use crate::pdf::cos::{
-    decode_ascii_hex, is_pdf_delim, is_pdf_ws, CosValue, Lexer, PdfDocumentReader,
+    CosValue, Lexer, PdfDocumentReader, decode_ascii_hex, is_pdf_delim, is_pdf_ws,
 };
-use crate::scene::{pdf_point_to_visual, GlyphText, OutlineOp, PdfMatrix};
+use crate::scene::{GlyphText, OutlineOp, PdfMatrix, pdf_point_to_visual};
 use crate::text::shaper::GlyphOutline;
 use crate::text::std14::{
-    bundled_font_face, bundled_font_style_flags, bundled_font_ttf_bytes,
+    BundledFont, Std14Font, bundled_font_face, bundled_font_style_flags, bundled_font_ttf_bytes,
     bundled_from_fallback_resource_key, bundled_outline_ttf, bundled_width_1000,
     bundled_with_style, char_to_agl_glyph_name, decode_macroman_opt, decode_standard_encoding,
     decode_symbol_encoding, decode_winansi_opt, decode_zapf_dingbats_encoding, encode_macroman,
     encode_winansi, fallback_std14_for_style, glyph_name_to_char, glyph_name_to_unicode,
     is_pua_char, is_valid_pdf_unicode_char, macroman_glyph_name, match_bundled_font, match_std14,
     ms_symbol_pua_byte, standard_encoding_glyph_name, std14_width_1000, strip_subset_prefix,
-    symbol_encoding_glyph_name, winansi_glyph_name, zapf_dingbats_glyph_name, BundledFont,
-    Std14Font,
+    symbol_encoding_glyph_name, winansi_glyph_name, zapf_dingbats_glyph_name,
 };
 use crate::{ByteSource, SystemFontProvider};
 
@@ -207,10 +206,10 @@ impl Type3CharProcStore {
     }
 
     fn get_or_decode(&self, glyph_name: &str) -> Option<ParsedType3Proc> {
-        if let Ok(cache) = self.cache.read() {
-            if let Some(cached) = cache.get(glyph_name) {
-                return Some(cached.clone());
-            }
+        if let Ok(cache) = self.cache.read()
+            && let Some(cached) = cache.get(glyph_name)
+        {
+            return Some(cached.clone());
         }
         let lazy = self.lazy.as_ref()?;
         let proc_ref = lazy.entries.get(glyph_name)?;
@@ -350,36 +349,29 @@ impl LazyEmbeddedFontStore {
     }
 }
 
+struct ExtractedSfntTables {
+    cff_cid_to_gid: HashMap<u32, u16>,
+    cff_char_to_gid: HashMap<char, u16>,
+    gid_to_glyph_name: HashMap<u16, String>,
+    sfnt_gid_to_unicode: HashMap<u16, char>,
+    sfnt_gid_to_symbol_pua: HashMap<u16, u8>,
+    sfnt_gid_to_other_pua: HashMap<u16, char>,
+    post_glyph_name_to_gid: HashMap<String, u16>,
+}
+
 #[allow(clippy::too_many_arguments)]
-fn hydrate_embedded_font_program(
-    descriptor: &BTreeMap<String, CosValue>,
-    reader: &PdfDocumentReader,
-    pdf: &[u8],
+fn wrap_bare_cff_and_extract_tables(
+    embedded_ttf: &mut Option<Arc<[u8]>>,
+    sfnt_cache: &mut Option<Arc<CachedSfntFace>>,
+    is_bare_cff: bool,
     widths_1000: &HashMap<u32, f32>,
     cid_width_ranges: &[(u32, u32, f32)],
     fallback_width: f32,
     encoding_code_to_glyph_name: &HashMap<u8, String>,
     encoding_char_to_code: &HashMap<char, u8>,
-) -> HydratedEmbeddedFont {
+) -> ExtractedSfntTables {
     let mut cff_cid_to_gid = HashMap::new();
     let mut cff_char_to_gid = HashMap::new();
-    let has_font_file1 = descriptor.contains_key("FontFile");
-    let has_font_file2 = descriptor.contains_key("FontFile2");
-    let has_font_file3 = descriptor.contains_key("FontFile3");
-    let mut embedded_ttf = extract_embedded_font_program(descriptor, reader, pdf);
-    let embedded_type1 = (has_font_file1 && !has_font_file2 && !has_font_file3)
-        .then_some(embedded_ttf.as_deref())
-        .flatten()
-        .and_then(parse_type1_program)
-        .map(Arc::new);
-    let mut sfnt_cache = embedded_ttf
-        .as_ref()
-        .and_then(|b| CachedSfntFace::from_bytes(Arc::clone(b)))
-        .map(Arc::new);
-    let is_bare_cff = sfnt_cache.is_none()
-        && embedded_ttf
-            .as_deref()
-            .is_some_and(|raw| rustybuzz::ttf_parser::cff::Table::parse(raw).is_some());
     if is_bare_cff {
         let wrapped_opt = embedded_ttf.as_deref().and_then(|raw_program| {
             wrap_bare_cff_as_sfnt(
@@ -396,8 +388,8 @@ fn hydrate_embedded_font_program(
             if let Some(cache) = CachedSfntFace::from_bytes(Arc::clone(&wrapped_arc)) {
                 cff_cid_to_gid = wrapped.cid_to_gid;
                 cff_char_to_gid = wrapped.char_to_gid;
-                embedded_ttf = Some(wrapped_arc);
-                sfnt_cache = Some(Arc::new(cache));
+                *embedded_ttf = Some(wrapped_arc);
+                *sfnt_cache = Some(Arc::new(cache));
             }
         }
     }
@@ -420,17 +412,66 @@ fn hydrate_embedded_font_program(
             )
         })
         .unwrap_or_default();
-    HydratedEmbeddedFont {
-        embedded_ttf,
-        sfnt_cache,
-        embedded_type1,
+    ExtractedSfntTables {
         cff_cid_to_gid,
         cff_char_to_gid,
-        post_glyph_name_to_gid,
         gid_to_glyph_name,
         sfnt_gid_to_unicode,
         sfnt_gid_to_symbol_pua,
         sfnt_gid_to_other_pua,
+        post_glyph_name_to_gid,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hydrate_embedded_font_program(
+    descriptor: &BTreeMap<String, CosValue>,
+    reader: &PdfDocumentReader,
+    pdf: &[u8],
+    widths_1000: &HashMap<u32, f32>,
+    cid_width_ranges: &[(u32, u32, f32)],
+    fallback_width: f32,
+    encoding_code_to_glyph_name: &HashMap<u8, String>,
+    encoding_char_to_code: &HashMap<char, u8>,
+) -> HydratedEmbeddedFont {
+    let has_font_file1 = descriptor.contains_key("FontFile");
+    let has_font_file2 = descriptor.contains_key("FontFile2");
+    let has_font_file3 = descriptor.contains_key("FontFile3");
+    let mut embedded_ttf = extract_embedded_font_program(descriptor, reader, pdf);
+    let embedded_type1 = (has_font_file1 && !has_font_file2 && !has_font_file3)
+        .then_some(embedded_ttf.as_deref())
+        .flatten()
+        .and_then(parse_type1_program)
+        .map(Arc::new);
+    let mut sfnt_cache = embedded_ttf
+        .as_ref()
+        .and_then(|b| CachedSfntFace::from_bytes(Arc::clone(b)))
+        .map(Arc::new);
+    let is_bare_cff = sfnt_cache.is_none()
+        && embedded_ttf
+            .as_deref()
+            .is_some_and(|raw| rustybuzz::ttf_parser::cff::Table::parse(raw).is_some());
+    let extracted = wrap_bare_cff_and_extract_tables(
+        &mut embedded_ttf,
+        &mut sfnt_cache,
+        is_bare_cff,
+        widths_1000,
+        cid_width_ranges,
+        fallback_width,
+        encoding_code_to_glyph_name,
+        encoding_char_to_code,
+    );
+    HydratedEmbeddedFont {
+        embedded_ttf,
+        sfnt_cache,
+        embedded_type1,
+        cff_cid_to_gid: extracted.cff_cid_to_gid,
+        cff_char_to_gid: extracted.cff_char_to_gid,
+        post_glyph_name_to_gid: extracted.post_glyph_name_to_gid,
+        gid_to_glyph_name: extracted.gid_to_glyph_name,
+        sfnt_gid_to_unicode: extracted.sfnt_gid_to_unicode,
+        sfnt_gid_to_symbol_pua: extracted.sfnt_gid_to_symbol_pua,
+        sfnt_gid_to_other_pua: extracted.sfnt_gid_to_other_pua,
     }
 }
 
@@ -505,10 +546,10 @@ impl<'a> UnicodeCmapMatchLookup<'a> {
     #[inline]
     pub(crate) fn matches(&mut self, raw_code: Option<u32>, ch: char) -> bool {
         let key = (raw_code, ch);
-        if let Some(guard) = self.read_guard.as_ref() {
-            if let Some(&matched) = guard.get(&key) {
-                return matched;
-            }
+        if let Some(guard) = self.read_guard.as_ref()
+            && let Some(&matched) = guard.get(&key)
+        {
+            return matched;
         }
         self.read_guard = None;
         let matched = self
@@ -880,26 +921,26 @@ impl PdfFontHandle {
             if let Some(dw) = desc.get("DW").and_then(|v| v.as_f32()) {
                 default_cid_width_1000 = dw;
             }
-            if let Some(w_val) = desc.get("W").and_then(|v| reader.resolve_cow(pdf, v)) {
-                if let Some(arr) = w_val.as_array() {
-                    parse_type0_w_array(arr, reader, pdf, &mut widths_1000, &mut cid_width_ranges);
-                }
+            if let Some(w_val) = desc.get("W").and_then(|v| reader.resolve_cow(pdf, v))
+                && let Some(arr) = w_val.as_array()
+            {
+                parse_type0_w_array(arr, reader, pdf, &mut widths_1000, &mut cid_width_ranges);
             }
             if let Some(c2g_val) = desc.get("CIDToGIDMap") {
                 if let Some(name) = c2g_val.as_name() {
                     if name == "Identity" {
                         cid_to_gid = Some(CidToGidMap::Identity);
                     }
-                } else if let Some(stream_obj) = reader.resolve_cow(pdf, c2g_val) {
-                    if let Ok(raw) = reader.decode_stream(pdf, &stream_obj) {
-                        let table: Vec<u16> = raw
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|&c| u16::from_be_bytes(c))
-                            .collect();
-                        cid_to_gid = Some(CidToGidMap::Table(table));
-                    }
+                } else if let Some(stream_obj) = reader.resolve_cow(pdf, c2g_val)
+                    && let Ok(raw) = reader.decode_stream(pdf, &stream_obj)
+                {
+                    let table: Vec<u16> = raw
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&c| u16::from_be_bytes(c))
+                        .collect();
+                    cid_to_gid = Some(CidToGidMap::Table(table));
                 }
             } else {
                 // Default for Identity-H CIDFontType2 when omitted
@@ -955,11 +996,7 @@ impl PdfFontHandle {
         };
         let type3_width_scale = if is_type3 {
             let ax = type3_font_matrix.a.abs();
-            if ax > 1e-7 {
-                ax * 1000.0
-            } else {
-                1.0
-            }
+            if ax > 1e-7 { ax * 1000.0 } else { 1.0 }
         } else {
             1.0
         };
@@ -984,16 +1021,16 @@ impl PdfFontHandle {
                         let cp_dict = cp_val.as_dict()?;
                         let mut parsed = HashMap::new();
                         for (gname, proc_ref) in cp_dict {
-                            if let Some(proc_obj) = reader.resolve_cow(pdf, proc_ref) {
-                                if let Ok(proc_bytes) = reader.decode_stream_with_budget(
+                            if let Some(proc_obj) = reader.resolve_cow(pdf, proc_ref)
+                                && let Ok(proc_bytes) = reader.decode_stream_with_budget(
                                     pdf,
                                     &proc_obj,
                                     MAX_TYPE3_CHARPROC_BYTES,
-                                ) {
-                                    let proc = parse_type3_char_proc(&proc_bytes);
-                                    if !matches!(proc, ParsedType3Proc::Empty) {
-                                        parsed.insert(gname.clone(), proc);
-                                    }
+                                )
+                            {
+                                let proc = parse_type3_char_proc(&proc_bytes);
+                                if !matches!(proc, ParsedType3Proc::Empty) {
+                                    parsed.insert(gname.clone(), proc);
                                 }
                             }
                         }
@@ -1005,17 +1042,15 @@ impl PdfFontHandle {
         };
 
         // Tier 2: Simple / Type3 font `/Widths`
-        if !is_type0 {
-            if let Some(w_val) = dict
+        if !is_type0
+            && let Some(w_val) = dict
                 .and_then(|d| d.get("Widths"))
                 .and_then(|v| reader.resolve_cow(pdf, v))
-            {
-                if let Some(arr) = w_val.as_array() {
-                    for (i, item) in arr.iter().enumerate() {
-                        if let Some(w) = item.as_f32() {
-                            widths_1000.insert(first_char + i as u32, w * type3_width_scale);
-                        }
-                    }
+            && let Some(arr) = w_val.as_array()
+        {
+            for (i, item) in arr.iter().enumerate() {
+                if let Some(w) = item.as_f32() {
+                    widths_1000.insert(first_char + i as u32, w * type3_width_scale);
                 }
             }
         }
@@ -1030,18 +1065,17 @@ impl PdfFontHandle {
         let mut tounicode_symbol_pua = HashMap::new();
         let mut tounicode_other_pua = HashMap::new();
         let mut tounicode_code_order = Vec::new();
-        if let Some(cmap_ref) = dict.and_then(|d| d.get("ToUnicode")) {
-            if let Some(cmap_obj) = reader.resolve_cow(pdf, cmap_ref) {
-                if let Ok(cmap_bytes) = reader.decode_stream(pdf, &cmap_obj) {
-                    parse_tounicode_cmap(
-                        &cmap_bytes,
-                        &mut to_unicode,
-                        &mut tounicode_symbol_pua,
-                        &mut tounicode_other_pua,
-                        &mut tounicode_code_order,
-                    );
-                }
-            }
+        if let Some(cmap_ref) = dict.and_then(|d| d.get("ToUnicode"))
+            && let Some(cmap_obj) = reader.resolve_cow(pdf, cmap_ref)
+            && let Ok(cmap_bytes) = reader.decode_stream(pdf, &cmap_obj)
+        {
+            parse_tounicode_cmap(
+                &cmap_bytes,
+                &mut to_unicode,
+                &mut tounicode_symbol_pua,
+                &mut tounicode_other_pua,
+                &mut tounicode_code_order,
+            );
         }
 
         let has_font_file2 = descriptor
@@ -1172,49 +1206,30 @@ impl PdfFontHandle {
         } else {
             // Bare CFF streams (`/FontFile3` `/Subtype /CIDFontType0C` or `/Type1C`) must be wrapped
             // inside a minimal `OTTO` OpenType SFNT container so `skrifa` can draw exact vector outlines.
-            if is_bare_cff {
-                let fallback_width = if is_type0 {
-                    default_cid_width_1000
-                } else {
-                    missing_width_1000.unwrap_or(default_cid_width_1000)
-                };
-                let wrapped_opt = embedded_ttf.as_deref().and_then(|raw_program| {
-                    wrap_bare_cff_as_sfnt(
-                        raw_program,
-                        &widths_1000,
-                        &cid_width_ranges,
-                        fallback_width,
-                        &encoding_code_to_glyph_name,
-                        &encoding_char_to_code,
-                    )
-                });
-                if let Some(wrapped) = wrapped_opt {
-                    let wrapped_arc: Arc<[u8]> = Arc::from(wrapped.sfnt_bytes);
-                    if let Some(cache) = CachedSfntFace::from_bytes(Arc::clone(&wrapped_arc)) {
-                        cff_cid_to_gid = wrapped.cid_to_gid;
-                        cff_char_to_gid = wrapped.char_to_gid;
-                        embedded_ttf = Some(wrapped_arc);
-                        embedded_sfnt_cache = Some(Arc::new(cache));
-                    }
-                }
-            }
+            let fallback_width = if is_type0 {
+                default_cid_width_1000
+            } else {
+                missing_width_1000.unwrap_or(default_cid_width_1000)
+            };
+            let extracted = wrap_bare_cff_and_extract_tables(
+                &mut embedded_ttf,
+                &mut embedded_sfnt_cache,
+                is_bare_cff,
+                &widths_1000,
+                &cid_width_ranges,
+                fallback_width,
+                &encoding_code_to_glyph_name,
+                &encoding_char_to_code,
+            );
+            cff_cid_to_gid = extracted.cff_cid_to_gid;
+            cff_char_to_gid = extracted.cff_char_to_gid;
+            gid_to_glyph_name = extracted.gid_to_glyph_name;
+            sfnt_gid_to_unicode = extracted.sfnt_gid_to_unicode;
+            sfnt_gid_to_symbol_pua = extracted.sfnt_gid_to_symbol_pua;
+            sfnt_gid_to_other_pua = extracted.sfnt_gid_to_other_pua;
             (
                 embedded_sfnt_cache.is_some(),
-                embedded_sfnt_cache
-                    .as_deref()
-                    .and_then(CachedSfntFace::ttf_face)
-                    .map(|face| {
-                        extract_sfnt_glyph_tables(
-                            face,
-                            &mut cff_cid_to_gid,
-                            &mut cff_char_to_gid,
-                            &mut gid_to_glyph_name,
-                            &mut sfnt_gid_to_unicode,
-                            &mut sfnt_gid_to_symbol_pua,
-                            &mut sfnt_gid_to_other_pua,
-                        )
-                    })
-                    .unwrap_or_default(),
+                extracted.post_glyph_name_to_gid,
             )
         };
         let outline_fallback_ttf = match bundled_font {
@@ -1759,12 +1774,11 @@ impl PdfFontHandle {
             }
 
             // 3a. Embedded Type1 glyph name -> AGL
-            if let Some(name) = self.embedded_type1_name(code) {
-                if let Some(uni) =
+            if let Some(name) = self.embedded_type1_name(code)
+                && let Some(uni) =
                     classify_name(name, &mut candidate_sym_pua, &mut candidate_other_pua)
-                {
-                    return Some((uni, false));
-                }
+            {
+                return Some((uni, false));
             }
         }
 
@@ -1773,79 +1787,77 @@ impl PdfFontHandle {
         let sfnt_face = self.cached_ttf_face();
         let resolved_sfnt_gid =
             sfnt_ref.and_then(|font| self.resolve_gid_for_raw_code(font, sfnt_face, code));
-        if let Some(gid) = resolved_sfnt_gid {
-            if let Ok(gid_u16) = u16::try_from(gid.to_u32()) {
-                if let Some(name) = self.gid_to_glyph_name_map().get(&gid_u16) {
-                    if let Some(uni) =
-                        classify_name(name, &mut candidate_sym_pua, &mut candidate_other_pua)
-                    {
-                        return Some((uni, false));
-                    }
-                }
-                if let Some(&ch) = self.sfnt_gid_to_unicode_map().get(&gid_u16) {
-                    return Some((GlyphText::from_char(ch), false));
-                }
-                if candidate_sym_pua.is_none()
-                    && (matches!(
-                        self.std14,
-                        Some(Std14Font::Symbol | Std14Font::ZapfDingbats)
-                    ) || matches!(
-                        self.encoding_base,
-                        SimpleEncodingBase::Symbol | SimpleEncodingBase::ZapfDingbats
-                    ))
-                {
-                    candidate_sym_pua = self.sfnt_gid_to_symbol_pua_map().get(&gid_u16).copied();
-                }
-                if candidate_other_pua.is_none() {
-                    candidate_other_pua = self
-                        .sfnt_gid_to_other_pua_map()
-                        .get(&gid_u16)
-                        .copied()
-                        .map(GlyphText::from_char);
-                }
+        if let Some(gid) = resolved_sfnt_gid
+            && let Ok(gid_u16) = u16::try_from(gid.to_u32())
+        {
+            if let Some(name) = self.gid_to_glyph_name_map().get(&gid_u16)
+                && let Some(uni) =
+                    classify_name(name, &mut candidate_sym_pua, &mut candidate_other_pua)
+            {
+                return Some((uni, false));
+            }
+            if let Some(&ch) = self.sfnt_gid_to_unicode_map().get(&gid_u16) {
+                return Some((GlyphText::from_char(ch), false));
+            }
+            if candidate_sym_pua.is_none()
+                && (matches!(
+                    self.std14,
+                    Some(Std14Font::Symbol | Std14Font::ZapfDingbats)
+                ) || matches!(
+                    self.encoding_base,
+                    SimpleEncodingBase::Symbol | SimpleEncodingBase::ZapfDingbats
+                ))
+            {
+                candidate_sym_pua = self.sfnt_gid_to_symbol_pua_map().get(&gid_u16).copied();
+            }
+            if candidate_other_pua.is_none() {
+                candidate_other_pua = self
+                    .sfnt_gid_to_other_pua_map()
+                    .get(&gid_u16)
+                    .copied()
+                    .map(GlyphText::from_char);
             }
         }
 
         // 3c. Type0 CompositeEncoding fallback (`pdfrum-cmap` / UCS2 / UTF16)
-        if self.is_type0 {
-            if let Some(ch) = self
+        if self.is_type0
+            && let Some(ch) = self
                 .composite_encoding
                 .as_ref()
                 .and_then(|c| c.unicode(code))
-            {
-                let s = GlyphText::from_char(ch);
-                match classify_unicode_mapping(s.as_str()) {
-                    UnicodeMappingClass::ValidNonPua => return Some((s, false)),
-                    UnicodeMappingClass::SymbolPua(sym_b) => {
-                        if candidate_sym_pua.is_none() {
-                            candidate_sym_pua = Some(sym_b);
-                        }
+        {
+            let s = GlyphText::from_char(ch);
+            match classify_unicode_mapping(s.as_str()) {
+                UnicodeMappingClass::ValidNonPua => return Some((s, false)),
+                UnicodeMappingClass::SymbolPua(sym_b) => {
+                    if candidate_sym_pua.is_none() {
+                        candidate_sym_pua = Some(sym_b);
                     }
-                    UnicodeMappingClass::OtherPua => {
-                        if candidate_other_pua.is_none() {
-                            candidate_other_pua = Some(s);
-                        }
-                    }
-                    UnicodeMappingClass::Invalid => {}
                 }
+                UnicodeMappingClass::OtherPua => {
+                    if candidate_other_pua.is_none() {
+                        candidate_other_pua = Some(s);
+                    }
+                }
+                UnicodeMappingClass::Invalid => {}
             }
         }
 
         // 4. Standard Symbol / ZapfDingbats & Microsoft Symbol PUA (`0xF000..=0xF0FF`) offset mapping
-        if let Some(sym_b) = candidate_sym_pua {
-            if let Some(ch) = self.decode_symbol_or_zapf_pua_byte(sym_b) {
-                return Some((GlyphText::from_char(ch), false));
-            }
+        if let Some(sym_b) = candidate_sym_pua
+            && let Some(ch) = self.decode_symbol_or_zapf_pua_byte(sym_b)
+        {
+            return Some((GlyphText::from_char(ch), false));
         }
 
         // 5 & 6. Probe actual drawing outline before keeping deferred non-symbol PUA or emitting placeholder
         let outline_state = self.probe_code_outline_state(sfnt_ref, resolved_sfnt_gid, code);
         let allow_unembedded_pua =
             !self.embedded_is_sfnt && !self.has_embedded_type1 && !self.is_type3;
-        if outline_state != GlyphOutlineState::NonVisible || allow_unembedded_pua {
-            if let Some(pua_str) = candidate_other_pua {
-                return Some((pua_str, false));
-            }
+        if (outline_state != GlyphOutlineState::NonVisible || allow_unembedded_pua)
+            && let Some(pua_str) = candidate_other_pua
+        {
+            return Some((pua_str, false));
         }
 
         if !self.is_type0 && outline_state == GlyphOutlineState::NonVisible {
@@ -2257,10 +2269,10 @@ impl PdfFontHandle {
         let mut buf = [0u8; 4];
         let s = ch.encode_utf8(&mut buf);
         let reverse_to_unicode = self.reverse_to_unicode_map();
-        if let Some(mapped) = reverse_to_unicode.get(s) {
-            if self.is_mapped_code_renderable(mapped, ch, true) {
-                return Some(mapped.clone());
-            }
+        if let Some(mapped) = reverse_to_unicode.get(s)
+            && self.is_mapped_code_renderable(mapped, ch, true)
+        {
+            return Some(mapped.clone());
         }
         if self.is_type0 {
             // A font program can contain more characters than the PDF maps.
@@ -2270,37 +2282,33 @@ impl PdfFontHandle {
             }
             // Without a ToUnicode map, look up GID in embedded SFNT and convert
             // back to a valid CID via `/CIDToGIDMap`.
-            if let Some(cache) = self.cached_sfnt() {
-                if let Some(face) = cache.ttf_face() {
-                    if let Some(gid) = lookup_unicode_cmap_gid(face, ch) {
-                        let g = gid.0 as u32;
-                        if g > 0 && cache.skrifa_outlines().get(GlyphId::new(g)).is_some() {
-                            let cff_cid_to_gid = self.cff_cid_to_gid_map();
-                            let cid_opt = if cff_cid_to_gid.is_empty() {
-                                match self.cid_to_gid.as_ref() {
-                                    Some(CidToGidMap::Identity) | None => Some(g),
-                                    Some(CidToGidMap::Table(tbl)) => tbl
-                                        .iter()
-                                        .position(|&mapped| mapped as u32 == g)
-                                        .and_then(|idx| u32::try_from(idx).ok()),
-                                }
-                            } else {
-                                cff_cid_to_gid
-                                    .iter()
-                                    .filter_map(|(&cid, &mapped)| {
-                                        (u32::from(mapped) == g).then_some(cid)
-                                    })
-                                    .min()
-                            };
-                            if let Some(bytes) = cid_opt
-                                .and_then(|cid| u16::try_from(cid).ok())
-                                .and_then(|cid| self.composite_encoding.as_ref()?.encode_cid(cid))
-                            {
-                                if self.is_mapped_code_renderable(&bytes, ch, true) {
-                                    return Some(bytes);
-                                }
-                            }
+            if let Some(cache) = self.cached_sfnt()
+                && let Some(face) = cache.ttf_face()
+                && let Some(gid) = lookup_unicode_cmap_gid(face, ch)
+            {
+                let g = gid.0 as u32;
+                if g > 0 && cache.skrifa_outlines().get(GlyphId::new(g)).is_some() {
+                    let cff_cid_to_gid = self.cff_cid_to_gid_map();
+                    let cid_opt = if cff_cid_to_gid.is_empty() {
+                        match self.cid_to_gid.as_ref() {
+                            Some(CidToGidMap::Identity) | None => Some(g),
+                            Some(CidToGidMap::Table(tbl)) => tbl
+                                .iter()
+                                .position(|&mapped| mapped as u32 == g)
+                                .and_then(|idx| u32::try_from(idx).ok()),
                         }
+                    } else {
+                        cff_cid_to_gid
+                            .iter()
+                            .filter_map(|(&cid, &mapped)| (u32::from(mapped) == g).then_some(cid))
+                            .min()
+                    };
+                    if let Some(bytes) = cid_opt
+                        .and_then(|cid| u16::try_from(cid).ok())
+                        .and_then(|cid| self.composite_encoding.as_ref()?.encode_cid(cid))
+                        && self.is_mapped_code_renderable(&bytes, ch, true)
+                    {
+                        return Some(bytes);
                     }
                 }
             }
@@ -2345,12 +2353,11 @@ impl PdfFontHandle {
             if w > 0.0 || allow_zero_visual {
                 return (w, w);
             }
-            if self.is_type0 {
-                if let Some(rw) = lookup_cid_width_range(&self.cid_width_ranges, width_key) {
-                    if rw > 0.0 || allow_zero_visual {
-                        return (w, rw);
-                    }
-                }
+            if self.is_type0
+                && let Some(rw) = lookup_cid_width_range(&self.cid_width_ranges, width_key)
+                && (rw > 0.0 || allow_zero_visual)
+            {
+                return (w, rw);
             }
             return (
                 w,
@@ -2452,19 +2459,42 @@ impl PdfFontHandle {
         let allow_zero_visual = (ch.is_whitespace() && !is_word_space) || is_combining_mark(ch);
         let width_key = self.width_key(code);
         // Tier 1 & Tier 2: explicit PDF `/Widths` or Type0 `/W` entry
-        if let Some(&w) = self.widths_1000.get(&width_key) {
-            if w > 0.0 || allow_zero_visual {
-                return w;
-            }
+        if let Some(&w) = self.widths_1000.get(&width_key)
+            && (w > 0.0 || allow_zero_visual)
+        {
+            return w;
         }
-        if self.is_type0 {
-            if let Some(w) = lookup_cid_width_range(&self.cid_width_ranges, width_key) {
-                if w > 0.0 || allow_zero_visual {
-                    return w;
-                }
-            }
+        if self.is_type0
+            && let Some(w) = lookup_cid_width_range(&self.cid_width_ranges, width_key)
+            && (w > 0.0 || allow_zero_visual)
+        {
+            return w;
         }
         self.resolve_visual_width_fallback_1000(code, ch, allow_zero_visual)
+    }
+
+    fn combining_mark_fallback_width_1000(&self, ch: char) -> f32 {
+        if let Ok(font) = FontRef::new(self.outline_fallback_ttf)
+            && let Some(gid) = font.charmap().map(ch)
+        {
+            let gm = font.glyph_metrics(Size::new(1000.0), LocationRef::default());
+            if let Some(adv) = gm.advance_width(gid) {
+                return adv;
+            }
+        }
+        0.0
+    }
+
+    fn tier4_width_1000(&self, ch: char) -> f32 {
+        if let Some(bf) = self.bundled_font
+            && !matches!(bf, BundledFont::Std14(_))
+        {
+            return bundled_width_1000(bundled_with_style(bf, self.is_bold, self.is_italic), ch);
+        }
+        let s14 = self.std14.unwrap_or_else(|| {
+            fallback_std14_for_style(self.is_serif, self.is_mono, self.is_bold, self.is_italic)
+        });
+        std14_width_1000(s14, ch)
     }
 
     fn resolve_visual_width_fallback_1000(
@@ -2496,15 +2526,7 @@ impl PdfFontHandle {
         // Resolve combining marks and whitespace before Tier 3 so cold page parsing does not
         // hydrate lazy embedded SFNT streams while preserving strict hydration invariance.
         if is_combining_mark(ch) {
-            if let Ok(font) = FontRef::new(self.outline_fallback_ttf) {
-                if let Some(gid) = font.charmap().map(ch) {
-                    let gm = font.glyph_metrics(Size::new(1000.0), LocationRef::default());
-                    if let Some(adv) = gm.advance_width(gid) {
-                        return adv;
-                    }
-                }
-            }
-            return 0.0;
+            return self.combining_mark_fallback_width_1000(ch);
         }
         if ch.is_whitespace() {
             return if allow_zero_visual {
@@ -2516,57 +2538,37 @@ impl PdfFontHandle {
 
         // Tier 3a: Already-loaded embedded font program widths (no lazy hydration).
         let type1_loaded = self.embedded_type1_if_loaded().is_some();
-        if type1_loaded {
-            if let Some(width) = self.embedded_type1_width_if_loaded(code) {
-                return width;
-            }
+        if type1_loaded && let Some(width) = self.embedded_type1_width_if_loaded(code) {
+            return width;
         }
         let sfnt_loaded = self.cached_sfnt_if_loaded();
-        if let Some(cache) = sfnt_loaded {
-            if let Some(gid) = self.resolve_gid(cache.skrifa_font(), Some(code), ch) {
-                if let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid) {
-                    if adv > 0.0 || allow_zero_visual {
-                        return adv;
-                    }
-                }
-            }
+        if let Some(cache) = sfnt_loaded
+            && let Some(gid) = self.resolve_gid(cache.skrifa_font(), Some(code), ch)
+            && let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid)
+            && (adv > 0.0 || allow_zero_visual)
+        {
+            return adv;
         }
 
         // Tier 3b: Lazy embedded font hydration fallback for unmapped printable non-whitespace
         // glyphs in non-Standard-14 fonts without `/DW` or `/MissingWidth`. Standard-14 fonts
         // skip lazy hydration and fall directly to Tier 4.
         if self.std14.is_none() {
-            if !type1_loaded {
-                if let Some(width) = self.embedded_type1_width(code) {
-                    return width;
-                }
+            if !type1_loaded && let Some(width) = self.embedded_type1_width(code) {
+                return width;
             }
-            if sfnt_loaded.is_none() {
-                if let Some(cache) = self.cached_sfnt() {
-                    if let Some(gid) = self.resolve_gid(cache.skrifa_font(), Some(code), ch) {
-                        if let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid) {
-                            if adv > 0.0 || allow_zero_visual {
-                                return adv;
-                            }
-                        }
-                    }
-                }
+            if sfnt_loaded.is_none()
+                && let Some(cache) = self.cached_sfnt()
+                && let Some(gid) = self.resolve_gid(cache.skrifa_font(), Some(code), ch)
+                && let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid)
+                && (adv > 0.0 || allow_zero_visual)
+            {
+                return adv;
             }
         }
 
         // Tier 4: Exact bundled Inter/NotoSans hmtx or Adobe Standard-14 AFM table
-        if let Some(bf) = self.bundled_font {
-            if !matches!(bf, BundledFont::Std14(_)) {
-                return bundled_width_1000(
-                    bundled_with_style(bf, self.is_bold, self.is_italic),
-                    ch,
-                );
-            }
-        }
-        let s14 = self.std14.unwrap_or_else(|| {
-            fallback_std14_for_style(self.is_serif, self.is_mono, self.is_bold, self.is_italic)
-        });
-        std14_width_1000(s14, ch)
+        self.tier4_width_1000(ch)
     }
 
     /// Computes PDF advance width in 1000-em units for a Unicode char (encoding it into PDF code space first).
@@ -2578,38 +2580,17 @@ impl PdfFontHandle {
         // When `ch` cannot be encoded in the font's PDF encoding, `ch as u32` is a Unicode code
         // point rather than a valid PDF character code or CID in `/W`/`/Widths`, so resolve via
         // the Unicode fallback chain for all font types (Type0, Type3, and simple fonts).
-        if let Some(cache) = self.cached_sfnt() {
-            if let Some(gid) = cache.skrifa_charmap().map(ch) {
-                if let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid) {
-                    if adv > 0.0 || is_combining_mark(ch) {
-                        return adv;
-                    }
-                }
-            }
+        if let Some(cache) = self.cached_sfnt()
+            && let Some(gid) = cache.skrifa_charmap().map(ch)
+            && let Some(adv) = cache.skrifa_metrics_1000().advance_width(gid)
+            && (adv > 0.0 || is_combining_mark(ch))
+        {
+            return adv;
         }
         if is_combining_mark(ch) {
-            if let Ok(font) = FontRef::new(self.outline_fallback_ttf) {
-                if let Some(gid) = font.charmap().map(ch) {
-                    let gm = font.glyph_metrics(Size::new(1000.0), LocationRef::default());
-                    if let Some(adv) = gm.advance_width(gid) {
-                        return adv;
-                    }
-                }
-            }
-            return 0.0;
+            return self.combining_mark_fallback_width_1000(ch);
         }
-        if let Some(bf) = self.bundled_font {
-            if !matches!(bf, BundledFont::Std14(_)) {
-                return bundled_width_1000(
-                    bundled_with_style(bf, self.is_bold, self.is_italic),
-                    ch,
-                );
-            }
-        }
-        let s14 = self.std14.unwrap_or_else(|| {
-            fallback_std14_for_style(self.is_serif, self.is_mono, self.is_bold, self.is_italic)
-        });
-        std14_width_1000(s14, ch)
+        self.tier4_width_1000(ch)
     }
 
     /// Computes advance width in page points at `font_size_pt`.
@@ -2627,10 +2608,10 @@ impl PdfFontHandle {
 
     fn non_hydrating_space_code(&self) -> Option<u32> {
         if let Some(reverse) = self.reverse_to_unicode.get() {
-            if let Some(mapped) = reverse.get(" ") {
-                if self.is_mapped_code_renderable(mapped, ' ', false) {
-                    return Some(bytes_to_u32(mapped));
-                }
+            if let Some(mapped) = reverse.get(" ")
+                && self.is_mapped_code_renderable(mapped, ' ', false)
+            {
+                return Some(bytes_to_u32(mapped));
             }
         } else if !self.to_unicode.is_empty() {
             let mut best_space: Option<&[u8]> = None;
@@ -2651,44 +2632,39 @@ impl PdfFontHandle {
             if !self.to_unicode.is_empty() {
                 return None;
             }
-            if let Some(cache) = self.cached_sfnt_if_loaded() {
-                if let Some(face) = cache.ttf_face() {
-                    if let Some(gid) = lookup_unicode_cmap_gid(face, ' ') {
-                        let g = gid.0 as u32;
-                        if g > 0 && cache.skrifa_outlines().get(GlyphId::new(g)).is_some() {
-                            let cff_cid_to_gid = if self.is_lazy_unmodified() {
-                                self.lazy_embedded
-                                    .as_ref()
-                                    .and_then(|s| s.inner.hydrated.get())
-                                    .map(|h| &h.cff_cid_to_gid)
-                            } else {
-                                Some(&self.cff_cid_to_gid)
-                            };
-                            let cid_opt =
-                                if let Some(map) = cff_cid_to_gid.filter(|m| !m.is_empty()) {
-                                    map.iter()
-                                        .filter_map(|(&cid, &mapped)| {
-                                            (u32::from(mapped) == g).then_some(cid)
-                                        })
-                                        .min()
-                                } else {
-                                    match self.cid_to_gid.as_ref() {
-                                        Some(CidToGidMap::Identity) | None => Some(g),
-                                        Some(CidToGidMap::Table(tbl)) => tbl
-                                            .iter()
-                                            .position(|&mapped| mapped as u32 == g)
-                                            .and_then(|idx| u32::try_from(idx).ok()),
-                                    }
-                                };
-                            if let Some(bytes) = cid_opt
-                                .and_then(|cid| u16::try_from(cid).ok())
-                                .and_then(|cid| self.composite_encoding.as_ref()?.encode_cid(cid))
-                            {
-                                if self.is_mapped_code_renderable(&bytes, ' ', false) {
-                                    return Some(bytes_to_u32(&bytes));
-                                }
-                            }
+            if let Some(cache) = self.cached_sfnt_if_loaded()
+                && let Some(face) = cache.ttf_face()
+                && let Some(gid) = lookup_unicode_cmap_gid(face, ' ')
+            {
+                let g = gid.0 as u32;
+                if g > 0 && cache.skrifa_outlines().get(GlyphId::new(g)).is_some() {
+                    let cff_cid_to_gid = if self.is_lazy_unmodified() {
+                        self.lazy_embedded
+                            .as_ref()
+                            .and_then(|s| s.inner.hydrated.get())
+                            .map(|h| &h.cff_cid_to_gid)
+                    } else {
+                        Some(&self.cff_cid_to_gid)
+                    };
+                    let cid_opt = if let Some(map) = cff_cid_to_gid.filter(|m| !m.is_empty()) {
+                        map.iter()
+                            .filter_map(|(&cid, &mapped)| (u32::from(mapped) == g).then_some(cid))
+                            .min()
+                    } else {
+                        match self.cid_to_gid.as_ref() {
+                            Some(CidToGidMap::Identity) | None => Some(g),
+                            Some(CidToGidMap::Table(tbl)) => tbl
+                                .iter()
+                                .position(|&mapped| mapped as u32 == g)
+                                .and_then(|idx| u32::try_from(idx).ok()),
                         }
+                    };
+                    if let Some(bytes) = cid_opt
+                        .and_then(|cid| u16::try_from(cid).ok())
+                        .and_then(|cid| self.composite_encoding.as_ref()?.encode_cid(cid))
+                        && self.is_mapped_code_renderable(&bytes, ' ', false)
+                    {
+                        return Some(bytes_to_u32(&bytes));
                     }
                 }
             }
@@ -2699,10 +2675,10 @@ impl PdfFontHandle {
             |m| !m.is_empty(),
         );
         if self.is_type3 && has_type3_tounicode {
-            if let Some(&code_u8) = self.encoding_char_to_code.get(&' ') {
-                if self.is_mapped_code_renderable(&[code_u8], ' ', false) {
-                    return Some(u32::from(code_u8));
-                }
+            if let Some(&code_u8) = self.encoding_char_to_code.get(&' ')
+                && self.is_mapped_code_renderable(&[code_u8], ' ', false)
+            {
+                return Some(u32::from(code_u8));
             }
             return None;
         }
@@ -2720,32 +2696,20 @@ impl PdfFontHandle {
     fn compute_space_width_1000(&self) -> f32 {
         if let Some(code) = self.non_hydrating_space_code() {
             let width_key = self.width_key(code);
-            if let Some(&w) = self.widths_1000.get(&width_key) {
-                if w > 0.0 {
-                    return w;
-                }
+            if let Some(&w) = self.widths_1000.get(&width_key)
+                && w > 0.0
+            {
+                return w;
             }
-            if self.is_type0 {
-                if let Some(w) = lookup_cid_width_range(&self.cid_width_ranges, width_key) {
-                    if w > 0.0 {
-                        return w;
-                    }
-                }
+            if self.is_type0
+                && let Some(w) = lookup_cid_width_range(&self.cid_width_ranges, width_key)
+                && w > 0.0
+            {
+                return w;
             }
         }
 
-        if let Some(bf) = self.bundled_font {
-            if !matches!(bf, BundledFont::Std14(_)) {
-                return bundled_width_1000(
-                    bundled_with_style(bf, self.is_bold, self.is_italic),
-                    ' ',
-                );
-            }
-        }
-        let s14 = self.std14.unwrap_or_else(|| {
-            fallback_std14_for_style(self.is_serif, self.is_mono, self.is_bold, self.is_italic)
-        });
-        std14_width_1000(s14, ' ')
+        self.tier4_width_1000(' ')
     }
 
     fn resolve_gid_for_raw_code(
@@ -2758,20 +2722,8 @@ impl PdfFontHandle {
             return None;
         }
         let cache = self.cached_sfnt_for_font(font);
-        let num_glyphs = cache.map(|c| c.num_glyphs()).unwrap_or_else(|| {
-            font.maxp()
-                .map(|m| m.num_glyphs() as u32)
-                .unwrap_or(u16::MAX as u32)
-        });
-        let cached_outlines = cache.map(CachedSfntFace::skrifa_outlines);
-        let fallback_outlines;
-        let outlines = match cached_outlines {
-            Some(o) => o,
-            None => {
-                fallback_outlines = font.outline_glyphs();
-                &fallback_outlines
-            }
-        };
+        let (outlines_holder, num_glyphs) = sfnt_outlines_and_num_glyphs(cache, font);
+        let outlines = outlines_holder.as_ref();
         if self.is_type0 {
             let cid = self.width_key(raw_code);
             if cid == 0
@@ -2803,29 +2755,27 @@ impl PdfFontHandle {
                 let notdef = GlyphId::new(0);
                 return outlines.get(notdef).map(|_| notdef);
             }
-            if let Some(&mapped) = post_glyph_name_to_gid.get(gname) {
-                if let Some(gid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32) {
-                    return Some(gid);
-                }
+            if let Some(&mapped) = post_glyph_name_to_gid.get(gname)
+                && let Some(gid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32)
+            {
+                return Some(gid);
             }
         }
         // 2. Base PDF encoding glyph name -> `post` / `CFF` glyph name table
         if !self.encoding_code_to_glyph_name.contains_key(&b) {
-            if let Some(gname) = self.encoding_base.glyph_name(b) {
-                if let Some(&mapped) = post_glyph_name_to_gid.get(gname) {
-                    if let Some(gid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32) {
-                        return Some(gid);
-                    }
-                }
+            if let Some(gname) = self.encoding_base.glyph_name(b)
+                && let Some(&mapped) = post_glyph_name_to_gid.get(gname)
+                && let Some(gid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32)
+            {
+                return Some(gid);
             }
-            if self.use_builtin_encoding {
-                if let Some(gid) = face
+            if self.use_builtin_encoding
+                && let Some(gid) = face
                     .and_then(|face| face.tables().cff)
                     .and_then(|table| table.glyph_index(b))
                     .and_then(|gid| validated_sfnt_gid(outlines, num_glyphs, u32::from(gid.0)))
-                {
-                    return Some(gid);
-                }
+            {
+                return Some(gid);
             }
         }
         // 3. Single-byte `(1,0)` MacRoman or `(3,0)` Symbol `cmap` by raw code
@@ -2837,34 +2787,30 @@ impl PdfFontHandle {
                     | SimpleEncodingBase::CustomOnly
             );
         if let Some(face) = face {
-            if self.encoding_base == SimpleEncodingBase::MacRoman {
-                if let Some(gid) = lookup_macroman_cmap_gid(face, b) {
-                    if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32) {
-                        return Some(valid);
-                    }
-                }
+            if self.encoding_base == SimpleEncodingBase::MacRoman
+                && let Some(gid) = lookup_macroman_cmap_gid(face, b)
+                && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+            {
+                return Some(valid);
             }
             if use_symbol_cmap {
-                if let Some(gid) = lookup_symbol_cmap_gid(face, b) {
-                    if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32) {
-                        return Some(valid);
-                    }
+                if let Some(gid) = lookup_symbol_cmap_gid(face, b)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+                {
+                    return Some(valid);
                 }
-                if self.encoding_base == SimpleEncodingBase::CustomOnly {
-                    if let Some(gid) = lookup_macroman_cmap_gid(face, b) {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
-                        {
-                            return Some(valid);
-                        }
-                    }
+                if self.encoding_base == SimpleEncodingBase::CustomOnly
+                    && let Some(gid) = lookup_macroman_cmap_gid(face, b)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+                {
+                    return Some(valid);
                 }
             }
             // A font program can assign an outline to a code left unused by the PDF encoding.
             // Use that cmap entry to identify the glyph and recover text from its metadata.
             if !self.encoding_code_to_glyph_name.contains_key(&b)
                 && self.encoding_base.glyph_name(b).is_none()
-            {
-                if let Some(gid) = face
+                && let Some(gid) = face
                     .tables()
                     .cmap
                     .into_iter()
@@ -2874,18 +2820,17 @@ impl PdfFontHandle {
                         subtable.glyph_index(u32::from(b)).filter(|gid| gid.0 != 0)
                     })
                     .and_then(|gid| validated_sfnt_gid(outlines, num_glyphs, u32::from(gid.0)))
-                {
-                    return Some(gid);
-                }
+            {
+                return Some(gid);
             }
         } else if use_symbol_cmap {
             let mapped = cache
                 .map(|c| c.skrifa_charmap().map(0xF000u32 | (b as u32)))
                 .unwrap_or_else(|| font.charmap().map(0xF000u32 | (b as u32)));
-            if let Some(gid) = mapped {
-                if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32()) {
-                    return Some(valid);
-                }
+            if let Some(gid) = mapped
+                && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32())
+            {
+                return Some(valid);
             }
         }
         None
@@ -2948,39 +2893,24 @@ impl PdfFontHandle {
             let cache = self.cached_sfnt_for_font(font);
             let face = cache.and_then(CachedSfntFace::ttf_face);
 
-            if let Some(code) = raw_code {
-                if let Some(gid) = self.resolve_gid_for_raw_code(font, face, code) {
-                    return Some(gid);
-                }
+            if let Some(code) = raw_code
+                && let Some(gid) = self.resolve_gid_for_raw_code(font, face, code)
+            {
+                return Some(gid);
             }
 
-            let num_glyphs = cache.map(|c| c.num_glyphs()).unwrap_or_else(|| {
-                font.maxp()
-                    .map(|m| m.num_glyphs() as u32)
-                    .unwrap_or(u16::MAX as u32)
-            });
-            let cached_outlines = cache.map(CachedSfntFace::skrifa_outlines);
-            let fallback_outlines;
-            let outlines = match cached_outlines {
-                Some(o) => o,
-                None => {
-                    fallback_outlines = font.outline_glyphs();
-                    &fallback_outlines
-                }
-            };
+            let (outlines_holder, num_glyphs) = sfnt_outlines_and_num_glyphs(cache, font);
+            let outlines = outlines_holder.as_ref();
 
             let allow_char_lookup = ch != UNMAPPED_VISIBLE_PLACEHOLDER
                 || self.code_legitimately_maps_to_char(raw_code, ch);
             if !allow_char_lookup {
                 if let (Some(face_ref), Some(b)) =
                     (face, raw_code.and_then(|c| u8::try_from(c).ok()))
+                    && let Some(gid) = lookup_symbol_cmap_gid(face_ref, b)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
                 {
-                    if let Some(gid) = lookup_symbol_cmap_gid(face_ref, b) {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
-                        {
-                            return Some(valid);
-                        }
-                    }
+                    return Some(valid);
                 }
                 return None;
             }
@@ -3000,10 +2930,10 @@ impl PdfFontHandle {
                     }
                     return None;
                 }
-                if let Some(face_ref) = face {
-                    if let Some(gid) = lookup_unicode_cmap_gid(face_ref, ch) {
-                        return validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32);
-                    }
+                if let Some(face_ref) = face
+                    && let Some(gid) = lookup_unicode_cmap_gid(face_ref, ch)
+                {
+                    return validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32);
                 }
                 let mapped = cache
                     .map(|c| c.skrifa_charmap().map(ch))
@@ -3019,10 +2949,10 @@ impl PdfFontHandle {
                 .and_then(|c| u8::try_from(c).ok())
                 .or_else(|| self.encoding_char_to_code.get(&ch).copied());
 
-            if let Some(b) = simple_code {
-                if let Some(gid) = self.resolve_gid_for_raw_code(font, face, b as u32) {
-                    return Some(gid);
-                }
+            if let Some(b) = simple_code
+                && let Some(gid) = self.resolve_gid_for_raw_code(font, face, b as u32)
+            {
+                return Some(gid);
             }
 
             // 3. `(1,0)` MacRoman `cmap`, Unicode `cmap` (all formats), and `(3,0)` Symbol `cmap`
@@ -3032,67 +2962,59 @@ impl PdfFontHandle {
                 } else {
                     encode_macroman(ch)
                 };
-                if let Some(mb) = mac_byte {
-                    if let Some(gid) = lookup_macroman_cmap_gid(face_ref, mb) {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
-                        {
-                            return Some(valid);
-                        }
-                    }
+                if let Some(mb) = mac_byte
+                    && let Some(gid) = lookup_macroman_cmap_gid(face_ref, mb)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+                {
+                    return Some(valid);
                 }
 
-                if let Some(gid) = lookup_unicode_cmap_gid(face_ref, ch) {
-                    if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32) {
-                        return Some(valid);
-                    }
+                if let Some(gid) = lookup_unicode_cmap_gid(face_ref, ch)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+                {
+                    return Some(valid);
                 }
 
-                if let Some(b) = simple_code {
-                    if let Some(gid) = lookup_symbol_cmap_gid(face_ref, b) {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
-                        {
-                            return Some(valid);
-                        }
-                    }
+                if let Some(b) = simple_code
+                    && let Some(gid) = lookup_symbol_cmap_gid(face_ref, b)
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.0 as u32)
+                {
+                    return Some(valid);
                 }
             } else {
                 let mapped = cache
                     .map(|c| c.skrifa_charmap().map(ch))
                     .unwrap_or_else(|| font.charmap().map(ch));
-                if let Some(gid) = mapped {
-                    if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32()) {
-                        return Some(valid);
-                    }
+                if let Some(gid) = mapped
+                    && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32())
+                {
+                    return Some(valid);
                 }
                 if let Some(b) = simple_code {
                     let sym_mapped = cache
                         .map(|c| c.skrifa_charmap().map(0xF000u32 | (b as u32)))
                         .unwrap_or_else(|| font.charmap().map(0xF000u32 | (b as u32)));
-                    if let Some(gid) = sym_mapped {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32())
-                        {
-                            return Some(valid);
-                        }
+                    if let Some(gid) = sym_mapped
+                        && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, gid.to_u32())
+                    {
+                        return Some(valid);
                     }
                 }
             }
 
             // 4. Adobe Glyph List name in `post` / `CFF` table, or bare CFF SID char map
             let post_glyph_name_to_gid = self.post_glyph_name_to_gid_map();
-            if !post_glyph_name_to_gid.is_empty() {
-                if let Some(std_name) = char_to_agl_glyph_name(ch) {
-                    if let Some(&mapped) = post_glyph_name_to_gid.get(std_name) {
-                        if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32)
-                        {
-                            return Some(valid);
-                        }
-                    }
-                }
+            if !post_glyph_name_to_gid.is_empty()
+                && let Some(std_name) = char_to_agl_glyph_name(ch)
+                && let Some(&mapped) = post_glyph_name_to_gid.get(std_name)
+                && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32)
+            {
+                return Some(valid);
             }
-            if let Some(&mapped) = self.cff_char_to_gid_map().get(&ch) {
-                if let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32) {
-                    return Some(valid);
-                }
+            if let Some(&mapped) = self.cff_char_to_gid_map().get(&ch)
+                && let Some(valid) = validated_sfnt_gid(outlines, num_glyphs, mapped as u32)
+            {
+                return Some(valid);
             }
 
             return None;
@@ -3121,15 +3043,13 @@ impl PdfFontHandle {
                 .map(|it| it != self.is_italic)
                 .unwrap_or(false);
 
-        if !use_override_bundle {
-            if let Some(font) = self.embedded_type1_ref() {
-                if let Some(gid) = raw_code
-                    .or_else(|| self.encode_char(ch).map(|bytes| bytes_to_u32(&bytes)))
-                    .and_then(|code| self.embedded_type1_gid(code))
-                {
-                    return type1_outline(font, gid, trm, crop_box, rotate_deg);
-                }
-            }
+        if !use_override_bundle
+            && let Some(font) = self.embedded_type1_ref()
+            && let Some(gid) = raw_code
+                .or_else(|| self.encode_char(ch).map(|bytes| bytes_to_u32(&bytes)))
+                .and_then(|code| self.embedded_type1_gid(code))
+        {
+            return type1_outline(font, gid, trm, crop_box, rotate_deg);
         }
 
         // Type 3 fonts (ISO 32000-1 §9.6.5): render exact vector `/CharProcs` outlines transformed by
@@ -3162,71 +3082,64 @@ impl PdfFontHandle {
                             _ => None,
                         })
                 });
-            if let Some(raw_ops) = glyph_ops {
-                if !raw_ops.is_empty() {
-                    let glyph_to_pdf = self.type3_font_matrix.concat(trm);
-                    let mut transformed = Vec::with_capacity(raw_ops.len());
-                    for op in raw_ops.iter() {
-                        let map_pt = |gx: f32, gy: f32| -> (f32, f32) {
-                            let (px, py) = glyph_to_pdf.transform_point(gx, gy);
-                            pdf_point_to_visual(px, py, crop_box, rotate_deg)
-                        };
-                        match *op {
-                            OutlineOp::MoveTo(x, y) => {
-                                let (vx, vy) = map_pt(x, y);
-                                transformed.push(OutlineOp::MoveTo(vx, vy));
-                            }
-                            OutlineOp::LineTo(x, y) => {
-                                let (vx, vy) = map_pt(x, y);
-                                transformed.push(OutlineOp::LineTo(vx, vy));
-                            }
-                            OutlineOp::QuadTo(cx, cy, x, y) => {
-                                let (vcx, vcy) = map_pt(cx, cy);
-                                let (vx, vy) = map_pt(x, y);
-                                transformed.push(OutlineOp::QuadTo(vcx, vcy, vx, vy));
-                            }
-                            OutlineOp::CubicTo(cx1, cy1, cx2, cy2, x, y) => {
-                                let (vc1x, vc1y) = map_pt(cx1, cy1);
-                                let (vc2x, vc2y) = map_pt(cx2, cy2);
-                                let (vx, vy) = map_pt(x, y);
-                                transformed
-                                    .push(OutlineOp::CubicTo(vc1x, vc1y, vc2x, vc2y, vx, vy));
-                            }
-                            OutlineOp::Close => transformed.push(OutlineOp::Close),
+            if let Some(raw_ops) = glyph_ops
+                && !raw_ops.is_empty()
+            {
+                let glyph_to_pdf = self.type3_font_matrix.concat(trm);
+                let mut transformed = Vec::with_capacity(raw_ops.len());
+                for op in raw_ops.iter() {
+                    let map_pt = |gx: f32, gy: f32| -> (f32, f32) {
+                        let (px, py) = glyph_to_pdf.transform_point(gx, gy);
+                        pdf_point_to_visual(px, py, crop_box, rotate_deg)
+                    };
+                    match *op {
+                        OutlineOp::MoveTo(x, y) => {
+                            let (vx, vy) = map_pt(x, y);
+                            transformed.push(OutlineOp::MoveTo(vx, vy));
                         }
+                        OutlineOp::LineTo(x, y) => {
+                            let (vx, vy) = map_pt(x, y);
+                            transformed.push(OutlineOp::LineTo(vx, vy));
+                        }
+                        OutlineOp::QuadTo(cx, cy, x, y) => {
+                            let (vcx, vcy) = map_pt(cx, cy);
+                            let (vx, vy) = map_pt(x, y);
+                            transformed.push(OutlineOp::QuadTo(vcx, vcy, vx, vy));
+                        }
+                        OutlineOp::CubicTo(cx1, cy1, cx2, cy2, x, y) => {
+                            let (vc1x, vc1y) = map_pt(cx1, cy1);
+                            let (vc2x, vc2y) = map_pt(cx2, cy2);
+                            let (vx, vy) = map_pt(x, y);
+                            transformed.push(OutlineOp::CubicTo(vc1x, vc1y, vc2x, vc2y, vx, vy));
+                        }
+                        OutlineOp::Close => transformed.push(OutlineOp::Close),
                     }
-                    return Some(transformed);
                 }
+                return Some(transformed);
             }
         }
 
         let target_bold = override_bold.unwrap_or(self.is_bold);
         let target_italic = override_italic.unwrap_or(self.is_italic);
         let target_weight = if override_bold.is_some() {
-            if target_bold {
-                700.0
-            } else {
-                400.0
-            }
+            if target_bold { 700.0 } else { 400.0 }
         } else {
             self.font_weight
         };
 
-        if !use_override_bundle {
-            if let Some(cache) = self.cached_sfnt() {
-                let font = cache.skrifa_font();
-                let gid = self.resolve_gid(font, raw_code, ch)?;
-                return draw_glyph_with_trm_outlines(
-                    font,
-                    cache.skrifa_outlines(),
-                    gid,
-                    trm,
-                    crop_box,
-                    rotate_deg,
-                    Some(target_weight),
-                    Some(target_italic),
-                );
-            }
+        if !use_override_bundle && let Some(cache) = self.cached_sfnt() {
+            let font = cache.skrifa_font();
+            let gid = self.resolve_gid(font, raw_code, ch)?;
+            return draw_glyph_with_trm_outlines(
+                font,
+                cache.skrifa_outlines(),
+                gid,
+                trm,
+                crop_box,
+                rotate_deg,
+                Some(target_weight),
+                Some(target_italic),
+            );
         }
 
         let sfnt_bytes: &[u8] = if use_override_bundle {
@@ -3518,10 +3431,10 @@ pub fn normalize_font_family(base_font: &str) -> String {
 
 /// Strips the internal Form-scoping prefix (`__fx<obj>__`) so content streams write `/<res_name>`.
 pub fn strip_form_font_prefix(key: &str) -> &str {
-    if let Some(rest) = key.strip_prefix("__fx") {
-        if let Some(idx) = rest.find("__") {
-            return &rest[idx + 2..];
-        }
+    if let Some(rest) = key.strip_prefix("__fx")
+        && let Some(idx) = rest.find("__")
+    {
+        return &rest[idx + 2..];
     }
     key
 }
@@ -3715,13 +3628,13 @@ impl FontAtlas {
         true
     }
 
-    pub(crate) fn register_deferred_font(
+    fn insert_deferred_slot(
         &mut self,
         key: String,
         font_val: CosValue,
         reader: Arc<PdfDocumentReader>,
         source: Arc<dyn ByteSource>,
-    ) {
+    ) -> Arc<LazyFontSlot> {
         self.resource_names
             .insert(strip_form_font_prefix(&key).to_owned());
         let slot = Arc::new(LazyFontSlot::deferred(
@@ -3730,7 +3643,18 @@ impl FontAtlas {
             reader,
             source,
         ));
-        self.fonts.insert(key, slot);
+        self.fonts.insert(key, Arc::clone(&slot));
+        slot
+    }
+
+    pub(crate) fn register_deferred_font(
+        &mut self,
+        key: String,
+        font_val: CosValue,
+        reader: Arc<PdfDocumentReader>,
+        source: Arc<dyn ByteSource>,
+    ) {
+        self.insert_deferred_slot(key, font_val, reader, source);
     }
 
     pub(crate) fn register_deferred_indirect_font(
@@ -3741,15 +3665,7 @@ impl FontAtlas {
         reader: Arc<PdfDocumentReader>,
         source: Arc<dyn ByteSource>,
     ) {
-        self.resource_names
-            .insert(strip_form_font_prefix(&key).to_owned());
-        let slot = Arc::new(LazyFontSlot::deferred(
-            key.clone(),
-            font_val,
-            reader,
-            source,
-        ));
-        self.fonts.insert(key, Arc::clone(&slot));
+        let slot = self.insert_deferred_slot(key, font_val, reader, source);
         self.by_object.insert(obj, slot);
     }
 
@@ -3810,10 +3726,11 @@ impl FontAtlas {
         if target_family.is_empty() {
             return None;
         }
-        if current.is_bold == target_bold && current.is_italic == target_italic {
-            if let Some(existing) = allowed_keys.iter().find(|k| k.as_str() == current_font_key) {
-                return Some(existing.as_str());
-            }
+        if current.is_bold == target_bold
+            && current.is_italic == target_italic
+            && let Some(existing) = allowed_keys.iter().find(|k| k.as_str() == current_font_key)
+        {
+            return Some(existing.as_str());
         }
         let mut best: Option<(&'a str, bool)> = None;
         for key in allowed_keys {
@@ -3906,12 +3823,11 @@ impl FontAtlas {
             bundled_from_fallback_resource_key(font_key).or_else(|| match_bundled_font(font_key))
         {
             if is_combining_mark(ch) {
-                if let Some(face) = bundled_font_face(bf) {
-                    if let Some(gid) = face.glyph_index(ch) {
-                        if let Some(w) = face.glyph_hor_advance(gid) {
-                            return f32::from(w) * 1000.0 / f32::from(face.units_per_em().max(1));
-                        }
-                    }
+                if let Some(face) = bundled_font_face(bf)
+                    && let Some(gid) = face.glyph_index(ch)
+                    && let Some(w) = face.glyph_hor_advance(gid)
+                {
+                    return f32::from(w) * 1000.0 / f32::from(face.units_per_em().max(1));
                 }
                 return 0.0;
             }
@@ -4096,10 +4012,10 @@ impl FontAtlas {
                         Some(is_italic),
                     )
                 };
-                if let Some(resolved) = resolve_bundled_fallback(scope.fallback_primary, ch) {
-                    if let Some(drawn) = try_draw_bundled(bundled_font_ttf_bytes(resolved)) {
-                        return Some(drawn);
-                    }
+                if let Some(resolved) = resolve_bundled_fallback(scope.fallback_primary, ch)
+                    && let Some(drawn) = try_draw_bundled(bundled_font_ttf_bytes(resolved))
+                {
+                    return Some(drawn);
                 }
                 for symbol_bytes in [
                     bundled_outline_ttf(Some(Std14Font::Symbol), false, false, false, false),
@@ -4471,69 +4387,66 @@ fn parse_simple_encoding(
         }
     }
 
-    if let Some(CosValue::Dict(enc_dict)) = enc_val {
-        if let Some(diffs_val) = enc_dict
+    if let Some(CosValue::Dict(enc_dict)) = enc_val
+        && let Some(diffs_val) = enc_dict
             .get("Differences")
             .and_then(|v| reader.resolve_cow(pdf, v))
-        {
-            if let Some(arr) = diffs_val.as_array() {
-                let mut cur_code: i64 = 0;
-                let mut glyph_name_cache: HashMap<&str, Option<String>> = HashMap::new();
-                for item in arr {
-                    match item {
-                        CosValue::Int(n) => cur_code = *n,
-                        CosValue::Name(glyph_name) => {
-                            if (0..=255).contains(&cur_code) {
-                                let b = cur_code as u8;
-                                c2name.insert(b, glyph_name.clone());
-                                c2unicode.remove(&b);
-                                c2pua.remove(&b);
-                                if let Some(old_ch) = c2u.remove(&b) {
-                                    if u2c.get(&old_ch) == Some(&b) {
-                                        u2c.remove(&old_ch);
-                                    }
-                                }
-                                if is_type3 && to_unicode.contains_key(&[b][..]) {
-                                    cur_code += 1;
-                                    continue;
-                                }
-                                let resolved = glyph_name_cache
-                                    .entry(glyph_name.as_str())
-                                    .or_insert_with(|| glyph_name_to_unicode(glyph_name));
-                                if let Some(uni) = resolved.as_ref() {
-                                    match classify_unicode_mapping(uni) {
-                                        UnicodeMappingClass::ValidNonPua => {
-                                            c2unicode.insert(b, uni.clone());
-                                            if uni.chars().count() == 1 {
-                                                if let Some(ch) = uni.chars().next() {
-                                                    c2u.insert(b, ch);
-                                                    u2c.insert(ch, b);
-                                                }
-                                            }
-                                        }
-                                        UnicodeMappingClass::SymbolPua(sym_b) => {
-                                            c2pua.insert(
-                                                b,
-                                                char::from_u32(0xF000 | sym_b as u32)
-                                                    .unwrap_or('\u{F000}'),
-                                            );
-                                        }
-                                        UnicodeMappingClass::OtherPua => {
-                                            if uni.chars().count() == 1 {
-                                                if let Some(ch) = uni.chars().next() {
-                                                    c2pua.insert(b, ch);
-                                                }
-                                            }
-                                        }
-                                        UnicodeMappingClass::Invalid => {}
-                                    }
-                                }
-                            }
-                            cur_code += 1;
+        && let Some(arr) = diffs_val.as_array()
+    {
+        let mut cur_code: i64 = 0;
+        let mut glyph_name_cache: HashMap<&str, Option<String>> = HashMap::new();
+        for item in arr {
+            match item {
+                CosValue::Int(n) => cur_code = *n,
+                CosValue::Name(glyph_name) => {
+                    if (0..=255).contains(&cur_code) {
+                        let b = cur_code as u8;
+                        c2name.insert(b, glyph_name.clone());
+                        c2unicode.remove(&b);
+                        c2pua.remove(&b);
+                        if let Some(old_ch) = c2u.remove(&b)
+                            && u2c.get(&old_ch) == Some(&b)
+                        {
+                            u2c.remove(&old_ch);
                         }
-                        _ => {}
+                        if is_type3 && to_unicode.contains_key(&[b][..]) {
+                            cur_code += 1;
+                            continue;
+                        }
+                        let resolved = glyph_name_cache
+                            .entry(glyph_name.as_str())
+                            .or_insert_with(|| glyph_name_to_unicode(glyph_name));
+                        if let Some(uni) = resolved.as_ref() {
+                            match classify_unicode_mapping(uni) {
+                                UnicodeMappingClass::ValidNonPua => {
+                                    c2unicode.insert(b, uni.clone());
+                                    if uni.chars().count() == 1
+                                        && let Some(ch) = uni.chars().next()
+                                    {
+                                        c2u.insert(b, ch);
+                                        u2c.insert(ch, b);
+                                    }
+                                }
+                                UnicodeMappingClass::SymbolPua(sym_b) => {
+                                    c2pua.insert(
+                                        b,
+                                        char::from_u32(0xF000 | sym_b as u32).unwrap_or('\u{F000}'),
+                                    );
+                                }
+                                UnicodeMappingClass::OtherPua => {
+                                    if uni.chars().count() == 1
+                                        && let Some(ch) = uni.chars().next()
+                                    {
+                                        c2pua.insert(b, ch);
+                                    }
+                                }
+                                UnicodeMappingClass::Invalid => {}
+                            }
+                        }
                     }
+                    cur_code += 1;
                 }
+                _ => {}
             }
         }
     }
@@ -4563,14 +4476,12 @@ fn extract_embedded_font_program(
 ) -> Option<Arc<[u8]>> {
     // Support TrueType (`/FontFile2`), CFF/OpenType (`/FontFile3`), and Type 1 (`/FontFile`)
     for key in ["FontFile2", "FontFile3", "FontFile"] {
-        if let Some(font_file_ref) = descriptor.get(key) {
-            if let Some(stream) = reader.resolve(pdf, font_file_ref) {
-                if let Ok(bytes) = reader.decode_stream(pdf, &stream) {
-                    if !bytes.is_empty() {
-                        return Some(Arc::from(bytes));
-                    }
-                }
-            }
+        if let Some(font_file_ref) = descriptor.get(key)
+            && let Some(stream) = reader.resolve(pdf, font_file_ref)
+            && let Ok(bytes) = reader.decode_stream(pdf, &stream)
+            && !bytes.is_empty()
+        {
+            return Some(Arc::from(bytes));
         }
     }
     None
@@ -5023,10 +4934,10 @@ fn extract_angle_hexes(line: &str) -> Vec<&str> {
     for (idx, ch) in line.char_indices() {
         if ch == '<' {
             start = Some(idx + 1);
-        } else if ch == '>' {
-            if let Some(s) = start.take() {
-                out.push(&line[s..idx]);
-            }
+        } else if ch == '>'
+            && let Some(s) = start.take()
+        {
+            out.push(&line[s..idx]);
         }
     }
     out
@@ -5111,10 +5022,11 @@ pub(crate) fn wrap_bare_cff_as_sfnt(
         for code in 0u8..=255 {
             if let Some(gid) = cff.glyph_index(code) {
                 let gid_idx = gid.0 as usize;
-                if gid_idx > 0 && gid_idx < gid_widths_1000.len() {
-                    if let Some(&w) = widths_1000.get(&u32::from(code)) {
-                        gid_widths_1000[gid_idx] = w.clamp(0.0, 4000.0);
-                    }
+                if gid_idx > 0
+                    && gid_idx < gid_widths_1000.len()
+                    && let Some(&w) = widths_1000.get(&u32::from(code))
+                {
+                    gid_widths_1000[gid_idx] = w.clamp(0.0, 4000.0);
                 }
             }
         }
@@ -5135,10 +5047,10 @@ pub(crate) fn wrap_bare_cff_as_sfnt(
                 let pdf_code = glyph_name_to_code.get(name).copied().or_else(|| {
                     ch_opt.and_then(|ch| encoding_char_to_code.get(&ch).copied().map(u32::from))
                 });
-                if let Some(code) = pdf_code {
-                    if let Some(&w) = widths_1000.get(&code) {
-                        gid_widths_1000[gid_raw as usize] = w.clamp(0.0, 4000.0);
-                    }
+                if let Some(code) = pdf_code
+                    && let Some(&w) = widths_1000.get(&code)
+                {
+                    gid_widths_1000[gid_raw as usize] = w.clamp(0.0, 4000.0);
                 }
             }
         }
@@ -5324,10 +5236,10 @@ pub(crate) fn resolve_embedded_ttf_gid_cached<'a>(
     if let Some(gid) = lookup_unicode_cmap_gid(face, ch) {
         return Some(gid);
     }
-    if let Some(mb) = encode_macroman(ch) {
-        if let Some(gid) = lookup_macroman_cmap_gid(face, mb) {
-            return Some(gid);
-        }
+    if let Some(mb) = encode_macroman(ch)
+        && let Some(gid) = lookup_macroman_cmap_gid(face, mb)
+    {
+        return Some(gid);
     }
     let agl = char_to_agl_glyph_name(ch)?;
     let map = name_map.get_or_insert_with(|| {
@@ -5366,23 +5278,25 @@ fn extract_sfnt_glyph_tables(
 
     for gid_raw in 1..face.number_of_glyphs() {
         let gid = rustybuzz::ttf_parser::GlyphId(gid_raw);
-        if let Some(name) = face.glyph_name(gid) {
-            if !name.is_empty() && name != ".notdef" {
-                map.entry(name.to_string()).or_insert(gid_raw);
-                gid_to_glyph_name
-                    .entry(gid_raw)
-                    .or_insert_with(|| name.to_string());
-                if cff_table.is_some() && !cff_is_cid {
-                    if let Some(ch) = glyph_name_to_char(name) {
-                        cff_char_to_gid.entry(ch).or_insert(gid_raw);
-                    }
-                }
+        if let Some(name) = face.glyph_name(gid)
+            && !name.is_empty()
+            && name != ".notdef"
+        {
+            map.entry(name.to_string()).or_insert(gid_raw);
+            gid_to_glyph_name
+                .entry(gid_raw)
+                .or_insert_with(|| name.to_string());
+            if cff_table.is_some()
+                && !cff_is_cid
+                && let Some(ch) = glyph_name_to_char(name)
+            {
+                cff_char_to_gid.entry(ch).or_insert(gid_raw);
             }
         }
-        if let Some(cff) = cff_table.as_ref() {
-            if let Some(cid) = cff.glyph_cid(gid) {
-                cff_cid_to_gid.entry(cid as u32).or_insert(gid_raw);
-            }
+        if let Some(cff) = cff_table.as_ref()
+            && let Some(cid) = cff.glyph_cid(gid)
+        {
+            cff_cid_to_gid.entry(cid as u32).or_insert(gid_raw);
         }
     }
 
@@ -5465,6 +5379,37 @@ fn extract_sfnt_glyph_tables(
     }
 
     map
+}
+
+enum SfntOutlines<'a> {
+    Borrowed(&'a skrifa::outline::OutlineGlyphCollection<'a>),
+    Owned(Box<skrifa::outline::OutlineGlyphCollection<'a>>),
+}
+
+impl<'a> SfntOutlines<'a> {
+    #[inline]
+    fn as_ref(&self) -> &skrifa::outline::OutlineGlyphCollection<'a> {
+        match self {
+            Self::Borrowed(outlines) => outlines,
+            Self::Owned(outlines) => outlines,
+        }
+    }
+}
+
+fn sfnt_outlines_and_num_glyphs<'a>(
+    cache: Option<&'a CachedSfntFace>,
+    font: &FontRef<'a>,
+) -> (SfntOutlines<'a>, u32) {
+    let num_glyphs = cache.map(|c| c.num_glyphs()).unwrap_or_else(|| {
+        font.maxp()
+            .map(|m| m.num_glyphs() as u32)
+            .unwrap_or(u16::MAX as u32)
+    });
+    let outlines = match cache.map(CachedSfntFace::skrifa_outlines) {
+        Some(o) => SfntOutlines::Borrowed(o),
+        None => SfntOutlines::Owned(Box::new(font.outline_glyphs())),
+    };
+    (outlines, num_glyphs)
 }
 
 #[cfg(test)]
@@ -5631,11 +5576,10 @@ mod tests {
         }
 
         // Non-BMP emoji still rejected by resolve_bundled_fallback.
-        assert!(resolve_bundled_fallback(
-            atlas.bundled_fallback_for("F1", false, false),
-            '\u{1F600}'
-        )
-        .is_none());
+        assert!(
+            resolve_bundled_fallback(atlas.bundled_fallback_for("F1", false, false), '\u{1F600}')
+                .is_none()
+        );
     }
 
     #[test]
@@ -5748,33 +5692,37 @@ mod tests {
         let initial_next_id = atlas.next_outline_id;
 
         // First empty lookup caches `None` without allocating an outline ID.
-        assert!(atlas
-            .build_outline_trm(
-                "Helvetica",
-                Some(b' ' as u32),
-                ' ',
-                test_trm(10.0, 20.0),
-                crop,
-                0,
-                None,
-                None,
-            )
-            .is_none());
+        assert!(
+            atlas
+                .build_outline_trm(
+                    "Helvetica",
+                    Some(b' ' as u32),
+                    ' ',
+                    test_trm(10.0, 20.0),
+                    crop,
+                    0,
+                    None,
+                    None,
+                )
+                .is_none()
+        );
         assert_eq!(atlas.next_outline_id, initial_next_id);
 
         // Cached `None` hit still returns `None` and does not touch `next_outline_id`.
-        assert!(atlas
-            .build_outline_trm(
-                "Helvetica",
-                Some(b' ' as u32),
-                ' ',
-                test_trm(30.0, 20.0),
-                crop,
-                0,
-                None,
-                None,
-            )
-            .is_none());
+        assert!(
+            atlas
+                .build_outline_trm(
+                    "Helvetica",
+                    Some(b' ' as u32),
+                    ' ',
+                    test_trm(30.0, 20.0),
+                    crop,
+                    0,
+                    None,
+                    None,
+                )
+                .is_none()
+        );
         assert_eq!(atlas.next_outline_id, initial_next_id);
         assert_eq!(atlas.cache_stats(), (1, 1));
 
@@ -5803,18 +5751,20 @@ mod tests {
             MAX_LOCAL_OUTLINE_CACHE_ENTRIES
         );
 
-        assert!(atlas
-            .build_outline_trm(
-                "Helvetica",
-                Some(b'\t' as u32),
-                '\t',
-                test_trm(10.0, 20.0),
-                crop,
-                0,
-                None,
-                None,
-            )
-            .is_none());
+        assert!(
+            atlas
+                .build_outline_trm(
+                    "Helvetica",
+                    Some(b'\t' as u32),
+                    '\t',
+                    test_trm(10.0, 20.0),
+                    crop,
+                    0,
+                    None,
+                    None,
+                )
+                .is_none()
+        );
         assert_eq!(atlas.local_outline_cache_entries, 1);
         assert_eq!(atlas.next_outline_id, initial_next_id);
     }
@@ -5910,8 +5860,8 @@ mod tests {
     #[test]
     fn std14_aliases_monospace_afm_and_symbol_dingbats_outlines() {
         use crate::text::std14::{
-            decode_symbol_encoding, decode_zapf_dingbats_encoding, is_monospace_font_name,
-            match_std14, std14_width_1000, Std14Font,
+            Std14Font, decode_symbol_encoding, decode_zapf_dingbats_encoding,
+            is_monospace_font_name, match_std14, std14_width_1000,
         };
 
         assert_eq!(
@@ -5944,27 +5894,26 @@ mod tests {
         let crop = [0.0, 0.0, 612.0, 792.0];
         let trm = test_trm(72.0, 720.0);
         for b in 0u8..=255 {
-            if let Some(ch) = decode_symbol_encoding(b) {
-                if !ch.is_whitespace() {
-                    let outline =
-                        atlas.build_outline_trm("Symbol", None, ch, trm, crop, 0, None, None);
-                    assert!(
-                        outline.as_ref().is_some_and(|o| !o.ops.is_empty()),
-                        "Symbol byte 0x{b:02X} (U+{:04X}) must render visible outline",
-                        ch as u32
-                    );
-                }
+            if let Some(ch) = decode_symbol_encoding(b)
+                && !ch.is_whitespace()
+            {
+                let outline = atlas.build_outline_trm("Symbol", None, ch, trm, crop, 0, None, None);
+                assert!(
+                    outline.as_ref().is_some_and(|o| !o.ops.is_empty()),
+                    "Symbol byte 0x{b:02X} (U+{:04X}) must render visible outline",
+                    ch as u32
+                );
             }
-            if let Some(ch) = decode_zapf_dingbats_encoding(b) {
-                if !ch.is_whitespace() {
-                    let outline =
-                        atlas.build_outline_trm("ZapfDingbats", None, ch, trm, crop, 0, None, None);
-                    assert!(
-                        outline.as_ref().is_some_and(|o| !o.ops.is_empty()),
-                        "ZapfDingbats byte 0x{b:02X} (U+{:04X}) must render visible outline",
-                        ch as u32
-                    );
-                }
+            if let Some(ch) = decode_zapf_dingbats_encoding(b)
+                && !ch.is_whitespace()
+            {
+                let outline =
+                    atlas.build_outline_trm("ZapfDingbats", None, ch, trm, crop, 0, None, None);
+                assert!(
+                    outline.as_ref().is_some_and(|o| !o.ops.is_empty()),
+                    "ZapfDingbats byte 0x{b:02X} (U+{:04X}) must render visible outline",
+                    ch as u32
+                );
             }
         }
     }
@@ -7136,5 +7085,344 @@ mod tests {
         let expected_bytes = vec![(a_gid >> 8) as u8, (a_gid & 0xFF) as u8];
         assert_eq!(handle.encode_char('A'), Some(expected_bytes));
         assert!(handle.is_embedded_font_hydrated());
+    }
+
+    fn build_minimal_bare_cid_cff_for_test(cids: &[u16]) -> Vec<u8> {
+        fn encode_int(v: i32) -> Vec<u8> {
+            if (-107..=107).contains(&v) {
+                vec![(v + 139) as u8]
+            } else if (108..=1131).contains(&v) {
+                let n = v - 108;
+                vec![((n >> 8) + 247) as u8, (n & 0xFF) as u8]
+            } else if (-1131..=-108).contains(&v) {
+                let n = -v - 108;
+                vec![((n >> 8) + 251) as u8, (n & 0xFF) as u8]
+            } else {
+                let mut b = vec![29u8];
+                b.extend_from_slice(&v.to_be_bytes());
+                b
+            }
+        }
+        fn build_index(items: &[&[u8]]) -> Vec<u8> {
+            let mut out = Vec::new();
+            out.extend_from_slice(&(items.len() as u16).to_be_bytes());
+            if items.is_empty() {
+                return out;
+            }
+            out.push(2);
+            let mut off = 1u16;
+            out.extend_from_slice(&off.to_be_bytes());
+            for item in items {
+                off += item.len() as u16;
+                out.extend_from_slice(&off.to_be_bytes());
+            }
+            for item in items {
+                out.extend_from_slice(item);
+            }
+            out
+        }
+        fn encode_i32_5(value: i32) -> Vec<u8> {
+            let mut bytes = vec![29];
+            bytes.extend_from_slice(&value.to_be_bytes());
+            bytes
+        }
+
+        let header = [1u8, 0, 4, 2];
+        let name_idx = build_index(&[b"TestCIDCFF"]);
+        let string_idx = build_index(&[b"Adobe", b"Identity"]);
+        let gsubr_idx = build_index(&[]);
+
+        let mut box_cs = Vec::new();
+        box_cs.extend_from_slice(&encode_int(50));
+        box_cs.extend_from_slice(&encode_int(0));
+        box_cs.push(21);
+        box_cs.extend_from_slice(&encode_int(450));
+        box_cs.push(6);
+        box_cs.extend_from_slice(&encode_int(700));
+        box_cs.push(7);
+        box_cs.extend_from_slice(&encode_int(-450));
+        box_cs.push(6);
+        box_cs.push(14);
+
+        let mut cs_items: Vec<&[u8]> = vec![&box_cs];
+        for _ in cids {
+            cs_items.push(&box_cs);
+        }
+        let charstrings_idx = build_index(&cs_items);
+
+        let mut charset = vec![0u8];
+        for &cid in cids {
+            charset.extend_from_slice(&cid.to_be_bytes());
+        }
+
+        let private_dict = [0x8Bu8, 20];
+        let fd_array_placeholder = {
+            let mut fd = Vec::new();
+            fd.extend_from_slice(&encode_int(private_dict.len() as i32));
+            fd.extend_from_slice(&encode_i32_5(0));
+            fd.push(18);
+            build_index(&[&fd])
+        };
+        let mut fd_select = vec![3u8];
+        fd_select.extend_from_slice(&1u16.to_be_bytes());
+        fd_select.extend_from_slice(&0u16.to_be_bytes());
+        fd_select.push(0);
+        fd_select.extend_from_slice(&((1 + cids.len()) as u16).to_be_bytes());
+
+        let build_top_dict = |charset_off: usize,
+                              charstrings_off: usize,
+                              fdarray_off: usize,
+                              fdselect_off: usize| {
+            let mut td = Vec::new();
+            td.extend_from_slice(&encode_int(391));
+            td.extend_from_slice(&encode_int(392));
+            td.extend_from_slice(&encode_int(0));
+            td.extend_from_slice(&[12, 30]);
+            td.extend_from_slice(&encode_i32_5(charset_off as i32));
+            td.push(15);
+            td.extend_from_slice(&encode_i32_5(charstrings_off as i32));
+            td.push(17);
+            td.extend_from_slice(&encode_i32_5(fdarray_off as i32));
+            td.extend_from_slice(&[12, 36]);
+            td.extend_from_slice(&encode_i32_5(fdselect_off as i32));
+            td.extend_from_slice(&[12, 37]);
+            td
+        };
+
+        let td_dummy = build_top_dict(100_000, 100_000, 100_000, 100_000);
+        let top_idx_dummy = build_index(&[&td_dummy]);
+        let base = header.len()
+            + name_idx.len()
+            + top_idx_dummy.len()
+            + string_idx.len()
+            + gsubr_idx.len();
+        let charset_off = base;
+        let fdselect_off = charset_off + charset.len();
+        let charstrings_off = fdselect_off + fd_select.len();
+        let fdarray_off = charstrings_off + charstrings_idx.len();
+        let private_off = fdarray_off + fd_array_placeholder.len();
+
+        let mut fd = Vec::new();
+        fd.extend_from_slice(&encode_int(private_dict.len() as i32));
+        fd.extend_from_slice(&encode_i32_5(private_off as i32));
+        fd.push(18);
+        let fd_array = build_index(&[&fd]);
+
+        let top_dict = build_top_dict(charset_off, charstrings_off, fdarray_off, fdselect_off);
+        let top_idx = build_index(&[&top_dict]);
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&name_idx);
+        out.extend_from_slice(&top_idx);
+        out.extend_from_slice(&string_idx);
+        out.extend_from_slice(&gsubr_idx);
+        out.extend_from_slice(&charset);
+        out.extend_from_slice(&fd_select);
+        out.extend_from_slice(&charstrings_idx);
+        out.extend_from_slice(&fd_array);
+        out.extend_from_slice(&private_dict);
+        out
+    }
+
+    #[test]
+    fn combining_mark_and_tier4_fallback_helpers_preserve_lazy_invariance() {
+        let ttf_bytes = bundled_font_ttf_bytes(BundledFont::InterRegular);
+        let cmap = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
+             1 beginbfchar\n<0001> <0041>\nendbfchar\nendcmap\n";
+        let pdf = crate::test_pdf_builder::build_pdf(vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 8 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                4,
+                b"<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Inter-Regular /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                5,
+                b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+Inter-Regular /CIDToGIDMap /Identity /DW 600 /W [1 [650]] /FontDescriptor 6 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                6,
+                b"<< /Type /FontDescriptor /FontName /ABCDEF+Inter-Regular /Flags 32 /FontFile2 9 0 R >>"
+                    .to_vec(),
+            ),
+            (7, crate::test_pdf_builder::stream_obj("", cmap.as_bytes())),
+            (
+                8,
+                crate::test_pdf_builder::stream_obj("", b"BT /F1 12 Tf <0001> Tj ET"),
+            ),
+            (9, crate::test_pdf_builder::stream_obj("", ttf_bytes)),
+        ]);
+
+        let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("open PDF"));
+        let source: Arc<dyn ByteSource> = Arc::new(pdf.clone());
+        let font_val = reader.read_object(&pdf, 4).expect("font obj");
+        let handle = PdfFontHandle::from_pdf_font_dict_with_source(
+            "F1",
+            &font_val,
+            &reader,
+            &pdf,
+            Some((&reader, &source)),
+        );
+        assert!(!handle.is_embedded_font_hydrated());
+
+        // Combining mark fallback must not hydrate the lazy SFNT stream.
+        let comb_w = handle.resolve_visual_width_fallback_1000(0x0301, '\u{0301}', false);
+        assert!(
+            !handle.is_embedded_font_hydrated(),
+            "combining-mark visual fallback must not hydrate lazy embedded font"
+        );
+        assert!(comb_w >= 0.0);
+
+        // Space width fallback must also stay non-hydrating and match tier4_width_1000(' ').
+        let space_w = handle.space_width_1000();
+        assert!(
+            !handle.is_embedded_font_hydrated(),
+            "space_width_1000 must not hydrate lazy embedded font"
+        );
+        assert!(space_w > 0.0);
+        assert!((space_w - handle.tier4_width_1000(' ')).abs() < 1e-4);
+
+        // Unembedded Standard-14 font falls through to tier4_width_1000 for both char and space.
+        let std14_handle = make_font_handle("F2", "Helvetica");
+        assert!(
+            (std14_handle.pdf_width_1000_for_char('A') - std14_handle.tier4_width_1000('A')).abs()
+                < 1e-4
+        );
+        assert!(
+            (std14_handle.space_width_1000() - std14_handle.tier4_width_1000(' ')).abs() < 1e-4
+        );
+    }
+
+    #[test]
+    fn sfnt_outlines_and_num_glyphs_supports_uncached_font_ref() {
+        let ttf_bytes = bundled_font_ttf_bytes(BundledFont::InterRegular);
+        let font = FontRef::new(ttf_bytes).expect("valid bundled SFNT");
+        let (outlines, num_glyphs) = sfnt_outlines_and_num_glyphs(None, &font);
+        assert!(matches!(outlines, SfntOutlines::Owned(_)));
+        assert_eq!(num_glyphs, u32::from(font.maxp().unwrap().num_glyphs()));
+        let gid = font.charmap().map('A').expect("A gid");
+        assert!(outlines.as_ref().get(gid).is_some());
+
+        let cached = CachedSfntFace::from_bytes(Arc::from(ttf_bytes)).expect("cached face");
+        let (cached_outlines, cached_num_glyphs) =
+            sfnt_outlines_and_num_glyphs(Some(&cached), &font);
+        assert!(matches!(cached_outlines, SfntOutlines::Borrowed(_)));
+        assert_eq!(cached_num_glyphs, num_glyphs);
+        assert!(cached_outlines.as_ref().get(gid).is_some());
+    }
+
+    #[test]
+    fn bare_cff_eager_and_lazy_hydration_produce_matching_cid_to_gid_and_outlines() {
+        let cff_bytes = build_minimal_bare_cid_cff_for_test(&[10, 11]);
+        let cmap = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
+             2 beginbfchar\n<000A> <0041>\n<000B> <0042>\nendbfchar\nendcmap\n";
+        let pdf = crate::test_pdf_builder::build_pdf(vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 8 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                4,
+                b"<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+TestCIDCFF /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                5,
+                b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /ABCDEF+TestCIDCFF /DW 500 /W [10 [600] 11 [620]] /FontDescriptor 6 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                6,
+                b"<< /Type /FontDescriptor /FontName /ABCDEF+TestCIDCFF /Flags 4 /FontFile3 9 0 R >>"
+                    .to_vec(),
+            ),
+            (7, crate::test_pdf_builder::stream_obj("", cmap.as_bytes())),
+            (
+                8,
+                crate::test_pdf_builder::stream_obj("", b"BT /F1 12 Tf <000A> Tj ET"),
+            ),
+            (
+                9,
+                crate::test_pdf_builder::stream_obj("/Subtype /CIDFontType0C", &cff_bytes),
+            ),
+        ]);
+
+        let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("open CFF PDF"));
+        let source: Arc<dyn ByteSource> = Arc::new(pdf.clone());
+        let font_val = reader.read_object(&pdf, 4).expect("font obj");
+
+        let eager =
+            PdfFontHandle::from_pdf_font_dict_with_source("F1", &font_val, &reader, &pdf, None);
+        assert!(eager.is_embedded_font_hydrated());
+        assert_eq!(eager.cff_cid_to_gid_map().get(&10), Some(&1));
+        assert_eq!(eager.cff_cid_to_gid_map().get(&11), Some(&2));
+        let eager_cache = eager.cached_sfnt().expect("eager wrapped SFNT");
+
+        let lazy = PdfFontHandle::from_pdf_font_dict_with_source(
+            "F1",
+            &font_val,
+            &reader,
+            &pdf,
+            Some((&reader, &source)),
+        );
+        assert!(!lazy.is_embedded_font_hydrated());
+        let lazy_cache = lazy.cached_sfnt().expect("lazy hydrated wrapped SFNT");
+        assert!(lazy.is_embedded_font_hydrated());
+        assert_eq!(lazy.cff_cid_to_gid_map(), eager.cff_cid_to_gid_map());
+        assert_eq!(lazy_cache.num_glyphs(), eager_cache.num_glyphs());
+        assert_eq!(
+            lazy.resolve_gid(lazy_cache.skrifa_font(), Some(10), 'A'),
+            eager.resolve_gid(eager_cache.skrifa_font(), Some(10), 'A')
+        );
+    }
+
+    #[test]
+    fn register_deferred_indirect_font_populates_resource_name_and_object_alias() {
+        let pdf = crate::test_pdf_builder::build_pdf(vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
+            (
+                3,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+                    .to_vec(),
+            ),
+            (
+                4,
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            ),
+            (
+                5,
+                crate::test_pdf_builder::stream_obj("", b"BT /F1 12 Tf (Hi) Tj ET"),
+            ),
+        ]);
+        let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("open PDF"));
+        let source: Arc<dyn ByteSource> = Arc::new(pdf);
+        let mut atlas = FontAtlas::new(None);
+        atlas.register_deferred_indirect_font(
+            (4, 0),
+            "__fx4__F1".to_string(),
+            CosValue::Ref(4, 0),
+            Arc::clone(&reader),
+            Arc::clone(&source),
+        );
+        assert!(atlas.contains_resource_name("F1"));
+        assert!(atlas.alias_by_object("__fx4__F1_alias".to_string(), (4, 0)));
+        let orig = atlas.get_arc("__fx4__F1").expect("original deferred font");
+        let aliased = atlas
+            .get_arc("__fx4__F1_alias")
+            .expect("aliased deferred font");
+        assert!(Arc::ptr_eq(&orig, &aliased));
+        assert_eq!(orig.std14, Some(Std14Font::Helvetica));
     }
 }

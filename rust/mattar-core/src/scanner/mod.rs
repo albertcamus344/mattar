@@ -732,10 +732,10 @@ pub fn process_scan_page(
     if w < 16 || h < 16 || rgba.as_slice().len() != expected_bytes {
         return Err("Invalid RGBA buffer dimensions".to_string());
     }
-    if let Some(ext) = external_finger_mask {
-        if ext.len() != pixel_count {
-            return Err("Invalid external finger mask dimensions".to_string());
-        }
+    if let Some(ext) = external_finger_mask
+        && ext.len() != pixel_count
+    {
+        return Err("Invalid external finger mask dimensions".to_string());
     }
 
     let max_edge = options.max_output_long_edge.clamp(128, 3200) as usize;

@@ -208,11 +208,11 @@ fn collect_strings(reader: &PdfDocumentReader, pdf: &[u8]) -> String {
     for num in 1..size {
         if let Some(object) = reader.read_object(pdf, num) {
             walk(&object, &mut out);
-            if matches!(object, CosValue::Stream { .. }) {
-                if let Ok(decoded) = reader.decode_stream(pdf, &object) {
-                    out.push_str(&String::from_utf8_lossy(&decoded));
-                    out.push('\n');
-                }
+            if matches!(object, CosValue::Stream { .. })
+                && let Ok(decoded) = reader.decode_stream(pdf, &object)
+            {
+                out.push_str(&String::from_utf8_lossy(&decoded));
+                out.push('\n');
             }
         }
     }
@@ -359,12 +359,16 @@ fn full_optimize_preserves_catalog_trailer_navigation_forms_and_metadata() {
 
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
     let reopened_nodes = reopened.list_text_nodes(0).expect("reopened nodes");
-    assert!(reopened_nodes
-        .iter()
-        .any(|node| node.text.contains("Public heading updated")));
-    assert!(reopened_nodes
-        .iter()
-        .any(|node| node.text.contains("Secret redacted text")));
+    assert!(
+        reopened_nodes
+            .iter()
+            .any(|node| node.text.contains("Public heading updated"))
+    );
+    assert!(
+        reopened_nodes
+            .iter()
+            .any(|node| node.text.contains("Secret redacted text"))
+    );
 }
 
 #[test]
@@ -477,9 +481,11 @@ fn redaction_forces_full_rewrite_strips_intersecting_annotations_and_reopens_cle
 
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("independently reopen");
     let reopened_nodes = reopened.list_text_nodes(0).expect("reopened nodes");
-    assert!(reopened_nodes
-        .iter()
-        .any(|node| node.text.contains("Public heading")));
+    assert!(
+        reopened_nodes
+            .iter()
+            .any(|node| node.text.contains("Public heading"))
+    );
     assert!(
         !reopened_nodes
             .iter()
@@ -668,16 +674,20 @@ fn full_optimize_copies_untouched_page_contents_verbatim() {
 
     // Reopen independently to confirm all 4 pages parse and expose expected text.
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
-    assert!(reopened
-        .list_text_nodes(0)
-        .expect("p0")
-        .iter()
-        .any(|n| n.text.contains("Page zero updated")));
-    assert!(reopened
-        .list_text_nodes(1)
-        .expect("p1")
-        .iter()
-        .any(|n| n.text.contains("Page one untouched")));
+    assert!(
+        reopened
+            .list_text_nodes(0)
+            .expect("p0")
+            .iter()
+            .any(|n| n.text.contains("Page zero updated"))
+    );
+    assert!(
+        reopened
+            .list_text_nodes(1)
+            .expect("p1")
+            .iter()
+            .any(|n| n.text.contains("Page one untouched"))
+    );
     let p2_nodes = reopened.list_text_nodes(2).expect("p2");
     assert!(p2_nodes.iter().any(|n| n.text.contains("Part A")));
     assert!(p2_nodes.iter().any(|n| n.text.contains("Part B")));
@@ -849,32 +859,36 @@ fn full_optimize_rewrites_and_redacts_form_xobjects_in_single_pass() {
             .and_then(|d| d.get("Resources"))
             .and_then(|v| reader.resolve(saved_pdf, v))
             .and_then(|v| v.as_dict().cloned())
-        {
-            if let Some(inner_xobjs) = form_res
+            && let Some(inner_xobjs) = form_res
                 .get("XObject")
                 .and_then(|v| reader.resolve(saved_pdf, v))
                 .and_then(|v| v.as_dict().cloned())
-            {
-                assert!(
-                    !inner_xobjs.contains_key("FmInherit") && !inner_xobjs.contains_key("FmOwn"),
-                    "rewritten Form XObject must not retain back-references to parent Form XObjects: {inner_xobjs:?}"
-                );
-            }
+        {
+            assert!(
+                !inner_xobjs.contains_key("FmInherit") && !inner_xobjs.contains_key("FmOwn"),
+                "rewritten Form XObject must not retain back-references to parent Form XObjects: {inner_xobjs:?}"
+            );
         }
 
         // Reopen independently and verify public text survived while secrets are gone.
         let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen redacted pdf");
         let reopened_nodes = reopened.list_text_nodes(0).expect("reopened p0");
-        assert!(reopened_nodes
-            .iter()
-            .any(|n| n.text.contains("OwnForm public")));
-        assert!(reopened_nodes
-            .iter()
-            .any(|n| n.text.contains("InheritForm public")));
-        assert!(!reopened_nodes
-            .iter()
-            .any(|n| n.text.contains("OWN_FORM_SECRET_PAYLOAD")
-                || n.text.contains("INHERIT_FORM_SECRET_PAYLOAD")));
+        assert!(
+            reopened_nodes
+                .iter()
+                .any(|n| n.text.contains("OwnForm public"))
+        );
+        assert!(
+            reopened_nodes
+                .iter()
+                .any(|n| n.text.contains("InheritForm public"))
+        );
+        assert!(
+            !reopened_nodes
+                .iter()
+                .any(|n| n.text.contains("OWN_FORM_SECRET_PAYLOAD")
+                    || n.text.contains("INHERIT_FORM_SECRET_PAYLOAD"))
+        );
     }
 }
 

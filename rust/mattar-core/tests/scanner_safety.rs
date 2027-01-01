@@ -5,7 +5,7 @@ use mattar_core::scanner::warp::{
     warp_rotate_and_dewarp_fused,
 };
 use mattar_core::scanner::{
-    process_scan_page, NeuralDewarpGrid, ScanFilterKind, ScannerOptions, ScannerQuad,
+    NeuralDewarpGrid, ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page,
 };
 
 #[test]

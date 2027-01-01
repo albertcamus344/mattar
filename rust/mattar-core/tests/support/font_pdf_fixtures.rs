@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Arc;
 
-use flate2::{write::ZlibEncoder, Compression};
+use flate2::{Compression, write::ZlibEncoder};
 use mattar_core::pdf::cos::PdfDocumentReader;
 use mattar_core::text::shaper::{ShapedGlyph, ShapedTextLayout};
 use mattar_core::text::std14::bundled_outline_ttf;

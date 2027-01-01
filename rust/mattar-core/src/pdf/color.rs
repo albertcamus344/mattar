@@ -173,41 +173,39 @@ fn parse_color_space(
                         .get("WhitePoint")
                         .and_then(|v| reader.resolve(pdf, v))
                         .and_then(|v| v.as_array().map(|a| a.to_vec()))
+                        && wp.len() >= 3
                     {
-                        if wp.len() >= 3 {
-                            let xw = wp[0].as_f32().unwrap_or(D65_WHITE_POINT[0]);
-                            let yw = wp[1].as_f32().unwrap_or(D65_WHITE_POINT[1]);
-                            let zw = wp[2].as_f32().unwrap_or(D65_WHITE_POINT[2]);
-                            if xw > 0.0
-                                && yw > 0.0
-                                && zw > 0.0
-                                && xw.is_finite()
-                                && yw.is_finite()
-                                && zw.is_finite()
-                            {
-                                white_point = [xw, yw, zw];
-                            }
+                        let xw = wp[0].as_f32().unwrap_or(D65_WHITE_POINT[0]);
+                        let yw = wp[1].as_f32().unwrap_or(D65_WHITE_POINT[1]);
+                        let zw = wp[2].as_f32().unwrap_or(D65_WHITE_POINT[2]);
+                        if xw > 0.0
+                            && yw > 0.0
+                            && zw > 0.0
+                            && xw.is_finite()
+                            && yw.is_finite()
+                            && zw.is_finite()
+                        {
+                            white_point = [xw, yw, zw];
                         }
                     }
                     if let Some(r) = d
                         .get("Range")
                         .and_then(|v| reader.resolve(pdf, v))
                         .and_then(|v| v.as_array().map(|a| a.to_vec()))
+                        && r.len() >= 4
                     {
-                        if r.len() >= 4 {
-                            let r0 = r[0].as_f32().unwrap_or(-100.0);
-                            let r1 = r[1].as_f32().unwrap_or(100.0);
-                            let r2 = r[2].as_f32().unwrap_or(-100.0);
-                            let r3 = r[3].as_f32().unwrap_or(100.0);
-                            if r0.is_finite()
-                                && r1.is_finite()
-                                && r2.is_finite()
-                                && r3.is_finite()
-                                && r0 <= r1
-                                && r2 <= r3
-                            {
-                                range = [r0, r1, r2, r3];
-                            }
+                        let r0 = r[0].as_f32().unwrap_or(-100.0);
+                        let r1 = r[1].as_f32().unwrap_or(100.0);
+                        let r2 = r[2].as_f32().unwrap_or(-100.0);
+                        let r3 = r[3].as_f32().unwrap_or(100.0);
+                        if r0.is_finite()
+                            && r1.is_finite()
+                            && r2.is_finite()
+                            && r3.is_finite()
+                            && r0 <= r1
+                            && r2 <= r3
+                        {
+                            range = [r0, r1, r2, r3];
                         }
                     }
                 }
@@ -638,10 +636,10 @@ impl PdfFunction {
                 let mut out = Vec::with_capacity(c0.len());
                 for j in 0..c0.len() {
                     let mut y = c0[j] + xn * (c1[j] - c0[j]);
-                    if let Some(r) = range {
-                        if let Some(&(lo, hi)) = r.get(j) {
-                            y = safe_clamp(y, lo, hi);
-                        }
+                    if let Some(r) = range
+                        && let Some(&(lo, hi)) = r.get(j)
+                    {
+                        y = safe_clamp(y, lo, hi);
                     }
                     out.push(y);
                 }

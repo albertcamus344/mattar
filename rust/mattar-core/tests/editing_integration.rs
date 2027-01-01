@@ -1458,10 +1458,11 @@ fn mtrd_section7_flag_and_highlight_rects_emitted() {
     assert_eq!(dec.revision, frame.revision);
     assert!(!dec.caret_stops.is_empty());
     assert!(dec.clips.is_empty());
-    assert!(dec
-        .selection_rects
-        .iter()
-        .all(|r| r.right >= r.left && r.bottom >= r.top));
+    assert!(
+        dec.selection_rects
+            .iter()
+            .all(|r| r.right >= r.left && r.bottom >= r.top)
+    );
     assert_ne!(
         dec.flags & FLAG_HAS_HIGHLIGHTS,
         0,
@@ -1589,9 +1590,11 @@ fn clearing_highlight_resets_flag_has_highlights_and_section7() {
         1000,
     )
     .expect("set highlight");
-    assert!(!decode_mtrd(&f_set.display_list_bytes)
-        .highlight_rects
-        .is_empty());
+    assert!(
+        !decode_mtrd(&f_set.display_list_bytes)
+            .highlight_rects
+            .is_empty()
+    );
 
     let f_clr = apply_style_full(
         &mut session,
@@ -3794,9 +3797,11 @@ fn delete_sibling_keeps_shared_highlight() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let nodes = session.list_text_nodes(0).expect("list");
     assert_eq!(nodes.len(), 2);
-    assert!(nodes
-        .iter()
-        .all(|n| n.highlight_color_argb == Some(4294964637)));
+    assert!(
+        nodes
+            .iter()
+            .all(|n| n.highlight_color_argb == Some(4294964637))
+    );
     session
         .delete_node(0, &nodes[0].id, 1000)
         .expect("delete line one");
@@ -4617,7 +4622,8 @@ fn bold_line1_italic_line2_reopen_intact() {
         assert!(
             d.wrap_width_pt >= 400.0,
             "node {:?} wrap_width {:.2} must span the open column, not be narrowed to a natural line width",
-            d.id, d.wrap_width_pt
+            d.id,
+            d.wrap_width_pt
         );
     }
 }

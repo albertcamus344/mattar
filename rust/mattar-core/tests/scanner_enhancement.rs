@@ -1,4 +1,4 @@
-use mattar_core::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+use mattar_core::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
 #[test]
 fn hard_cast_shadow_is_removed_without_halos() {
@@ -311,11 +311,7 @@ fn border_touching_monochrome_photo_patch_is_protected() {
             let v = if x < 240 && y < 240 {
                 // Multi-tone neutral photo pattern (checker + sinusoidal shading, 16px blocks)
                 let tile = ((x / 16) + (y / 16)) % 2;
-                if tile == 0 {
-                    65u8
-                } else {
-                    155u8
-                }
+                if tile == 0 { 65u8 } else { 155u8 }
             } else {
                 235u8
             };
@@ -372,27 +368,15 @@ fn full_bleed_dark_header_with_white_title_and_gray_sidebar_are_protected() {
                 let in_title = (40..72).contains(&y)
                     && (80..520).contains(&x)
                     && ((x % 24) < 6 || (y < 46 && (x % 24) < 16));
-                if in_title {
-                    245u8
-                } else {
-                    65u8
-                }
+                if in_title { 245u8 } else { 65u8 }
             } else if x < 144 {
                 // Dark text inside gray sidebar
                 let in_sidebar_text = y > 160 && y < 700 && y % 28 < 3 && x > 20 && x < 120;
-                if in_sidebar_text {
-                    30u8
-                } else {
-                    125u8
-                }
+                if in_sidebar_text { 30u8 } else { 125u8 }
             } else {
                 // Dark body text on white paper
                 let in_body_text = y > 160 && y < 720 && y % 24 < 2 && x > 180 && x < 560;
-                if in_body_text {
-                    30u8
-                } else {
-                    235u8
-                }
+                if in_body_text { 30u8 } else { 235u8 }
             };
             let off = (y * w + x) * 4;
             rgba[off] = v;
@@ -923,11 +907,7 @@ fn printed_table_with_dark_header_and_shaded_rows_preserves_density() {
                     // Dark charcoal table header with inverted white text strokes
                     let in_title =
                         (22..42).contains(&ry) && (160..640).contains(&x) && (x % 20) < 5;
-                    if in_title {
-                        242u8
-                    } else {
-                        55u8
-                    }
+                    if in_title { 242u8 } else { 55u8 }
                 } else if ((ry - 64) / 56) % 2 == 1 {
                     // Shaded alternating data row
                     150u8

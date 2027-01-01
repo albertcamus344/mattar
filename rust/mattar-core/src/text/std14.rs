@@ -542,10 +542,10 @@ pub fn std14_width_1000(font: Std14Font, ch: char) -> f32 {
         if let Some(w) = symbol_afm_width_1000(ch) {
             return w;
         }
-    } else if font == Std14Font::ZapfDingbats {
-        if let Some(w) = zapf_dingbats_afm_width_1000(ch) {
-            return w;
-        }
+    } else if font == Std14Font::ZapfDingbats
+        && let Some(w) = zapf_dingbats_afm_width_1000(ch)
+    {
+        return w;
     }
 
     let cp = ch as u32;
@@ -567,15 +567,14 @@ pub fn std14_width_1000(font: Std14Font, ch: char) -> f32 {
         return std14_width_1000(font, ' ');
     }
 
-    if cp > 0x7E && !matches!(font, Std14Font::Symbol | Std14Font::ZapfDingbats) {
-        if let Some(face) = bundled_font_face(BundledFont::Std14(font)) {
-            if let Some(gid) = face.glyph_index(ch).filter(|g| g.0 != 0) {
-                if let Some(w) = face.glyph_hor_advance(gid) {
-                    let upem = f32::from(face.units_per_em().max(1));
-                    return f32::from(w) * 1000.0 / upem;
-                }
-            }
-        }
+    if cp > 0x7E
+        && !matches!(font, Std14Font::Symbol | Std14Font::ZapfDingbats)
+        && let Some(face) = bundled_font_face(BundledFont::Std14(font))
+        && let Some(gid) = face.glyph_index(ch).filter(|g| g.0 != 0)
+        && let Some(w) = face.glyph_hor_advance(gid)
+    {
+        let upem = f32::from(face.units_per_em().max(1));
+        return f32::from(w) * 1000.0 / upem;
     }
 
     // Extended WinAnsi / typographic punctuation fallback for Symbol, ZapfDingbats, or unmapped code points
@@ -722,10 +721,10 @@ pub fn std14_from_fallback_resource_key(key: &str) -> Option<Std14Font> {
 }
 
 fn strip_form_prefix(key: &str) -> &str {
-    if let Some(rest) = key.strip_prefix("__fx") {
-        if let Some(idx) = rest.find("__") {
-            return &rest[idx + 2..];
-        }
+    if let Some(rest) = key.strip_prefix("__fx")
+        && let Some(idx) = rest.find("__")
+    {
+        return &rest[idx + 2..];
     }
     key
 }
@@ -2076,10 +2075,10 @@ fn single_glyph_name_to_unicode(component: &str) -> Option<String> {
         }
         return None;
     }
-    if let Some(ch) = agl_name_to_char(component) {
-        if is_allowed_agl_scalar(ch) {
-            return Some(ch.to_string());
-        }
+    if let Some(ch) = agl_name_to_char(component)
+        && is_allowed_agl_scalar(ch)
+    {
+        return Some(ch.to_string());
     }
     if let Some(ch) = zapf_dingbats_name_to_char(component) {
         return Some(ch.to_string());

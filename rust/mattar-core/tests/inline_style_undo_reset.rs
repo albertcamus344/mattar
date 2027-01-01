@@ -200,12 +200,16 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
         .collect();
     assert!(!alpha_glyphs.is_empty());
     assert!(!beta_glyphs.is_empty());
-    assert!(alpha_glyphs
-        .iter()
-        .all(|g| (g.style_flags & STYLE_BOLD) != 0 && (g.style_flags & STYLE_ITALIC) == 0));
-    assert!(beta_glyphs
-        .iter()
-        .all(|g| (g.style_flags & STYLE_BOLD) == 0 && (g.style_flags & STYLE_ITALIC) == 0));
+    assert!(
+        alpha_glyphs
+            .iter()
+            .all(|g| (g.style_flags & STYLE_BOLD) != 0 && (g.style_flags & STYLE_ITALIC) == 0)
+    );
+    assert!(
+        beta_glyphs
+            .iter()
+            .all(|g| (g.style_flags & STYLE_BOLD) == 0 && (g.style_flags & STYLE_ITALIC) == 0)
+    );
 
     // Verify compile_save output reflects only bold on "Alpha" and zero italic on "Beta".
     let saved_after_undo = session
@@ -255,16 +259,20 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
         )
         .expect("redo italic Beta");
     let redo_layout = session.get_layout(&node_id).expect("redo layout");
-    assert!(redo_layout
-        .glyphs
-        .iter()
-        .filter(|g| g.char_index < 5)
-        .all(|g| (g.style_flags & STYLE_BOLD) != 0 && (g.style_flags & STYLE_ITALIC) == 0));
-    assert!(redo_layout
-        .glyphs
-        .iter()
-        .filter(|g| g.char_index >= 6 && g.char_index < 10)
-        .all(|g| (g.style_flags & STYLE_BOLD) == 0 && (g.style_flags & STYLE_ITALIC) != 0));
+    assert!(
+        redo_layout
+            .glyphs
+            .iter()
+            .filter(|g| g.char_index < 5)
+            .all(|g| (g.style_flags & STYLE_BOLD) != 0 && (g.style_flags & STYLE_ITALIC) == 0)
+    );
+    assert!(
+        redo_layout
+            .glyphs
+            .iter()
+            .filter(|g| g.char_index >= 6 && g.char_index < 10)
+            .all(|g| (g.style_flags & STYLE_BOLD) == 0 && (g.style_flags & STYLE_ITALIC) != 0)
+    );
 }
 
 #[test]

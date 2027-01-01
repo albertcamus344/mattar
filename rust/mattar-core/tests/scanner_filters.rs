@@ -1,4 +1,4 @@
-use mattar_core::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+use mattar_core::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
 fn default_finger_opts() -> ScannerOptions {
     ScannerOptions {

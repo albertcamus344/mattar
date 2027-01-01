@@ -8,13 +8,13 @@ use flate2::{Compress, Compression, FlushCompress, Status};
 
 use crate::pdf::cos::{CosValue, PdfDocumentReader, ResolvedPage};
 use crate::scene::{
-    pdf_point_to_visual, visual_point_to_pdf, BlendMode, DirtyMask, GroupNode, ImageNode,
-    PageScene, PaintNumber, PdfMatrix, PdfPaint, PdfRect, RemovedSpan, SceneNode, TextFrameNode,
-    TextOpSpan, TextStateSnapshot, VectorPathNode,
+    BlendMode, DirtyMask, GroupNode, ImageNode, PageScene, PaintNumber, PdfMatrix, PdfPaint,
+    PdfRect, RemovedSpan, SceneNode, TextFrameNode, TextOpSpan, TextStateSnapshot, VectorPathNode,
+    pdf_point_to_visual, visual_point_to_pdf,
 };
 use crate::text::shaper::ShapedTextLayout;
 use crate::text::subset_font::{
-    write_subset_font_with_cache, SubsetFont, SubsetFontCache, SubsetFontIdentity, SubsetFontSource,
+    SubsetFont, SubsetFontCache, SubsetFontIdentity, SubsetFontSource, write_subset_font_with_cache,
 };
 use crate::{PdfError, PdfResult, SaveMode};
 
@@ -280,7 +280,6 @@ impl SceneToPdfCompiler {
     /// `OCProperties` and `OutputIntents` into the cached page template when present — and falls back
     /// to the exact full `compile_incremental` revision (`target_page_index == scene.page_index`)
     /// only when interactive `AcroForm` or page `Widget` annotations require full document linkage.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_preview_page_with_raw_and_cache(
         reader: &PdfDocumentReader,
         original_bytes: &[u8],
@@ -340,34 +339,18 @@ impl SceneToPdfCompiler {
     ) -> PdfResult<Vec<u8>> {
         let pdf_slice = reader.pdf_slice(original_bytes);
         let resolved = reader.page(pdf_slice, scene.page_index)?;
-        if let Some(cache) = preview_template_cache {
-            let template = if let Some(existing) = cache.get(&scene.page_index) {
-                Arc::clone(existing)
-            } else {
-                let built = Arc::new(build_preview_page_template(reader, pdf_slice, resolved));
-                cache.insert(scene.page_index, Arc::clone(&built));
-                built
-            };
-            return build_single_page_pdf_from_template(
-                reader,
-                pdf_slice,
-                resolved,
-                &template,
-                SinglePageContent::RewriteForms {
-                    scene,
-                    raw_content,
-                    layouts,
-                    underlay: false,
-                },
-                None,
-                StreamCompression::None,
-                subset_font_cache,
-            );
-        }
+        let cached_template = get_or_build_preview_template(
+            reader,
+            pdf_slice,
+            resolved,
+            scene.page_index,
+            preview_template_cache,
+        );
         build_single_page_pdf(
             reader,
             pdf_slice,
             resolved,
+            cached_template.as_deref(),
             SinglePageContent::RewriteForms {
                 scene,
                 raw_content,
@@ -412,15 +395,13 @@ impl SceneToPdfCompiler {
             split_overlapping_annots(reader, pdf_slice, resolved, &promoted_rects);
         let annots_override = (!overlay_annots.is_empty()).then_some(underlay_annots);
 
-        let cached_template = preview_template_cache.map(|cache| {
-            if let Some(existing) = cache.get(&scene.page_index) {
-                Arc::clone(existing)
-            } else {
-                let built = Arc::new(build_preview_page_template(reader, pdf_slice, resolved));
-                cache.insert(scene.page_index, Arc::clone(&built));
-                built
-            }
-        });
+        let cached_template = get_or_build_preview_template(
+            reader,
+            pdf_slice,
+            resolved,
+            scene.page_index,
+            preview_template_cache,
+        );
 
         let underlay_pdf = if has_forms(scene) {
             let empty_layouts = HashMap::new();
@@ -430,28 +411,16 @@ impl SceneToPdfCompiler {
                 layouts: &empty_layouts,
                 underlay: true,
             };
-            if let Some(template) = cached_template.as_deref() {
-                build_single_page_pdf_from_template(
-                    reader,
-                    pdf_slice,
-                    resolved,
-                    template,
-                    content,
-                    annots_override,
-                    StreamCompression::None,
-                    None,
-                )?
-            } else {
-                build_single_page_pdf(
-                    reader,
-                    pdf_slice,
-                    resolved,
-                    content,
-                    annots_override,
-                    StreamCompression::None,
-                    None,
-                )?
-            }
+            build_single_page_pdf(
+                reader,
+                pdf_slice,
+                resolved,
+                cached_template.as_deref(),
+                content,
+                annots_override,
+                StreamCompression::None,
+                None,
+            )?
         } else {
             let underlay_stream = Self::suppressed_stream(
                 scene,
@@ -461,28 +430,16 @@ impl SceneToPdfCompiler {
                 &[],
             );
             let content = SinglePageContent::RawStream(&underlay_stream);
-            if let Some(template) = cached_template.as_deref() {
-                build_single_page_pdf_from_template(
-                    reader,
-                    pdf_slice,
-                    resolved,
-                    template,
-                    content,
-                    annots_override,
-                    StreamCompression::None,
-                    None,
-                )?
-            } else {
-                build_single_page_pdf(
-                    reader,
-                    pdf_slice,
-                    resolved,
-                    content,
-                    annots_override,
-                    StreamCompression::None,
-                    None,
-                )?
-            }
+            build_single_page_pdf(
+                reader,
+                pdf_slice,
+                resolved,
+                cached_template.as_deref(),
+                content,
+                annots_override,
+                StreamCompression::None,
+                None,
+            )?
         };
 
         let overlay_pdf = if overlay_annots.is_empty() {
@@ -492,6 +449,7 @@ impl SceneToPdfCompiler {
                 reader,
                 pdf_slice,
                 resolved,
+                None,
                 SinglePageContent::RawStream(b""),
                 Some(overlay_annots),
                 StreamCompression::None,
@@ -811,11 +769,11 @@ impl SceneToPdfCompiler {
             let page_obj = next_obj_num;
             page_obj_nums.push(page_obj);
             next_obj_num += 1;
-            if let Ok(resolved) = reader.page(pdf_slice, page_index) {
-                if resolved.obj_num > 0 {
-                    obj_remap.insert(resolved.obj_num, page_obj);
-                    page_obj_to_index.insert(resolved.obj_num, page_index);
-                }
+            if let Ok(resolved) = reader.page(pdf_slice, page_index)
+                && resolved.obj_num > 0
+            {
+                obj_remap.insert(resolved.obj_num, page_obj);
+                page_obj_to_index.insert(resolved.obj_num, page_index);
             }
         }
 
@@ -1081,35 +1039,7 @@ impl SceneToPdfCompiler {
                 (remapped_contents, remapped_res)
             };
 
-            let mut page_dict = BTreeMap::new();
-            page_dict.insert("Type".to_string(), CosValue::Name("Page".to_string()));
-            page_dict.insert("Parent".to_string(), CosValue::Ref(2, 0));
-            page_dict.insert(
-                "MediaBox".to_string(),
-                CosValue::Array(
-                    resolved
-                        .media_box
-                        .iter()
-                        .map(|&v| CosValue::Real(v as f64))
-                        .collect(),
-                ),
-            );
-            page_dict.insert(
-                "CropBox".to_string(),
-                CosValue::Array(
-                    resolved
-                        .crop_box
-                        .iter()
-                        .map(|&v| CosValue::Real(v as f64))
-                        .collect(),
-                ),
-            );
-            if resolved.rotate_deg != 0 {
-                page_dict.insert(
-                    "Rotate".to_string(),
-                    CosValue::Int(resolved.rotate_deg as i64),
-                );
-            }
+            let mut page_dict = build_base_page_dict(resolved);
             page_dict.insert("Resources".to_string(), remapped_resources);
             if let Some(contents) = contents_value {
                 page_dict.insert("Contents".to_string(), contents);
@@ -1318,7 +1248,7 @@ impl SceneToPdfCompiler {
         )?;
 
         let mut inline_parent_updates: BTreeMap<u32, Vec<(usize, CosValue)>> = BTreeMap::new();
-        for (&page_index, scene) in dirty_pages {
+        for &(&page_index, scene) in dirty_pages {
             let resolved = reader.page(pdf_slice, page_index)?;
             let raw_content = raw_source.get_or_read(page_index, reader, pdf_slice, resolved)?;
             let mut resources = resolved.resources.clone();
@@ -1386,50 +1316,47 @@ impl SceneToPdfCompiler {
                     write_cos_value(&CosValue::Dict(page_dict), &mut delta);
                     delta.extend_from_slice(b"\nendobj\n");
                 }
-            } else if resolved.parent_obj_num > 0 {
-                if let Some(kid_index) = resolved.inline_kid_index {
-                    if let Some(mut page_dict) = reader.read_page_dict(pdf_slice, resolved) {
-                        page_dict.insert("Contents".to_string(), CosValue::Ref(stream_obj_num, 0));
-                        if resources != resolved.resources {
-                            page_dict.insert("Resources".into(), CosValue::Dict(resources));
-                        }
-                        let new_page_obj_num = next_obj_num;
-                        next_obj_num += 1;
-                        let page_offset = (base_offset + delta.len()).saturating_sub(header_offset);
-                        xref_entries.push((new_page_obj_num, page_offset));
-                        let _ = writeln!(delta, "{new_page_obj_num} 0 obj");
-                        write_cos_value(&CosValue::Dict(page_dict), &mut delta);
-                        delta.extend_from_slice(b"\nendobj\n");
-                        inline_parent_updates
-                            .entry(resolved.parent_obj_num)
-                            .or_default()
-                            .push((kid_index, CosValue::Ref(new_page_obj_num, 0)));
-                    }
+            } else if resolved.parent_obj_num > 0
+                && let Some(kid_index) = resolved.inline_kid_index
+                && let Some(mut page_dict) = reader.read_page_dict(pdf_slice, resolved)
+            {
+                page_dict.insert("Contents".to_string(), CosValue::Ref(stream_obj_num, 0));
+                if resources != resolved.resources {
+                    page_dict.insert("Resources".into(), CosValue::Dict(resources));
                 }
+                let new_page_obj_num = next_obj_num;
+                next_obj_num += 1;
+                let page_offset = (base_offset + delta.len()).saturating_sub(header_offset);
+                xref_entries.push((new_page_obj_num, page_offset));
+                let _ = writeln!(delta, "{new_page_obj_num} 0 obj");
+                write_cos_value(&CosValue::Dict(page_dict), &mut delta);
+                delta.extend_from_slice(b"\nendobj\n");
+                inline_parent_updates
+                    .entry(resolved.parent_obj_num)
+                    .or_default()
+                    .push((kid_index, CosValue::Ref(new_page_obj_num, 0)));
             }
         }
 
         for (parent_obj_num, updates) in inline_parent_updates {
             if let Some(CosValue::Dict(mut parent_dict)) =
                 reader.read_object(pdf_slice, parent_obj_num)
-            {
-                if let Some(mut kids) = parent_dict
+                && let Some(mut kids) = parent_dict
                     .get("Kids")
                     .and_then(|v| reader.resolve(pdf_slice, v))
                     .and_then(|v| v.as_array().map(|a| a.to_vec()))
-                {
-                    for (kid_index, new_ref) in updates {
-                        if let Some(slot) = kids.get_mut(kid_index) {
-                            *slot = new_ref;
-                        }
+            {
+                for (kid_index, new_ref) in updates {
+                    if let Some(slot) = kids.get_mut(kid_index) {
+                        *slot = new_ref;
                     }
-                    parent_dict.insert("Kids".to_string(), CosValue::Array(kids));
-                    let parent_offset = (base_offset + delta.len()).saturating_sub(header_offset);
-                    xref_entries.push((parent_obj_num, parent_offset));
-                    let _ = writeln!(delta, "{parent_obj_num} 0 obj");
-                    write_cos_value(&CosValue::Dict(parent_dict), &mut delta);
-                    delta.extend_from_slice(b"\nendobj\n");
                 }
+                parent_dict.insert("Kids".to_string(), CosValue::Array(kids));
+                let parent_offset = (base_offset + delta.len()).saturating_sub(header_offset);
+                xref_entries.push((parent_obj_num, parent_offset));
+                let _ = writeln!(delta, "{parent_obj_num} 0 obj");
+                write_cos_value(&CosValue::Dict(parent_dict), &mut delta);
+                delta.extend_from_slice(b"\nendobj\n");
             }
         }
 
@@ -1573,68 +1500,68 @@ impl SceneToPdfCompiler {
         let mut deferred_inserts: Vec<StreamEdit<'_>> = Vec::new();
         let mut fallback_after_stream_graphics: Vec<Vec<u8>> = Vec::new();
         for edit in &edits {
-            if let StreamEdit::ReplaceText { node, .. } = edit {
-                if let Some(layout) = layouts.get(&node.id) {
-                    let bt_span = node.op_spans.first().and_then(|op| op.bt_span);
-                    let inv_ctm = (!is_identity_matrix(node.ctm_before))
-                        .then(|| invert_matrix(node.ctm_before))
-                        .flatten();
-                    let enclosing_gs = bt_span.map(|_| {
-                        if let Some(first_op) = node.op_spans.first() {
-                            (
-                                ((first_op.color_argb >> 24) & 0xFF) as u8,
-                                ((first_op.stroke_color_argb >> 24) & 0xFF) as u8,
-                                first_op.blend_mode,
-                            )
-                        } else {
-                            let fill_alpha = node
-                                .original_runs
-                                .first()
-                                .map(|r| ((r.color_argb >> 24) & 0xFF) as u8)
-                                .unwrap_or(255);
-                            let stroke_alpha = ((node.stroke_color_argb >> 24) & 0xFF) as u8;
-                            (fill_alpha, stroke_alpha, node.blend_mode)
-                        }
+            if let StreamEdit::ReplaceText { node, .. } = edit
+                && let Some(layout) = layouts.get(&node.id)
+            {
+                let bt_span = node.op_spans.first().and_then(|op| op.bt_span);
+                let inv_ctm = (!is_identity_matrix(node.ctm_before))
+                    .then(|| invert_matrix(node.ctm_before))
+                    .flatten();
+                let enclosing_gs = bt_span.map(|_| {
+                    if let Some(first_op) = node.op_spans.first() {
+                        (
+                            ((first_op.color_argb >> 24) & 0xFF) as u8,
+                            ((first_op.stroke_color_argb >> 24) & 0xFF) as u8,
+                            first_op.blend_mode,
+                        )
+                    } else {
+                        let fill_alpha = node
+                            .original_runs
+                            .first()
+                            .map(|r| ((r.color_argb >> 24) & 0xFF) as u8)
+                            .unwrap_or(255);
+                        let stroke_alpha = ((node.stroke_color_argb >> 24) & 0xFF) as u8;
+                        (fill_alpha, stroke_alpha, node.blend_mode)
+                    }
+                });
+                let hl = Self::emit_text_frame_highlights(
+                    layout,
+                    crop_box,
+                    node.highlight_color_argb,
+                    if bt_span.is_some() { inv_ctm } else { None },
+                    enclosing_gs,
+                    ext_gstates,
+                );
+                if !hl.is_empty() {
+                    let mut bytes = Vec::with_capacity(hl.len() + 1);
+                    bytes.push(b'\n');
+                    bytes.extend_from_slice(&hl);
+                    let offset = bt_span.map(|(bt_start, _)| bt_start).unwrap_or(0);
+                    deferred_inserts.push(StreamEdit::InsertBytes {
+                        offset,
+                        order: 1,
+                        bytes,
                     });
-                    let hl = Self::emit_text_frame_highlights(
-                        layout,
-                        crop_box,
-                        node.highlight_color_argb,
-                        if bt_span.is_some() { inv_ctm } else { None },
-                        enclosing_gs,
-                        ext_gstates,
-                    );
-                    if !hl.is_empty() {
-                        let mut bytes = Vec::with_capacity(hl.len() + 1);
-                        bytes.push(b'\n');
-                        bytes.extend_from_slice(&hl);
-                        let offset = bt_span.map(|(bt_start, _)| bt_start).unwrap_or(0);
+                }
+                let dec = Self::emit_text_frame_decorations(
+                    layout,
+                    crop_box,
+                    if bt_span.is_some() { inv_ctm } else { None },
+                    enclosing_gs,
+                    ext_gstates,
+                );
+                if !dec.is_empty() {
+                    let mut bytes = Vec::with_capacity(dec.len() + 1);
+                    bytes.push(b'\n');
+                    bytes.extend_from_slice(&dec);
+                    if let Some((_, et_end)) = bt_span {
                         deferred_inserts.push(StreamEdit::InsertBytes {
-                            offset,
-                            order: 1,
+                            offset: et_end,
+                            order: 0,
                             bytes,
                         });
-                    }
-                    let dec = Self::emit_text_frame_decorations(
-                        layout,
-                        crop_box,
-                        if bt_span.is_some() { inv_ctm } else { None },
-                        enclosing_gs,
-                        ext_gstates,
-                    );
-                    if !dec.is_empty() {
-                        let mut bytes = Vec::with_capacity(dec.len() + 1);
-                        bytes.push(b'\n');
-                        bytes.extend_from_slice(&dec);
-                        if let Some((_, et_end)) = bt_span {
-                            deferred_inserts.push(StreamEdit::InsertBytes {
-                                offset: et_end,
-                                order: 0,
-                                bytes,
-                            });
-                        } else {
-                            fallback_after_stream_graphics.push(bytes);
-                        }
+                    } else {
+                        fallback_after_stream_graphics.push(bytes);
                     }
                 }
             }
@@ -2125,16 +2052,16 @@ impl SceneToPdfCompiler {
                 }
                 StreamEdit::ReplaceVector { node, .. } => {
                     out.extend_from_slice(b"\nq\n");
-                    if !is_identity_matrix(node.ctm_before) {
-                        if let Some(inv) = invert_matrix(node.ctm_before) {
-                            out.extend_from_slice(
-                                format!(
-                                    "{:.9} {:.9} {:.9} {:.9} {:.7} {:.7} cm\n",
-                                    inv.a, inv.b, inv.c, inv.d, inv.e, inv.f
-                                )
-                                .as_bytes(),
-                            );
-                        }
+                    if !is_identity_matrix(node.ctm_before)
+                        && let Some(inv) = invert_matrix(node.ctm_before)
+                    {
+                        out.extend_from_slice(
+                            format!(
+                                "{:.9} {:.9} {:.9} {:.9} {:.7} {:.7} cm\n",
+                                inv.a, inv.b, inv.c, inv.d, inv.e, inv.f
+                            )
+                            .as_bytes(),
+                        );
                     }
                     out.extend_from_slice(&Self::emit_vector_path_operators_with_rotate(
                         node,
@@ -2237,7 +2164,6 @@ impl SceneToPdfCompiler {
         out.extend_from_slice(b"Q\nEMC\n");
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn emit_text_frame_highlights(
         layout: &ShapedTextLayout,
         crop_box: [f32; 4],
@@ -2276,39 +2202,39 @@ impl SceneToPdfCompiler {
                     ext_gstates,
                 );
             }
-        } else if let Some(hl) = highlight_color_argb {
-            if !layout.glyphs.is_empty() {
-                let mut line_bands: BTreeMap<usize, crate::scene::PdfRect> = BTreeMap::new();
-                for g in layout.glyphs.iter() {
-                    line_bands
-                        .entry(g.line_index)
-                        .and_modify(|r| {
-                            r.left = r.left.min(g.bounds_pt.left);
-                            r.top = r.top.min(g.bounds_pt.top);
-                            r.right = r.right.max(g.bounds_pt.right);
-                            r.bottom = r.bottom.max(g.bounds_pt.bottom);
-                        })
-                        .or_insert(g.bounds_pt);
-                }
-                Self::emit_highlight_quads(
-                    &mut out,
-                    hl,
-                    line_bands.values().map(|band| {
-                        (
-                            band.left - 1.5,
-                            band.top - 0.5,
-                            band.right + 1.5,
-                            band.bottom + 1.0,
-                        )
-                    }),
-                    crop_box,
-                    layout.page_rotate_deg,
-                    inv_ctm,
-                    enclosing_override,
-                    enclosing_force_bm,
-                    ext_gstates,
-                );
+        } else if let Some(hl) = highlight_color_argb
+            && !layout.glyphs.is_empty()
+        {
+            let mut line_bands: BTreeMap<usize, crate::scene::PdfRect> = BTreeMap::new();
+            for g in layout.glyphs.iter() {
+                line_bands
+                    .entry(g.line_index)
+                    .and_modify(|r| {
+                        r.left = r.left.min(g.bounds_pt.left);
+                        r.top = r.top.min(g.bounds_pt.top);
+                        r.right = r.right.max(g.bounds_pt.right);
+                        r.bottom = r.bottom.max(g.bounds_pt.bottom);
+                    })
+                    .or_insert(g.bounds_pt);
             }
+            Self::emit_highlight_quads(
+                &mut out,
+                hl,
+                line_bands.values().map(|band| {
+                    (
+                        band.left - 1.5,
+                        band.top - 0.5,
+                        band.right + 1.5,
+                        band.bottom + 1.0,
+                    )
+                }),
+                crop_box,
+                layout.page_rotate_deg,
+                inv_ctm,
+                enclosing_override,
+                enclosing_force_bm,
+                ext_gstates,
+            );
         }
         out
     }
@@ -2358,7 +2284,6 @@ impl SceneToPdfCompiler {
         out
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn emit_text_frame_text_body<'a>(
         layout: &'a ShapedTextLayout,
         crop_box: [f32; 4],
@@ -2588,10 +2513,10 @@ impl SceneToPdfCompiler {
                     out,
                 );
             }
-            if let Some(active_sw) = active_stroke_width {
-                if (active_sw - restore.stroke_width_local).abs() > 1e-3 {
-                    let _ = writeln!(out, "{:.4} w", restore.stroke_width_local);
-                }
+            if let Some(active_sw) = active_stroke_width
+                && (active_sw - restore.stroke_width_local).abs() > 1e-3
+            {
+                let _ = writeln!(out, "{:.4} w", restore.stroke_width_local);
             }
             if active_gs != initial_gs {
                 let force_bm = active_gs.2 != initial_gs.2;
@@ -3030,10 +2955,10 @@ struct CompileOptions {
 
 impl CompileOptions {
     fn page_stream_compression(self, stream_len: usize) -> StreamCompression {
-        if let Some(min_limit) = self.min_flate_stream_bytes {
-            if stream_len <= min_limit {
-                return StreamCompression::None;
-            }
+        if let Some(min_limit) = self.min_flate_stream_bytes
+            && stream_len <= min_limit
+        {
+            return StreamCompression::None;
         }
         match self.max_flate_stream_bytes {
             Some(limit) if stream_len > limit => StreamCompression::None,
@@ -3071,29 +2996,27 @@ fn collect_stream_edits<'a>(
                 let escape_clip = layouts
                     .get(&tf.id)
                     .is_some_and(|layout| frame_overflows_original_clip(tf, layout));
-                if !escape_clip {
-                    if let Some(layout) = layouts.get(&tf.id) {
-                        if !layout.source_text_shows.is_empty()
-                            && !scene.loses_shared_decoration(tf)
-                        {
-                            let replacements: Option<Vec<_>> = layout
-                                .source_text_shows
-                                .iter()
-                                .map(|show| {
-                                    let mut bytes =
-                                        Vec::with_capacity(show.encoded_bytes.len() * 2 + 5);
-                                    write_replaced_text_show(raw_content, show, &mut bytes)
-                                        .then_some(StreamEdit::ReplaceTextShow {
-                                            span: show.span,
-                                            bytes,
-                                        })
-                                })
-                                .collect();
-                            if let Some(replacements) = replacements {
-                                edits.extend(replacements);
-                                continue;
-                            }
-                        }
+                if !escape_clip
+                    && let Some(layout) = layouts.get(&tf.id)
+                    && !layout.source_text_shows.is_empty()
+                    && !scene.loses_shared_decoration(tf)
+                {
+                    let replacements: Option<Vec<_>> = layout
+                        .source_text_shows
+                        .iter()
+                        .map(|show| {
+                            let mut bytes = Vec::with_capacity(show.encoded_bytes.len() * 2 + 5);
+                            write_replaced_text_show(raw_content, show, &mut bytes).then_some(
+                                StreamEdit::ReplaceTextShow {
+                                    span: show.span,
+                                    bytes,
+                                },
+                            )
+                        })
+                        .collect();
+                    if let Some(replacements) = replacements {
+                        edits.extend(replacements);
+                        continue;
                     }
                 }
                 let has_raw_text = !tf.op_spans.is_empty() || tf.show_op_span.is_some();
@@ -3344,12 +3267,11 @@ impl SharedSubsetFontPool {
             self.register_font(font);
         }
         for child in &group.children {
-            if let SceneNode::Group(sub) = child.as_ref() {
-                if sub.form_meta.is_some()
-                    && form_subtree_needs_rewrite(scene, sub, force_splice_promoted, underlay)
-                {
-                    self.collect_scope(sub, scene, force_splice_promoted, underlay, layouts);
-                }
+            if let SceneNode::Group(sub) = child.as_ref()
+                && sub.form_meta.is_some()
+                && form_subtree_needs_rewrite(scene, sub, force_splice_promoted, underlay)
+            {
+                self.collect_scope(sub, scene, force_splice_promoted, underlay, layouts);
             }
         }
     }
@@ -3404,10 +3326,10 @@ impl SharedSubsetFontPool {
         let indices = self.buckets_by_identity.get(&identity)?;
         for &idx in indices {
             let bucket = &self.buckets[idx];
-            if let Some(obj_num) = bucket.emitted_obj_num {
-                if Self::widths_contained(&bucket.font.widths, &font.widths) {
-                    return Some(obj_num);
-                }
+            if let Some(obj_num) = bucket.emitted_obj_num
+                && Self::widths_contained(&bucket.font.widths, &font.widths)
+            {
+                return Some(obj_num);
             }
         }
         None
@@ -3565,6 +3487,54 @@ impl FormCompiler<'_> {
         }
     }
 
+    fn remap_value(&mut self, val: &CosValue) -> Option<CosValue> {
+        let (Some(obj_remap), Some(xref_offsets)) = (
+            self.obj_remap.as_deref_mut(),
+            self.xref_offsets.as_deref_mut(),
+        ) else {
+            return None;
+        };
+        Some(remap_and_copy_value_with_exclusions(
+            val,
+            self.reader,
+            self.pdf,
+            obj_remap,
+            self.next,
+            xref_offsets,
+            self.out,
+            self.excluded_objects,
+            self.strip_redaction_keys,
+        ))
+    }
+
+    fn merge_or_remap_resource_dict(
+        &mut self,
+        key: &str,
+        orig_resources: &BTreeMap<String, CosValue>,
+        orig_entries: BTreeMap<String, CosValue>,
+        added: HashMap<String, CosValue>,
+        resources: &mut BTreeMap<String, CosValue>,
+    ) {
+        if added.is_empty() {
+            if let Some(v) = orig_resources.get(key)
+                && let Some(remapped) = self.remap_value(v)
+            {
+                resources.insert(key.into(), remapped);
+            }
+        } else {
+            let mut merged = BTreeMap::new();
+            for (entry_key, entry_val) in orig_entries {
+                if let Some(remapped) = self.remap_value(&entry_val) {
+                    merged.insert(entry_key, remapped);
+                }
+            }
+            for (entry_key, entry_val) in added {
+                merged.insert(entry_key, entry_val);
+            }
+            resources.insert(key.into(), CosValue::Dict(merged));
+        }
+    }
+
     fn rewrite(
         &mut self,
         group: &GroupNode,
@@ -3649,24 +3619,13 @@ impl FormCompiler<'_> {
                     {
                         let smask_num = *self.next;
                         *self.next += 1;
-                        if let (Some(obj_remap), Some(xref_offsets)) = (
-                            self.obj_remap.as_deref_mut(),
-                            self.xref_offsets.as_deref_mut(),
-                        ) {
+                        if self.obj_remap.is_some() && self.xref_offsets.is_some() {
                             let saved_filter = smask_dict.remove("Filter");
                             let saved_length = smask_dict.remove("Length");
-                            smask_dict = match remap_and_copy_value_with_exclusions(
-                                &CosValue::Dict(std::mem::take(&mut smask_dict)),
-                                self.reader,
-                                self.pdf,
-                                obj_remap,
-                                self.next,
-                                xref_offsets,
-                                self.out,
-                                self.excluded_objects,
-                                self.strip_redaction_keys,
-                            ) {
-                                CosValue::Dict(d) => d,
+                            smask_dict = match self
+                                .remap_value(&CosValue::Dict(std::mem::take(&mut smask_dict)))
+                            {
+                                Some(CosValue::Dict(d)) => d,
                                 _ => BTreeMap::new(),
                             };
                             if let Some(f) = saved_filter {
@@ -3693,24 +3652,13 @@ impl FormCompiler<'_> {
                     let payload = rewritten_img.payload;
                     let num = *self.next;
                     *self.next += 1;
-                    if let (Some(obj_remap), Some(xref_offsets)) = (
-                        self.obj_remap.as_deref_mut(),
-                        self.xref_offsets.as_deref_mut(),
-                    ) {
+                    if self.obj_remap.is_some() && self.xref_offsets.is_some() {
                         let saved_filter = img_dict.remove("Filter");
                         let saved_length = img_dict.remove("Length");
-                        img_dict = match remap_and_copy_value_with_exclusions(
-                            &CosValue::Dict(std::mem::take(&mut img_dict)),
-                            self.reader,
-                            self.pdf,
-                            obj_remap,
-                            self.next,
-                            xref_offsets,
-                            self.out,
-                            self.excluded_objects,
-                            self.strip_redaction_keys,
-                        ) {
-                            CosValue::Dict(d) => d,
+                        img_dict = match self
+                            .remap_value(&CosValue::Dict(std::mem::take(&mut img_dict)))
+                        {
+                            Some(CosValue::Dict(d)) => d,
                             _ => BTreeMap::new(),
                         };
                         if let Some(f) = saved_filter {
@@ -3803,23 +3751,10 @@ impl FormCompiler<'_> {
                 Cow::Borrowed(&edited)
             };
             dict.insert("Length".into(), CosValue::Int(payload.len() as i64));
-            if let (Some(obj_remap), Some(xref_offsets)) = (
-                self.obj_remap.as_deref_mut(),
-                self.xref_offsets.as_deref_mut(),
-            ) {
+            if self.obj_remap.is_some() && self.xref_offsets.is_some() {
                 dict.remove("Resources");
-                dict = match remap_and_copy_value_with_exclusions(
-                    &CosValue::Dict(std::mem::take(&mut dict)),
-                    self.reader,
-                    self.pdf,
-                    obj_remap,
-                    self.next,
-                    xref_offsets,
-                    self.out,
-                    self.excluded_objects,
-                    self.strip_redaction_keys,
-                ) {
-                    CosValue::Dict(remapped_dict) => remapped_dict,
+                dict = match self.remap_value(&CosValue::Dict(std::mem::take(&mut dict))) {
+                    Some(CosValue::Dict(remapped_dict)) => remapped_dict,
                     _ => BTreeMap::new(),
                 };
                 if had_own_resources || !inner_res.is_empty() {
@@ -4004,8 +3939,6 @@ impl FormCompiler<'_> {
                 let orig_resources = std::mem::take(resources);
                 let orig_fonts = self.dictionary(&orig_resources, "Font");
                 let orig_gs = self.dictionary(&orig_resources, "ExtGState");
-                let obj_remap = self.obj_remap.as_deref_mut().expect("checked");
-                let xref_offsets = self.xref_offsets.as_deref_mut().expect("checked");
 
                 for (k, v) in &orig_resources {
                     if matches!(k.as_str(), "XObject" | "Font" | "ExtGState")
@@ -4013,152 +3946,63 @@ impl FormCompiler<'_> {
                     {
                         continue;
                     }
-                    resources.insert(
-                        k.clone(),
-                        remap_and_copy_value_with_exclusions(
-                            v,
-                            self.reader,
-                            self.pdf,
-                            obj_remap,
-                            self.next,
-                            xref_offsets,
-                            self.out,
-                            self.excluded_objects,
-                            self.strip_redaction_keys,
-                        ),
-                    );
+                    if let Some(remapped) = self.remap_value(v) {
+                        resources.insert(k.clone(), remapped);
+                    }
                 }
 
                 if filter_inherited_xobjects || self.prune_unreferenced_xobjects {
                     let live_xobjects = collect_live_do_xobjects(&spliced);
                     xobjects.retain(|name, _| live_xobjects.contains(name));
                 }
-                if let Some(live_props) = &live_properties {
-                    if let Some(props_val) = orig_resources.get("Properties") {
-                        if let Some(sanitized) = sanitize_properties_resource(
-                            props_val,
-                            live_props,
-                            !xobjects.is_empty(),
-                            self.reader,
-                            self.pdf,
-                            obj_remap,
-                            self.next,
-                            xref_offsets,
-                            self.out,
-                            self.excluded_objects,
-                            self.strip_redaction_keys,
-                        ) {
-                            resources.insert("Properties".into(), sanitized);
-                        }
-                        changed = true;
+                if let Some(live_props) = &live_properties
+                    && let Some(props_val) = orig_resources.get("Properties")
+                {
+                    let obj_remap = self.obj_remap.as_deref_mut().expect("checked");
+                    let xref_offsets = self.xref_offsets.as_deref_mut().expect("checked");
+                    if let Some(sanitized) = sanitize_properties_resource(
+                        props_val,
+                        live_props,
+                        !xobjects.is_empty(),
+                        self.reader,
+                        self.pdf,
+                        obj_remap,
+                        self.next,
+                        xref_offsets,
+                        self.out,
+                        self.excluded_objects,
+                        self.strip_redaction_keys,
+                    ) {
+                        resources.insert("Properties".into(), sanitized);
                     }
+                    changed = true;
                 }
                 if !xobjects.is_empty() {
                     let mut next_xobjects = BTreeMap::new();
                     for (xk, xv) in xobjects {
                         if let Some(new_ref) = replaced_xobjects.get(&xk) {
                             next_xobjects.insert(xk, new_ref.clone());
-                        } else {
-                            next_xobjects.insert(
-                                xk,
-                                remap_and_copy_value_with_exclusions(
-                                    &xv,
-                                    self.reader,
-                                    self.pdf,
-                                    obj_remap,
-                                    self.next,
-                                    xref_offsets,
-                                    self.out,
-                                    self.excluded_objects,
-                                    self.strip_redaction_keys,
-                                ),
-                            );
+                        } else if let Some(remapped) = self.remap_value(&xv) {
+                            next_xobjects.insert(xk, remapped);
                         }
                     }
                     resources.insert("XObject".into(), CosValue::Dict(next_xobjects));
                 }
 
-                if added_fonts.is_empty() {
-                    if let Some(v) = orig_resources.get("Font") {
-                        resources.insert(
-                            "Font".into(),
-                            remap_and_copy_value_with_exclusions(
-                                v,
-                                self.reader,
-                                self.pdf,
-                                obj_remap,
-                                self.next,
-                                xref_offsets,
-                                self.out,
-                                self.excluded_objects,
-                                self.strip_redaction_keys,
-                            ),
-                        );
-                    }
-                } else {
-                    let mut next_fonts = BTreeMap::new();
-                    for (fk, fv) in orig_fonts {
-                        next_fonts.insert(
-                            fk,
-                            remap_and_copy_value_with_exclusions(
-                                &fv,
-                                self.reader,
-                                self.pdf,
-                                obj_remap,
-                                self.next,
-                                xref_offsets,
-                                self.out,
-                                self.excluded_objects,
-                                self.strip_redaction_keys,
-                            ),
-                        );
-                    }
-                    for (fk, fv) in added_fonts {
-                        next_fonts.insert(fk, fv);
-                    }
-                    resources.insert("Font".into(), CosValue::Dict(next_fonts));
-                }
-
-                if added_ext_gs.is_empty() {
-                    if let Some(v) = orig_resources.get("ExtGState") {
-                        resources.insert(
-                            "ExtGState".into(),
-                            remap_and_copy_value_with_exclusions(
-                                v,
-                                self.reader,
-                                self.pdf,
-                                obj_remap,
-                                self.next,
-                                xref_offsets,
-                                self.out,
-                                self.excluded_objects,
-                                self.strip_redaction_keys,
-                            ),
-                        );
-                    }
-                } else {
-                    let mut next_gs = BTreeMap::new();
-                    for (gk, gv) in orig_gs {
-                        next_gs.insert(
-                            gk,
-                            remap_and_copy_value_with_exclusions(
-                                &gv,
-                                self.reader,
-                                self.pdf,
-                                obj_remap,
-                                self.next,
-                                xref_offsets,
-                                self.out,
-                                self.excluded_objects,
-                                self.strip_redaction_keys,
-                            ),
-                        );
-                    }
-                    for (gk, gv) in added_ext_gs {
-                        next_gs.insert(gk, gv);
-                    }
-                    resources.insert("ExtGState".into(), CosValue::Dict(next_gs));
-                }
+                self.merge_or_remap_resource_dict(
+                    "Font",
+                    &orig_resources,
+                    orig_fonts,
+                    added_fonts,
+                    resources,
+                );
+                self.merge_or_remap_resource_dict(
+                    "ExtGState",
+                    &orig_resources,
+                    orig_gs,
+                    added_ext_gs,
+                    resources,
+                );
             }
         } else {
             if xobjects != self.dictionary(resources, "XObject") {
@@ -4683,50 +4527,50 @@ fn split_overlapping_annots(
     let mut overlay = Vec::new();
     for item in items {
         let mut is_overlay = false;
-        if let Some(annot_obj) = reader.resolve(pdf_slice, item) {
-            if let Some(adict) = annot_obj.as_dict() {
-                let subtype = adict
-                    .get("Subtype")
-                    .and_then(|v| v.as_name())
-                    .unwrap_or("Highlight");
-                let visual_annot = matches!(
-                    subtype,
-                    "Highlight"
-                        | "Underline"
-                        | "Squiggly"
-                        | "StrikeOut"
-                        | "Stamp"
-                        | "Ink"
-                        | "Square"
-                        | "Circle"
-                        | "Polygon"
-                        | "PolyLine"
-                        | "FreeText"
-                        | "Watermark"
-                        | "Line"
-                );
-                if visual_annot {
-                    if let Ok(Some(rect)) = annotation_visual_bounds(
-                        reader,
-                        pdf_slice,
-                        adict,
-                        page.crop_box,
-                        page.rotate_deg,
-                    ) {
-                        let annot_rect = crate::scene::PdfRect {
-                            left: rect.left - 1.0,
-                            top: rect.top - 1.0,
-                            right: rect.right + 1.0,
-                            bottom: rect.bottom + 1.0,
-                        };
-                        is_overlay = promoted_rects.iter().any(|r| {
-                            annot_rect.left < r.right
-                                && annot_rect.right > r.left
-                                && annot_rect.top < r.bottom
-                                && annot_rect.bottom > r.top
-                        });
-                    }
-                }
+        if let Some(annot_obj) = reader.resolve(pdf_slice, item)
+            && let Some(adict) = annot_obj.as_dict()
+        {
+            let subtype = adict
+                .get("Subtype")
+                .and_then(|v| v.as_name())
+                .unwrap_or("Highlight");
+            let visual_annot = matches!(
+                subtype,
+                "Highlight"
+                    | "Underline"
+                    | "Squiggly"
+                    | "StrikeOut"
+                    | "Stamp"
+                    | "Ink"
+                    | "Square"
+                    | "Circle"
+                    | "Polygon"
+                    | "PolyLine"
+                    | "FreeText"
+                    | "Watermark"
+                    | "Line"
+            );
+            if visual_annot
+                && let Ok(Some(rect)) = annotation_visual_bounds(
+                    reader,
+                    pdf_slice,
+                    adict,
+                    page.crop_box,
+                    page.rotate_deg,
+                )
+            {
+                let annot_rect = crate::scene::PdfRect {
+                    left: rect.left - 1.0,
+                    top: rect.top - 1.0,
+                    right: rect.right + 1.0,
+                    bottom: rect.bottom + 1.0,
+                };
+                is_overlay = promoted_rects.iter().any(|r| {
+                    annot_rect.left < r.right
+                        && annot_rect.right > r.left
+                        && annot_rect.top < r.bottom
+                        && annot_rect.bottom > r.top
+                });
             }
         }
         if is_overlay {
@@ -4824,26 +4668,26 @@ fn build_preview_page_template(
     // re-lexing or re-remapping unmodified entries.
     let mut remapped_resources = BTreeMap::new();
     for (k, v) in &resolved.resources {
-        if matches!(k.as_str(), "Font" | "XObject" | "ExtGState") {
-            if let Some(sub_dict) = reader.resolve(pdf_slice, v).and_then(|val| val.into_dict()) {
-                let mut remapped_sub = BTreeMap::new();
-                for (sk, sv) in &sub_dict {
-                    remapped_sub.insert(
-                        sk.clone(),
-                        remap_and_copy_value(
-                            sv,
-                            reader,
-                            pdf_slice,
-                            &mut obj_remap,
-                            &mut next_obj_num,
-                            &mut xref_offsets,
-                            &mut prefix_bytes,
-                        ),
-                    );
-                }
-                remapped_resources.insert(k.clone(), CosValue::Dict(remapped_sub));
-                continue;
+        if matches!(k.as_str(), "Font" | "XObject" | "ExtGState")
+            && let Some(sub_dict) = reader.resolve(pdf_slice, v).and_then(|val| val.into_dict())
+        {
+            let mut remapped_sub = BTreeMap::new();
+            for (sk, sv) in &sub_dict {
+                remapped_sub.insert(
+                    sk.clone(),
+                    remap_and_copy_value(
+                        sv,
+                        reader,
+                        pdf_slice,
+                        &mut obj_remap,
+                        &mut next_obj_num,
+                        &mut xref_offsets,
+                        &mut prefix_bytes,
+                    ),
+                );
             }
+            remapped_resources.insert(k.clone(), CosValue::Dict(remapped_sub));
+            continue;
         }
         remapped_resources.insert(
             k.clone(),
@@ -4861,25 +4705,24 @@ fn build_preview_page_template(
 
     // Pre-remap unmodified page attributes (`Annots`, `Group`, `UserUnit`, boxes).
     let mut remapped_page_attrs = BTreeMap::new();
-    if resolved.obj_num > 0 {
-        if let Some(orig_page) = reader.read_object(pdf_slice, resolved.obj_num) {
-            if let Some(orig_dict) = orig_page.as_dict() {
-                for key in [
-                    "Annots", "Group", "UserUnit", "TrimBox", "BleedBox", "ArtBox",
-                ] {
-                    if let Some(val) = orig_dict.get(key) {
-                        let remapped = remap_and_copy_value(
-                            val,
-                            reader,
-                            pdf_slice,
-                            &mut obj_remap,
-                            &mut next_obj_num,
-                            &mut xref_offsets,
-                            &mut prefix_bytes,
-                        );
-                        remapped_page_attrs.insert(key.to_string(), remapped);
-                    }
-                }
+    if resolved.obj_num > 0
+        && let Some(orig_page) = reader.read_object(pdf_slice, resolved.obj_num)
+        && let Some(orig_dict) = orig_page.as_dict()
+    {
+        for key in [
+            "Annots", "Group", "UserUnit", "TrimBox", "BleedBox", "ArtBox",
+        ] {
+            if let Some(val) = orig_dict.get(key) {
+                let remapped = remap_and_copy_value(
+                    val,
+                    reader,
+                    pdf_slice,
+                    &mut obj_remap,
+                    &mut next_obj_num,
+                    &mut xref_offsets,
+                    &mut prefix_bytes,
+                );
+                remapped_page_attrs.insert(key.to_string(), remapped);
             }
         }
     }
@@ -4967,25 +4810,7 @@ fn rewrite_single_page_forms(
     Ok(rewritten_stream)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finalize_single_page_pdf(
-    resolved: &ResolvedPage,
-    stream: &[u8],
-    resources_value: CosValue,
-    compression: StreamCompression,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
-    append_extra_page_attrs: impl FnOnce(
-        &mut BTreeMap<String, CosValue>,
-        &mut u32,
-        &mut HashMap<u32, usize>,
-        &mut Vec<u8>,
-    ),
-) -> PdfResult<()> {
-    xref_offsets.insert(4, out.len());
-    write_stream_object(out, 4, stream, "", compression)?;
-
+fn build_base_page_dict(resolved: &ResolvedPage) -> BTreeMap<String, CosValue> {
     let mut page_dict = BTreeMap::new();
     page_dict.insert("Type".to_string(), CosValue::Name("Page".to_string()));
     page_dict.insert("Parent".to_string(), CosValue::Ref(2, 0));
@@ -5015,6 +4840,70 @@ fn finalize_single_page_pdf(
             CosValue::Int(resolved.rotate_deg as i64),
         );
     }
+    page_dict
+}
+
+fn get_or_build_preview_template(
+    reader: &PdfDocumentReader,
+    pdf_slice: &[u8],
+    resolved: &ResolvedPage,
+    page_index: usize,
+    preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+) -> Option<Arc<PreviewPageTemplate>> {
+    preview_template_cache.map(|cache| {
+        Arc::clone(
+            cache.entry(page_index).or_insert_with(|| {
+                Arc::new(build_preview_page_template(reader, pdf_slice, resolved))
+            }),
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_remapped_annots_override(
+    page_dict: &mut BTreeMap<String, CosValue>,
+    custom_annots: &[CosValue],
+    reader: &PdfDocumentReader,
+    pdf_slice: &[u8],
+    obj_remap: &mut HashMap<u32, u32>,
+    next_obj_num: &mut u32,
+    xref_offsets: &mut HashMap<u32, usize>,
+    out: &mut Vec<u8>,
+) {
+    if !custom_annots.is_empty() {
+        let remapped = remap_and_copy_value(
+            &CosValue::Array(custom_annots.to_vec()),
+            reader,
+            pdf_slice,
+            obj_remap,
+            next_obj_num,
+            xref_offsets,
+            out,
+        );
+        page_dict.insert("Annots".to_string(), remapped);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_single_page_pdf(
+    resolved: &ResolvedPage,
+    stream: &[u8],
+    resources_value: CosValue,
+    compression: StreamCompression,
+    next_obj_num: &mut u32,
+    xref_offsets: &mut HashMap<u32, usize>,
+    out: &mut Vec<u8>,
+    append_extra_page_attrs: impl FnOnce(
+        &mut BTreeMap<String, CosValue>,
+        &mut u32,
+        &mut HashMap<u32, usize>,
+        &mut Vec<u8>,
+    ),
+) -> PdfResult<()> {
+    xref_offsets.insert(4, out.len());
+    write_stream_object(out, 4, stream, "", compression)?;
+
+    let mut page_dict = build_base_page_dict(resolved);
     page_dict.insert("Resources".to_string(), resources_value);
     page_dict.insert("Contents".to_string(), CosValue::Ref(4, 0));
     append_extra_page_attrs(&mut page_dict, next_obj_num, xref_offsets, out);
@@ -5042,26 +4931,58 @@ fn finalize_single_page_pdf(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_single_page_pdf_from_template(
+fn build_single_page_pdf(
     reader: &PdfDocumentReader,
     pdf_slice: &[u8],
     resolved: &ResolvedPage,
-    template: &PreviewPageTemplate,
+    template: Option<&PreviewPageTemplate>,
     content: SinglePageContent<'_>,
     annots_override: Option<Vec<CosValue>>,
     compression: StreamCompression,
     subset_font_cache: Option<&mut SubsetFontCache>,
 ) -> PdfResult<Vec<u8>> {
-    let extra_capacity = match &content {
-        SinglePageContent::RewriteForms { raw_content, .. } => raw_content.len() + 4096,
-        SinglePageContent::RawStream(content_stream) => content_stream.len() + 2048,
-    };
-    let mut out = Vec::with_capacity(template.prefix_bytes.len() + extra_capacity);
-    out.extend_from_slice(&template.prefix_bytes);
+    let (mut out, mut next_obj_num, mut xref_offsets, mut obj_remap) =
+        if let Some(template) = template {
+            let extra_capacity = match &content {
+                SinglePageContent::RewriteForms { raw_content, .. } => raw_content.len() + 4096,
+                SinglePageContent::RawStream(content_stream) => content_stream.len() + 2048,
+            };
+            let mut out = Vec::with_capacity(template.prefix_bytes.len() + extra_capacity);
+            out.extend_from_slice(&template.prefix_bytes);
+            (
+                out,
+                template.next_obj_num,
+                template.xref_offsets.clone(),
+                template.obj_remap.clone(),
+            )
+        } else {
+            let initial_capacity = match &content {
+                SinglePageContent::RewriteForms { raw_content, .. } => raw_content.len() + 8192,
+                SinglePageContent::RawStream(content_stream) => content_stream.len() + 4096,
+            };
+            let mut out = Vec::with_capacity(initial_capacity);
+            out.extend_from_slice(b"%PDF-1.4\n");
 
-    let mut next_obj_num = template.next_obj_num;
-    let mut xref_offsets = template.xref_offsets.clone();
-    let mut obj_remap = template.obj_remap.clone();
+            let mut next_obj_num: u32 = 5;
+            let mut xref_offsets: HashMap<u32, usize> = HashMap::new();
+            let mut obj_remap: HashMap<u32, u32> = HashMap::new();
+            // Map original page object number to our single page object (3 0 R) so annotation `/P`
+            // back-references resolve cleanly without cloning unrelated pages.
+            if resolved.obj_num > 0 {
+                obj_remap.insert(resolved.obj_num, 3);
+            }
+
+            // 1 = Catalog (with OCProperties / OutputIntents when present), 2 = Pages, 3 = Page, 4 = Content Stream
+            emit_single_page_catalog_and_pages(
+                reader,
+                pdf_slice,
+                &mut obj_remap,
+                &mut next_obj_num,
+                &mut xref_offsets,
+                &mut out,
+            );
+            (out, next_obj_num, xref_offsets, obj_remap)
+        };
 
     let (stream, resources_value): (std::borrow::Cow<'_, [u8]>, CosValue) = match content {
         SinglePageContent::RewriteForms {
@@ -5070,7 +4991,16 @@ fn build_single_page_pdf_from_template(
             layouts,
             underlay,
         } => {
-            let mut resources = template.remapped_resources.clone();
+            let (mut resources, top_level_pre_remapped, original_top_level_resources) =
+                if let Some(template) = template {
+                    (
+                        template.remapped_resources.clone(),
+                        true,
+                        Some(&resolved.resources),
+                    )
+                } else {
+                    (resolved.resources.clone(), false, None)
+                };
             let rewritten_stream = rewrite_single_page_forms(
                 reader,
                 pdf_slice,
@@ -5085,8 +5015,8 @@ fn build_single_page_pdf_from_template(
                 &mut obj_remap,
                 &mut xref_offsets,
                 subset_font_cache,
-                true,
-                Some(&resolved.resources),
+                top_level_pre_remapped,
+                original_top_level_resources,
                 &mut resources,
             )?;
             (
@@ -5097,8 +5027,18 @@ fn build_single_page_pdf_from_template(
         SinglePageContent::RawStream(content_stream) => {
             let resources = if content_stream.is_empty() {
                 CosValue::Dict(BTreeMap::new())
-            } else {
+            } else if let Some(template) = template {
                 CosValue::Dict(template.remapped_resources.clone())
+            } else {
+                remap_and_copy_value(
+                    &CosValue::Dict(resolved.resources.clone()),
+                    reader,
+                    pdf_slice,
+                    &mut obj_remap,
+                    &mut next_obj_num,
+                    &mut xref_offsets,
+                    &mut out,
+                )
             };
             (std::borrow::Cow::Borrowed(content_stream), resources)
         }
@@ -5113,16 +5053,17 @@ fn build_single_page_pdf_from_template(
         &mut xref_offsets,
         &mut out,
         |page_dict, next_obj_num, xref_offsets, out| {
-            for (k, v) in &template.remapped_page_attrs {
-                if k == "Annots" && annots_override.is_some() {
-                    continue;
+            if let Some(template) = template {
+                for (k, v) in &template.remapped_page_attrs {
+                    if k == "Annots" && annots_override.is_some() {
+                        continue;
+                    }
+                    page_dict.insert(k.clone(), v.clone());
                 }
-                page_dict.insert(k.clone(), v.clone());
-            }
-            if let Some(ref custom_annots) = annots_override {
-                if !custom_annots.is_empty() {
-                    let remapped = remap_and_copy_value(
-                        &CosValue::Array(custom_annots.clone()),
+                if let Some(ref custom_annots) = annots_override {
+                    insert_remapped_annots_override(
+                        page_dict,
+                        custom_annots,
                         reader,
                         pdf_slice,
                         &mut obj_remap,
@@ -5130,146 +5071,40 @@ fn build_single_page_pdf_from_template(
                         xref_offsets,
                         out,
                     );
-                    page_dict.insert("Annots".to_string(), remapped);
                 }
-            }
-        },
-    )?;
-    Ok(out)
-}
-
-fn build_single_page_pdf(
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    resolved: &ResolvedPage,
-    content: SinglePageContent<'_>,
-    annots_override: Option<Vec<CosValue>>,
-    compression: StreamCompression,
-    subset_font_cache: Option<&mut SubsetFontCache>,
-) -> PdfResult<Vec<u8>> {
-    let initial_capacity = match &content {
-        SinglePageContent::RewriteForms { raw_content, .. } => raw_content.len() + 8192,
-        SinglePageContent::RawStream(content_stream) => content_stream.len() + 4096,
-    };
-    let mut out = Vec::with_capacity(initial_capacity);
-    out.extend_from_slice(b"%PDF-1.4\n");
-
-    let mut next_obj_num: u32 = 5;
-    let mut xref_offsets: HashMap<u32, usize> = HashMap::new();
-    let mut obj_remap: HashMap<u32, u32> = HashMap::new();
-    // Map original page object number to our single page object (3 0 R) so annotation `/P`
-    // back-references resolve cleanly without cloning unrelated pages.
-    if resolved.obj_num > 0 {
-        obj_remap.insert(resolved.obj_num, 3);
-    }
-
-    // 1 = Catalog (with OCProperties / OutputIntents when present), 2 = Pages, 3 = Page, 4 = Content Stream
-    emit_single_page_catalog_and_pages(
-        reader,
-        pdf_slice,
-        &mut obj_remap,
-        &mut next_obj_num,
-        &mut xref_offsets,
-        &mut out,
-    );
-
-    let (stream, resources_value): (std::borrow::Cow<'_, [u8]>, CosValue) = match content {
-        SinglePageContent::RewriteForms {
-            scene,
-            raw_content,
-            layouts,
-            underlay,
-        } => {
-            let mut resources = resolved.resources.clone();
-            let rewritten_stream = rewrite_single_page_forms(
-                reader,
-                pdf_slice,
-                resolved,
-                scene,
-                raw_content,
-                layouts,
-                underlay,
-                compression,
-                &mut next_obj_num,
-                &mut out,
-                &mut obj_remap,
-                &mut xref_offsets,
-                subset_font_cache,
-                false,
-                None,
-                &mut resources,
-            )?;
-            (
-                std::borrow::Cow::Owned(rewritten_stream),
-                CosValue::Dict(resources),
-            )
-        }
-        SinglePageContent::RawStream(content_stream) => {
-            let remapped_resources = if content_stream.is_empty() {
-                CosValue::Dict(BTreeMap::new())
-            } else {
-                remap_and_copy_value(
-                    &CosValue::Dict(resolved.resources.clone()),
-                    reader,
-                    pdf_slice,
-                    &mut obj_remap,
-                    &mut next_obj_num,
-                    &mut xref_offsets,
-                    &mut out,
-                )
-            };
-            (
-                std::borrow::Cow::Borrowed(content_stream),
-                remapped_resources,
-            )
-        }
-    };
-
-    finalize_single_page_pdf(
-        resolved,
-        &stream,
-        resources_value,
-        compression,
-        &mut next_obj_num,
-        &mut xref_offsets,
-        &mut out,
-        |page_dict, next_obj_num, xref_offsets, out| {
-            if resolved.obj_num > 0 {
-                if let Some(orig_page) = reader.read_object(pdf_slice, resolved.obj_num) {
-                    if let Some(orig_dict) = orig_page.as_dict() {
-                        for key in [
-                            "Annots", "Group", "UserUnit", "TrimBox", "BleedBox", "ArtBox",
-                        ] {
-                            if key == "Annots" {
-                                if let Some(ref custom_annots) = annots_override {
-                                    if !custom_annots.is_empty() {
-                                        let remapped = remap_and_copy_value(
-                                            &CosValue::Array(custom_annots.clone()),
-                                            reader,
-                                            pdf_slice,
-                                            &mut obj_remap,
-                                            next_obj_num,
-                                            xref_offsets,
-                                            out,
-                                        );
-                                        page_dict.insert("Annots".to_string(), remapped);
-                                    }
-                                    continue;
-                                }
-                            }
-                            if let Some(val) = orig_dict.get(key) {
-                                let remapped = remap_and_copy_value(
-                                    val,
-                                    reader,
-                                    pdf_slice,
-                                    &mut obj_remap,
-                                    next_obj_num,
-                                    xref_offsets,
-                                    out,
-                                );
-                                page_dict.insert(key.to_string(), remapped);
-                            }
-                        }
+            } else if resolved.obj_num > 0
+                && let Some(orig_page) = reader.read_object(pdf_slice, resolved.obj_num)
+                && let Some(orig_dict) = orig_page.as_dict()
+            {
+                for key in [
+                    "Annots", "Group", "UserUnit", "TrimBox", "BleedBox", "ArtBox",
+                ] {
+                    if key == "Annots"
+                        && let Some(ref custom_annots) = annots_override
+                    {
+                        insert_remapped_annots_override(
+                            page_dict,
+                            custom_annots,
+                            reader,
+                            pdf_slice,
+                            &mut obj_remap,
+                            next_obj_num,
+                            xref_offsets,
+                            out,
+                        );
+                        continue;
+                    }
+                    if let Some(val) = orig_dict.get(key) {
+                        let remapped = remap_and_copy_value(
+                            val,
+                            reader,
+                            pdf_slice,
+                            &mut obj_remap,
+                            next_obj_num,
+                            xref_offsets,
+                            out,
+                        );
+                        page_dict.insert(key.to_string(), remapped);
                     }
                 }
             }
@@ -5311,26 +5146,26 @@ fn requires_full_incremental_preview(
             return true;
         }
     }
-    if let Some(page_dict) = reader.read_page_dict(pdf_slice, resolved) {
-        if let Some(annots_val) = page_dict.get("Annots") {
-            let Some(annots_obj) = reader.resolve(pdf_slice, annots_val) else {
+    if let Some(page_dict) = reader.read_page_dict(pdf_slice, resolved)
+        && let Some(annots_val) = page_dict.get("Annots")
+    {
+        let Some(annots_obj) = reader.resolve(pdf_slice, annots_val) else {
+            return true;
+        };
+        if matches!(annots_obj, CosValue::Null) {
+            return false;
+        }
+        let Some(annots) = annots_obj.as_array() else {
+            return true;
+        };
+        for item in annots {
+            let Some(annot_obj) = reader.resolve(pdf_slice, item) else {
                 return true;
             };
-            if matches!(annots_obj, CosValue::Null) {
-                return false;
-            }
-            let Some(annots) = annots_obj.as_array() else {
+            if let Some(adict) = annot_obj.as_dict()
+                && adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget")
+            {
                 return true;
-            };
-            for item in annots {
-                let Some(annot_obj) = reader.resolve(pdf_slice, item) else {
-                    return true;
-                };
-                if let Some(adict) = annot_obj.as_dict() {
-                    if adict.get("Subtype").and_then(|v| v.as_name()) == Some("Widget") {
-                        return true;
-                    }
-                }
             }
         }
     }
@@ -5961,10 +5796,10 @@ fn decode_dct_pixels(
     meta: &ParsedStreamRedactionMeta,
     pdf_color_transform: Option<i64>,
 ) -> PdfResult<Vec<u8>> {
+    use zune_jpeg::JpegDecoder;
     use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
-    use zune_jpeg::JpegDecoder;
 
     let options = DecoderOptions::default()
         .set_max_width(MAX_IMAGE_REDACT_DIM)
@@ -6183,10 +6018,10 @@ pub(crate) fn image_xobject_supports_partial_redaction(
     if decode_image_stream_pixels(reader, pdf, &resolved, &meta.base).is_err() {
         return false;
     }
-    if let Some((_, smask_resolved, smask_meta)) = &meta.smask {
-        if decode_image_stream_pixels(reader, pdf, smask_resolved, smask_meta).is_err() {
-            return false;
-        }
+    if let Some((_, smask_resolved, smask_meta)) = &meta.smask
+        && decode_image_stream_pixels(reader, pdf, smask_resolved, smask_meta).is_err()
+    {
+        return false;
     }
     true
 }
@@ -6561,10 +6396,10 @@ fn collect_live_do_xobjects(stream: &[u8]) -> HashSet<String> {
             let op = crate::pdf::parser::read_operator(stream, &mut lex.pos);
             if op == b"BI" {
                 crate::pdf::parser::skip_inline_image(stream, &mut lex.pos);
-            } else if op == b"Do" {
-                if let Some(name) = last_name.take() {
-                    live.insert(name);
-                }
+            } else if op == b"Do"
+                && let Some(name) = last_name.take()
+            {
+                live.insert(name);
             }
             last_name = None;
         } else if b == b'/' {
@@ -6703,10 +6538,10 @@ fn dict_contains_marked_content_text_keys(
         if MARKED_CONTENT_TEXT_KEYS.contains(&k.as_str()) {
             return true;
         }
-        if let CosValue::Ref(obj_num, _) = v {
-            if !visited.insert(*obj_num) {
-                continue;
-            }
+        if let CosValue::Ref(obj_num, _) = v
+            && !visited.insert(*obj_num)
+        {
+            continue;
         }
         if let Some(resolved) = reader.resolve(pdf_slice, v) {
             match resolved {
@@ -6723,21 +6558,21 @@ fn dict_contains_marked_content_text_keys(
                 }
                 CosValue::Array(items) => {
                     for item in items {
-                        if let CosValue::Ref(obj_num, _) = &item {
-                            if !visited.insert(*obj_num) {
-                                continue;
-                            }
+                        if let CosValue::Ref(obj_num, _) = &item
+                            && !visited.insert(*obj_num)
+                        {
+                            continue;
                         }
-                        if let Some(CosValue::Dict(sub)) = reader.resolve(pdf_slice, &item) {
-                            if dict_contains_marked_content_text_keys(
+                        if let Some(CosValue::Dict(sub)) = reader.resolve(pdf_slice, &item)
+                            && dict_contains_marked_content_text_keys(
                                 &sub,
                                 reader,
                                 pdf_slice,
                                 depth + 1,
                                 visited,
-                            ) {
-                                return true;
-                            }
+                            )
+                        {
+                            return true;
                         }
                     }
                 }
@@ -7064,12 +6899,12 @@ fn filter_field_item(
         ));
     }
     let old_num = item.as_ref().map(|(num, _)| num);
-    if let Some(num) = old_num {
-        if !active_ancestors.insert(num) {
-            return Err(PdfError::InvalidPdf(format!(
-                "Redaction cannot verify /AcroForm: cyclic field reference to object {num}"
-            )));
-        }
+    if let Some(num) = old_num
+        && !active_ancestors.insert(num)
+    {
+        return Err(PdfError::InvalidPdf(format!(
+            "Redaction cannot verify /AcroForm: cyclic field reference to object {num}"
+        )));
     }
     let result = filter_field_item_inner(
         item,
@@ -7582,8 +7417,8 @@ pub(crate) fn write_cos_value(val: &CosValue, out: &mut Vec<u8>) {
             push_hex_bytes(bytes, out);
             out.push(b'>');
         }
-        CosValue::Ref(num, gen) => {
-            let _ = write!(out, "{num} {gen} R");
+        CosValue::Ref(num, gen_num) => {
+            let _ = write!(out, "{num} {gen_num} R");
         }
         CosValue::Array(items) => {
             out.push(b'[');
@@ -7876,8 +7711,8 @@ mod tests {
     }
 
     #[test]
-    fn compile_incremental_on_hybrid_xref_stm_avoids_obj_collisions_and_preserves_compressed_objects(
-    ) {
+    fn compile_incremental_on_hybrid_xref_stm_avoids_obj_collisions_and_preserves_compressed_objects()
+     {
         // Build a 2-page hybrid-reference PDF whose classic trailer `/Size` (8) is smaller than
         // compressed objects in `/XRefStm` (font obj 12 and untouched page 1 obj 15).
         let page0_stream = b"BT /F1 12 Tf 1 0 0 1 72 720 Tm (HelloHybrid) Tj ET";
@@ -8126,9 +7961,11 @@ mod tests {
         let reopened_p1_bytes = reopened
             .read_page_content_bytes(&saved, page1)
             .expect("read reopened page 1 content");
-        assert!(std::str::from_utf8(&reopened_p1_bytes)
-            .unwrap_or_default()
-            .contains("UntouchedPageTwo"));
+        assert!(
+            std::str::from_utf8(&reopened_p1_bytes)
+                .unwrap_or_default()
+                .contains("UntouchedPageTwo")
+        );
     }
 
     #[test]
@@ -8753,7 +8590,7 @@ mod tests {
     }
 
     fn build_pdf_with_af_and_actions() -> Vec<u8> {
-        use crate::test_pdf_builder::{build_pdf_with_options, stream_obj, PdfBuildOptions};
+        use crate::test_pdf_builder::{PdfBuildOptions, build_pdf_with_options, stream_obj};
 
         build_pdf_with_options(
             vec![
@@ -8949,7 +8786,7 @@ mod tests {
     fn redaction_strips_af_and_aa_from_unredacted_pages_in_multipage_pdf() {
         use crate::{PdfSession, SaveMode};
 
-        use crate::test_pdf_builder::{build_pdf_with_options, stream_obj, PdfBuildOptions};
+        use crate::test_pdf_builder::{PdfBuildOptions, build_pdf_with_options, stream_obj};
 
         let pdf = build_pdf_with_options(
             vec![
@@ -9449,15 +9286,21 @@ mod tests {
         let stream = reader
             .read_page_content_bytes(&saved, reader.page(&saved, 0).expect("page 0"))
             .expect("read content stream");
-        assert!(stream
-            .windows(b"(Literal Q \\(Q\\) text)".len())
-            .any(|w| w == b"(Literal Q \\(Q\\) text)"));
-        assert!(stream
-            .windows(b"% Q comment must stay intact".len())
-            .any(|w| w == b"% Q comment must stay intact"));
-        assert!(stream
-            .windows(b"ID Q_BIN_Q EI".len())
-            .any(|w| w == b"ID Q_BIN_Q EI"));
+        assert!(
+            stream
+                .windows(b"(Literal Q \\(Q\\) text)".len())
+                .any(|w| w == b"(Literal Q \\(Q\\) text)")
+        );
+        assert!(
+            stream
+                .windows(b"% Q comment must stay intact".len())
+                .any(|w| w == b"% Q comment must stay intact")
+        );
+        assert!(
+            stream
+                .windows(b"ID Q_BIN_Q EI".len())
+                .any(|w| w == b"ID Q_BIN_Q EI")
+        );
 
         assert_reopened_text_and_redaction(
             saved,
@@ -9796,10 +9639,10 @@ mod tests {
         let expected_dy = 24.0_f32;
         let mut scene = (*session.get_page_scene(0).expect("scene")).clone();
         for child in &mut scene.root.children {
-            if let SceneNode::TextFrame(tf) = Arc::make_mut(child) {
-                if tf.id == shifted_node.id {
-                    tf.flow_dy_pt = expected_dy;
-                }
+            if let SceneNode::TextFrame(tf) = Arc::make_mut(child)
+                && tf.id == shifted_node.id
+            {
+                tf.flow_dy_pt = expected_dy;
             }
         }
 
@@ -9844,8 +9687,8 @@ mod tests {
     }
 
     fn add_test_note(session: &mut crate::PdfSession) {
-        use crate::scene::TextAlignment;
         use crate::AddTextRequest;
+        use crate::scene::TextAlignment;
         session
             .add_text_node(AddTextRequest {
                 page_index: 0,
@@ -10094,8 +9937,8 @@ mod tests {
     }
 
     #[test]
-    fn redaction_strips_sensitive_catalog_page_and_trailer_metadata_while_full_optimize_preserves_it(
-    ) {
+    fn redaction_strips_sensitive_catalog_page_and_trailer_metadata_while_full_optimize_preserves_it()
+     {
         use crate::{PdfSession, SaveMode};
 
         let pdf = build_metadata_rich_two_page_pdf();
@@ -10305,7 +10148,7 @@ mod tests {
     }
 
     fn build_marked_content_redaction_pdf() -> Vec<u8> {
-        use crate::test_pdf_builder::{build_pdf_with_options, stream_obj, PdfBuildOptions};
+        use crate::test_pdf_builder::{PdfBuildOptions, build_pdf_with_options, stream_obj};
 
         let to_hex = |s: &str| -> String { s.bytes().map(|b| format!("{b:02X}")).collect() };
         let to_utf16be_hex = |s: &str| -> String {
@@ -10555,31 +10398,30 @@ mod tests {
         {
             for xobj_val in xobjects.values() {
                 if let Some(xobj) = reader.resolve(slice, xobj_val) {
-                    if let Some(xobj_dict) = xobj.as_dict() {
-                        if let Some(form_props) = xobj_dict
+                    if let Some(xobj_dict) = xobj.as_dict()
+                        && let Some(form_props) = xobj_dict
                             .get("Resources")
                             .and_then(|v| reader.resolve(slice, v))
                             .and_then(|v| v.into_dict())
                             .and_then(|r| r.get("Properties").cloned())
                             .and_then(|v| reader.resolve(slice, &v))
                             .and_then(|v| v.into_dict())
+                    {
+                        checked_form_props = true;
+                        assert!(
+                            !form_props.contains_key("FMC_UNUSED"),
+                            "unreferenced /FMC_UNUSED must be pruned from Form /Properties"
+                        );
+                        if let Some(fmc0) = form_props
+                            .get("FMC0")
+                            .and_then(|v| reader.resolve(slice, v))
+                            .and_then(|v| v.into_dict())
                         {
-                            checked_form_props = true;
-                            assert!(
-                                !form_props.contains_key("FMC_UNUSED"),
-                                "unreferenced /FMC_UNUSED must be pruned from Form /Properties"
-                            );
-                            if let Some(fmc0) = form_props
-                                .get("FMC0")
-                                .and_then(|v| reader.resolve(slice, v))
-                                .and_then(|v| v.into_dict())
-                            {
-                                for forbidden in ["ActualText", "Alt", "E"] {
-                                    assert!(
-                                        !fmc0.contains_key(forbidden),
-                                        "Form /Properties /FMC0 must strip /{forbidden}"
-                                    );
-                                }
+                            for forbidden in ["ActualText", "Alt", "E"] {
+                                assert!(
+                                    !fmc0.contains_key(forbidden),
+                                    "Form /Properties /FMC0 must strip /{forbidden}"
+                                );
                             }
                         }
                     }
@@ -11009,11 +10851,11 @@ mod tests {
         let layouts: HashMap<String, Arc<ShapedTextLayout>> = HashMap::new();
 
         let template = build_preview_page_template(&reader, &pdf_bytes, resolved);
-        let from_template = build_single_page_pdf_from_template(
+        let from_template = build_single_page_pdf(
             &reader,
             &pdf_bytes,
             resolved,
-            &template,
+            Some(&template),
             SinglePageContent::RewriteForms {
                 scene: &scene,
                 raw_content: &raw_content,
@@ -11029,6 +10871,7 @@ mod tests {
             &reader,
             &pdf_bytes,
             resolved,
+            None,
             SinglePageContent::RewriteForms {
                 scene: &scene,
                 raw_content: &raw_content,

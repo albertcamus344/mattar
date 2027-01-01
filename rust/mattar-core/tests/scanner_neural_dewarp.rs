@@ -1,4 +1,4 @@
-use mattar_core::scanner::{warp::warp_rotate_and_dewarp_fused, NeuralDewarpGrid, ScannerQuad};
+use mattar_core::scanner::{NeuralDewarpGrid, ScannerQuad, warp::warp_rotate_and_dewarp_fused};
 
 fn ref_sample_bicubic_rgba_f32(src: &[u8], w: usize, h: usize, x: f32, y: f32) -> [u8; 3] {
     let exact_weights = |t: f32| -> [f32; 4] {
@@ -220,8 +220,8 @@ fn warp_perspective_bicubic_full_frame_within_max_edge_is_exact_identity() {
 #[test]
 fn composed_homography_rotation_and_neural_grid_matches_reference_all_rotations_and_landscape() {
     use mattar_core::scanner::{
-        warp::{prepare_warp, warp_rotate_and_dewarp_fused},
         NeuralDewarpGrid, ScannerQuad,
+        warp::{prepare_warp, warp_rotate_and_dewarp_fused},
     };
 
     // Test both portrait and landscape source dimensions with a non-trivial perspective quad.
@@ -346,7 +346,7 @@ fn composed_homography_rotation_and_neural_grid_matches_reference_all_rotations_
 
 #[test]
 fn fused_process_scan_page_bypasses_flat_grid_and_applies_curved_grid() {
-    use mattar_core::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+    use mattar_core::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
     let w = 160usize;
     let h = 200usize;

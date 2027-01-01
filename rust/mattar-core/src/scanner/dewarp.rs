@@ -1,5 +1,5 @@
-use crate::scanner::warp::BicubicSrc;
 use crate::scanner::DewarpStats;
+use crate::scanner::warp::BicubicSrc;
 
 pub const GRID_N: usize = 32;
 const FLAT_CURVATURE_THRESHOLD: f32 = 0.012; // 1.2% of page height
@@ -1004,13 +1004,12 @@ fn extract_text_baselines(luma: &[f32], ww: usize, wh: usize) -> Vec<TracedBasel
                 let mut combined = Vec::with_capacity(left.len() + right.len());
                 combined.extend_from_slice(left);
                 combined.extend_from_slice(right);
-                if let Some((baseline, mean_err)) = fit_traced_baseline(&combined) {
-                    if best_match
+                if let Some((baseline, mean_err)) = fit_traced_baseline(&combined)
+                    && best_match
                         .as_ref()
                         .is_none_or(|&(_, _, best_err)| mean_err < best_err)
-                    {
-                        best_match = Some((r_idx, baseline, mean_err));
-                    }
+                {
+                    best_match = Some((r_idx, baseline, mean_err));
                 }
             }
 
@@ -1040,21 +1039,21 @@ fn fit_traced_baseline(pts: &[(f64, f64)]) -> Option<(TracedBaseline, f64)> {
 
     // Try cubic fit for S-curves / asymmetric spine-only curl whenever it significantly
     // improves residual fit over quadratic (or when quadratic exceeds the error threshold).
-    if pts.len() >= 6 {
-        if let Some((k0, k1, k2, k3)) = fit_cubic(pts) {
-            let mut c_err = 0.0;
-            for &(u, v) in pts {
-                let pred = k0 + k1 * u + k2 * u * u + k3 * u * u * u;
-                c_err += (v - pred).abs();
-            }
-            let cubic_mean_err = c_err / pts.len() as f64;
-            if (mean_err > 0.015 && cubic_mean_err < mean_err) || cubic_mean_err < mean_err * 0.75 {
-                c0 = k0;
-                c1 = k1;
-                c2 = k2;
-                c3 = k3;
-                mean_err = cubic_mean_err;
-            }
+    if pts.len() >= 6
+        && let Some((k0, k1, k2, k3)) = fit_cubic(pts)
+    {
+        let mut c_err = 0.0;
+        for &(u, v) in pts {
+            let pred = k0 + k1 * u + k2 * u * u + k3 * u * u * u;
+            c_err += (v - pred).abs();
+        }
+        let cubic_mean_err = c_err / pts.len() as f64;
+        if (mean_err > 0.015 && cubic_mean_err < mean_err) || cubic_mean_err < mean_err * 0.75 {
+            c0 = k0;
+            c1 = k1;
+            c2 = k2;
+            c3 = k3;
+            mean_err = cubic_mean_err;
         }
     }
 
@@ -1525,7 +1524,7 @@ impl NeuralGridRowSamplerF32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+    use crate::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
     fn build_sideways_curved_book_page(
         w: usize,

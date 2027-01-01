@@ -1,10 +1,10 @@
 use crate::display_list::{STYLE_BOLD, STYLE_ITALIC, STYLE_LIGATURE_CONT, STYLE_MONO, STYLE_SERIF};
 pub use crate::scene::OutlineOp;
 use crate::scene::{
-    pdf_point_to_visual, BlendMode, ClipPath, GlyphBytes, GlyphText, OriginalGlyphToken, PdfMatrix,
-    PdfPaint, PdfRect, ShowOpKind, StyledTextRun, TextAlignment, TextFrameNode, TextRunGraphics,
+    BlendMode, ClipPath, GlyphBytes, GlyphText, OriginalGlyphToken, PdfMatrix, PdfPaint, PdfRect,
+    ShowOpKind, StyledTextRun, TextAlignment, TextFrameNode, TextRunGraphics, pdf_point_to_visual,
 };
-use crate::text::font::{is_combining_mark, resolve_bundled_fallback, FontAtlas};
+use crate::text::font::{FontAtlas, is_combining_mark, resolve_bundled_fallback};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use unicode_linebreak::linebreaks;
@@ -354,8 +354,10 @@ impl PdfTextShaper {
 
             let mut outline_id = 0u32;
             let flags = style_flags_base;
-            if !tok.raw_bytes.is_empty() && !tok_chars.is_empty() && tok_ts.text_render_mode != 3 {
-                if let Some(outline) = atlas.build_outline_trm(
+            if !tok.raw_bytes.is_empty()
+                && !tok_chars.is_empty()
+                && tok_ts.text_render_mode != 3
+                && let Some(outline) = atlas.build_outline_trm(
                     &tok_ts.font_key,
                     Some(tok.raw_code),
                     first_ch,
@@ -364,10 +366,10 @@ impl PdfTextShaper {
                     rot,
                     None,
                     None,
-                ) {
-                    outline_id = outline.outline_id;
-                    outlines.push(outline);
-                }
+                )
+            {
+                outline_id = outline.outline_id;
+                outlines.push(outline);
             }
 
             // Reconciled shaped advance in 1000-em units so forced-splice reproduces exact TJ
@@ -1460,13 +1462,12 @@ fn embedded_subset_glyph(
     if face.tables().glyf.is_none() || face.is_variable() {
         return None;
     }
-    if let Some(os2) = face.tables().os2 {
-        if !os2.is_subsetting_allowed()
+    if let Some(os2) = face.tables().os2
+        && (!os2.is_subsetting_allowed()
             || !os2.is_outline_embedding_allowed()
-            || matches!(os2.permissions(), Some(Permissions::Restricted))
-        {
-            return None;
-        }
+            || matches!(os2.permissions(), Some(Permissions::Restricted)))
+    {
+        return None;
     }
     let glyph = crate::text::font::resolve_embedded_ttf_gid(face, ch)?;
     face.glyph_bounding_box(glyph)?;
@@ -2222,19 +2223,19 @@ fn encode_bundled_fallback(
     bool,
     Option<crate::text::std14::BundledFont>,
 ) {
-    if let Some(face) = resolve_bundled_fallback(primary, ch) {
-        if let Ok(cid) = u16::try_from(ch as u32) {
-            if !only_update_key_on_cascade || face != primary {
-                let base = crate::text::std14::bundled_pdf_font_resource_key(face);
-                *item_font_key = Arc::from(atlas.unique_resource_name(base));
-            }
-            return (
-                GlyphBytes::from_slice(&cid.to_be_bytes()),
-                Some(cid as u32),
-                true,
-                Some(face),
-            );
+    if let Some(face) = resolve_bundled_fallback(primary, ch)
+        && let Ok(cid) = u16::try_from(ch as u32)
+    {
+        if !only_update_key_on_cascade || face != primary {
+            let base = crate::text::std14::bundled_pdf_font_resource_key(face);
+            *item_font_key = Arc::from(atlas.unique_resource_name(base));
         }
+        return (
+            GlyphBytes::from_slice(&cid.to_be_bytes()),
+            Some(cid as u32),
+            true,
+            Some(face),
+        );
     }
     *unsupported_glyph = true;
     (GlyphBytes::empty(), None, false, None)
@@ -2440,12 +2441,12 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::SaveMode;
     use crate::pdf::cos::PdfDocumentReader;
     use crate::pdf::parser::PageSceneParser;
     use crate::scene::{DirtyMask, SceneNode};
     use crate::session::PdfSession;
     use crate::text::std14::{bundled_font_face, bundled_from_fallback_resource_key};
-    use crate::SaveMode;
 
     fn minimal_std14_pdf(base_font: &str) -> Vec<u8> {
         let stream = b"BT /F1 14 Tf 72 700 Td (Hello) Tj ET\n";

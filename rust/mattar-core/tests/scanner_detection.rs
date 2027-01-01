@@ -1,4 +1,4 @@
-use mattar_core::scanner::{detect_page_quad, ScannerQuad};
+use mattar_core::scanner::{ScannerQuad, detect_page_quad};
 
 fn point_in_quad(x: f32, y: f32, q: ScannerQuad) -> bool {
     let pts = q.points();

@@ -98,7 +98,7 @@ impl CosValue {
 
     pub fn as_ref(&self) -> Option<(u32, u16)> {
         match self {
-            CosValue::Ref(num, gen) => Some((*num, *gen)),
+            CosValue::Ref(num, gen_num) => Some((*num, *gen_num)),
             _ => None,
         }
     }
@@ -400,12 +400,13 @@ fn parse_pdf_number(token: &[u8]) -> Option<ParsedNumber> {
 fn decode_name_escapes_into(raw: &[u8], out: &mut Vec<u8>) {
     let mut i = 0;
     while i < raw.len() {
-        if raw[i] == b'#' && i + 2 < raw.len() {
-            if let (Some(h1), Some(h2)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
-                out.push((h1 << 4) | h2);
-                i += 3;
-                continue;
-            }
+        if raw[i] == b'#'
+            && i + 2 < raw.len()
+            && let (Some(h1), Some(h2)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2]))
+        {
+            out.push((h1 << 4) | h2);
+            i += 3;
+            continue;
         }
         out.push(raw[i]);
         i += 1;
@@ -751,37 +752,37 @@ impl PdfDocumentReader {
             #[cfg(test)]
             lazy_xref_repair_count: AtomicUsize::new(0),
         };
-        if let Some(encrypt_val) = reader.trailer.get("Encrypt").cloned() {
-            if !matches!(encrypt_val, CosValue::Null) {
-                let enc_obj_num = encrypt_val.as_ref().map(|(n, _)| n);
-                let encrypt_dict = reader
-                    .resolve(pdf, &encrypt_val)
-                    .and_then(|v| v.into_dict());
-                let file_id = reader
-                    .trailer
-                    .get("ID")
-                    .cloned()
-                    .and_then(|id_val| reader.resolve(pdf, &id_val))
-                    .and_then(|v| v.into_array().and_then(|mut arr| arr.drain(..).next()))
-                    .and_then(|first| first.as_bytes().map(|b| b.to_vec()));
-                let decryptor = encrypt_dict
-                    .as_ref()
-                    .map(|dict| {
-                        super::decrypt::PdfDecryptor::try_empty_password(
-                            dict,
-                            file_id.as_deref(),
-                            enc_obj_num,
-                        )
-                    })
-                    .transpose()?
-                    .flatten();
-                if let Some(dec) = decryptor {
-                    reader.decryptor = Some(dec);
-                } else {
-                    return Err(PdfError::Unsupported(
-                        "Encrypted PDFs are read-only in the editor".into(),
-                    ));
-                }
+        if let Some(encrypt_val) = reader.trailer.get("Encrypt").cloned()
+            && !matches!(encrypt_val, CosValue::Null)
+        {
+            let enc_obj_num = encrypt_val.as_ref().map(|(n, _)| n);
+            let encrypt_dict = reader
+                .resolve(pdf, &encrypt_val)
+                .and_then(|v| v.into_dict());
+            let file_id = reader
+                .trailer
+                .get("ID")
+                .cloned()
+                .and_then(|id_val| reader.resolve(pdf, &id_val))
+                .and_then(|v| v.into_array().and_then(|mut arr| arr.drain(..).next()))
+                .and_then(|first| first.as_bytes().map(|b| b.to_vec()));
+            let decryptor = encrypt_dict
+                .as_ref()
+                .map(|dict| {
+                    super::decrypt::PdfDecryptor::try_empty_password(
+                        dict,
+                        file_id.as_deref(),
+                        enc_obj_num,
+                    )
+                })
+                .transpose()?
+                .flatten();
+            if let Some(dec) = decryptor {
+                reader.decryptor = Some(dec);
+            } else {
+                return Err(PdfError::Unsupported(
+                    "Encrypted PDFs are read-only in the editor".into(),
+                ));
             }
         }
         reader.page_tree = reader.init_page_tree(pdf)?;
@@ -953,8 +954,8 @@ impl PdfDocumentReader {
                     let xref_guard = self.xref.read().unwrap_or_else(|e| e.into_inner());
                     let mut cursor = Lexer::with_xref(pdf, offset, &xref_guard);
                     let num = cursor.read_object()?.as_int()?;
-                    let gen = cursor.read_object()?.as_int()?;
-                    if num != i64::from(obj_num) || gen != i64::from(generation) {
+                    let gen_num = cursor.read_object()?.as_int()?;
+                    if num != i64::from(obj_num) || gen_num != i64::from(generation) {
                         return None;
                     }
                     if cursor.read_keyword_bytes() != Some(b"obj") {
@@ -962,57 +963,53 @@ impl PdfDocumentReader {
                     }
                     cursor.read_object()?
                 };
-                if let Some(ref dec) = self.decryptor {
-                    if Some(obj_num) != dec.encrypt_obj_num() {
-                        let is_xref_stream = val
-                            .as_dict()
-                            .and_then(|d| d.get("Type"))
-                            .and_then(|v| v.as_name())
-                            == Some("XRef");
-                        if !is_xref_stream {
-                            match &mut val {
-                                CosValue::Str(bytes) => {
-                                    dec.decrypt_string_in_place(bytes, obj_num, generation);
-                                }
-                                CosValue::Array(_)
-                                | CosValue::Dict(_)
-                                | CosValue::Stream { .. } => {
-                                    let mut stack: Vec<&mut CosValue> = vec![&mut val];
-                                    while let Some(cur) = stack.pop() {
-                                        match cur {
-                                            CosValue::Str(bytes) => {
-                                                dec.decrypt_string_in_place(
-                                                    bytes, obj_num, generation,
-                                                );
-                                            }
-                                            CosValue::Array(items) => {
-                                                stack.extend(items.iter_mut());
-                                            }
-                                            CosValue::Dict(dict) => {
-                                                stack.extend(dict.values_mut());
-                                            }
-                                            CosValue::Stream { dict, data_range } => {
-                                                let already_recorded = self
-                                                    .stream_owners
-                                                    .read()
-                                                    .unwrap_or_else(|e| e.into_inner())
-                                                    .get(data_range)
-                                                    .copied()
-                                                    == Some((obj_num, generation));
-                                                if !already_recorded {
-                                                    self.stream_owners
-                                                        .write()
-                                                        .unwrap_or_else(|e| e.into_inner())
-                                                        .insert(*data_range, (obj_num, generation));
-                                                }
-                                                stack.extend(dict.values_mut());
-                                            }
-                                            _ => {}
+                if let Some(ref dec) = self.decryptor
+                    && Some(obj_num) != dec.encrypt_obj_num()
+                {
+                    let is_xref_stream = val
+                        .as_dict()
+                        .and_then(|d| d.get("Type"))
+                        .and_then(|v| v.as_name())
+                        == Some("XRef");
+                    if !is_xref_stream {
+                        match &mut val {
+                            CosValue::Str(bytes) => {
+                                dec.decrypt_string_in_place(bytes, obj_num, generation);
+                            }
+                            CosValue::Array(_) | CosValue::Dict(_) | CosValue::Stream { .. } => {
+                                let mut stack: Vec<&mut CosValue> = vec![&mut val];
+                                while let Some(cur) = stack.pop() {
+                                    match cur {
+                                        CosValue::Str(bytes) => {
+                                            dec.decrypt_string_in_place(bytes, obj_num, generation);
                                         }
+                                        CosValue::Array(items) => {
+                                            stack.extend(items.iter_mut());
+                                        }
+                                        CosValue::Dict(dict) => {
+                                            stack.extend(dict.values_mut());
+                                        }
+                                        CosValue::Stream { dict, data_range } => {
+                                            let already_recorded = self
+                                                .stream_owners
+                                                .read()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .get(data_range)
+                                                .copied()
+                                                == Some((obj_num, generation));
+                                            if !already_recorded {
+                                                self.stream_owners
+                                                    .write()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .insert(*data_range, (obj_num, generation));
+                                            }
+                                            stack.extend(dict.values_mut());
+                                        }
+                                        _ => {}
                                     }
                                 }
-                                _ => {}
                             }
+                            _ => {}
                         }
                     }
                 }
@@ -1277,23 +1274,23 @@ impl PdfDocumentReader {
                             .merge_inherited_resources(pdf, &root_dict, &empty_res)
                             .map(Arc::new)
                             .unwrap_or(empty_res);
-                        if let Some((root_obj_num, _)) = pages_ref.as_ref() {
-                            if root_obj_num != 0 {
-                                self.pages_node_cache
-                                    .write()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .insert(
-                                        root_obj_num,
-                                        Arc::new(CachedPagesNode {
-                                            media_box,
-                                            crop_box,
-                                            rotate,
-                                            resources: root_resources,
-                                            kids: kids_arr,
-                                            count: Some(count),
-                                        }),
-                                    );
-                            }
+                        if let Some((root_obj_num, _)) = pages_ref.as_ref()
+                            && root_obj_num != 0
+                        {
+                            self.pages_node_cache
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(
+                                    root_obj_num,
+                                    Arc::new(CachedPagesNode {
+                                        media_box,
+                                        crop_box,
+                                        rotate,
+                                        resources: root_resources,
+                                        kids: kids_arr,
+                                        count: Some(count),
+                                    }),
+                                );
                         }
                         let slots = (0..count).map(|_| OnceLock::new()).collect();
                         return Ok(PageTreeState::Lazy {
@@ -1364,21 +1361,20 @@ impl PdfDocumentReader {
             if kid_obj != 0 && visited.contains(&kid_obj) {
                 return None; // Cycle -> trigger safe full-walk fallback
             }
-            if kid_obj != 0 {
-                if let Some(cached) = self
+            if kid_obj != 0
+                && let Some(cached) = self
                     .pages_node_cache
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .get(&kid_obj)
                     .cloned()
-                {
-                    let kid_count = cached.count?;
-                    if rem < kid_count {
-                        return Some((kid.clone(), kid_idx, rem));
-                    }
-                    rem -= kid_count;
-                    continue;
+            {
+                let kid_count = cached.count?;
+                if rem < kid_count {
+                    return Some((kid.clone(), kid_idx, rem));
                 }
+                rem -= kid_count;
+                continue;
             }
 
             let node = self.resolve(pdf, kid)?;
@@ -1431,27 +1427,26 @@ impl PdfDocumentReader {
                 return None; // Cycle -> trigger safe full-walk fallback
             }
 
-            if obj_num != 0 {
-                if let Some(cached_node) = self
+            if obj_num != 0
+                && let Some(cached_node) = self
                     .pages_node_cache
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .get(&obj_num)
                     .cloned()
-                {
-                    let (next_ref, next_kid_idx, next_rem) =
-                        self.select_kid_for_index(pdf, &cached_node.kids, rem, &visited)?;
-                    cur_ref = next_ref;
-                    parent_obj_num = obj_num;
-                    inline_kid_index = Some(next_kid_idx);
-                    inherited_media = cached_node.media_box;
-                    inherited_crop = cached_node.crop_box;
-                    inherited_rotate = cached_node.rotate;
-                    inherited_resources = Arc::clone(&cached_node.resources);
-                    rem = next_rem;
-                    depth += 1;
-                    continue;
-                }
+            {
+                let (next_ref, next_kid_idx, next_rem) =
+                    self.select_kid_for_index(pdf, &cached_node.kids, rem, &visited)?;
+                cur_ref = next_ref;
+                parent_obj_num = obj_num;
+                inline_kid_index = Some(next_kid_idx);
+                inherited_media = cached_node.media_box;
+                inherited_crop = cached_node.crop_box;
+                inherited_rotate = cached_node.rotate;
+                inherited_resources = Arc::clone(&cached_node.resources);
+                rem = next_rem;
+                depth += 1;
+                continue;
             }
 
             let node = self.resolve(pdf, &cur_ref)?;
@@ -1651,38 +1646,8 @@ impl PdfDocumentReader {
                 .map(|r| r.rem_euclid(360) as i32)
                 .unwrap_or(frame.inherited_rotate);
 
-            let merged_resources = dict
-                .get("Resources")
-                .and_then(|v| self.resolve(pdf, v))
-                .and_then(|res_val| res_val.into_dict())
-                .map(|res_dict| {
-                    let mut resources = (*frame.inherited_resources).clone();
-                    for (k, v) in &res_dict {
-                        // Deep-merge resource sub-dictionaries (/Font, /XObject, /ExtGState, /ColorSpace,
-                        // /Pattern, /Shading, /Properties) so inherited parent resources survive child overrides.
-                        let merged = if let Some(parent_val) = resources.get(k) {
-                            let parent_resolved = self.resolve(pdf, parent_val);
-                            let child_resolved = self.resolve(pdf, v);
-                            match (
-                                parent_resolved.as_ref().and_then(|p| p.as_dict()),
-                                child_resolved.as_ref().and_then(|c| c.as_dict()),
-                            ) {
-                                (Some(p_dict), Some(c_dict)) => {
-                                    let mut combined = p_dict.clone();
-                                    for (ck, cv) in c_dict {
-                                        combined.insert(ck.clone(), cv.clone());
-                                    }
-                                    Some(CosValue::Dict(combined))
-                                }
-                                _ => None,
-                            }
-                        } else {
-                            None
-                        };
-                        resources.insert(k.clone(), merged.unwrap_or_else(|| v.clone()));
-                    }
-                    resources
-                });
+            let merged_resources =
+                self.merge_inherited_resources(pdf, dict, &frame.inherited_resources);
 
             let node_type = dict.get("Type").and_then(|v| v.as_name()).unwrap_or("");
             if node_type == "Pages" || dict.contains_key("Kids") {
@@ -1778,25 +1743,24 @@ impl PdfDocumentReader {
 
         if let (Some(struct_parents_key), Some(_)) =
             (resolved_page.struct_parents, meta.parent_tree_ref.as_ref())
+            && let Some(slot) = self.page_struct_maps.get(page_index)
         {
-            if let Some(slot) = self.page_struct_maps.get(page_index) {
-                let entry = slot.get_or_init(|| {
-                    let pdf = self.pdf_slice(bytes);
-                    match self.resolve_page_via_parent_tree(pdf, meta, struct_parents_key) {
-                        Some(map) => {
-                            if map.is_empty() {
-                                PageStructMapSlot::Resolved(None)
-                            } else {
-                                PageStructMapSlot::Resolved(Some(map))
-                            }
+            let entry = slot.get_or_init(|| {
+                let pdf = self.pdf_slice(bytes);
+                match self.resolve_page_via_parent_tree(pdf, meta, struct_parents_key) {
+                    Some(map) => {
+                        if map.is_empty() {
+                            PageStructMapSlot::Resolved(None)
+                        } else {
+                            PageStructMapSlot::Resolved(Some(map))
                         }
-                        None => PageStructMapSlot::Fallback,
                     }
-                });
-                match entry {
-                    PageStructMapSlot::Resolved(opt) => return opt.as_ref(),
-                    PageStructMapSlot::Fallback => {}
+                    None => PageStructMapSlot::Fallback,
                 }
+            });
+            match entry {
+                PageStructMapSlot::Resolved(opt) => return opt.as_ref(),
+                PageStructMapSlot::Fallback => {}
             }
         }
 
@@ -1804,6 +1768,26 @@ impl PdfDocumentReader {
             .struct_tree_index
             .get_or_init(|| self.build_struct_tree_index(bytes));
         index.get(&resolved_page.obj_num)
+    }
+
+    fn extract_role_map(
+        &self,
+        pdf: &[u8],
+        struct_dict: &BTreeMap<String, CosValue>,
+    ) -> HashMap<String, String> {
+        let mut role_map: HashMap<String, String> = HashMap::new();
+        if let Some(rm_val) = struct_dict
+            .get("RoleMap")
+            .and_then(|v| self.resolve(pdf, v))
+            && let Some(rm_dict) = rm_val.as_dict()
+        {
+            for (k, v) in rm_dict {
+                if let Some(mapped) = v.as_name() {
+                    role_map.insert(k.clone(), mapped.to_string());
+                }
+            }
+        }
+        role_map
     }
 
     fn get_or_init_struct_tree_meta(&self, bytes: &[u8]) -> Option<&StructTreeMeta> {
@@ -1832,19 +1816,7 @@ impl PdfDocumentReader {
                     return None;
                 };
 
-                let mut role_map: HashMap<String, String> = HashMap::new();
-                if let Some(rm_val) = struct_dict
-                    .get("RoleMap")
-                    .and_then(|v| self.resolve(pdf, v))
-                {
-                    if let Some(rm_dict) = rm_val.as_dict() {
-                        for (k, v) in rm_dict {
-                            if let Some(mapped) = v.as_name() {
-                                role_map.insert(k.clone(), mapped.to_string());
-                            }
-                        }
-                    }
-                }
+                let role_map = self.extract_role_map(pdf, struct_dict);
 
                 let parent_tree_ref = struct_dict.get("ParentTree").cloned();
                 let root_kids = struct_dict.get("K").cloned();
@@ -1896,79 +1868,75 @@ impl PdfDocumentReader {
             }
             steps += 1;
 
-            if let CosValue::Ref(obj_num, _) = &node_val {
-                if !visited.insert(*obj_num) {
-                    continue;
-                }
+            if let CosValue::Ref(obj_num, _) = &node_val
+                && !visited.insert(*obj_num)
+            {
+                continue;
             }
             let resolved = self.resolve(pdf, &node_val)?;
             let dict = resolved.as_dict()?;
 
-            if depth > 0 {
-                if let Some(limits) = dict.get("Limits").and_then(|v| self.resolve(pdf, v)) {
-                    if let Some(limits) = limits.as_array() {
-                        if limits.len() >= 2 {
-                            let min_k = limits[0].as_int();
-                            let max_k = limits[1].as_int();
-                            if let (Some(lo), Some(hi)) = (min_k, max_k) {
-                                if target_key < lo || target_key > hi {
-                                    continue;
-                                }
-                            }
-                        }
-                    }
+            if depth > 0
+                && let Some(limits) = dict.get("Limits").and_then(|v| self.resolve(pdf, v))
+                && let Some(limits) = limits.as_array()
+                && limits.len() >= 2
+            {
+                let min_k = limits[0].as_int();
+                let max_k = limits[1].as_int();
+                if let (Some(lo), Some(hi)) = (min_k, max_k)
+                    && (target_key < lo || target_key > hi)
+                {
+                    continue;
                 }
             }
 
-            if let Some(nums_val) = dict.get("Nums").and_then(|v| self.resolve(pdf, v)) {
-                if let Some(nums) = nums_val.as_array() {
-                    let pair_count = nums.len() / 2;
-                    let (mut lo, mut hi) = (0usize, pair_count);
-                    let mut sorted = true;
-                    let mut prev_k: Option<i64> = None;
-                    for pair_idx in 0..pair_count {
-                        if let Some(k) = nums[pair_idx * 2].as_int() {
-                            if prev_k.is_some_and(|p| k < p) {
-                                sorted = false;
-                                break;
-                            }
-                            prev_k = Some(k);
-                        } else {
+            if let Some(nums_val) = dict.get("Nums").and_then(|v| self.resolve(pdf, v))
+                && let Some(nums) = nums_val.as_array()
+            {
+                let pair_count = nums.len() / 2;
+                let (mut lo, mut hi) = (0usize, pair_count);
+                let mut sorted = true;
+                let mut prev_k: Option<i64> = None;
+                for pair_idx in 0..pair_count {
+                    if let Some(k) = nums[pair_idx * 2].as_int() {
+                        if prev_k.is_some_and(|p| k < p) {
                             sorted = false;
                             break;
                         }
-                    }
-                    if sorted {
-                        while lo < hi {
-                            let mid = lo + (hi - lo) / 2;
-                            let k = nums[mid * 2].as_int().unwrap_or(i64::MIN);
-                            match k.cmp(&target_key) {
-                                std::cmp::Ordering::Less => lo = mid + 1,
-                                std::cmp::Ordering::Greater => hi = mid,
-                                std::cmp::Ordering::Equal => {
-                                    return Some(nums[mid * 2 + 1].clone())
-                                }
-                            }
-                        }
+                        prev_k = Some(k);
                     } else {
-                        let mut i = 0usize;
-                        while i + 1 < nums.len() {
-                            if let Some(k) = nums[i].as_int() {
-                                if k == target_key {
-                                    return Some(nums[i + 1].clone());
-                                }
-                            }
-                            i += 2;
+                        sorted = false;
+                        break;
+                    }
+                }
+                if sorted {
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        let k = nums[mid * 2].as_int().unwrap_or(i64::MIN);
+                        match k.cmp(&target_key) {
+                            std::cmp::Ordering::Less => lo = mid + 1,
+                            std::cmp::Ordering::Greater => hi = mid,
+                            std::cmp::Ordering::Equal => return Some(nums[mid * 2 + 1].clone()),
                         }
+                    }
+                } else {
+                    let mut i = 0usize;
+                    while i + 1 < nums.len() {
+                        if let Some(k) = nums[i].as_int()
+                            && k == target_key
+                        {
+                            return Some(nums[i + 1].clone());
+                        }
+                        i += 2;
                     }
                 }
             }
 
-            if let Some(kids_val) = dict.get("Kids").and_then(|v| self.resolve(pdf, v)) {
-                if let Some(kids) = kids_val.as_array() {
-                    for kid in kids.iter().rev() {
-                        stack.push((kid.clone(), depth + 1));
-                    }
+            if let Some(kids_val) = dict.get("Kids").and_then(|v| self.resolve(pdf, v))
+                && let Some(kids) = kids_val.as_array()
+            {
+                for kid in kids.iter().rev() {
+                    stack.push((kid.clone(), depth + 1));
                 }
             }
         }
@@ -2036,18 +2004,17 @@ impl PdfDocumentReader {
                 let mut base_path: Option<Arc<[u32]>> = None;
 
                 loop {
-                    if cur_obj != elem_obj_num {
-                        if let Some(existing_path) =
+                    if cur_obj != elem_obj_num
+                        && let Some(existing_path) =
                             local_paths.get(&cur_obj).cloned().or_else(|| {
                                 meta.parent_tree_cache
                                     .read()
                                     .ok()
                                     .and_then(|c| c.paths.get(&cur_obj).cloned())
                             })
-                        {
-                            base_path = Some(existing_path);
-                            break;
-                        }
+                    {
+                        base_path = Some(existing_path);
+                        break;
                     }
                     if chain_bottom_up.len() >= MAX_UPWARD_DEPTH
                         || chain_bottom_up.contains(&cur_obj)
@@ -2435,19 +2402,7 @@ impl PdfDocumentReader {
             return by_page_obj;
         };
 
-        let mut role_map: HashMap<String, String> = HashMap::new();
-        if let Some(rm_val) = struct_dict
-            .get("RoleMap")
-            .and_then(|v| self.resolve(pdf, v))
-        {
-            if let Some(rm_dict) = rm_val.as_dict() {
-                for (k, v) in rm_dict {
-                    if let Some(mapped) = v.as_name() {
-                        role_map.insert(k.clone(), mapped.to_string());
-                    }
-                }
-            }
-        }
+        let role_map = self.extract_role_map(pdf, struct_dict);
 
         let Some(kids_val) = struct_dict.get("K") else {
             return by_page_obj;
@@ -2480,10 +2435,10 @@ impl PdfDocumentReader {
             }
             state.steps_remaining -= 1;
 
-            if let CosValue::Ref(obj_num, _) = val {
-                if !state.visited_objs.insert(*obj_num) {
-                    return;
-                }
+            if let CosValue::Ref(obj_num, _) = val
+                && !state.visited_objs.insert(*obj_num)
+            {
+                return;
             }
 
             let resolved = match val {
@@ -2496,20 +2451,19 @@ impl PdfDocumentReader {
 
             match resolved {
                 CosValue::Int(mcid_i64) => {
-                    if let Some(page_obj) = inherited_page_obj {
-                        if mcid_i64 >= 0 {
-                            if let Ok(mcid) = i32::try_from(mcid_i64) {
-                                state
-                                    .by_page_obj
-                                    .entry(page_obj)
-                                    .or_default()
-                                    .entry(mcid)
-                                    .or_insert_with(|| McidStructHint {
-                                        block_elem_id: current_block_id,
-                                        tag: current_tag.to_string(),
-                                    });
-                            }
-                        }
+                    if let Some(page_obj) = inherited_page_obj
+                        && mcid_i64 >= 0
+                        && let Ok(mcid) = i32::try_from(mcid_i64)
+                    {
+                        state
+                            .by_page_obj
+                            .entry(page_obj)
+                            .or_default()
+                            .entry(mcid)
+                            .or_insert_with(|| McidStructHint {
+                                block_elem_id: current_block_id,
+                                tag: current_tag.to_string(),
+                            });
                     }
                 }
                 CosValue::Array(items) => {
@@ -2535,20 +2489,19 @@ impl PdfDocumentReader {
                         .or(inherited_page_obj);
 
                     if dict.get("Type").and_then(|v| v.as_name()) == Some("MCR") {
-                        if let Some(page_obj) = elem_page {
-                            if let Some(mcid_i64) = dict.get("MCID").and_then(|v| v.as_int()) {
-                                if let Ok(mcid) = i32::try_from(mcid_i64) {
-                                    state
-                                        .by_page_obj
-                                        .entry(page_obj)
-                                        .or_default()
-                                        .entry(mcid)
-                                        .or_insert_with(|| McidStructHint {
-                                            block_elem_id: current_block_id,
-                                            tag: current_tag.to_string(),
-                                        });
-                                }
-                            }
+                        if let Some(page_obj) = elem_page
+                            && let Some(mcid_i64) = dict.get("MCID").and_then(|v| v.as_int())
+                            && let Ok(mcid) = i32::try_from(mcid_i64)
+                        {
+                            state
+                                .by_page_obj
+                                .entry(page_obj)
+                                .or_default()
+                                .entry(mcid)
+                                .or_insert_with(|| McidStructHint {
+                                    block_elem_id: current_block_id,
+                                    tag: current_tag.to_string(),
+                                });
                         }
                         return;
                     }
@@ -2797,6 +2750,18 @@ impl<'a> Lexer<'a> {
         true
     }
 
+    fn consume_dict_end_or_eof(&mut self) -> bool {
+        self.skip_ws_and_comments();
+        if self.pos + 1 < self.data.len()
+            && self.data[self.pos] == b'>'
+            && self.data[self.pos + 1] == b'>'
+        {
+            self.pos += 2;
+            return true;
+        }
+        self.pos >= self.data.len()
+    }
+
     fn skip_content_dict(&mut self, depth: usize) -> bool {
         if depth > MAX_COS_DEPTH {
             self.depth_exceeded = true;
@@ -2804,15 +2769,7 @@ impl<'a> Lexer<'a> {
         }
         self.pos += 2; // skip "<<"
         loop {
-            self.skip_ws_and_comments();
-            if self.pos + 1 < self.data.len()
-                && self.data[self.pos] == b'>'
-                && self.data[self.pos + 1] == b'>'
-            {
-                self.pos += 2;
-                break;
-            }
-            if self.pos >= self.data.len() {
+            if self.consume_dict_end_or_eof() {
                 break;
             }
             if self.data[self.pos] == b'/' {
@@ -2926,16 +2883,13 @@ impl<'a> Lexer<'a> {
                             if allow_indirect_and_stream && num >= 0 {
                                 // Look ahead for indirect reference `N G R`
                                 let saved = self.pos;
-                                if let Some(gen_tok) = self.read_keyword_bytes() {
-                                    if let Ok(gen_str) = std::str::from_utf8(gen_tok) {
-                                        if let Ok(gen) = gen_str.parse::<u16>() {
-                                            if self.read_keyword_bytes() == Some(b"R") {
-                                                if let Ok(obj_num) = u32::try_from(num) {
-                                                    return Some(CosValue::Ref(obj_num, gen));
-                                                }
-                                            }
-                                        }
-                                    }
+                                if let Some(gen_tok) = self.read_keyword_bytes()
+                                    && let Ok(gen_str) = std::str::from_utf8(gen_tok)
+                                    && let Ok(gen_num) = gen_str.parse::<u16>()
+                                    && self.read_keyword_bytes() == Some(b"R")
+                                    && let Ok(obj_num) = u32::try_from(num)
+                                {
+                                    return Some(CosValue::Ref(obj_num, gen_num));
                                 }
                                 self.pos = saved;
                             }
@@ -3164,15 +3118,7 @@ impl<'a> Lexer<'a> {
         self.pos += 2; // skip "<<"
         let staging_base = arena.staging_dict_entries.len();
         loop {
-            self.skip_ws_and_comments();
-            if self.pos + 1 < self.data.len()
-                && self.data[self.pos] == b'>'
-                && self.data[self.pos + 1] == b'>'
-            {
-                self.pos += 2;
-                break;
-            }
-            if self.pos >= self.data.len() {
+            if self.consume_dict_end_or_eof() {
                 break;
             }
             let key = match self.read_content_operand_impl(arena, depth) {
@@ -3243,15 +3189,7 @@ impl<'a> Lexer<'a> {
         self.pos += 2; // skip "<<"
         let mut dict = BTreeMap::new();
         loop {
-            self.skip_ws_and_comments();
-            if self.pos + 1 < self.data.len()
-                && self.data[self.pos] == b'>'
-                && self.data[self.pos + 1] == b'>'
-            {
-                self.pos += 2;
-                break;
-            }
-            if self.pos >= self.data.len() {
+            if self.consume_dict_end_or_eof() {
                 break;
             }
             let key = match self.read_object_impl(allow_indirect_and_stream, depth)? {
@@ -3290,6 +3228,36 @@ impl<'a> Lexer<'a> {
         usize::try_from(len_val).ok()
     }
 
+    fn consume_endstream_at(&mut self, candidate: usize) -> bool {
+        let mut check_pos = candidate;
+        while check_pos < self.data.len() && is_pdf_ws(self.data[check_pos]) {
+            check_pos += 1;
+        }
+        if self
+            .data
+            .get(check_pos..)
+            .is_some_and(|s| s.starts_with(b"endstream"))
+        {
+            self.pos = check_pos + b"endstream".len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn scan_to_endstream(&mut self, start: usize, search_from: usize) -> Option<usize> {
+        let rel = find_subslice(&self.data[search_from..], b"endstream")?;
+        let mut e = search_from + rel;
+        if e > start && self.data[e - 1] == b'\n' {
+            e -= 1;
+        }
+        if e > start && self.data[e - 1] == b'\r' {
+            e -= 1;
+        }
+        self.pos = search_from + rel + b"endstream".len();
+        Some(e)
+    }
+
     fn read_stream_range(&mut self, dict: &BTreeMap<String, CosValue>) -> (usize, usize) {
         if self.pos < self.data.len() && self.data[self.pos] == b'\r' {
             self.pos += 1;
@@ -3304,62 +3272,25 @@ impl<'a> Lexer<'a> {
             .and_then(|n| usize::try_from(n).ok());
         if let Some(len) = explicit_len {
             let candidate = start.saturating_add(len).min(self.data.len());
-            let mut check_pos = candidate;
-            while check_pos < self.data.len() && is_pdf_ws(self.data[check_pos]) {
-                check_pos += 1;
-            }
-            if self
-                .data
-                .get(check_pos..)
-                .is_some_and(|s| s.starts_with(b"endstream"))
-            {
-                self.pos = check_pos + b"endstream".len();
+            if self.consume_endstream_at(candidate) {
                 return (start, candidate);
             }
             // If declared /Length was too short, recover by locating `endstream` past `candidate`.
-            if let Some(rel) = find_subslice(&self.data[candidate..], b"endstream") {
-                let mut e = candidate + rel;
-                if e > start && self.data[e - 1] == b'\n' {
-                    e -= 1;
-                }
-                if e > start && self.data[e - 1] == b'\r' {
-                    e -= 1;
-                }
-                self.pos = candidate + rel + b"endstream".len();
+            if let Some(e) = self.scan_to_endstream(start, candidate) {
                 return (start, e);
             }
             self.pos = candidate;
             return (start, candidate);
         }
-        if let Some(CosValue::Ref(obj_num, _)) = dict.get("Length") {
-            if let Some(len) = self.resolve_indirect_stream_length(*obj_num) {
-                if let Some(candidate) = start.checked_add(len) {
-                    if candidate <= self.data.len() {
-                        let mut check_pos = candidate;
-                        while check_pos < self.data.len() && is_pdf_ws(self.data[check_pos]) {
-                            check_pos += 1;
-                        }
-                        if self
-                            .data
-                            .get(check_pos..)
-                            .is_some_and(|s| s.starts_with(b"endstream"))
-                        {
-                            self.pos = check_pos + b"endstream".len();
-                            return (start, candidate);
-                        }
-                    }
-                }
-            }
+        if let Some(CosValue::Ref(obj_num, _)) = dict.get("Length")
+            && let Some(len) = self.resolve_indirect_stream_length(*obj_num)
+            && let Some(candidate) = start.checked_add(len)
+            && candidate <= self.data.len()
+            && self.consume_endstream_at(candidate)
+        {
+            return (start, candidate);
         }
-        let end = if let Some(rel) = find_subslice(&self.data[start..], b"endstream") {
-            let mut e = start + rel;
-            if e > start && self.data[e - 1] == b'\n' {
-                e -= 1;
-            }
-            if e > start && self.data[e - 1] == b'\r' {
-                e -= 1;
-            }
-            self.pos = start + rel + b"endstream".len();
+        let end = if let Some(e) = self.scan_to_endstream(start, start) {
             e
         } else {
             self.pos = self.data.len();
@@ -3940,33 +3871,33 @@ fn scan_indirect_objects_heuristic(
     let mut recovered_root: Option<CosValue> = None;
     let mut i = 0usize;
     while i < pdf.len() {
-        if pdf[i].is_ascii_digit() && (i == 0 || is_pdf_ws(pdf[i - 1])) {
-            if let Some((obj_num, generation, after_obj)) = read_obj_header_at(pdf, i) {
-                if obj_num > 0 {
-                    let mut lex = Lexer::new(pdf, after_obj);
-                    let entry = XRefEntry::InUse {
-                        offset: i,
-                        generation,
-                    };
-                    if fill_missing_only {
-                        insert_heuristic_xref(&mut recovered_xref, obj_num, entry)?;
-                    } else {
-                        insert_heuristic_xref(xref, obj_num, entry)?;
-                    }
-                    if let Some(CosValue::Dict(d)) = lex.read_object() {
-                        if d.get("Type").and_then(|v| v.as_name()) == Some("Catalog") {
-                            let root_ref = CosValue::Ref(obj_num, generation);
-                            if fill_missing_only {
-                                recovered_root = Some(root_ref);
-                            } else {
-                                trailer.insert("Root".to_string(), root_ref);
-                            }
-                        }
-                    }
-                    i = lex.pos;
-                    continue;
+        if pdf[i].is_ascii_digit()
+            && (i == 0 || is_pdf_ws(pdf[i - 1]))
+            && let Some((obj_num, generation, after_obj)) = read_obj_header_at(pdf, i)
+            && obj_num > 0
+        {
+            let mut lex = Lexer::new(pdf, after_obj);
+            let entry = XRefEntry::InUse {
+                offset: i,
+                generation,
+            };
+            if fill_missing_only {
+                insert_heuristic_xref(&mut recovered_xref, obj_num, entry)?;
+            } else {
+                insert_heuristic_xref(xref, obj_num, entry)?;
+            }
+            if let Some(CosValue::Dict(d)) = lex.read_object()
+                && d.get("Type").and_then(|v| v.as_name()) == Some("Catalog")
+            {
+                let root_ref = CosValue::Ref(obj_num, generation);
+                if fill_missing_only {
+                    recovered_root = Some(root_ref);
+                } else {
+                    trailer.insert("Root".to_string(), root_ref);
                 }
             }
+            i = lex.pos;
+            continue;
         }
         i += 1;
     }
@@ -3993,10 +3924,8 @@ fn scan_indirect_objects_heuristic(
             Some(CosValue::Dict(_)) => true,
             _ => false,
         };
-        if !root_ok {
-            if let Some(root_ref) = recovered_root {
-                trailer.insert("Root".to_string(), root_ref);
-            }
+        if !root_ok && let Some(root_ref) = recovered_root {
+            trailer.insert("Root".to_string(), root_ref);
         }
     }
     Ok(())
@@ -4194,11 +4123,10 @@ fn inflate_flate_stream_with_policy(
         .position(|&b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
         .unwrap_or(input.len());
     let trimmed = &input[trimmed_start..];
-    if trimmed_start > 0 {
-        if let Ok(out) = inflate_with_header_mode(trimmed, true, require_decoded, max_output_bytes)
-        {
-            return Ok(out);
-        }
+    if trimmed_start > 0
+        && let Ok(out) = inflate_with_header_mode(trimmed, true, require_decoded, max_output_bytes)
+    {
+        return Ok(out);
     }
     if require_decoded
         && trimmed.get(..2).is_some_and(|header| {
@@ -4360,52 +4288,52 @@ fn decode_stream_with_reader(
 
     let mut data: Cow<'_, [u8]> = Cow::Borrowed(&pdf[start..end]);
 
-    if let Some(r) = reader {
-        if let Some(ref dec) = r.decryptor {
-            let stream_type = dict.get("Type").and_then(|v| v.as_name());
-            let skip_decrypt = stream_type == Some("XRef")
-                || (stream_type == Some("Metadata") && !dec.encrypt_metadata());
-            if !skip_decrypt {
-                let owner = r
-                    .stream_owners
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&(start, end))
-                    .copied();
-                if let Some((obj_num, generation)) = owner {
-                    if Some(obj_num) != dec.encrypt_obj_num() {
-                        let crypt_override: Option<String> =
-                            if filters.first().map(String::as_str) == Some("Crypt") {
-                                let parms = dict.get("DecodeParms").and_then(|raw| {
-                                    let resolved = r.resolve(pdf, raw)?;
-                                    match resolved {
-                                        CosValue::Array(arr) => arr
-                                            .first()
-                                            .and_then(|v| r.resolve(pdf, v))
-                                            .and_then(|v| v.into_dict()),
-                                        CosValue::Dict(d) => Some(d),
-                                        _ => None,
-                                    }
-                                });
-                                Some(
-                                    parms
-                                        .as_ref()
-                                        .and_then(|d| d.get("Name"))
-                                        .and_then(|v| v.as_name())
-                                        .unwrap_or("Identity")
-                                        .to_string(),
-                                )
-                            } else {
-                                None
-                            };
-                        data = dec.decrypt_stream(
-                            &pdf[start..end],
-                            obj_num,
-                            generation,
-                            crypt_override.as_deref(),
-                        )?;
-                    }
-                }
+    if let Some(r) = reader
+        && let Some(ref dec) = r.decryptor
+    {
+        let stream_type = dict.get("Type").and_then(|v| v.as_name());
+        let skip_decrypt = stream_type == Some("XRef")
+            || (stream_type == Some("Metadata") && !dec.encrypt_metadata());
+        if !skip_decrypt {
+            let owner = r
+                .stream_owners
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&(start, end))
+                .copied();
+            if let Some((obj_num, generation)) = owner
+                && Some(obj_num) != dec.encrypt_obj_num()
+            {
+                let crypt_override: Option<String> =
+                    if filters.first().map(String::as_str) == Some("Crypt") {
+                        let parms = dict.get("DecodeParms").and_then(|raw| {
+                            let resolved = r.resolve(pdf, raw)?;
+                            match resolved {
+                                CosValue::Array(arr) => arr
+                                    .first()
+                                    .and_then(|v| r.resolve(pdf, v))
+                                    .and_then(|v| v.into_dict()),
+                                CosValue::Dict(d) => Some(d),
+                                _ => None,
+                            }
+                        });
+                        Some(
+                            parms
+                                .as_ref()
+                                .and_then(|d| d.get("Name"))
+                                .and_then(|v| v.as_name())
+                                .unwrap_or("Identity")
+                                .to_string(),
+                        )
+                    } else {
+                        None
+                    };
+                data = dec.decrypt_stream(
+                    &pdf[start..end],
+                    obj_num,
+                    generation,
+                    crypt_override.as_deref(),
+                )?;
             }
         }
     }
@@ -4436,7 +4364,7 @@ fn decode_stream_with_reader(
             _ if require_decoded => {
                 return Err(PdfError::Unsupported(format!(
                     "PDF content stream filter {filter} is unsupported for editing"
-                )))
+                )));
             }
             _ => {
                 // Preserve raw payload for unsupported codecs (e.g., DCTDecode image bytes)
@@ -4481,7 +4409,7 @@ fn apply_decode_parms(
         _ if require_decoded => {
             return Err(PdfError::InvalidPdf(
                 "Invalid stream /DecodeParms entry".into(),
-            ))
+            ));
         }
         _ => return Ok(data),
     };
@@ -4876,9 +4804,11 @@ mod tests {
         }
 
         // Out-of-bounds page index returns None.
-        assert!(reader
-            .page_mcid_structure_map_ref(&bytes, num_pages)
-            .is_none());
+        assert!(
+            reader
+                .page_mcid_structure_map_ref(&bytes, num_pages)
+                .is_none()
+        );
     }
 
     #[test]
@@ -4894,9 +4824,11 @@ mod tests {
             "PdfDocumentReader::parse must not walk /StructTreeRoot eagerly"
         );
         // Out-of-bounds lookup before first valid lookup should not walk either.
-        assert!(reader
-            .page_mcid_structure_map_ref(&bytes, num_pages + 5)
-            .is_none());
+        assert!(
+            reader
+                .page_mcid_structure_map_ref(&bytes, num_pages + 5)
+                .is_none()
+        );
         assert_eq!(reader.struct_tree_walk_count(), 0);
 
         for p in 0..num_pages {
@@ -5582,7 +5514,7 @@ mod tests {
     }
 
     fn zlib_compress(data: &[u8]) -> Vec<u8> {
-        use flate2::{write::ZlibEncoder, Compression};
+        use flate2::{Compression, write::ZlibEncoder};
         use std::io::Write;
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(data).expect("zlib write");
@@ -6401,9 +6333,11 @@ mod tests {
         let content_bytes = reader
             .read_page_content_bytes(&pdf, page)
             .expect("read page content");
-        assert!(std::str::from_utf8(&content_bytes)
-            .unwrap_or_default()
-            .contains("HybridOK"));
+        assert!(
+            std::str::from_utf8(&content_bytes)
+                .unwrap_or_default()
+                .contains("HybridOK")
+        );
 
         let font = reader
             .read_object(&pdf, 5)
@@ -6640,7 +6574,7 @@ mod tests {
 
     #[test]
     fn cumulative_page_content_stream_budget_rejects_repeated_flate_bomb() {
-        use flate2::{write::ZlibEncoder, Compression};
+        use flate2::{Compression, write::ZlibEncoder};
         use std::io::Write;
 
         // One 16 MiB FlateDecode stream of spaces referenced 16 times in /Contents (256 MiB total).
@@ -6758,8 +6692,8 @@ mod tests {
     #[test]
     fn thread_local_flate_decompressor_handles_mixed_modes_corrupt_and_multithreaded() {
         use flate2::{
-            write::{DeflateEncoder, ZlibEncoder},
             Compress, Compression, FlushCompress,
+            write::{DeflateEncoder, ZlibEncoder},
         };
         use std::io::Write;
 
@@ -7248,7 +7182,7 @@ mod tests {
 
     #[test]
     fn xref_stream_excessive_entries_rejected_without_heuristic_fallback() {
-        use flate2::{write::ZlibEncoder, Compression};
+        use flate2::{Compression, write::ZlibEncoder};
         use std::io::Write as _;
 
         let mut pdf = Vec::new();
@@ -7296,7 +7230,7 @@ mod tests {
 
     #[test]
     fn xref_stream_exceeding_decompressed_byte_budget_rejected() {
-        use flate2::{write::ZlibEncoder, Compression};
+        use flate2::{Compression, write::ZlibEncoder};
         use std::io::Write as _;
 
         let mut pdf = Vec::new();

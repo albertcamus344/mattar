@@ -2,7 +2,7 @@ use pdfrum_common::kurbo::{PathEl, Point};
 use pdfrum_common::{Diagnostics, Limits};
 use pdfrum_type1::{Gid, Type1Font};
 
-use crate::scene::{pdf_point_to_visual, OutlineOp, PdfMatrix};
+use crate::scene::{OutlineOp, PdfMatrix, pdf_point_to_visual};
 
 pub(super) fn parse_type1_program(bytes: &[u8]) -> Option<Type1Font> {
     Type1Font::parse(bytes, &Limits::default(), &mut Diagnostics::with_limit(0)).ok()

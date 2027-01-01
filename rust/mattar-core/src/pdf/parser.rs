@@ -2,24 +2,24 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use crate::pdf::color::{
-    classify_color_space, cmyk_to_srgb, color_components_to_srgb, ColorSpaceKind,
+    ColorSpaceKind, classify_color_space, cmyk_to_srgb, color_components_to_srgb,
 };
 use crate::pdf::cos::{
-    is_pdf_delim, is_pdf_ws, ContentOperand, ContentOperandArena, CosValue, Lexer,
-    PdfDocumentReader, ResolvedPage, MAX_PAGE_CONTENT_BYTES,
+    ContentOperand, ContentOperandArena, CosValue, Lexer, MAX_PAGE_CONTENT_BYTES,
+    PdfDocumentReader, ResolvedPage, is_pdf_delim, is_pdf_ws,
 };
 use crate::scene::{
-    empty_arc_graphic_span_ctms, empty_arc_original_lines, empty_arc_runs, empty_arc_spans,
-    empty_arc_string, outline_ops_bbox, pdf_point_to_visual, push_coalesced_run,
-    update_runs_in_range, BlendMode, ClipPath, DirtyMask, FormXObjectMeta, GlyphBytes, GlyphText,
-    GroupNode, ImageNode, NamedPaintComponents, OriginalGlyphToken, OutlineOp, PageObstacle,
-    PageScene, PaintComponents, PaintNumber, PdfMatrix, PdfPaint, PdfRect, SceneNode, ShowOpKind,
-    StyledTextRun, TextAlignment, TextFrameNode, TextOpSpan, TextRunGraphics, TextStateSnapshot,
-    VectorPathNode, VectorPathSegment,
+    BlendMode, ClipPath, DirtyMask, FormXObjectMeta, GlyphBytes, GlyphText, GroupNode, ImageNode,
+    NamedPaintComponents, OriginalGlyphToken, OutlineOp, PageObstacle, PageScene, PaintComponents,
+    PaintNumber, PdfMatrix, PdfPaint, PdfRect, SceneNode, ShowOpKind, StyledTextRun, TextAlignment,
+    TextFrameNode, TextOpSpan, TextRunGraphics, TextStateSnapshot, VectorPathNode,
+    VectorPathSegment, empty_arc_graphic_span_ctms, empty_arc_original_lines, empty_arc_runs,
+    empty_arc_spans, empty_arc_string, outline_ops_bbox, pdf_point_to_visual, push_coalesced_run,
+    update_runs_in_range,
 };
 use crate::text::flow::{
-    collect_path_obstacles, finalize_page_obstacles_owned,
-    reconstruct_columns_and_paragraphs_owned, ParsedChild, PathObstacleStyle,
+    ParsedChild, PathObstacleStyle, collect_path_obstacles, finalize_page_obstacles_owned,
+    reconstruct_columns_and_paragraphs_owned,
 };
 use crate::text::font::{FontAtlas, PdfFontHandle};
 use crate::text::std14::decode_winansi_opt;
@@ -547,14 +547,13 @@ impl PageSceneParser {
             .unwrap_or_default();
         let owned_stream_bytes;
         let stream_bytes: &[u8] = if let Some(bytes) = predecoded_stream {
-            *remaining_content_bytes =
-                remaining_content_bytes
-                    .checked_sub(bytes.len())
-                    .ok_or_else(|| {
-                        PdfError::InvalidPdf(format!(
-                            "Page content stream exceeds cumulative {MAX_PAGE_CONTENT_BYTES} byte limit"
-                        ))
-                    })?;
+            *remaining_content_bytes = remaining_content_bytes
+                .checked_sub(bytes.len())
+                .ok_or_else(|| {
+                    PdfError::InvalidPdf(format!(
+                        "Page content stream exceeds cumulative {MAX_PAGE_CONTENT_BYTES} byte limit"
+                    ))
+                })?;
             bytes
         } else {
             owned_stream_bytes = reader.read_page_content_bytes_with_budget(
@@ -719,22 +718,22 @@ impl PageSceneParser {
                             .max(0.0);
                     }
                     b"gs" if !operands.is_empty() => {
-                        if let Some(gs_name) = operands.as_name(operands[operands.len() - 1]) {
-                            if let Some(entry) = ext_gstates.get(gs_name) {
-                                if let Some(ca) = entry.fill_alpha {
-                                    state.fill_alpha = ca.clamp(0.0, 1.0);
-                                    state.refresh_fill_color_argb();
-                                }
-                                if let Some(ca_s) = entry.stroke_alpha {
-                                    state.stroke_alpha = ca_s.clamp(0.0, 1.0);
-                                    state.refresh_stroke_color_argb();
-                                }
-                                if let Some(bm) = entry.blend_mode {
-                                    state.blend_mode = bm;
-                                }
-                                if let Some(lw) = entry.line_width {
-                                    state.line_width = lw.max(0.0);
-                                }
+                        if let Some(gs_name) = operands.as_name(operands[operands.len() - 1])
+                            && let Some(entry) = ext_gstates.get(gs_name)
+                        {
+                            if let Some(ca) = entry.fill_alpha {
+                                state.fill_alpha = ca.clamp(0.0, 1.0);
+                                state.refresh_fill_color_argb();
+                            }
+                            if let Some(ca_s) = entry.stroke_alpha {
+                                state.stroke_alpha = ca_s.clamp(0.0, 1.0);
+                                state.refresh_stroke_color_argb();
+                            }
+                            if let Some(bm) = entry.blend_mode {
+                                state.blend_mode = bm;
+                            }
+                            if let Some(lw) = entry.line_width {
+                                state.line_width = lw.max(0.0);
                             }
                         }
                     }
@@ -984,35 +983,34 @@ impl PageSceneParser {
                         let is_even_odd = matches!(op, b"f*" | b"B*" | b"b*");
 
                         if in_decor_bdc {
-                            if (is_stroke || is_fill) && !cur_path_ops.is_empty() {
-                                if let Some(rect) = outline_ops_bbox(&cur_path_ops) {
-                                    let sub = outline_ops_subpath_bboxes(&cur_path_ops);
-                                    if let Some(top) = active_mattar_bdcs.last_mut() {
-                                        let b = match top {
-                                            ActiveMattarBdc::Highlight {
-                                                bounds,
-                                                sub_rects,
-                                                ..
-                                            } => {
-                                                if sub.is_empty() {
-                                                    sub_rects.push(rect);
-                                                } else {
-                                                    sub_rects.extend(sub);
-                                                }
-                                                bounds
+                            if (is_stroke || is_fill)
+                                && !cur_path_ops.is_empty()
+                                && let Some(rect) = outline_ops_bbox(&cur_path_ops)
+                            {
+                                let sub = outline_ops_subpath_bboxes(&cur_path_ops);
+                                if let Some(top) = active_mattar_bdcs.last_mut() {
+                                    let b = match top {
+                                        ActiveMattarBdc::Highlight {
+                                            bounds, sub_rects, ..
+                                        } => {
+                                            if sub.is_empty() {
+                                                sub_rects.push(rect);
+                                            } else {
+                                                sub_rects.extend(sub);
                                             }
-                                            ActiveMattarBdc::Decoration { bounds, .. } => bounds,
-                                        };
-                                        *b = Some(match *b {
-                                            None => rect,
-                                            Some(prev) => PdfRect {
-                                                left: prev.left.min(rect.left),
-                                                top: prev.top.min(rect.top),
-                                                right: prev.right.max(rect.right),
-                                                bottom: prev.bottom.max(rect.bottom),
-                                            },
-                                        });
-                                    }
+                                            bounds
+                                        }
+                                        ActiveMattarBdc::Decoration { bounds, .. } => bounds,
+                                    };
+                                    *b = Some(match *b {
+                                        None => rect,
+                                        Some(prev) => PdfRect {
+                                            left: prev.left.min(rect.left),
+                                            top: prev.top.min(rect.top),
+                                            right: prev.right.max(rect.right),
+                                            bottom: prev.bottom.max(rect.bottom),
+                                        },
+                                    });
                                 }
                             }
                             if let Some(even_odd) = pending_clip.take() {
@@ -1074,84 +1072,81 @@ impl PageSceneParser {
                                     &mut raw_obstacles,
                                 );
 
-                                if pending_clip.is_none() {
-                                    if let Some(raw_rect) = outline_ops_bbox(&cur_path_ops) {
-                                        let w = raw_rect.width();
-                                        let h = raw_rect.height();
-                                        let fill_opt = if is_fill { Some(fill_argb) } else { None };
-                                        let stroke_opt =
-                                            if is_stroke { Some(stroke_argb) } else { None };
-                                        let has_visible_alpha = fill_opt
-                                            .map(|c| (c >> 24) > 0)
-                                            .unwrap_or(false)
+                                if pending_clip.is_none()
+                                    && let Some(raw_rect) = outline_ops_bbox(&cur_path_ops)
+                                {
+                                    let w = raw_rect.width();
+                                    let h = raw_rect.height();
+                                    let fill_opt = if is_fill { Some(fill_argb) } else { None };
+                                    let stroke_opt =
+                                        if is_stroke { Some(stroke_argb) } else { None };
+                                    let has_visible_alpha =
+                                        fill_opt.map(|c| (c >> 24) > 0).unwrap_or(false)
                                             || stroke_opt.map(|c| (c >> 24) > 0).unwrap_or(false);
-                                        let is_point = w < 0.5 && h < 0.5;
-                                        let is_zero_area_fill = !is_stroke && (w < 0.5 || h < 0.5);
-                                        let is_full_bg = !is_stroke
-                                            && w >= width_pt * 0.90
-                                            && h >= height_pt * 0.90;
-                                        let is_hairline = !is_fill && stroke_width_pt <= 0.35;
-                                        if raw_rect.left.is_finite()
-                                            && raw_rect.top.is_finite()
-                                            && raw_rect.right.is_finite()
-                                            && raw_rect.bottom.is_finite()
-                                            && !is_point
-                                            && !is_zero_area_fill
-                                            && !is_full_bg
-                                            && has_visible_alpha
-                                        {
-                                            if is_hairline {
-                                                if w >= 4.0 && h <= 8.0 && stroke_width_pt <= 8.0 {
-                                                    thin_horiz_paths.push(ThinHorizontalPath {
-                                                        bounds_pt: raw_rect,
-                                                        stroke_width_pt,
-                                                        ctm_before: path_ctm_before,
-                                                        span: (path_start, op_end),
-                                                        vector_node_id: None,
-                                                    });
-                                                }
-                                            } else {
-                                                if matches!(op, b"s" | b"b" | b"b*")
-                                                    && cur_path_ops.last()
-                                                        != Some(&OutlineOp::Close)
-                                                {
-                                                    cur_path_ops.push(OutlineOp::Close);
-                                                }
-                                                // Expose the raw path geometry bounds (not the
-                                                // stroke-expanded paint bounds) so callers get exact
-                                                // selectable dimensions; hit-testing adds its own
-                                                // tolerance for stroke thickness.
-                                                let bounds_pt = raw_rect;
-                                                let segments =
-                                                    outline_ops_to_vector_segments(&cur_path_ops);
-                                                node_seq += 1;
-                                                let vp_id = format!("{prefix}_vec_{node_seq}");
-                                                if w >= 4.0 && h <= 8.0 && stroke_width_pt <= 8.0 {
-                                                    thin_horiz_paths.push(ThinHorizontalPath {
-                                                        bounds_pt: raw_rect,
-                                                        stroke_width_pt,
-                                                        ctm_before: path_ctm_before,
-                                                        span: (path_start, op_end),
-                                                        vector_node_id: Some(vp_id.clone()),
-                                                    });
-                                                }
-                                                children.push(ParsedRawChild::Other(Arc::new(
-                                                    SceneNode::VectorPath(VectorPathNode {
-                                                        id: vp_id,
-                                                        form_instance: instance,
-                                                        bounds_pt,
-                                                        transform: PdfMatrix::default(),
-                                                        segments,
-                                                        fill_color_argb: fill_opt,
-                                                        stroke_color_argb: stroke_opt,
-                                                        stroke_width_pt,
-                                                        ctm_before: path_ctm_before,
-                                                        even_odd: is_even_odd,
-                                                        raw_slice: Some((path_start, op_end)),
-                                                        dirty_mask: DirtyMask::CLEAN,
-                                                    }),
-                                                )));
+                                    let is_point = w < 0.5 && h < 0.5;
+                                    let is_zero_area_fill = !is_stroke && (w < 0.5 || h < 0.5);
+                                    let is_full_bg =
+                                        !is_stroke && w >= width_pt * 0.90 && h >= height_pt * 0.90;
+                                    let is_hairline = !is_fill && stroke_width_pt <= 0.35;
+                                    if raw_rect.left.is_finite()
+                                        && raw_rect.top.is_finite()
+                                        && raw_rect.right.is_finite()
+                                        && raw_rect.bottom.is_finite()
+                                        && !is_point
+                                        && !is_zero_area_fill
+                                        && !is_full_bg
+                                        && has_visible_alpha
+                                    {
+                                        if is_hairline {
+                                            if w >= 4.0 && h <= 8.0 && stroke_width_pt <= 8.0 {
+                                                thin_horiz_paths.push(ThinHorizontalPath {
+                                                    bounds_pt: raw_rect,
+                                                    stroke_width_pt,
+                                                    ctm_before: path_ctm_before,
+                                                    span: (path_start, op_end),
+                                                    vector_node_id: None,
+                                                });
                                             }
+                                        } else {
+                                            if matches!(op, b"s" | b"b" | b"b*")
+                                                && cur_path_ops.last() != Some(&OutlineOp::Close)
+                                            {
+                                                cur_path_ops.push(OutlineOp::Close);
+                                            }
+                                            // Expose the raw path geometry bounds (not the
+                                            // stroke-expanded paint bounds) so callers get exact
+                                            // selectable dimensions; hit-testing adds its own
+                                            // tolerance for stroke thickness.
+                                            let bounds_pt = raw_rect;
+                                            let segments =
+                                                outline_ops_to_vector_segments(&cur_path_ops);
+                                            node_seq += 1;
+                                            let vp_id = format!("{prefix}_vec_{node_seq}");
+                                            if w >= 4.0 && h <= 8.0 && stroke_width_pt <= 8.0 {
+                                                thin_horiz_paths.push(ThinHorizontalPath {
+                                                    bounds_pt: raw_rect,
+                                                    stroke_width_pt,
+                                                    ctm_before: path_ctm_before,
+                                                    span: (path_start, op_end),
+                                                    vector_node_id: Some(vp_id.clone()),
+                                                });
+                                            }
+                                            children.push(ParsedRawChild::Other(Arc::new(
+                                                SceneNode::VectorPath(VectorPathNode {
+                                                    id: vp_id,
+                                                    form_instance: instance,
+                                                    bounds_pt,
+                                                    transform: PdfMatrix::default(),
+                                                    segments,
+                                                    fill_color_argb: fill_opt,
+                                                    stroke_color_argb: stroke_opt,
+                                                    stroke_width_pt,
+                                                    ctm_before: path_ctm_before,
+                                                    even_odd: is_even_odd,
+                                                    raw_slice: Some((path_start, op_end)),
+                                                    dirty_mask: DirtyMask::CLEAN,
+                                                }),
+                                            )));
                                         }
                                     }
                                 }
@@ -1325,13 +1320,13 @@ impl PageSceneParser {
                             line_matrix = trans.concat(line_matrix);
                             text_matrix = line_matrix;
                             prev_text_idx_in_bt = None;
-                        } else if let Some(prev_idx) = prev_text_idx_in_bt {
-                            if let Some(&ParsedRawChild::Text(frag_idx)) = children.get(prev_idx) {
-                                let prev_frag = &mut raw_text_fragments[frag_idx];
-                                prev_frag.has_following_direct_show = true;
-                                if let Some(op_span) = prev_frag.op_spans.last_mut() {
-                                    op_span.has_following_direct_show = true;
-                                }
+                        } else if let Some(prev_idx) = prev_text_idx_in_bt
+                            && let Some(&ParsedRawChild::Text(frag_idx)) = children.get(prev_idx)
+                        {
+                            let prev_frag = &mut raw_text_fragments[frag_idx];
+                            prev_frag.has_following_direct_show = true;
+                            if let Some(op_span) = prev_frag.op_spans.last_mut() {
+                                op_span.has_following_direct_show = true;
                             }
                         }
 
@@ -1547,122 +1542,88 @@ impl PageSceneParser {
                             let mut coalesce_idx: Option<usize> = None;
                             if !is_ws_only
                                 && matches!(show_op_kind, ShowOpKind::Tj | ShowOpKind::TJ)
+                                && let Some(active_idx) = active_bt_text_idx
+                                && active_idx + 1 == children.len()
+                                && let Some(&ParsedRawChild::Text(frag_idx)) =
+                                    children.get(active_idx)
                             {
-                                if let Some(active_idx) = active_bt_text_idx {
-                                    if active_idx + 1 == children.len() {
-                                        if let Some(&ParsedRawChild::Text(frag_idx)) =
-                                            children.get(active_idx)
-                                        {
-                                            let active_frag = &raw_text_fragments[frag_idx];
-                                            let linear_matches = (active_frag.combined_linear[0]
-                                                - combined_linear[0])
-                                                .abs()
-                                                <= 1e-4
-                                                && (active_frag.combined_linear[1]
-                                                    - combined_linear[1])
-                                                    .abs()
-                                                    <= 1e-4
-                                                && (active_frag.combined_linear[2]
-                                                    - combined_linear[2])
-                                                    .abs()
-                                                    <= 1e-4
-                                                && (active_frag.combined_linear[3]
-                                                    - combined_linear[3])
-                                                    .abs()
-                                                    <= 1e-4;
-                                            let font_matches =
-                                                Arc::ptr_eq(&active_frag.font_key, &state.font_key)
-                                                    || active_frag.font_key == state.font_key;
-                                            let style_matches = font_matches
-                                                && active_frag.runs.last().is_some_and(|last_run| {
-                                                    (last_run.font_size_pt - eff_size).abs() < 1e-3
-                                                        && last_run.color_argb == fill_argb
-                                                        && last_run.is_bold == is_bold
-                                                        && last_run.is_italic == is_italic
-                                                        && !last_run.is_underline
-                                                        && !last_run.is_strikethrough
-                                                        && (last_run.char_spacing_pt
-                                                            - char_spacing_pt)
-                                                            .abs()
-                                                            < 1e-3
-                                                        && last_run.highlight_color_argb.is_none()
-                                                        && last_run.graphics.as_ref().is_some_and(
-                                                            |g| {
-                                                                g.horiz_scale_pct
-                                                                    == run_horiz_scale_pct
-                                                                    && g.rise_pt == run_rise_pt
-                                                                    && g.render_mode
-                                                                        == state.text_render_mode
-                                                                    && g.stroke_color_argb
-                                                                        == stroke_argb
-                                                                    && g.stroke_width_pt
-                                                                        == stroke_width_pt
-                                                                    && g.blend_mode
-                                                                        == state.blend_mode
-                                                                    && g.fill_requires_source_paint
-                                                                        == state
-                                                                            .fill_requires_source_paint
-                                                                    && g.stroke_requires_source_paint
-                                                                        == state
-                                                                            .stroke_requires_source_paint
-                                                                    && g.fill_paint.as_ref()
-                                                                        == state
-                                                                            .fill_paint
-                                                                            .as_deref()
-                                                                    && g.stroke_paint.as_ref()
-                                                                        == state
-                                                                            .stroke_paint
-                                                                            .as_deref()
-                                                            },
-                                                        )
-                                                });
-                                            let context_matches = linear_matches
-                                                && style_matches
-                                                && active_frag.ctm_before == ctm_before
-                                                && active_frag.mcid == active_mcid
-                                                && active_frag.structure_tag == active_struct_tag
-                                                && active_frag.struct_block_id
-                                                    == active_struct_block
-                                                && active_frag
-                                                    .op_spans
-                                                    .last()
-                                                    .map(|s| s.marked_content_depth)
-                                                    == Some(mcid_stack.len())
-                                                && (Arc::ptr_eq(
-                                                    &active_frag.clip_paths,
-                                                    &state.clip_paths,
-                                                ) || *active_frag.clip_paths
-                                                    == *state.clip_paths);
+                                let active_frag = &raw_text_fragments[frag_idx];
+                                let linear_matches = (active_frag.combined_linear[0]
+                                    - combined_linear[0])
+                                    .abs()
+                                    <= 1e-4
+                                    && (active_frag.combined_linear[1] - combined_linear[1]).abs()
+                                        <= 1e-4
+                                    && (active_frag.combined_linear[2] - combined_linear[2]).abs()
+                                        <= 1e-4
+                                    && (active_frag.combined_linear[3] - combined_linear[3]).abs()
+                                        <= 1e-4;
+                                let font_matches =
+                                    Arc::ptr_eq(&active_frag.font_key, &state.font_key)
+                                        || active_frag.font_key == state.font_key;
+                                let style_matches = font_matches
+                                    && active_frag.runs.last().is_some_and(|last_run| {
+                                        (last_run.font_size_pt - eff_size).abs() < 1e-3
+                                            && last_run.color_argb == fill_argb
+                                            && last_run.is_bold == is_bold
+                                            && last_run.is_italic == is_italic
+                                            && !last_run.is_underline
+                                            && !last_run.is_strikethrough
+                                            && (last_run.char_spacing_pt - char_spacing_pt).abs()
+                                                < 1e-3
+                                            && last_run.highlight_color_argb.is_none()
+                                            && last_run.graphics.as_ref().is_some_and(|g| {
+                                                g.horiz_scale_pct == run_horiz_scale_pct
+                                                    && g.rise_pt == run_rise_pt
+                                                    && g.render_mode == state.text_render_mode
+                                                    && g.stroke_color_argb == stroke_argb
+                                                    && g.stroke_width_pt == stroke_width_pt
+                                                    && g.blend_mode == state.blend_mode
+                                                    && g.fill_requires_source_paint
+                                                        == state.fill_requires_source_paint
+                                                    && g.stroke_requires_source_paint
+                                                        == state.stroke_requires_source_paint
+                                                    && g.fill_paint.as_ref()
+                                                        == state.fill_paint.as_deref()
+                                                    && g.stroke_paint.as_ref()
+                                                        == state.stroke_paint.as_deref()
+                                            })
+                                    });
+                                let context_matches = linear_matches
+                                    && style_matches
+                                    && active_frag.ctm_before == ctm_before
+                                    && active_frag.mcid == active_mcid
+                                    && active_frag.structure_tag == active_struct_tag
+                                    && active_frag.struct_block_id == active_struct_block
+                                    && active_frag.op_spans.last().map(|s| s.marked_content_depth)
+                                        == Some(mcid_stack.len())
+                                    && (Arc::ptr_eq(&active_frag.clip_paths, &state.clip_paths)
+                                        || *active_frag.clip_paths == *state.clip_paths);
 
-                                            if context_matches {
-                                                let cand_perp = -start_vx * active_frag.dir_y
-                                                    + start_vy * active_frag.dir_x;
-                                                let perp_ok =
-                                                    (cand_perp - active_frag.perp).abs() <= 0.05;
-                                                let along_gap = (start_vx - active_frag.end_vx)
-                                                    * active_frag.dir_x
-                                                    + (start_vy - active_frag.end_vy)
-                                                        * active_frag.dir_y;
-                                                let gap_ok = if !perp_ok {
-                                                    false
-                                                } else if (-0.05..=0.05).contains(&along_gap) {
-                                                    true
-                                                } else if along_gap >= -eff_size * 0.35 {
-                                                    let space_w = space_width_visual_pt(
-                                                        &state.font_key,
-                                                        eff_size,
-                                                        font_atlas,
-                                                    );
-                                                    along_gap < space_w * 0.45
-                                                } else {
-                                                    false
-                                                };
+                                if context_matches {
+                                    let cand_perp = -start_vx * active_frag.dir_y
+                                        + start_vy * active_frag.dir_x;
+                                    let perp_ok = (cand_perp - active_frag.perp).abs() <= 0.05;
+                                    let along_gap = (start_vx - active_frag.end_vx)
+                                        * active_frag.dir_x
+                                        + (start_vy - active_frag.end_vy) * active_frag.dir_y;
+                                    let gap_ok = if !perp_ok {
+                                        false
+                                    } else if (-0.05..=0.05).contains(&along_gap) {
+                                        true
+                                    } else if along_gap >= -eff_size * 0.35 {
+                                        let space_w = space_width_visual_pt(
+                                            &state.font_key,
+                                            eff_size,
+                                            font_atlas,
+                                        );
+                                        along_gap < space_w * 0.45
+                                    } else {
+                                        false
+                                    };
 
-                                                if gap_ok {
-                                                    coalesce_idx = Some(active_idx);
-                                                }
-                                            }
-                                        }
+                                    if gap_ok {
+                                        coalesce_idx = Some(active_idx);
                                     }
                                 }
                             }
@@ -1938,45 +1899,44 @@ impl PageSceneParser {
                             ActiveMattarBdc::Decoration { stack_depth, .. } => {
                                 *stack_depth == popped_depth
                             }
-                        }) {
-                            if let Some(completed) = active_mattar_bdcs.pop() {
-                                match completed {
-                                    ActiveMattarBdc::Highlight {
+                        }) && let Some(completed) = active_mattar_bdcs.pop()
+                        {
+                            match completed {
+                                ActiveMattarBdc::Highlight {
+                                    color_argb,
+                                    start_offset,
+                                    ctm_before,
+                                    bounds: Some(bounds_pt),
+                                    sub_rects,
+                                    ..
+                                } => {
+                                    let sub_rects = if sub_rects.is_empty() {
+                                        vec![bounds_pt]
+                                    } else {
+                                        sub_rects
+                                    };
+                                    parsed_highlights.push(ParsedHighlightBlock {
                                         color_argb,
-                                        start_offset,
-                                        ctm_before,
-                                        bounds: Some(bounds_pt),
                                         sub_rects,
-                                        ..
-                                    } => {
-                                        let sub_rects = if sub_rects.is_empty() {
-                                            vec![bounds_pt]
-                                        } else {
-                                            sub_rects
-                                        };
-                                        parsed_highlights.push(ParsedHighlightBlock {
-                                            color_argb,
-                                            sub_rects,
-                                            ctm_before,
-                                            span: (start_offset, op_end),
-                                        });
-                                    }
-                                    ActiveMattarBdc::Decoration {
-                                        kind,
-                                        start_offset,
                                         ctm_before,
-                                        bounds: Some(bounds_pt),
-                                        ..
-                                    } => {
-                                        parsed_decorations.push(ParsedDecorationBlock {
-                                            kind,
-                                            bounds_pt,
-                                            ctm_before,
-                                            span: (start_offset, op_end),
-                                        });
-                                    }
-                                    _ => {}
+                                        span: (start_offset, op_end),
+                                    });
                                 }
+                                ActiveMattarBdc::Decoration {
+                                    kind,
+                                    start_offset,
+                                    ctm_before,
+                                    bounds: Some(bounds_pt),
+                                    ..
+                                } => {
+                                    parsed_decorations.push(ParsedDecorationBlock {
+                                        kind,
+                                        bounds_pt,
+                                        ctm_before,
+                                        span: (start_offset, op_end),
+                                    });
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -2227,7 +2187,7 @@ fn load_page_fonts(
         let key = match (instance, indirect_obj) {
             (None, _) if page.page_index == 0 && !res_name.starts_with("__fx") => res_name.clone(),
             (_, Some((obj, 0))) => format!("__fx{obj}__{res_name}"),
-            (_, Some((obj, gen))) => format!("__fx{obj}g{gen}__{res_name}"),
+            (_, Some((obj, gen_num))) => format!("__fx{obj}g{gen_num}__{res_name}"),
             (None, None) => format!("__fxp{}__{res_name}", page.page_index),
             (Some(i), None) => format!("__fxp{}_i{i}__{res_name}", page.page_index),
         };
@@ -2293,29 +2253,29 @@ fn load_page_ext_gstates(
         return map;
     };
     for (name, val) in gs_dict {
-        if let Some(resolved) = reader.resolve(pdf, val) {
-            if let Some(d) = resolved.as_dict() {
-                let fill_alpha = d.get("ca").and_then(|v| v.as_f32());
-                let stroke_alpha = d.get("CA").and_then(|v| v.as_f32());
-                let line_width = d.get("LW").and_then(|v| v.as_f32());
-                let blend_mode = d.get("BM").and_then(|bm_val| match bm_val {
-                    CosValue::Name(n) => Some(BlendMode::from_pdf_name(n)),
-                    CosValue::Array(arr) => arr
-                        .first()
-                        .and_then(|v| v.as_name())
-                        .map(BlendMode::from_pdf_name),
-                    _ => None,
-                });
-                map.insert(
-                    name.clone(),
-                    ExtGStateEntry {
-                        fill_alpha,
-                        stroke_alpha,
-                        blend_mode,
-                        line_width,
-                    },
-                );
-            }
+        if let Some(resolved) = reader.resolve(pdf, val)
+            && let Some(d) = resolved.as_dict()
+        {
+            let fill_alpha = d.get("ca").and_then(|v| v.as_f32());
+            let stroke_alpha = d.get("CA").and_then(|v| v.as_f32());
+            let line_width = d.get("LW").and_then(|v| v.as_f32());
+            let blend_mode = d.get("BM").and_then(|bm_val| match bm_val {
+                CosValue::Name(n) => Some(BlendMode::from_pdf_name(n)),
+                CosValue::Array(arr) => arr
+                    .first()
+                    .and_then(|v| v.as_name())
+                    .map(BlendMode::from_pdf_name),
+                _ => None,
+            });
+            map.insert(
+                name.clone(),
+                ExtGStateEntry {
+                    fill_alpha,
+                    stroke_alpha,
+                    blend_mode,
+                    line_width,
+                },
+            );
         }
     }
     map
@@ -2367,15 +2327,14 @@ fn guard_inherited_paint(
     if let Some(PdfPaint::Named {
         color_space_name, ..
     }) = paint.as_deref()
-    {
-        if !matches!(
+        && !matches!(
             color_space_name.as_ref(),
             "DeviceGray" | "DeviceRGB" | "DeviceCMYK"
-        ) && !page_cs.contains_key(color_space_name.as_ref())
-        {
-            *requires_source_paint = true;
-            *paint = None;
-        }
+        )
+        && !page_cs.contains_key(color_space_name.as_ref())
+    {
+        *requires_source_paint = true;
+        *paint = None;
     }
 }
 
@@ -2903,14 +2862,15 @@ fn collect_vertical_dividers(
                     cur = Some((x, y));
                 }
                 OutlineOp::LineTo(x, y) => {
-                    if let Some((cx, cy)) = cur {
-                        if (x - cx).abs() <= 2.0 && (y - cy).abs() >= 8.0 {
-                            out.push(VerticalDivider {
-                                x_vis: 0.5 * (cx + x),
-                                top_vis: cy.min(y),
-                                bottom_vis: cy.max(y),
-                            });
-                        }
+                    if let Some((cx, cy)) = cur
+                        && (x - cx).abs() <= 2.0
+                        && (y - cy).abs() >= 8.0
+                    {
+                        out.push(VerticalDivider {
+                            x_vis: 0.5 * (cx + x),
+                            top_vis: cy.min(y),
+                            bottom_vis: cy.max(y),
+                        });
                     }
                     cur = Some((x, y));
                 }
@@ -2918,14 +2878,15 @@ fn collect_vertical_dividers(
                     cur = Some((x, y));
                 }
                 OutlineOp::Close => {
-                    if let (Some((cx, cy)), Some((sx, sy))) = (cur, sub_start) {
-                        if (sx - cx).abs() <= 2.0 && (sy - cy).abs() >= 8.0 {
-                            out.push(VerticalDivider {
-                                x_vis: 0.5 * (cx + sx),
-                                top_vis: cy.min(sy),
-                                bottom_vis: cy.max(sy),
-                            });
-                        }
+                    if let (Some((cx, cy)), Some((sx, sy))) = (cur, sub_start)
+                        && (sx - cx).abs() <= 2.0
+                        && (sy - cy).abs() >= 8.0
+                    {
+                        out.push(VerticalDivider {
+                            x_vis: 0.5 * (cx + sx),
+                            top_vis: cy.min(sy),
+                            bottom_vis: cy.max(sy),
+                        });
                     }
                     cur = sub_start;
                 }
@@ -2933,17 +2894,15 @@ fn collect_vertical_dividers(
         }
     }
 
-    if is_fill {
-        if let Some(r) = outline_ops_bbox(ops) {
-            let w = (r.right - r.left).abs();
-            let h = (r.bottom - r.top).abs();
-            if w <= 3.0 && h >= 8.0 {
-                out.push(VerticalDivider {
-                    x_vis: 0.5 * (r.left + r.right),
-                    top_vis: r.top,
-                    bottom_vis: r.bottom,
-                });
-            }
+    if is_fill && let Some(r) = outline_ops_bbox(ops) {
+        let w = (r.right - r.left).abs();
+        let h = (r.bottom - r.top).abs();
+        if w <= 3.0 && h >= 8.0 {
+            out.push(VerticalDivider {
+                x_vis: 0.5 * (r.left + r.right),
+                top_vis: r.top,
+                bottom_vis: r.bottom,
+            });
         }
     }
 }
@@ -3082,15 +3041,15 @@ fn clips_block_merge(
             return true;
         }
     }
-    if let Some(ca) = a_narrow {
-        if b_left >= ca.right - 0.5 || a_right <= ca.left + 0.5 {
-            return true;
-        }
+    if let Some(ca) = a_narrow
+        && (b_left >= ca.right - 0.5 || a_right <= ca.left + 0.5)
+    {
+        return true;
     }
-    if let Some(cb) = b_narrow {
-        if a_right <= cb.left + 0.5 || b_left >= cb.right - 0.5 {
-            return true;
-        }
+    if let Some(cb) = b_narrow
+        && (a_right <= cb.left + 0.5 || b_left >= cb.right - 0.5)
+    {
+        return true;
     }
     false
 }
@@ -3639,14 +3598,12 @@ fn cluster_text_fragments_into_lines(
                             }
                         }
                     }
-                    if !overlaps_existing {
-                        if let Some(g) = closest_gap {
-                            let score = g + d_perp * 0.25;
-                            if best_target.is_none_or(|(best_ti, bs)| {
-                                score < bs || (score == bs && ti < best_ti)
-                            }) {
-                                best_target = Some((ti, score));
-                            }
+                    if !overlaps_existing && let Some(g) = closest_gap {
+                        let score = g + d_perp * 0.25;
+                        if best_target
+                            .is_none_or(|(best_ti, bs)| score < bs || (score == bs && ti < best_ti))
+                        {
+                            best_target = Some((ti, score));
                         }
                     }
                 }
@@ -3937,18 +3894,18 @@ fn cluster_text_fragments_into_lines(
         let anchor_idx = cluster[0];
         let mut frags: Vec<(RawTextFragment, FragmentGeom)> = Vec::with_capacity(cluster.len());
         for &idx in &cluster {
-            if let ParsedRawChild::Text(frag_idx) = children[idx] {
-                if let Some(frag) = frag_slots[frag_idx].take() {
-                    let geom = cached_geoms[idx].unwrap_or_else(|| raw_fragment_geom(&frag));
-                    frags.push((frag, geom));
-                }
+            if let ParsedRawChild::Text(frag_idx) = children[idx]
+                && let Some(frag) = frag_slots[frag_idx].take()
+            {
+                let geom = cached_geoms[idx].unwrap_or_else(|| raw_fragment_geom(&frag));
+                frags.push((frag, geom));
             }
         }
         if frags.len() <= 1 {
-            if let Some((frag, _)) = frags.into_iter().next() {
-                if let ParsedRawChild::Text(frag_idx) = children[anchor_idx] {
-                    frag_slots[frag_idx] = Some(frag);
-                }
+            if let Some((frag, _)) = frags.into_iter().next()
+                && let ParsedRawChild::Text(frag_idx) = children[anchor_idx]
+            {
+                frag_slots[frag_idx] = Some(frag);
             }
             continue;
         }
@@ -4225,10 +4182,10 @@ fn outline_ops_subpath_bboxes(ops: &[OutlineOp]) -> Vec<PdfRect> {
             start = idx;
         }
     }
-    if start < ops.len() {
-        if let Some(r) = outline_ops_bbox(&ops[start..]) {
-            out.push(r);
-        }
+    if start < ops.len()
+        && let Some(r) = outline_ops_bbox(&ops[start..])
+    {
+        out.push(r);
     }
     out
 }
@@ -4583,14 +4540,14 @@ fn reattach_highlights_and_decorations(
                 best_idx = Some(idx);
             }
         }
-        if let Some(idx) = best_idx {
-            if let ParsedChild::Text(tf) = &mut children[idx] {
-                let geom = *geom_cache[idx].get_or_insert_with(|| fragment_geom_without_clip(tf));
-                if let Some((s, e)) = char_range_overlapping_stroke(tf, dec.bounds_pt, &geom) {
-                    apply_decoration_to_text_frame(tf, dec.kind, s, e, dec.span, dec.ctm_before);
-                    if !thin_paths.is_empty() {
-                        decoration_spans.insert(dec.span);
-                    }
+        if let Some(idx) = best_idx
+            && let ParsedChild::Text(tf) = &mut children[idx]
+        {
+            let geom = *geom_cache[idx].get_or_insert_with(|| fragment_geom_without_clip(tf));
+            if let Some((s, e)) = char_range_overlapping_stroke(tf, dec.bounds_pt, &geom) {
+                apply_decoration_to_text_frame(tf, dec.kind, s, e, dec.span, dec.ctm_before);
+                if !thin_paths.is_empty() {
+                    decoration_spans.insert(dec.span);
                 }
             }
         }
@@ -4690,7 +4647,7 @@ fn reattach_highlights_and_decorations(
 mod tests {
     use super::*;
     use crate::PdfSession;
-    use flate2::{write::ZlibEncoder, Compression};
+    use flate2::{Compression, write::ZlibEncoder};
     use std::io::Write;
 
     /// Builds a minimal valid single-page PDF whose content stream is FlateDecode-compressed.

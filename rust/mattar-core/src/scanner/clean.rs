@@ -336,11 +336,7 @@ fn chroma_protect_fast(rel_c2: f32) -> f32 {
     let p = (((0.41477076f32 * u - 1.2293726) * u + 1.5580631) * u - 1.7403802) * u + 0.99749806;
     let clamped = p.clamp(0.0, 1.0);
     let hi = if rel_c2 >= 484.0 { 0.0 } else { clamped };
-    if rel_c2 <= 64.0 {
-        1.0
-    } else {
-        hi
-    }
+    if rel_c2 <= 64.0 { 1.0 } else { hi }
 }
 
 /// Branchless degree-4 polynomial ramp approximating `1.0 - (sqrt(post_c2) - 4.0) / 6.0`
@@ -353,11 +349,7 @@ fn near_neutral_fast(post_c2: f32) -> f32 {
         (((0.33223067f32 * u - 1.007_040_7) * u + 1.3371844) * u - 1.660_240_4) * u + 0.998_310_9;
     let clamped = p.clamp(0.0, 1.0);
     let hi = if post_c2 >= 100.0 { 0.0 } else { clamped };
-    if post_c2 <= 16.0 {
-        1.0
-    } else {
-        hi
-    }
+    if post_c2 <= 16.0 { 1.0 } else { hi }
 }
 
 #[inline(always)]
@@ -982,11 +974,7 @@ fn run_clean_pixel_pass<const COLLECT_HIST: bool>(
     }
 
     process_clean_chunk::<COLLECT_HIST>(0, slice, ctx, &mut hist);
-    if COLLECT_HIST {
-        Some(hist)
-    } else {
-        None
-    }
+    if COLLECT_HIST { Some(hist) } else { None }
 }
 
 #[derive(Clone, Copy)]
@@ -3054,11 +3042,7 @@ fn lab_f_fast(t: f32) -> f32 {
     let y0 = f32::from_bits(q + 709_958_130);
     let y3 = y0 * y0 * y0;
     let cbrt = y0 * (y3 + 2.0 * x) / (2.0 * y3 + x);
-    if tc > 0.008856 {
-        cbrt
-    } else {
-        lin
-    }
+    if tc > 0.008856 { cbrt } else { lin }
 }
 
 /// Branchless SIMD-friendly polynomial linear-to-sRGB transfer function (zero LUT gathers).
@@ -3076,11 +3060,7 @@ fn linear_to_srgb_f32(v: f32) -> f32 {
     let s = if vc <= 0.0031308 { vc * 12.92 } else { poly };
     let scaled = s * 255.0 + 0.5;
     let scaled = if scaled < 0.0 { 0.0 } else { scaled };
-    if scaled > 255.0 {
-        255.0
-    } else {
-        scaled
-    }
+    if scaled > 255.0 { 255.0 } else { scaled }
 }
 
 #[inline(always)]
@@ -3093,11 +3073,7 @@ fn linear_to_srgb_fast(v: f32) -> u8 {
 fn lab_f_inv(t: f32) -> f32 {
     let t3 = t * t * t;
     let lin = (t - 16.0 / 116.0) * (1.0 / 7.787);
-    if t3 > 0.008856 {
-        t3
-    } else {
-        lin
-    }
+    if t3 > 0.008856 { t3 } else { lin }
 }
 
 #[inline]

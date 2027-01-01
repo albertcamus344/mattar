@@ -1,7 +1,7 @@
 use mattar_core::scanner::clean::rgb_to_lab_lut;
 use mattar_core::scanner::detect::detect_page_quad;
 use mattar_core::scanner::dewarp::flatten_page;
-use mattar_core::scanner::{apply_tone_and_filter, ScanFilterKind};
+use mattar_core::scanner::{ScanFilterKind, apply_tone_and_filter};
 
 #[test]
 fn sauvola_bw_reaches_true_black_0_and_enhanced_color_lifts_warm_tungsten_paper() {

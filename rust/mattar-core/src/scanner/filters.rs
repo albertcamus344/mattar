@@ -1,4 +1,4 @@
-use crate::scanner::{for_each_row_chunk_mut, ScanFilterKind};
+use crate::scanner::{ScanFilterKind, for_each_row_chunk_mut};
 
 /// Validates RGBA buffer geometry, rejecting zero dimensions, `w * h * 4` overflow, and
 /// truncated buffers. Returns the pixel count on success.

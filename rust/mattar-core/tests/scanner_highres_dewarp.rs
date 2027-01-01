@@ -1,5 +1,5 @@
 use mattar_core::scanner::{
-    process_scan_page, refine_quad_highres, ScanFilterKind, ScannerOptions, ScannerQuad,
+    ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page, refine_quad_highres,
 };
 
 fn rotate_pt(x: f32, y: f32, cx: f32, cy: f32, deg: f32) -> (f32, f32) {

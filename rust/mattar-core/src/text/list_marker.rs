@@ -101,10 +101,10 @@ fn classify_token(token: &str, allow_lowercase_o_bullet: bool) -> Option<ListMar
     }
 
     let mut chars = token.chars();
-    if let (Some(ch), None) = (chars.next(), chars.next()) {
-        if is_bullet_symbol(ch) || (allow_lowercase_o_bullet && ch == 'o') {
-            return Some(ListMarkerKind::ExplicitBullet);
-        }
+    if let (Some(ch), None) = (chars.next(), chars.next())
+        && (is_bullet_symbol(ch) || (allow_lowercase_o_bullet && ch == 'o'))
+    {
+        return Some(ListMarkerKind::ExplicitBullet);
     }
 
     let bytes = token.as_bytes();

@@ -181,7 +181,7 @@ impl CachedRustybuzzFace {
 mod tests {
     use super::*;
 
-    use crate::text::std14::{bundled_font_ttf_bytes, BundledFont};
+    use crate::text::std14::{BundledFont, bundled_font_ttf_bytes};
 
     fn bundled_bytes() -> Arc<[u8]> {
         Arc::from(bundled_font_ttf_bytes(BundledFont::InterRegular))

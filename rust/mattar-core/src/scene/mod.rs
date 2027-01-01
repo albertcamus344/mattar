@@ -161,11 +161,7 @@ pub fn pdf_visual_baseline_angle_deg(combined: PdfMatrix, crop: [f32; 4], rotate
     let (v0x, v0y) = pdf_point_to_visual(p0x, p0y, crop, rotate_deg);
     let (v1x, v1y) = pdf_point_to_visual(p1x, p1y, crop, rotate_deg);
     let deg = (v0y - v1y).atan2(v1x - v0x).to_degrees();
-    if deg == 0.0 {
-        0.0
-    } else {
-        deg
-    }
+    if deg == 0.0 { 0.0 } else { deg }
 }
 
 /// Vector path command in visual page points (shared by glyph outlines and `W`/`W*` clip paths).
@@ -971,11 +967,12 @@ pub(crate) fn push_coalesced_run(runs: &mut Vec<StyledTextRun>, run: StyledTextR
     if run.start_char >= run.end_char {
         return;
     }
-    if let Some(last) = runs.last_mut() {
-        if last.end_char == run.start_char && last.has_same_style(&run) {
-            last.end_char = run.end_char;
-            return;
-        }
+    if let Some(last) = runs.last_mut()
+        && last.end_char == run.start_char
+        && last.has_same_style(&run)
+    {
+        last.end_char = run.end_char;
+        return;
     }
     runs.push(run);
 }
@@ -1564,11 +1561,11 @@ impl PageScene {
                     cur = Some((*x3, *y3));
                 }
                 VectorPathSegment::Close => {
-                    if let Some((cx, cy)) = cur {
-                        if let Some((sx, sy)) = subpath_start {
-                            min_dist =
-                                min_dist.min(Self::pt_to_segment_dist(x_pt, y_pt, cx, cy, sx, sy));
-                        }
+                    if let Some((cx, cy)) = cur
+                        && let Some((sx, sy)) = subpath_start
+                    {
+                        min_dist =
+                            min_dist.min(Self::pt_to_segment_dist(x_pt, y_pt, cx, cy, sx, sy));
                     }
                     cur = subpath_start;
                 }
@@ -1662,10 +1659,10 @@ impl PageScene {
             if child.id() == node_id {
                 return Some(child.as_ref());
             }
-            if let SceneNode::Group(sub) = child.as_ref() {
-                if let Some(found) = Self::find_in_group(sub, node_id) {
-                    return Some(found);
-                }
+            if let SceneNode::Group(sub) = child.as_ref()
+                && let Some(found) = Self::find_in_group(sub, node_id)
+            {
+                return Some(found);
             }
         }
         None
@@ -1843,12 +1840,11 @@ impl PageScene {
                 next_tf.runs = update_runs_in_range(&next_tf.runs, s, e, |mid| {
                     if let Some(b) = bold {
                         mid.is_bold = b;
-                        if !b {
-                            if let Some(graphics) = &mut mid.graphics {
-                                if graphics.render_mode == 2 {
-                                    graphics.render_mode = 0;
-                                }
-                            }
+                        if !b
+                            && let Some(graphics) = &mut mid.graphics
+                            && graphics.render_mode == 2
+                        {
+                            graphics.render_mode = 0;
                         }
                     }
                     if let Some(it) = italic {
@@ -1961,10 +1957,9 @@ impl PageScene {
                 });
                 if (font_family.is_some() || bold.is_some() || italic.is_some())
                     && (next_tf.runs.len() == 1 || (s == 0 && e >= len))
+                    && let Some(first) = next_tf.runs.first()
                 {
-                    if let Some(first) = next_tf.runs.first() {
-                        next_tf.text_state_after.font_key = first.font_key.clone();
-                    }
+                    next_tf.text_state_after.font_key = first.font_key.clone();
                 }
                 if highlight_color_argb.is_some() && !(s == 0 && e >= len) {
                     let mut non_empty = next_tf
@@ -2259,23 +2254,23 @@ impl PageScene {
     ) -> Self {
         let new_root = Self::map_group_children(&self.root, &mut |child| match child.as_ref() {
             SceneNode::TextFrame(tf) => {
-                if let Some(&dy) = shifts.get(&tf.id) {
-                    if (tf.flow_dy_pt - dy).abs() > 0.25 {
-                        let mut n = tf.clone();
-                        let delta_dy = dy - tf.flow_dy_pt;
-                        n.flow_dy_pt = dy;
-                        n.bounds_pt = PdfRect {
-                            left: n.bounds_pt.left,
-                            top: n.bounds_pt.top + delta_dy,
-                            right: n.bounds_pt.right,
-                            bottom: n.bounds_pt.bottom + delta_dy,
-                        };
-                        if n.has_effective_mutation() {
-                            n.dirty_mask |= DirtyMask::TRANSFORM;
-                        }
-                        *any_changed = true;
-                        return NodeVisit::Replace(Arc::new(SceneNode::TextFrame(n)));
+                if let Some(&dy) = shifts.get(&tf.id)
+                    && (tf.flow_dy_pt - dy).abs() > 0.25
+                {
+                    let mut n = tf.clone();
+                    let delta_dy = dy - tf.flow_dy_pt;
+                    n.flow_dy_pt = dy;
+                    n.bounds_pt = PdfRect {
+                        left: n.bounds_pt.left,
+                        top: n.bounds_pt.top + delta_dy,
+                        right: n.bounds_pt.right,
+                        bottom: n.bounds_pt.bottom + delta_dy,
+                    };
+                    if n.has_effective_mutation() {
+                        n.dirty_mask |= DirtyMask::TRANSFORM;
                     }
+                    *any_changed = true;
+                    return NodeVisit::Replace(Arc::new(SceneNode::TextFrame(n)));
                 }
                 NodeVisit::Keep
             }
@@ -2625,20 +2620,20 @@ fn redact_text_frame(
     let mut char_adv = vec![0.0f32; old_chars.len()];
     let mut used_glyph_boxes = false;
 
-    if let Some(boxes) = glyph_boxes {
-        if !boxes.is_empty() {
-            used_glyph_boxes = true;
-            for &(char_idx, g_rect, adv) in boxes {
-                if char_idx < old_chars.len() {
-                    let measured_adv = if adv > 0.0 { adv } else { g_rect.width() };
-                    char_adv[char_idx] = char_adv[char_idx].max(measured_adv);
-                    let (fx, fy) = rect_overlap_fraction(g_rect, rect_pt);
-                    // Require >10% horizontal overlap and >15% vertical overlap so touching an
-                    // adjacent character's side bearing or an adjacent line's ascender padding
-                    // never deletes uncovered text, while any covered glyph is redacted.
-                    if fx > 0.10 && fy > 0.15 {
-                        char_hit[char_idx] = true;
-                    }
+    if let Some(boxes) = glyph_boxes
+        && !boxes.is_empty()
+    {
+        used_glyph_boxes = true;
+        for &(char_idx, g_rect, adv) in boxes {
+            if char_idx < old_chars.len() {
+                let measured_adv = if adv > 0.0 { adv } else { g_rect.width() };
+                char_adv[char_idx] = char_adv[char_idx].max(measured_adv);
+                let (fx, fy) = rect_overlap_fraction(g_rect, rect_pt);
+                // Require >10% horizontal overlap and >15% vertical overlap so touching an
+                // adjacent character's side bearing or an adjacent line's ascender padding
+                // never deletes uncovered text, while any covered glyph is redacted.
+                if fx > 0.10 && fy > 0.15 {
+                    char_hit[char_idx] = true;
                 }
             }
         }
@@ -3077,8 +3072,8 @@ fn clip_stroke_path_segments(
             }
             VectorPathSegment::LineTo { x, y } => {
                 subpath_raw.push(seg);
-                if let Some((cx, cy)) = cur {
-                    if subtract_line_segment(
+                if let Some((cx, cy)) = cur
+                    && subtract_line_segment(
                         cx,
                         cy,
                         x,
@@ -3089,9 +3084,9 @@ fn clip_stroke_path_segments(
                         max_y,
                         &mut subpath_clipped,
                         &mut out_cur,
-                    ) {
-                        subpath_modified = true;
-                    }
+                    )
+                {
+                    subpath_modified = true;
                 }
                 cur = Some((x, y));
             }
@@ -3104,8 +3099,8 @@ fn clip_stroke_path_segments(
                 y3,
             } => {
                 subpath_raw.push(seg);
-                if let Some((cx, cy)) = cur {
-                    if subtract_cubic_segment(
+                if let Some((cx, cy)) = cur
+                    && subtract_cubic_segment(
                         (cx, cy),
                         (x1, y1),
                         (x2, y2),
@@ -3117,16 +3112,16 @@ fn clip_stroke_path_segments(
                         0,
                         &mut subpath_clipped,
                         &mut out_cur,
-                    ) {
-                        subpath_modified = true;
-                    }
+                    )
+                {
+                    subpath_modified = true;
                 }
                 cur = Some((x3, y3));
             }
             VectorPathSegment::Close => {
                 subpath_raw.push(seg);
-                if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start) {
-                    if subtract_line_segment(
+                if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start)
+                    && subtract_line_segment(
                         cx,
                         cy,
                         sx,
@@ -3137,9 +3132,9 @@ fn clip_stroke_path_segments(
                         max_y,
                         &mut subpath_clipped,
                         &mut out_cur,
-                    ) {
-                        subpath_modified = true;
-                    }
+                    )
+                {
+                    subpath_modified = true;
                 }
                 flush_subpath(
                     &mut out,
@@ -3229,10 +3224,10 @@ fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32)
                 cur = Some((*x, *y));
             }
             VectorPathSegment::LineTo { x, y } => {
-                if let Some((cx, cy)) = cur {
-                    if segment_intersects_rect(cx, cy, *x, *y, local_rect, tol) {
-                        return true;
-                    }
+                if let Some((cx, cy)) = cur
+                    && segment_intersects_rect(cx, cy, *x, *y, local_rect, tol)
+                {
+                    return true;
                 }
                 cur = Some((*x, *y));
             }
@@ -3256,10 +3251,10 @@ fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32)
                 cur = Some((*x3, *y3));
             }
             VectorPathSegment::Close => {
-                if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start) {
-                    if segment_intersects_rect(cx, cy, sx, sy, local_rect, tol) {
-                        return true;
-                    }
+                if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start)
+                    && segment_intersects_rect(cx, cy, sx, sy, local_rect, tol)
+                {
+                    return true;
                 }
                 cur = subpath_start;
             }
@@ -3339,10 +3334,11 @@ fn extract_axis_aligned_rect(points: &[(f32, f32)]) -> Option<PdfRect> {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        if let Some(&(px, py)) = verts.last() {
-            if (x - px).abs() <= 1e-3 && (y - py).abs() <= 1e-3 {
-                continue;
-            }
+        if let Some(&(px, py)) = verts.last()
+            && (x - px).abs() <= 1e-3
+            && (y - py).abs() <= 1e-3
+        {
+            continue;
         }
         verts.push((x, y));
     }
@@ -3622,7 +3618,7 @@ fn unchanged_scalar_offsets(
     caret: Option<usize>,
     font_atlas: &crate::text::font::FontAtlas,
 ) -> Vec<Option<usize>> {
-    use similar::{capture_diff_slices, Algorithm, DiffOp};
+    use similar::{Algorithm, DiffOp, capture_diff_slices};
 
     let mut offsets = vec![None; old.len()];
     let hinted_edit = caret.and_then(|new_end| {
@@ -3745,13 +3741,12 @@ fn source_glyph_anchors(
                     .zip(after.iter().copied())
                     .filter(|(index, _)| preferred_positions.contains(index)),
             );
-        } else if let [index] = before.as_slice() {
-            if let Some(&nearest) = after
+        } else if let [index] = before.as_slice()
+            && let Some(&nearest) = after
                 .iter()
                 .min_by_key(|&&candidate| candidate.abs_diff(*index))
-            {
-                anchors.push((*index, nearest));
-            }
+        {
+            anchors.push((*index, nearest));
         }
     }
     // Keep anchors in reading order. The caret already resolves a direct insertion or deletion
@@ -3897,17 +3892,18 @@ fn update_runs_for_replacement(
         if run.start_char >= run.end_char {
             return;
         }
-        if let Some(last) = raw_runs.last_mut() {
-            if last.end_char == run.start_char && last.has_same_style(&run) {
-                last.end_char = run.end_char;
-                return;
-            }
+        if let Some(last) = raw_runs.last_mut()
+            && last.end_char == run.start_char
+            && last.has_same_style(&run)
+        {
+            last.end_char = run.end_char;
+            return;
         }
         // Keep contiguous even if an old run had a small gap
-        if let Some(last) = raw_runs.last() {
-            if run.start_char < last.end_char {
-                run.start_char = last.end_char;
-            }
+        if let Some(last) = raw_runs.last()
+            && run.start_char < last.end_char
+        {
+            run.start_char = last.end_char;
         }
         if run.start_char < run.end_char {
             raw_runs.push(run);
@@ -4098,33 +4094,31 @@ impl SceneHistory {
         timestamp_ms: u64,
     ) {
         self.redo_stack.clear();
-        if let Some(last) = self.undo_stack.back_mut() {
-            if last.page_index == page_index
-                && last.node_id == history_key
-                && timestamp_ms.saturating_sub(last.timestamp_ms) <= self.coalesce_window_ms
-            {
-                last.after = after;
-                last.timestamp_ms = timestamp_ms;
-                if last.primary_node_id.is_none() {
-                    last.primary_node_id = primary_node_id;
-                }
-                if affected_node_ids.len() > 16 {
-                    let mut seen: HashSet<String> =
-                        last.affected_node_ids.iter().cloned().collect();
-                    for id in affected_node_ids {
-                        if seen.insert(id.clone()) {
-                            last.affected_node_ids.push(id);
-                        }
-                    }
-                } else {
-                    for id in affected_node_ids {
-                        if !last.affected_node_ids.contains(&id) {
-                            last.affected_node_ids.push(id);
-                        }
-                    }
-                }
-                return;
+        if let Some(last) = self.undo_stack.back_mut()
+            && last.page_index == page_index
+            && last.node_id == history_key
+            && timestamp_ms.saturating_sub(last.timestamp_ms) <= self.coalesce_window_ms
+        {
+            last.after = after;
+            last.timestamp_ms = timestamp_ms;
+            if last.primary_node_id.is_none() {
+                last.primary_node_id = primary_node_id;
             }
+            if affected_node_ids.len() > 16 {
+                let mut seen: HashSet<String> = last.affected_node_ids.iter().cloned().collect();
+                for id in affected_node_ids {
+                    if seen.insert(id.clone()) {
+                        last.affected_node_ids.push(id);
+                    }
+                }
+            } else {
+                for id in affected_node_ids {
+                    if !last.affected_node_ids.contains(&id) {
+                        last.affected_node_ids.push(id);
+                    }
+                }
+            }
+            return;
         }
         let mut deduped = Vec::with_capacity(affected_node_ids.len());
         if affected_node_ids.len() > 16 {

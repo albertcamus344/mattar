@@ -1,6 +1,6 @@
 use mattar_core::scanner::{
-    apply_tone_and_filter, dewarp, inpaint, process_scan_page, warp, ScanFilterKind,
-    ScannerOptions, ScannerQuad,
+    ScanFilterKind, ScannerOptions, ScannerQuad, apply_tone_and_filter, dewarp, inpaint,
+    process_scan_page, warp,
 };
 
 fn build_synthetic_page(
@@ -947,10 +947,10 @@ fn clean_page_lab_worker_pool_reuses_threads_and_is_deterministic_under_concurre
         if let Ok(entries) = std::fs::read_dir("/proc/self/task") {
             for entry in entries.flatten() {
                 let comm_path = entry.path().join("comm");
-                if let Ok(comm) = std::fs::read_to_string(comm_path) {
-                    if comm.trim().starts_with("mattar-scan-") {
-                        tids.push(entry.file_name().to_string_lossy().into_owned());
-                    }
+                if let Ok(comm) = std::fs::read_to_string(comm_path)
+                    && comm.trim().starts_with("mattar-scan-")
+                {
+                    tids.push(entry.file_name().to_string_lossy().into_owned());
                 }
             }
         }

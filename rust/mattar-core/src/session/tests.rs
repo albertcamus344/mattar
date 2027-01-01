@@ -1,8 +1,8 @@
 use super::*;
 use crate::display_list::MAGIC;
 use crate::test_pdf_builder::{
-    build_pdf, build_pdf_with_generations, build_single_page_helvetica_pdf, stream_obj,
-    PdfBuildOptions,
+    PdfBuildOptions, build_pdf, build_pdf_with_generations, build_single_page_helvetica_pdf,
+    stream_obj,
 };
 use crate::text::std14;
 
@@ -205,8 +205,8 @@ fn cmyk_text_keeps_source_paint_across_same_advance_and_reflow() {
 }
 
 #[test]
-fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while_explicit_color_overrides(
-) {
+fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while_explicit_color_overrides()
+ {
     let stream = concat!(
         "/CS17 CS 0.949 0.5098 0.149 SCN\n",
         "/CS17 cs 1 0 0 scn\n",
@@ -610,11 +610,13 @@ fn true_redaction_strips_underlying_text_on_full_optimize_and_supports_undo() {
     // Undo restores original text node cleanly in RAM
     assert!(session.undo().is_some());
     let restored_scene = session.ensure_page_scene(0).expect("restored scene");
-    assert!(restored_scene
-        .root
-        .children
-        .iter()
-        .any(|c| matches!(c.as_ref(), SceneNode::TextFrame(_))));
+    assert!(
+        restored_scene
+            .root
+            .children
+            .iter()
+            .any(|c| matches!(c.as_ref(), SceneNode::TextFrame(_)))
+    );
 }
 
 #[test]
@@ -1648,11 +1650,13 @@ fn type0_partial_encoding_extends_the_original_truetype_program() {
             .unwrap();
         let saved_again = reopened.compile_save(mode).unwrap();
         let mut final_doc = PdfSession::open(Arc::new(saved_again), None).unwrap();
-        assert!(final_doc
-            .list_text_nodes(0)
-            .unwrap()
-            .iter()
-            .any(|n| n.text == "DE!ŁČ"));
+        assert!(
+            final_doc
+                .list_text_nodes(0)
+                .unwrap()
+                .iter()
+                .any(|n| n.text == "DE!ŁČ")
+        );
     }
 }
 
@@ -1910,7 +1914,7 @@ fn type3_char_procs_extract_native_vector_outlines_with_font_matrix() {
 
 #[test]
 fn std14_bold_and_serif_bundled_outlines_are_static_and_distinct() {
-    use crate::text::std14::{bundled_outline_ttf, Std14Font};
+    use crate::text::std14::{Std14Font, bundled_outline_ttf};
     use skrifa::{FontRef, MetadataProvider};
 
     let helv_reg = bundled_outline_ttf(Some(Std14Font::Helvetica), false, false, false, false);
@@ -1941,7 +1945,7 @@ fn std14_bold_and_serif_bundled_outlines_are_static_and_distinct() {
 fn bundled_outline_ttf_and_font_handle_borrow_static_slices_without_heap_copy() {
     use crate::text::font::PdfFontHandle;
     use crate::text::std14::{
-        bundled_font_ttf_bytes, bundled_outline_ttf, bundled_ttf_bytes, BundledFont, Std14Font,
+        BundledFont, Std14Font, bundled_font_ttf_bytes, bundled_outline_ttf, bundled_ttf_bytes,
     };
 
     for (std14, is_serif, is_mono, is_bold, is_italic) in [
@@ -2895,7 +2899,10 @@ fn complex_script_is_explicitly_read_only_and_byte_preserved() {
 #[test]
 fn compact_redaction_of_form_with_inherited_fonts_drops_original_stream() {
     let content = "BT /F1 12 Tf 1 0 0 1 10 40 Tm (Confidential) Tj ET";
-    let form = format!("<< /Type /XObject /Subtype /Form /BBox [0 0 120 60] /Length {} >> stream\n{content}\nendstream",content.len());
+    let form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 120 60] /Length {} >> stream\n{content}\nendstream",
+        content.len()
+    );
     let bytes = build_page_with_resources(
         b"q 1 0 0 1 80 420 cm /Label Do Q\n",
         &[(7, form)],
@@ -2933,7 +2940,10 @@ fn compact_redaction_of_form_with_inherited_fonts_drops_original_stream() {
 #[test]
 fn repeated_nested_forms_use_independent_resources_matrices_and_edits() {
     fn form(resources: &str, matrix: &str, content: &str) -> String {
-        format!("<< /Type /XObject /Subtype /Form /BBox [0 0 160 100] /Matrix [{matrix}] /Resources << {resources} >> /Length {} >> stream\n{content}\nendstream",content.len())
+        format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 160 100] /Matrix [{matrix}] /Resources << {resources} >> /Length {} >> stream\n{content}\nendstream",
+            content.len()
+        )
     }
     let doc = build_page_with_resources(
         b"q 1 0 0 1 20 520 cm /Box Do Q q 1 0 0 1 270 400 cm /Box Do Q\n",
@@ -4111,12 +4121,16 @@ fn add_text_node_error_fidelity_and_success_round_trip() {
             ..base_req("Noto Box", 0, "NotoSans")
         })
         .expect("add Noto");
-    assert!(sess.get_layout(&added_inter.node_id).unwrap().glyphs[0]
-        .font_key
-        .starts_with("MattarInter_"));
-    assert!(sess.get_layout(&added_noto.node_id).unwrap().glyphs[0]
-        .font_key
-        .starts_with("MattarNoto_"));
+    assert!(
+        sess.get_layout(&added_inter.node_id).unwrap().glyphs[0]
+            .font_key
+            .starts_with("MattarInter_")
+    );
+    assert!(
+        sess.get_layout(&added_noto.node_id).unwrap().glyphs[0]
+            .font_key
+            .starts_with("MattarNoto_")
+    );
 
     let saved = sess.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -4728,12 +4742,16 @@ fn transform_node_without_promote_preserves_highlight_and_decorations() {
     let mut reopened_after_box =
         PdfSession::open(Arc::new(saved_box), None).expect("reopen resized");
     let box_nodes = reopened_after_box.list_text_nodes(0).unwrap();
-    assert!(box_nodes
-        .iter()
-        .any(|n| n.highlight_color_argb == Some(hl_color)));
-    assert!(box_nodes
-        .iter()
-        .any(|n| n.is_underline && n.is_strikethrough));
+    assert!(
+        box_nodes
+            .iter()
+            .any(|n| n.highlight_color_argb == Some(hl_color))
+    );
+    assert!(
+        box_nodes
+            .iter()
+            .any(|n| n.is_underline && n.is_strikethrough)
+    );
 
     let mut reopened_rot = PdfSession::open(Arc::new(seeded), None).expect("reopen for rotate");
     let rot_id = reopened_rot
@@ -5049,9 +5067,11 @@ fn shared_indirect_font_deduplicates_handle_and_outline_cache_across_pages() {
 
     // fork_for_edit preserves by_object mapping.
     let mut forked = session.fork_for_edit();
-    assert!(forked
-        .font_atlas
-        .alias_by_object("__forked_obj10__".to_string(), (10, 0)));
+    assert!(
+        forked
+            .font_atlas
+            .alias_by_object("__forked_obj10__".to_string(), (10, 0))
+    );
     let forked_h = forked
         .font_atlas
         .get_arc("__forked_obj10__")
@@ -5095,25 +5115,29 @@ fn shared_indirect_font_out_of_order_parsing_aliases_page_zero_without_reparsing
         f: 700.0,
     };
     let (_, misses0) = session.font_atlas.cache_stats();
-    assert!(session
-        .font_atlas
-        .build_outline_trm(
-            "__fx10__F1",
-            Some(b'A' as u32),
-            'A',
-            trm,
-            crop,
-            0,
-            None,
-            None
-        )
-        .is_some());
+    assert!(
+        session
+            .font_atlas
+            .build_outline_trm(
+                "__fx10__F1",
+                Some(b'A' as u32),
+                'A',
+                trm,
+                crop,
+                0,
+                None,
+                None
+            )
+            .is_some()
+    );
     let (hits1, misses1) = session.font_atlas.cache_stats();
     assert_eq!(misses1, misses0 + 1);
-    assert!(session
-        .font_atlas
-        .build_outline_trm("F1", Some(b'A' as u32), 'A', trm, crop, 0, None, None)
-        .is_some());
+    assert!(
+        session
+            .font_atlas
+            .build_outline_trm("F1", Some(b'A' as u32), 'A', trm, crop, 0, None, None)
+            .is_some()
+    );
     let (hits2, misses2) = session.font_atlas.cache_stats();
     assert_eq!(misses2, misses1);
     assert_eq!(hits2, hits1 + 1);
@@ -6780,7 +6804,10 @@ fn partial_line_redaction_strips_only_covered_characters_and_preserves_enclosing
     let (_frame, stripped) = session
         .redact_region(0, redact_rect, 0xFF00_0000, 1000)
         .expect("partial redact");
-    assert_eq!(stripped, 1, "only the partially redacted text frame should count as stripped, not the enclosing stroked border");
+    assert_eq!(
+        stripped, 1,
+        "only the partially redacted text frame should count as stripped, not the enclosing stroked border"
+    );
 
     // Verify enclosing stroked border is still present in scene.
     let updated_scene = session.get_page_scene(0).expect("updated scene");
@@ -7588,12 +7615,12 @@ fn materialize_node_highlight_preserves_untouched_runs_on_subrange_edit_and_clea
     let scene = session.ensure_page_scene(0).expect("scene");
     let mut cloned = scene.as_ref().clone();
     for child in cloned.root.children.iter_mut() {
-        if let SceneNode::TextFrame(tf) = Arc::make_mut(child) {
-            if tf.id == added_id {
-                tf.highlight_color_argb = Some(yellow);
-                for run in &mut tf.runs {
-                    run.highlight_color_argb = None;
-                }
+        if let SceneNode::TextFrame(tf) = Arc::make_mut(child)
+            && tf.id == added_id
+        {
+            tf.highlight_color_argb = Some(yellow);
+            for run in &mut tf.runs {
+                run.highlight_color_argb = None;
             }
         }
     }

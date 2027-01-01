@@ -1,7 +1,7 @@
 use mattar_core::scanner::warp::{warp_perspective_bicubic, warp_rotate_and_dewarp_fused};
 use mattar_core::scanner::{
+    NeuralDewarpGrid, QUAD_COORD_MAX, QUAD_COORD_MIN, ScanFilterKind, ScannerOptions, ScannerQuad,
     detect_page_quad, process_scan_page, refine_quad_highres, solve_quad_from_mask,
-    NeuralDewarpGrid, ScanFilterKind, ScannerOptions, ScannerQuad, QUAD_COORD_MAX, QUAD_COORD_MIN,
 };
 
 fn rotate_pt(x: f32, y: f32, cx: f32, cy: f32, deg: f32) -> (f32, f32) {

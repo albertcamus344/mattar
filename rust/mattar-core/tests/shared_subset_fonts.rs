@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Arc;
 
+use mattar_core::SaveMode;
 use mattar_core::pdf::cos::PdfDocumentReader;
 use mattar_core::session::PdfSession;
-use mattar_core::SaveMode;
 
 fn build_pdf(objects: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
     let mut out = b"%PDF-1.4\n".to_vec();

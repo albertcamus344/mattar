@@ -1467,7 +1467,6 @@ fn assign_line_to_column_bucket<'a>(
 /// collision-free right boundary bounded by enclosing container interior right edges
 /// (`TableCell`, `ShadedCard`, `StrokeBox`), non-enclosing obstacles, same-band sibling text
 /// frames, and the page right margin.
-#[allow(clippy::too_many_arguments)]
 fn compute_single_line_horizontal_runway(
     tf: &TextFrameNode,
     line_idx: usize,
@@ -1483,13 +1482,13 @@ fn compute_single_line_horizontal_runway(
 
     // 1. Never expand past any enclosing container's interior right boundary.
     for &enc_idx in enclosing_containers {
-        if let Some(obs) = obstacles.get(enc_idx) {
-            if matches!(
+        if let Some(obs) = obstacles.get(enc_idx)
+            && matches!(
                 obs.kind,
                 ObstacleKind::TableCell | ObstacleKind::ShadedCard | ObstacleKind::StrokeBox
-            ) {
-                safe_right = safe_right.min(obs.bounds_pt.right - HORIZONTAL_RUNWAY_CLEARANCE_PT);
-            }
+            )
+        {
+            safe_right = safe_right.min(obs.bounds_pt.right - HORIZONTAL_RUNWAY_CLEARANCE_PT);
         }
     }
 
@@ -1905,7 +1904,6 @@ impl ActiveXSet {
     /// Scans rightward ascending over `by_left` and then leftward descending over `by_right`
     /// for candidates separated from `ba` by at least `min_gap` and meeting the vertical overlap
     /// threshold, applying optional `(min_right_blocker, max_left_blocker)` early exits.
-    #[allow(clippy::too_many_arguments)]
     fn scan_gutter_candidates(
         &self,
         ba: PdfRect,
@@ -1922,10 +1920,10 @@ impl ActiveXSet {
             .by_left
             .partition_point(|&(_, bb)| bb.left < ba.right + min_gap);
         for &(b, bb) in &self.by_left[right_start..] {
-            if let Some((min_right_blocker, _)) = blockers {
-                if min_right_blocker < bb.left - COLUMN_BLOCKER_MARGIN {
-                    break;
-                }
+            if let Some((min_right_blocker, _)) = blockers
+                && min_right_blocker < bb.left - COLUMN_BLOCKER_MARGIN
+            {
+                break;
             }
             if skip_self == Some(b) {
                 continue;
@@ -1947,10 +1945,10 @@ impl ActiveXSet {
             .by_right
             .partition_point(|&(_, bb)| bb.right <= ba.left - min_gap);
         for &(b, bb) in self.by_right[..left_end].iter().rev() {
-            if let Some((_, max_left_blocker)) = blockers {
-                if max_left_blocker > bb.right + COLUMN_BLOCKER_MARGIN {
-                    break;
-                }
+            if let Some((_, max_left_blocker)) = blockers
+                && max_left_blocker > bb.right + COLUMN_BLOCKER_MARGIN
+            {
+                break;
             }
             if skip_self == Some(b) {
                 continue;
@@ -2302,11 +2300,7 @@ fn assign_column_bounds(
                             break;
                         }
                     }
-                    if all_valid {
-                        Some(tightened)
-                    } else {
-                        None
-                    }
+                    if all_valid { Some(tightened) } else { None }
                 }
             } else {
                 None
@@ -2741,10 +2735,10 @@ impl RunningMedianLeading {
             if let Some(std::cmp::Reverse(moved)) = self.high.pop() {
                 self.low.push(moved);
             }
-        } else if self.low.len() > self.high.len() {
-            if let Some(moved) = self.low.pop() {
-                self.high.push(std::cmp::Reverse(moved));
-            }
+        } else if self.low.len() > self.high.len()
+            && let Some(moved) = self.low.pop()
+        {
+            self.high.push(std::cmp::Reverse(moved));
         }
     }
 
@@ -2863,12 +2857,11 @@ fn can_merge_paragraph_line_core(
     }
 
     // If paragraph already has >= 2 lines, enforce tight leading stability so paragraph spacing splits cleanly.
-    if cur_group_len >= 2 {
-        if let Some(measured_leading) = measured_leading {
-            if (dy_baseline - measured_leading).abs() > (measured_leading * 0.24).max(3.2) {
-                return None;
-            }
-        }
+    if cur_group_len >= 2
+        && let Some(measured_leading) = measured_leading
+        && (dy_baseline - measured_leading).abs() > (measured_leading * 0.24).max(3.2)
+    {
+        return None;
     }
 
     // Distinguish bold subheadings above regular body paragraphs.
@@ -3515,11 +3508,12 @@ fn build_merged_paragraph_node(
     } else {
         let mut r: Vec<StyledTextRun> = Vec::with_capacity(total_runs);
         for shifted in first_line_runs {
-            if let Some(prev_r) = r.last_mut() {
-                if prev_r.end_char == shifted.start_char && same_style(prev_r, &shifted) {
-                    prev_r.end_char = shifted.end_char;
-                    continue;
-                }
+            if let Some(prev_r) = r.last_mut()
+                && prev_r.end_char == shifted.start_char
+                && same_style(prev_r, &shifted)
+            {
+                prev_r.end_char = shifted.end_char;
+                continue;
             }
             r.push(shifted);
         }
@@ -3662,10 +3656,10 @@ fn build_merged_paragraph_node(
         let span_offset = merged_op_spans.len();
 
         // Extend previous run cleanly across join whitespace so styling never splits unnecessarily.
-        if !sep.is_empty() {
-            if let Some(last_r) = merged_runs.last_mut() {
-                last_r.end_char = char_offset;
-            }
+        if !sep.is_empty()
+            && let Some(last_r) = merged_runs.last_mut()
+        {
+            last_r.end_char = char_offset;
         }
 
         let trimmed = text.trim_end();
@@ -3677,11 +3671,12 @@ fn build_merged_paragraph_node(
         for mut shifted in runs {
             shifted.start_char += char_offset;
             shifted.end_char += char_offset;
-            if let Some(prev_r) = merged_runs.last_mut() {
-                if prev_r.end_char == shifted.start_char && same_style(prev_r, &shifted) {
-                    prev_r.end_char = shifted.end_char;
-                    continue;
-                }
+            if let Some(prev_r) = merged_runs.last_mut()
+                && prev_r.end_char == shifted.start_char
+                && same_style(prev_r, &shifted)
+            {
+                prev_r.end_char = shifted.end_char;
+                continue;
             }
             merged_runs.push(shifted);
         }
@@ -3753,10 +3748,10 @@ fn build_merged_paragraph_node(
     let mut wrap_right_limit = container_rect
         .map(|cr| cr.right.min(inferred_wrap_right))
         .unwrap_or(inferred_wrap_right);
-    if let Some(jr) = justified_right {
-        if jr.is_finite() {
-            wrap_right_limit = wrap_right_limit.min(jr);
-        }
+    if let Some(jr) = justified_right
+        && jr.is_finite()
+    {
+        wrap_right_limit = wrap_right_limit.min(jr);
     }
     let wrap_width_pt = (wrap_right_limit - para_left)
         .max(max_line_width + 2.0)
@@ -4176,12 +4171,12 @@ pub fn apply_collision_gated_paragraph_flow_checked(
                 .max(horiz_top + 0.5);
         }
         for &enc_idx in &edited_enclosing {
-            if let Some(obs) = scene.obstacles.get(enc_idx) {
-                if edited.original_bounds_pt.bottom > obs.bounds_pt.bottom - 2.0 {
-                    horiz_bottom = horiz_bottom
-                        .min(obs.bounds_pt.bottom - 2.0)
-                        .max(horiz_top + 0.5);
-                }
+            if let Some(obs) = scene.obstacles.get(enc_idx)
+                && edited.original_bounds_pt.bottom > obs.bounds_pt.bottom - 2.0
+            {
+                horiz_bottom = horiz_bottom
+                    .min(obs.bounds_pt.bottom - 2.0)
+                    .max(horiz_top + 0.5);
             }
         }
         let horiz_bottom_clamped = horiz_bottom.max(horiz_top + 0.5);
@@ -4295,15 +4290,15 @@ pub fn apply_collision_gated_paragraph_flow_checked(
             None
         };
 
-        if effective_dx > 0.0 {
-            if let Some(reason) = check_dir(HorizontalDirection::Right) {
-                return Some(reason);
-            }
+        if effective_dx > 0.0
+            && let Some(reason) = check_dir(HorizontalDirection::Right)
+        {
+            return Some(reason);
         }
-        if effective_dx_left > 0.0 {
-            if let Some(reason) = check_dir(HorizontalDirection::Left) {
-                return Some(reason);
-            }
+        if effective_dx_left > 0.0
+            && let Some(reason) = check_dir(HorizontalDirection::Left)
+        {
+            return Some(reason);
         }
 
         None
@@ -5531,9 +5526,11 @@ mod tests {
             (612.0, 792.0),
             &mut out_thick,
         );
-        assert!(out_thick
-            .iter()
-            .all(|o| o.kind != ObstacleKind::HorizontalRule));
+        assert!(
+            out_thick
+                .iter()
+                .all(|o| o.kind != ObstacleKind::HorizontalRule)
+        );
     }
 
     #[test]
@@ -6125,9 +6122,10 @@ mod tests {
             );
         }
         assert_eq!(raw.len(), 5);
-        assert!(raw
-            .iter()
-            .all(|o| !o.is_curved && o.fill_argb == Some(fill)));
+        assert!(
+            raw.iter()
+                .all(|o| !o.is_curved && o.fill_argb == Some(fill))
+        );
 
         let lines: Vec<Arc<SceneNode>> = (0..5)
             .map(|i| {
@@ -7448,16 +7446,16 @@ mod tests {
             let band_top = tf.bounds_pt.top;
             let band_bottom = tf.bounds_pt.bottom;
             for &enc_idx in enc {
-                if let Some(obs) = obstacles.get(enc_idx) {
-                    if matches!(
+                if let Some(obs) = obstacles.get(enc_idx)
+                    && matches!(
                         obs.kind,
                         ObstacleKind::TableCell
                             | ObstacleKind::ShadedCard
                             | ObstacleKind::StrokeBox
-                    ) {
-                        safe_right =
-                            safe_right.min(obs.bounds_pt.right - HORIZONTAL_RUNWAY_CLEARANCE_PT);
-                    }
+                    )
+                {
+                    safe_right =
+                        safe_right.min(obs.bounds_pt.right - HORIZONTAL_RUNWAY_CLEARANCE_PT);
                 }
             }
             for (o_idx, obs) in obstacles.iter().enumerate() {

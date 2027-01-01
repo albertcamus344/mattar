@@ -3,12 +3,12 @@ use std::io::Write;
 use std::sync::{Arc, OnceLock};
 
 use crate::pdf::compiler::{
-    flate_compress, write_precompressed_stream_object, write_stream_object, StreamCompression,
+    StreamCompression, flate_compress, write_precompressed_stream_object, write_stream_object,
 };
 use crate::text::font::PdfFontHandle;
 use crate::text::std14::{
-    bundled_font_style_flags, bundled_pdf_base_font_name, strip_subset_prefix, BundledFont,
-    Std14Font,
+    BundledFont, Std14Font, bundled_font_style_flags, bundled_pdf_base_font_name,
+    strip_subset_prefix,
 };
 use crate::{PdfError, PdfResult};
 
@@ -249,15 +249,15 @@ impl SubsetFontCache {
         if self.max_entries == 0 {
             return;
         }
-        if !self.entries.contains_key(&key) && self.entries.len() >= self.max_entries {
-            if let Some(evict_key) = self
+        if !self.entries.contains_key(&key)
+            && self.entries.len() >= self.max_entries
+            && let Some(evict_key) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, (last_used, _))| *last_used)
                 .map(|(k, _)| k.clone())
-            {
-                self.entries.remove(&evict_key);
-            }
+        {
+            self.entries.remove(&evict_key);
         }
         self.tick = self.tick.wrapping_add(1);
         self.entries.insert(key, (self.tick, value));
@@ -439,7 +439,9 @@ fn build_cached_subset_font(font: &SubsetFont) -> PdfResult<CachedSubsetFont> {
     } else {
         vec![0u8; (max_cid + 1) * 2]
     };
-    let mut cmap = String::from("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /MattarUnicode def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n");
+    let mut cmap = String::from(
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /MattarUnicode def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n",
+    );
     let mut cids_for_cmap: Vec<u16> = Vec::with_capacity(font.widths.len());
     let mut glyph_name_map = None;
     for &cid in font.widths.keys() {
@@ -571,9 +573,31 @@ pub(crate) fn write_subset_font_with_cache(
     let name = &cached.font_name;
     let file_len = cached.subset.len();
     let dicts = [
-        format!("/Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H /DescendantFonts [{} 0 R] /ToUnicode {} 0 R",obj+1,obj+5),
-        format!("/Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /W [{widths}] /FontDescriptor {} 0 R /CIDToGIDMap {} 0 R",obj+2,obj+4),
-        format!("/Type /FontDescriptor /FontName /{name} /Flags {} /FontWeight {} /FontBBox [{} {} {} {}] /Ascent {} /Descent {} /CapHeight {} /ItalicAngle {} /StemV {} /FontFile2 {} 0 R", cached.flags, cached.font_weight, cached.bbox[0], cached.bbox[1], cached.bbox[2], cached.bbox[3], cached.ascent, cached.descent, cached.cap_height, cached.italic_angle, cached.stem_v, obj+3),
+        format!(
+            "/Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H /DescendantFonts [{} 0 R] /ToUnicode {} 0 R",
+            obj + 1,
+            obj + 5
+        ),
+        format!(
+            "/Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /W [{widths}] /FontDescriptor {} 0 R /CIDToGIDMap {} 0 R",
+            obj + 2,
+            obj + 4
+        ),
+        format!(
+            "/Type /FontDescriptor /FontName /{name} /Flags {} /FontWeight {} /FontBBox [{} {} {} {}] /Ascent {} /Descent {} /CapHeight {} /ItalicAngle {} /StemV {} /FontFile2 {} 0 R",
+            cached.flags,
+            cached.font_weight,
+            cached.bbox[0],
+            cached.bbox[1],
+            cached.bbox[2],
+            cached.bbox[3],
+            cached.ascent,
+            cached.descent,
+            cached.cap_height,
+            cached.italic_angle,
+            cached.stem_v,
+            obj + 3
+        ),
     ];
     for dict in dicts {
         offset(*next, out.len());
@@ -610,7 +634,7 @@ mod tests {
     use super::*;
     use crate::pdf::cos::{CosValue, PdfDocumentReader};
     use crate::text::font::PdfFontHandle;
-    use crate::text::std14::{bundled_font_ttf_bytes, BundledFont, Std14Font};
+    use crate::text::std14::{BundledFont, Std14Font, bundled_font_ttf_bytes};
 
     fn build_single_font_pdf(font: SubsetFont) -> (Vec<u8>, PdfDocumentReader) {
         let mut raw_font_objs = Vec::new();

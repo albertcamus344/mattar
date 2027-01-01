@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use flate2::{write::ZlibEncoder, Compression};
+use flate2::{Compression, write::ZlibEncoder};
 use mattar_core::{PdfError, PdfSession, SaveMode};
 
 fn pdf(page_entries: &str, streams: Vec<Vec<u8>>, trailer_entries: &str) -> Vec<u8> {

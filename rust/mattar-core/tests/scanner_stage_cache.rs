@@ -1,5 +1,5 @@
 use mattar_core::scanner::{
-    apply_tone_and_filter, process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad,
+    ScanFilterKind, ScannerOptions, ScannerQuad, apply_tone_and_filter, process_scan_page,
 };
 
 fn build_synthetic_document_rgba(w: u32, h: u32) -> Vec<u8> {

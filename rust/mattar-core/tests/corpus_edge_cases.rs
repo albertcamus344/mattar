@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
+use mattar_core::SaveMode;
 use mattar_core::pdf::cos::PdfDocumentReader;
 use mattar_core::scene::{PdfRect, TextAlignment};
 use mattar_core::session::{AddTextRequest, ByteSource, PdfSession};
-use mattar_core::SaveMode;
 
 fn make_minimal_pdf(gen_zero_flag: &str) -> Vec<u8> {
     let mut out = Vec::new();

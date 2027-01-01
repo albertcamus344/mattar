@@ -330,9 +330,11 @@ fn untagged_list_items_split_and_support_hanging_indents_while_prose_numbers_do_
         item1.text
     );
     assert!(nodes.iter().any(|n| n.text.starts_with("12) Second")));
-    assert!(nodes
-        .iter()
-        .any(|n| n.text.starts_with("(1) Parenthesized")));
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n.text.starts_with("(1) Parenthesized"))
+    );
     assert!(nodes.iter().any(|n| n.text.starts_with("- Hyphen")));
 
     // Prose starting with "2024 was" must NOT merge with an indented line via hanging_indent.
@@ -363,9 +365,11 @@ fn dotted_section_heading_splits_when_corroborated_by_short_prev_line_or_bold_st
         "Dotted heading preceded by short line + bold shift must remain separate, got {:?}",
         nodes.iter().map(|n| &n.text).collect::<Vec<_>>()
     );
-    assert!(nodes
-        .iter()
-        .any(|n| n.text.trim() == "3.1 Original GAE Launcher"));
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n.text.trim() == "3.1 Original GAE Launcher")
+    );
 }
 
 // =============================================================================

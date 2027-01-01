@@ -213,7 +213,7 @@ fn simple_truetype_winansi_with_unicode_cmap_allows_present_and_rejects_absent()
     widths[65 - 32] = 650; // A
     widths[66 - 32] = 650; // B
     widths[67 - 32] = 650; // C
-                           // Z (90) remains 0 (absent from subset)
+    // Z (90) remains 0 (absent from subset)
     let widths_str = widths
         .iter()
         .map(|w| w.to_string())
@@ -359,7 +359,10 @@ fn simple_truetype_stripped_unicode_cmap_resolves_via_macroman_and_post_v2() {
         .unwrap();
     let layout = session.get_layout(&nid).unwrap();
     assert!(
-        layout.glyphs.iter().all(|g| !g.subset_missing && g.outline_id != 0),
+        layout
+            .glyphs
+            .iter()
+            .all(|g| !g.subset_missing && g.outline_id != 0),
         "Stripped (3,1) cmap with (1,0) MacRoman cmap must resolve 'C' and 'é' natively with live outlines"
     );
     assert_eq!(session.check_text_edit_fidelity(0, &nid), None);

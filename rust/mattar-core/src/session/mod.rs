@@ -9,8 +9,8 @@ use crate::pdf::compiler::{
 use crate::pdf::cos::{CosValue, PdfDocumentReader};
 use crate::pdf::parser::PageSceneParser;
 use crate::scene::{
-    visual_point_to_pdf, DirtyMask, GroupNode, PageScene, PdfMatrix, PdfRect, SceneHistory,
-    SceneNode, StyledTextRun, TextAlignment, TextFrameNode, TextStateSnapshot,
+    DirtyMask, GroupNode, PageScene, PdfMatrix, PdfRect, SceneHistory, SceneNode, StyledTextRun,
+    TextAlignment, TextFrameNode, TextStateSnapshot, visual_point_to_pdf,
 };
 use crate::text::font::FontAtlas;
 use crate::text::shaper::{PdfTextShaper, ShapedTextLayout};
@@ -779,10 +779,8 @@ impl PdfSession {
                 // overlapping content: reject with LayoutCollision before any scene mutation, undo
                 // history push, or revision bump. Existing edited nodes keep the non-fatal obstruction
                 // marking below (DirtyMask::COLLISION + compile_save gating).
-                if is_new_node {
-                    if let Some(reason) = flow_outcome.obstructed_reason.clone() {
-                        return Err(PdfError::LayoutCollision(reason));
-                    }
+                if is_new_node && let Some(reason) = flow_outcome.obstructed_reason.clone() {
+                    return Err(PdfError::LayoutCollision(reason));
                 }
                 next_scene = flow_outcome.scene;
                 let out_dirty_mask = if flow_outcome.obstructed_reason.is_some() {
@@ -1462,15 +1460,15 @@ impl PdfSession {
                         space_adv = Some(g.advance_pt);
                     }
                 }
-                if space_adv.is_none() {
-                    if let Some(first_run) = tf.runs.first() {
-                        let w_1000 = self.font_atlas.pdf_width_1000(&first_run.font_key, ' ');
-                        let horiz_scale = (tf.text_state_after.horiz_scale_pct / 100.0).max(0.05);
-                        let est = (w_1000 / 1000.0) * first_run.font_size_pt * horiz_scale
-                            + first_run.char_spacing_pt;
-                        if est > 0.5 && est.is_finite() {
-                            space_adv = Some(est);
-                        }
+                if space_adv.is_none()
+                    && let Some(first_run) = tf.runs.first()
+                {
+                    let w_1000 = self.font_atlas.pdf_width_1000(&first_run.font_key, ' ');
+                    let horiz_scale = (tf.text_state_after.horiz_scale_pct / 100.0).max(0.05);
+                    let est = (w_1000 / 1000.0) * first_run.font_size_pt * horiz_scale
+                        + first_run.char_spacing_pt;
+                    if est > 0.5 && est.is_finite() {
+                        space_adv = Some(est);
                     }
                 }
                 if let Some(sa) = space_adv {
@@ -1611,18 +1609,16 @@ impl PdfSession {
                 .runs
                 .iter()
                 .find(|run| glyph.char_index >= run.start_char && glyph.char_index < run.end_char)
+                && glyph.font_key.as_ref() != run.font_key.as_ref()
+                && node
+                    .original_runs
+                    .iter()
+                    .any(|original| original.font_key == run.font_key)
             {
-                if glyph.font_key.as_ref() != run.font_key.as_ref()
-                    && node
-                        .original_runs
-                        .iter()
-                        .any(|original| original.font_key == run.font_key)
-                {
-                    let ch = char::from_u32(u32::from(glyph.char_utf16)).unwrap_or('�');
-                    return Some(format!(
-                        "The original font cannot encode '{ch}'. Choose a character available in that font or change the font explicitly."
-                    ));
-                }
+                let ch = char::from_u32(u32::from(glyph.char_utf16)).unwrap_or('�');
+                return Some(format!(
+                    "The original font cannot encode '{ch}'. Choose a character available in that font or change the font explicitly."
+                ));
             }
         }
         None
@@ -1643,12 +1639,12 @@ impl PdfSession {
             for child in &group.children {
                 match child.as_ref() {
                     SceneNode::TextFrame(node) => {
-                        if session.layouts.contains_key(&node.id) && node.has_effective_mutation() {
-                            if let Some(reason) =
+                        if session.layouts.contains_key(&node.id)
+                            && node.has_effective_mutation()
+                            && let Some(reason) =
                                 session.check_text_edit_fidelity(page_index, &node.id)
-                            {
-                                return Some(reason);
-                            }
+                        {
+                            return Some(reason);
                         }
                     }
                     SceneNode::Group(sub) => {
@@ -1661,10 +1657,10 @@ impl PdfSession {
             }
             None
         }
-        if !self.layouts.is_empty() {
-            if let Some(reason) = check_mutated_layouts(self, page_index, &scene.root) {
-                return Err(PdfError::Unsupported(reason));
-            }
+        if !self.layouts.is_empty()
+            && let Some(reason) = check_mutated_layouts(self, page_index, &scene.root)
+        {
+            return Err(PdfError::Unsupported(reason));
         }
         self.ensure_styled_text_layouts(Some(page_index), false);
         let raw_content = if let Some(cached) = self.page_content_cache.get(&page_index) {
@@ -1768,16 +1764,16 @@ impl PdfSession {
                 || (force_splice_promoted && !scene.promoted_node_ids.is_empty())
         };
         if let Some(page_index) = target_page {
-            if let Some(scene) = self.scenes.get(&page_index) {
-                if page_needs_shaping(scene) {
-                    Self::gather_styled_text_nodes(
-                        &scene.root,
-                        scene,
-                        force_splice_promoted,
-                        &mut pending,
-                        page_index,
-                    );
-                }
+            if let Some(scene) = self.scenes.get(&page_index)
+                && page_needs_shaping(scene)
+            {
+                Self::gather_styled_text_nodes(
+                    &scene.root,
+                    scene,
+                    force_splice_promoted,
+                    &mut pending,
+                    page_index,
+                );
             }
         } else {
             for (&page_index, scene) in &self.scenes {
@@ -1832,12 +1828,11 @@ impl PdfSession {
                     if img.bounds_pt.intersects(rect_pt) && !img.xobject_name.is_empty() =>
                 {
                     if let Some(xobj_val) = xobjects.as_ref().and_then(|d| d.get(&img.xobject_name))
-                    {
-                        if crate::pdf::compiler::image_xobject_supports_partial_redaction(
+                        && crate::pdf::compiler::image_xobject_supports_partial_redaction(
                             reader, pdf_slice, xobj_val, img,
-                        ) {
-                            out.insert(img.id.clone());
-                        }
+                        )
+                    {
+                        out.insert(img.id.clone());
                     }
                 }
                 SceneNode::Group(sub) => {
@@ -1952,8 +1947,8 @@ fn first_nonzero_char_spacing(tf: &TextFrameNode) -> f32 {
 /// mapping bundled fallback resource keys back to their families (`MattarInter_*` → `Inter`).
 fn display_font_family(font_atlas: &FontAtlas, font_key: &str) -> String {
     use crate::text::std14::{
-        bundled_from_fallback_resource_key, match_bundled_font, std14_pdf_base_font_name,
-        strip_subset_prefix, BundledFont,
+        BundledFont, bundled_from_fallback_resource_key, match_bundled_font,
+        std14_pdf_base_font_name, strip_subset_prefix,
     };
     if let Some(handle) = font_atlas.get(font_key) {
         return strip_subset_prefix(&handle.base_font).to_string();

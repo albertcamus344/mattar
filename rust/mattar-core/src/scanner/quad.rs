@@ -1,4 +1,4 @@
-use crate::scanner::{geometry, QuadSolveResult, ScannerQuad, QUAD_COORD_MAX, QUAD_COORD_MIN};
+use crate::scanner::{QUAD_COORD_MAX, QUAD_COORD_MIN, QuadSolveResult, ScannerQuad, geometry};
 
 /// Solves a sub-pixel quadrilateral from a `[0..=255]` probability or binary mask.
 ///

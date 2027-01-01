@@ -1,4 +1,4 @@
-use mattar_core::scanner::{process_scan_page, ScanFilterKind, ScannerOptions, ScannerQuad};
+use mattar_core::scanner::{ScanFilterKind, ScannerOptions, ScannerQuad, process_scan_page};
 
 fn build_text_page(w: usize, h: usize, bow_amplitude_px: f32, left_spine_shadow: bool) -> Vec<u8> {
     let mut rgba = vec![245u8; w * h * 4];

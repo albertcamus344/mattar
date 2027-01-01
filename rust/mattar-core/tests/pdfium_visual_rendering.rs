@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mattar_core::display_list::{FLAG_HAS_HIGHLIGHTS, MAGIC, STYLE_PATH_IN_PAGE_SPACE, VERSION};
-use mattar_core::scene::{pdf_point_to_visual, OutlineOp, PdfMatrix, PdfRect};
+use mattar_core::scene::{OutlineOp, PdfMatrix, PdfRect, pdf_point_to_visual};
 use mattar_core::{PdfSession, SaveMode};
 use pdfium_render::prelude::*;
 use tiny_skia::{
@@ -99,7 +99,9 @@ fn bind_pdfium() -> Option<Pdfium> {
             Ok(bindings) => return Some(Pdfium::new(bindings)),
             Err(e) => {
                 if enforce {
-                    panic!("MATTAR_VISUAL_ENFORCE=1 but failed binding MATTAR_PDFIUM_LIB={lib_path}: {e}");
+                    panic!(
+                        "MATTAR_VISUAL_ENFORCE=1 but failed binding MATTAR_PDFIUM_LIB={lib_path}: {e}"
+                    );
                 }
                 eprintln!("Skipping visual parity test: failed binding {lib_path}: {e}");
                 return None;
@@ -111,7 +113,9 @@ fn bind_pdfium() -> Option<Pdfium> {
         Ok(bindings) => Some(Pdfium::new(bindings)),
         Err(e) => {
             if enforce {
-                panic!("MATTAR_VISUAL_ENFORCE=1 but libpdfium.so was not found (set MATTAR_PDFIUM_LIB): {e}");
+                panic!(
+                    "MATTAR_VISUAL_ENFORCE=1 but libpdfium.so was not found (set MATTAR_PDFIUM_LIB): {e}"
+                );
             }
             eprintln!("Skipping visual parity test (set MATTAR_PDFIUM_LIB to enable): {e}");
             None
@@ -734,10 +738,10 @@ fn save_three_panel_diff(expected: &RenderedImage, actual: &RenderedImage, out_p
             }
         }
     }
-    if let Some(size) = IntSize::from_wh(total_w as u32, h as u32) {
-        if let Some(pm) = Pixmap::from_vec(buf, size) {
-            let _ = pm.save_png(out_path);
-        }
+    if let Some(size) = IntSize::from_wh(total_w as u32, h as u32)
+        && let Some(pm) = Pixmap::from_vec(buf, size)
+    {
+        let _ = pm.save_png(out_path);
     }
 }
 
@@ -1461,7 +1465,9 @@ fn pdfium_shared_form_roundtrip() {
             ),
             0
         );
-        println!("nested rotated/skewed Form, {mode:?}: {worst:.4} pt max PDFium origin drift, 0 changed pixels in sibling half");
+        println!(
+            "nested rotated/skewed Form, {mode:?}: {worst:.4} pt max PDFium origin drift, 0 changed pixels in sibling half"
+        );
     }
 }
 

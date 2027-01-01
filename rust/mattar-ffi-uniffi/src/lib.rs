@@ -613,7 +613,6 @@ impl MattarDocumentHandle {
             .collect())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn recolor_vector_node(
         &self,
         page_index: i32,

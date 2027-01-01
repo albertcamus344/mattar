@@ -1,6 +1,6 @@
 use mattar_core::scanner::{
-    detect_page_quad, process_scan_page, refine_quad_highres, ScanFilterKind, ScannerOptions,
-    ScannerQuad,
+    ScanFilterKind, ScannerOptions, ScannerQuad, detect_page_quad, process_scan_page,
+    refine_quad_highres,
 };
 
 fn rotate_pt(x: f32, y: f32, cx: f32, cy: f32, deg: f32) -> (f32, f32) {
