@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -376,11 +377,11 @@ class ViewerGesturesLinksAndPrintTest {
 
         composeRule.onNodeWithTag("read_selection_handle_start").assertIsDisplayed()
         composeRule.onNodeWithTag("read_selection_handle_end").assertIsDisplayed()
-        composeRule.onNodeWithTag("read_sel_copy").assertIsDisplayed()
-        composeRule.onNodeWithTag("read_sel_highlight").assertIsDisplayed()
-        composeRule.onNodeWithTag("read_sel_underline").assertIsDisplayed()
-        composeRule.onNodeWithTag("read_sel_strikeout").assertIsDisplayed()
-        composeRule.onNodeWithTag("read_sel_search").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("read_sel_copy").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("read_sel_highlight").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("read_sel_underline").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("read_sel_strikeout").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("read_sel_search").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertTrue("Tapping Search in Read selection action bar should trigger onSearch", searched)
     }

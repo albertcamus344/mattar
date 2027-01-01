@@ -129,11 +129,14 @@ class AppViewModel internal constructor(
 
     @Volatile
     internal var rustBackendOverride: com.mattar.app.pdf.scene.RustPdfEditingBackend? = null
+
+    @Volatile
+    internal var disableRustBackendForTest: Boolean = false
     private val rustBackendDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         com.mattar.app.pdf.scene.RustPdfEditingBackend.tryCreate()
     }
     val rustBackend: com.mattar.app.pdf.scene.RustPdfEditingBackend?
-        get() = rustBackendOverride ?: rustBackendDelegate.value
+        get() = if (disableRustBackendForTest) null else (rustBackendOverride ?: rustBackendDelegate.value)
     val store = DocumentStore.createWithLazyBackend(application) { rustBackend }
     val sigStore = SignatureStore(application)
     private val engine: PdfBoxContentEngine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

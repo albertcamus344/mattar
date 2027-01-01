@@ -405,7 +405,7 @@ class ReaderAndLibraryStateTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("view_keep_screen_on_switch").performClick()
+        composeRule.onNodeWithTag("view_keep_screen_on_switch").performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(true, toggledTo) }
     }
 }

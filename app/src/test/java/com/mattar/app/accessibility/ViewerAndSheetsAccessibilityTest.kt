@@ -122,9 +122,7 @@ class ViewerAndSheetsAccessibilityTest {
         composeRule.setContent {
             MattarA11yTestHost {
                 Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
+                    modifier = Modifier.padding(16.dp),
                 ) {
                     ProtectDocumentSheetContent(
                         onDismiss = {},
@@ -142,7 +140,7 @@ class ViewerAndSheetsAccessibilityTest {
             .assertMinTouchTarget48dp()
 
         // Submit disabled when empty
-        composeRule.onNodeWithText("Save locked copy").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Save locked copy").assertIsNotEnabled()
         assertEquals(false, protectedSubmitted)
 
         // Enter password -> polite live region announces password strength

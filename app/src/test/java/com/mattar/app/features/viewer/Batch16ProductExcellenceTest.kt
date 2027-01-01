@@ -679,7 +679,9 @@ class Batch16ProductExcellenceTest {
         val oobResult = vm.loadReflowTextBlocksForPage(99)
         assertTrue("Out-of-bounds page should fail", oobResult.isFailure)
 
-        // Valid page index with null rustBackend in Robolectric returns Result.failure (not empty success)
+        // Valid page index with null rustBackend returns Result.failure (not empty success),
+        // even when host libmattar_ffi.so is available in CI.
+        vm.disableRustBackendForTest = true
         val noBackendResult = vm.loadReflowTextBlocksForPage(0)
         assertTrue("Missing rustBackend should fail rather than mislabeling as image-only", noBackendResult.isFailure)
     }
