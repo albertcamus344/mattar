@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.designsystem.theme.groupSurface
 import kotlin.math.PI
 import kotlin.math.cos
@@ -271,6 +272,7 @@ fun DelayedIndicator(
     content: @Composable () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
+    val reducedMotion = LocalReducedMotion.current
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(delayMillis)
@@ -278,8 +280,8 @@ fun DelayedIndicator(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = motion.fastEffectsSpec()),
-        exit = fadeOut(animationSpec = motion.fastEffectsSpec()),
+        enter = MattarMotion.enter(reducedMotion, fadeIn(animationSpec = motion.fastEffectsSpec())),
+        exit = MattarMotion.exit(reducedMotion, fadeOut(animationSpec = motion.fastEffectsSpec())),
     ) {
         content()
     }
@@ -300,6 +302,7 @@ fun LoadingOverlay(
 ) {
     androidx.activity.compose.BackHandler(enabled = blockBack) {}
     val motion = MaterialTheme.motionScheme
+    val reducedMotion = LocalReducedMotion.current
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(delayMillis)
@@ -308,8 +311,8 @@ fun LoadingOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = motion.fastEffectsSpec()),
-        exit = fadeOut(animationSpec = motion.fastEffectsSpec()),
+        enter = MattarMotion.enter(reducedMotion, fadeIn(animationSpec = motion.fastEffectsSpec())),
+        exit = MattarMotion.exit(reducedMotion, fadeOut(animationSpec = motion.fastEffectsSpec())),
     ) {
         Box(
             modifier = modifier

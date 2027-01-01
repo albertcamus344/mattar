@@ -1933,6 +1933,7 @@ internal fun ScanPreviewTopHud(
     onRotateLeft: (() -> Unit)? = null,
     onRotateRight: (() -> Unit)? = null,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1944,8 +1945,8 @@ internal fun ScanPreviewTopHud(
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = statusLabel != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = MattarMotion.enter(reducedMotion, fadeIn()),
+                exit = MattarMotion.exit(reducedMotion, fadeOut()),
             ) {
                 if (statusLabel != null) {
                     Surface(

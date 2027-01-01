@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +33,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
+import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.DocumentSortViewBar
+import com.mattar.app.designsystem.components.LoadingOverlay
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
@@ -40,6 +43,7 @@ import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MattarSelectableOptionCard
 import com.mattar.app.designsystem.components.MiniLoader
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.testing.MattarA11yTestHost
@@ -333,6 +337,41 @@ class DesignSystemAccessibilityTest {
         composeRule.onNodeWithTag("sort_grid_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(true, isGridView)
+    }
+
+    @Test
+    fun delayedIndicator_rendersImmediatelyAfterDelayUnderReducedMotion() {
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    DelayedIndicator(delayMillis = 0L) {
+                        Text("Delayed content ready")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Delayed content ready").assertIsDisplayed()
+    }
+
+    @Test
+    fun loadingOverlay_rendersStatusAndSubtitleUnderReducedMotion() {
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    LoadingOverlay(
+                        status = "Opening report",
+                        subtitle = "Preparing pages",
+                        progress = 0.5f,
+                        delayMillis = 0L,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Opening report. Preparing pages").assertIsDisplayed()
     }
 
     @Test

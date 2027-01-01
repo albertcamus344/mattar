@@ -236,8 +236,13 @@ class AppViewModelCompressTest {
             onOutcome = { outcome -> outcomeRef.set(outcome) },
         )
         job.cancel()
-        job.join()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!job.isCompleted && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            delay(25)
+        }
         shadowOf(Looper.getMainLooper()).idle()
+        job.join()
         collectJob.cancel()
 
         assertTrue("Job must be cancelled", job.isCancelled)

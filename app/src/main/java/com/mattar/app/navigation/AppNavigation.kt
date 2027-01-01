@@ -514,10 +514,16 @@ fun MattarApp(
                     ) {
                         AnimatedVisibility(
                             visible = showNavigationRail,
-                            enter = expandHorizontally(animationSpec = navMotion.defaultSpatialSpec()) +
-                                fadeIn(navEffectsFast),
-                            exit = shrinkHorizontally(animationSpec = navMotion.fastSpatialSpec()) +
-                                fadeOut(navEffectsFast),
+                            enter = MattarMotion.enter(
+                                reducedMotion,
+                                expandHorizontally(animationSpec = navMotion.defaultSpatialSpec()) +
+                                    fadeIn(navEffectsFast),
+                            ),
+                            exit = MattarMotion.exit(
+                                reducedMotion,
+                                shrinkHorizontally(animationSpec = navMotion.fastSpatialSpec()) +
+                                    fadeOut(navEffectsFast),
+                            ),
                         ) {
                             MattarNavigationRail(
                                 selected = tabForRoute(route),
