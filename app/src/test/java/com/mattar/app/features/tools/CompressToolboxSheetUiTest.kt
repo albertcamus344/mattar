@@ -63,17 +63,15 @@ class CompressToolboxSheetUiTest {
         composeRule.onNodeWithText("Quarterly_Report_2026.pdf · ${formatBytes(sampleDoc.sizeBytes)}").assertDoesNotExist()
         composeRule.onNodeWithText("Estimated", substring = true).assertDoesNotExist()
 
-        composeRule.onNodeWithText("Image quality").assertIsDisplayed()
-        composeRule.onNodeWithText("High").assertIsDisplayed()
-        composeRule.onNodeWithText("Standard").assertIsDisplayed()
-        composeRule.onNodeWithText("Compact").assertIsDisplayed()
+        // Advanced DPI selector is collapsed by default
+        composeRule.onNodeWithText("Advanced").assertIsDisplayed()
+        composeRule.onNodeWithText("Image quality").assertDoesNotExist()
 
         composeRule.onNodeWithText("Save as new copy").assertIsDisplayed()
         composeRule.onNodeWithText("Keeps original file intact").assertDoesNotExist()
         composeRule.onNode(switchMatcher).assertIsOn()
 
-        // Selecting Compact and Maximum preset then tapping Compress PDF triggers immediately in safe-copy mode
-        composeRule.onNodeWithText("Compact").performClick()
+        // Selecting Maximum preset sets both STRONG level and 96 DPI (DPI_WEB)
         composeRule.onNodeWithText("Maximum").performClick()
         composeRule.onNodeWithText("Compress PDF").performClick()
 
@@ -84,7 +82,7 @@ class CompressToolboxSheetUiTest {
     }
 
     @Test
-    fun togglingOffSaveAsCopyRequiresOverwriteConfirmationBeforeSubmitting() {
+    fun expandingAdvancedRevealsDpiSelectorAndAllowsOverridingPresetDpi() {
         var capturedConfig: CompressionConfig? = null
         var capturedSaveAsCopy: Boolean? = null
 
@@ -106,6 +104,13 @@ class CompressToolboxSheetUiTest {
         composeRule.onNode(switchMatcher).assertIsOff()
         composeRule.onNodeWithText("Replaces the original PDF in place. This can't be undone.").assertIsDisplayed()
 
+        // Expand Advanced to reveal Image quality DPI selector
+        composeRule.onNodeWithText("Advanced").performClick()
+        composeRule.onNodeWithText("Image quality").assertIsDisplayed()
+        composeRule.onNodeWithText("High").assertIsDisplayed()
+        composeRule.onNodeWithText("Standard").assertIsDisplayed()
+        composeRule.onNodeWithText("Compact").assertIsDisplayed()
+
         composeRule.onNodeWithText("High").performClick()
         composeRule.onNodeWithText("Compress and overwrite").performClick()
 
@@ -114,5 +119,37 @@ class CompressToolboxSheetUiTest {
         assertNotNull(capturedConfig)
         assertEquals(CompressionConfig.DPI_PRINT, capturedConfig?.targetDpi)
         assertFalse(capturedSaveAsCopy ?: true)
+    }
+
+    @Test
+    fun convertSheetRendersCompactTwoColumnRadioGrid() {
+        var capturedFormat: String? = null
+
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                ConvertToolboxSheetContent(
+                    doc = sampleDoc,
+                    onDismiss = {},
+                    onConvert = { formatKey, _, _ -> capturedFormat = formatKey },
+                )
+            }
+        }
+
+        val radioNodes = composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton),
+        )
+        assertEquals(6, radioNodes.fetchSemanticsNodes().size)
+
+        val wordBounds = composeRule.onNodeWithText("Word document").fetchSemanticsNode().boundsInRoot
+        val sheetBounds = composeRule.onNodeWithText("Spreadsheet").fetchSemanticsNode().boundsInRoot
+        // Word document and Spreadsheet sit side-by-side on the first row of the 2-column grid
+        assertEquals(wordBounds.top, sheetBounds.top, 4f)
+        assert(sheetBounds.left > wordBounds.left)
+
+        composeRule.onNodeWithText("Plain text").performClick()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText("Convert") and androidx.compose.ui.test.hasClickAction(),
+        ).performClick()
+        assertEquals("txt", capturedFormat)
     }
 }

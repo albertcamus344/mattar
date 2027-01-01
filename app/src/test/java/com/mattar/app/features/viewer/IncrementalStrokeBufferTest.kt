@@ -421,16 +421,22 @@ class IncrementalStrokeBufferTest {
                 MattarTheme {
                     Box(Modifier.size(width = 200.dp, height = 300.dp)) {
                         PdfPageItem(
-                            session = session,
-                            pageIndex = 0,
-                            widthDp = 200.dp,
-                            version = version,
-                            mode = EditorMode.Annotate,
-                            annotateTool = activeTool,
-                            highlighterColor = 0xFFFFEB3B.toInt(),
-                            highlighterWidth = 14f,
-                            highlighterOpacity = 0.4f,
-                            onInkCompleted = { completedInks.add(it) },
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = 0,
+                                widthDp = 200.dp,
+                                version = version,
+                                mode = EditorMode.Annotate,
+                            ),
+                            tools = PdfPageToolConfig(
+                                annotateTool = activeTool,
+                                highlighterColor = 0xFFFFEB3B.toInt(),
+                                highlighterWidth = 14f,
+                                highlighterOpacity = 0.4f,
+                            ),
+                            callbacks = PdfPageCallbacks(
+                                onInkCompleted = { completedInks.add(it) },
+                            ),
                         )
                     }
                 }

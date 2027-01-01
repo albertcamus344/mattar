@@ -29,7 +29,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.features.viewer.PdfPageEditingBindings
 import com.mattar.app.features.viewer.PdfPageItem
+import com.mattar.app.features.viewer.PdfPageRenderConfig
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfPageInfo
 import com.mattar.app.pdf.PdfDocumentSession
@@ -85,12 +87,16 @@ class PdfViewportZoomResetAndScrubberTest {
                         controller = controller,
                     ) { pageIndex, pageWidth, hostScope ->
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Read,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -156,12 +162,16 @@ class PdfViewportZoomResetAndScrubberTest {
                         showScrubber = showScrubber,
                     ) { pageIndex, pageWidth, hostScope ->
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Read,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -218,12 +228,16 @@ class PdfViewportZoomResetAndScrubberTest {
                         controller = controller,
                     ) { pageIndex, pageWidth, hostScope ->
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Read,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }

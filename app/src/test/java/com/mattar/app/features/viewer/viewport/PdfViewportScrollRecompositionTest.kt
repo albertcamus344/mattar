@@ -23,7 +23,10 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.features.viewer.PdfPageContentData
+import com.mattar.app.features.viewer.PdfPageEditingBindings
 import com.mattar.app.features.viewer.PdfPageItem
+import com.mattar.app.features.viewer.PdfPageRenderConfig
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfPageInfo
@@ -126,14 +129,20 @@ class PdfViewportScrollRecompositionTest {
                             itemContentCounts.computeIfAbsent(pageIndex) { AtomicInteger(0) }.incrementAndGet()
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = currentMode,
-                            textBlocks = textBlocks,
-                            customOverlays = customOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = currentMode,
+                            ),
+                            content = PdfPageContentData(
+                                textBlocks = textBlocks,
+                                customOverlays = customOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -266,15 +275,21 @@ class PdfViewportScrollRecompositionTest {
                             SideEffect { itemContentCount.incrementAndGet() }
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Edit,
-                            textBlocks = textBlocks,
-                            customOverlays = customOverlays,
-                            hostScope = hostScope,
-                            coordinator = coordinator,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Edit,
+                            ),
+                            content = PdfPageContentData(
+                                textBlocks = textBlocks,
+                                customOverlays = customOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                                coordinator = coordinator,
+                            ),
                         )
                     }
                 }
@@ -389,15 +404,21 @@ class PdfViewportScrollRecompositionTest {
                             itemCounts.computeIfAbsent(pageIndex) { AtomicInteger(0) }.incrementAndGet()
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Edit,
-                            textBlocks = textBlocks,
-                            formFields = formFields,
-                            customOverlays = customOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Edit,
+                            ),
+                            content = PdfPageContentData(
+                                textBlocks = textBlocks,
+                                formFields = formFields,
+                                customOverlays = customOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -514,14 +535,20 @@ class PdfViewportScrollRecompositionTest {
             MattarTheme {
                 Box(Modifier.size(width = pageWidthDp, height = pageHeightDp)) {
                     PdfPageItem(
-                        session = session,
-                        pageIndex = 0,
-                        widthDp = pageWidthDp,
-                        version = 1,
-                        mode = EditorMode.Edit,
-                        textBlocks = textBlocks,
-                        hostScope = hostScope,
-                        coordinator = coordinator,
+                        renderConfig = PdfPageRenderConfig(
+                            session = session,
+                            pageIndex = 0,
+                            widthDp = pageWidthDp,
+                            version = 1,
+                            mode = EditorMode.Edit,
+                        ),
+                        content = PdfPageContentData(
+                            textBlocks = textBlocks,
+                        ),
+                        editing = PdfPageEditingBindings(
+                            hostScope = hostScope,
+                            coordinator = coordinator,
+                        ),
                     )
                 }
             }
@@ -604,15 +631,21 @@ class PdfViewportScrollRecompositionTest {
                         controller = controller,
                     ) { pageIndex, pageWidth, hostScope ->
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Edit,
-                            textBlocks = textBlocks,
-                            customOverlays = customOverlays,
-                            hostScope = hostScope,
-                            coordinator = coordinator,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Edit,
+                            ),
+                            content = PdfPageContentData(
+                                textBlocks = textBlocks,
+                                customOverlays = customOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                                coordinator = coordinator,
+                            ),
                         )
                     }
                 }

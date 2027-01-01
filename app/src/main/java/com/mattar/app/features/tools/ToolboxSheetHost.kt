@@ -122,6 +122,32 @@ class ToolOperationController {
         progress = null
         errorMessage = message
     }
+
+    fun <T> completeResult(
+        result: T?,
+        errorMessage: String,
+        onSuccess: (T) -> Unit,
+    ) {
+        if (result != null) {
+            completeSuccess()
+            onSuccess(result)
+        } else {
+            completeError(errorMessage)
+        }
+    }
+
+    fun completeBoolean(
+        success: Boolean,
+        errorMessage: String,
+        onSuccess: () -> Unit,
+    ) {
+        if (success) {
+            completeSuccess()
+            onSuccess()
+        } else {
+            completeError(errorMessage)
+        }
+    }
 }
 
 @Composable
@@ -344,11 +370,8 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { mergedDoc ->
-                            if (mergedDoc != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(mergedDoc, resources.getString(R.string.tools_merge_error)) {
                                 state.dismiss()
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_merge_error))
                             }
                         }
                     }
@@ -376,12 +399,8 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { created ->
-                            val firstCreated = created.firstOrNull()
-                            if (firstCreated != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(created.firstOrNull(), resources.getString(R.string.tools_split_error)) {
                                 state.dismiss()
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_split_error))
                             }
                         }
                     }
@@ -431,6 +450,33 @@ fun ToolboxSheetHost(
 
         is ActiveToolboxSheet.Ocr -> {
             var ocrSubmittingAction by remember(sheet) { mutableStateOf(OcrSubmitAction.NONE) }
+            val clearOcrActionAndCancel: () -> Unit = {
+                ocrSubmittingAction = OcrSubmitAction.NONE
+                controller.onCancelled()
+            }
+            val launchOcrExport: (OcrSubmitAction, String, com.mattar.app.pipelines.OcrDocumentResult) -> Unit =
+                { action, formatKey, res ->
+                    ocrSubmittingAction = action
+                    controller.start(initialProgress = 0f) {
+                        vm.exportOcrResultAsync(
+                            doc = sheet.doc,
+                            ocrResult = res,
+                            formatKey = formatKey,
+                            onProgress = controller::updateProgress,
+                            onCancelled = clearOcrActionAndCancel,
+                            onExportReady = { files, mime ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeSuccess()
+                                state.dismiss()
+                                saveConvertedFiles(files, mime)
+                            },
+                            onError = { err ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeError(err)
+                            },
+                        )
+                    }
+                }
             OcrToolboxSheet(
                 doc = sheet.doc,
                 ocrPipeline = vm.ocrPipeline,
@@ -456,71 +502,21 @@ fun ToolboxSheetHost(
                             ocrResult = res,
                             saveAsCopy = saveAsCopy,
                             onProgress = controller::updateProgress,
-                            onCancelled = {
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.onCancelled()
-                            },
+                            onCancelled = clearOcrActionAndCancel,
                         ) { updated ->
                             ocrSubmittingAction = OcrSubmitAction.NONE
-                            if (updated != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(updated, resources.getString(R.string.tools_ocr_make_searchable_error)) { doc ->
                                 state.dismiss()
-                                onOpenDocumentWithMode(updated, EditorMode.Read)
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_ocr_make_searchable_error))
+                                onOpenDocumentWithMode(doc, EditorMode.Read)
                             }
                         }
                     }
                 },
                 onExportDocxResultWithSaveOption = { res, _ ->
-                    ocrSubmittingAction = OcrSubmitAction.EXPORT_DOCX
-                    controller.start(initialProgress = 0f) {
-                        vm.exportOcrResultAsync(
-                            doc = sheet.doc,
-                            ocrResult = res,
-                            formatKey = "docx",
-                            onProgress = controller::updateProgress,
-                            onCancelled = {
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.onCancelled()
-                            },
-                            onExportReady = { files, mime ->
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeSuccess()
-                                state.dismiss()
-                                saveConvertedFiles(files, mime)
-                            },
-                            onError = { err ->
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeError(err)
-                            },
-                        )
-                    }
+                    launchOcrExport(OcrSubmitAction.EXPORT_DOCX, "docx", res)
                 },
                 onExportTxtResultWithSaveOption = { res, _ ->
-                    ocrSubmittingAction = OcrSubmitAction.EXPORT_TXT
-                    controller.start(initialProgress = 0f) {
-                        vm.exportOcrResultAsync(
-                            doc = sheet.doc,
-                            ocrResult = res,
-                            formatKey = "txt",
-                            onProgress = controller::updateProgress,
-                            onCancelled = {
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.onCancelled()
-                            },
-                            onExportReady = { files, mime ->
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeSuccess()
-                                state.dismiss()
-                                saveConvertedFiles(files, mime)
-                            },
-                            onError = { err ->
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeError(err)
-                            },
-                        )
-                    }
+                    launchOcrExport(OcrSubmitAction.EXPORT_TXT, "txt", res)
                 },
                 onNotify = vm::notify,
             )
@@ -546,12 +542,9 @@ fun ToolboxSheetHost(
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
                                 onComplete = { ok ->
-                                    if (ok) {
-                                        controller.completeSuccess()
+                                    controller.completeBoolean(ok, resources.getString(R.string.tools_flatten_error)) {
                                         state.dismiss()
                                         viewerConfig.onFlattenCompleted?.invoke()
-                                    } else {
-                                        controller.completeError(resources.getString(R.string.tools_flatten_error))
                                     }
                                 },
                             )
@@ -572,17 +565,12 @@ fun ToolboxSheetHost(
                                     saveConvertedFiles(files, mime)
                                 },
                                 onFlattenComplete = { updated ->
-                                    if (updated != null) {
-                                        controller.completeSuccess()
+                                    controller.completeResult(updated, resources.getString(R.string.tools_flatten_error)) { doc ->
                                         state.dismiss()
-                                        onOpenDocumentWithMode(updated, EditorMode.Read)
-                                    } else {
-                                        controller.completeError(resources.getString(R.string.tools_flatten_error))
+                                        onOpenDocumentWithMode(doc, EditorMode.Read)
                                     }
                                 },
-                                onError = { err ->
-                                    controller.completeError(err)
-                                },
+                                onError = controller::completeError,
                             )
                         }
                     }
@@ -609,12 +597,9 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                             onComplete = { updated ->
-                                if (updated != null) {
-                                    controller.completeSuccess()
+                                controller.completeResult(updated, resources.getString(R.string.vm_password_remove_failed)) { doc ->
                                     state.dismiss()
-                                    onProtectDone?.invoke(updated)
-                                } else {
-                                    controller.completeError(resources.getString(R.string.vm_password_remove_failed))
+                                    onProtectDone?.invoke(doc)
                                 }
                             },
                         )
@@ -629,12 +614,9 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                             onComplete = { updated ->
-                                if (updated != null) {
-                                    controller.completeSuccess()
+                                controller.completeResult(updated, resources.getString(R.string.tools_protect_error)) { doc ->
                                     state.dismiss()
-                                    onProtectDone?.invoke(updated)
-                                } else {
-                                    controller.completeError(resources.getString(R.string.tools_protect_error))
+                                    onProtectDone?.invoke(doc)
                                 }
                             },
                         )
@@ -661,16 +643,13 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                             onComplete = { updated ->
-                                if (updated != null) {
-                                    controller.completeSuccess()
+                                controller.completeResult(updated, resources.getString(R.string.vm_password_remove_failed)) { doc ->
                                     state.dismiss()
                                     if (onUnlockDone != null) {
-                                        onUnlockDone(updated)
+                                        onUnlockDone(doc)
                                     } else {
-                                        onOpenDocumentWithMode(updated, EditorMode.Read)
+                                        onOpenDocumentWithMode(doc, EditorMode.Read)
                                     }
-                                } else {
-                                    controller.completeError(resources.getString(R.string.vm_password_remove_failed))
                                 }
                             },
                         )
@@ -698,12 +677,9 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { updated ->
-                            if (updated != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(updated, resources.getString(R.string.tools_sign_error)) { doc ->
                                 state.dismiss()
-                                onOpenDocumentWithMode(updated, EditorMode.Read)
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_sign_error))
+                                onOpenDocumentWithMode(doc, EditorMode.Read)
                             }
                         }
                     }
@@ -730,11 +706,8 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { newDoc ->
-                            if (newDoc != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(newDoc, resources.getString(R.string.tools_image_pdf_error)) {
                                 state.dismiss()
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_image_pdf_error))
                             }
                         }
                     }
@@ -775,16 +748,13 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { updated ->
-                            if (updated != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(updated, resources.getString(R.string.tools_crop_error)) { doc ->
                                 state.dismiss()
                                 if (viewerConfig?.onCropCompleted != null) {
-                                    viewerConfig.onCropCompleted.invoke(updated)
+                                    viewerConfig.onCropCompleted.invoke(doc)
                                 } else {
-                                    onOpenDocumentWithMode(updated, EditorMode.Read)
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
                                 }
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_crop_error))
                             }
                         }
                     }
@@ -814,12 +784,12 @@ fun ToolboxSheetHost(
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
                         ) { count, updated ->
-                            if (count > 0 && updated != null) {
-                                controller.completeSuccess()
+                            controller.completeResult(
+                                result = updated?.takeIf { count > 0 },
+                                errorMessage = resources.getString(R.string.tools_redact_error),
+                            ) { doc ->
                                 state.dismiss()
-                                onOpenDocumentWithMode(updated, EditorMode.Read)
-                            } else {
-                                controller.completeError(resources.getString(R.string.tools_redact_error))
+                                onOpenDocumentWithMode(doc, EditorMode.Read)
                             }
                         }
                     }
@@ -852,12 +822,9 @@ fun ToolboxSheetHost(
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
                                 onComplete = { ok ->
-                                    if (ok) {
-                                        controller.completeSuccess()
+                                    controller.completeBoolean(ok, resources.getString(R.string.tools_watermark_error)) {
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
-                                    } else {
-                                        controller.completeError(resources.getString(R.string.tools_watermark_error))
                                     }
                                 },
                             )
@@ -872,12 +839,9 @@ fun ToolboxSheetHost(
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
                                 onComplete = { ok ->
-                                    if (ok) {
-                                        controller.completeSuccess()
+                                    controller.completeBoolean(ok, resources.getString(R.string.tools_bates_error)) {
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
-                                    } else {
-                                        controller.completeError(resources.getString(R.string.tools_bates_error))
                                     }
                                 },
                             )
@@ -894,12 +858,9 @@ fun ToolboxSheetHost(
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
                             ) { updated ->
-                                if (updated != null) {
-                                    controller.completeSuccess()
+                                controller.completeResult(updated, resources.getString(R.string.tools_watermark_error)) { doc ->
                                     state.dismiss()
-                                    onOpenDocumentWithMode(updated, EditorMode.Read)
-                                } else {
-                                    controller.completeError(resources.getString(R.string.tools_watermark_error))
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
                                 }
                             }
                         }
@@ -917,12 +878,9 @@ fun ToolboxSheetHost(
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
                             ) { updated ->
-                                if (updated != null) {
-                                    controller.completeSuccess()
+                                controller.completeResult(updated, resources.getString(R.string.tools_bates_error)) { doc ->
                                     state.dismiss()
-                                    onOpenDocumentWithMode(updated, EditorMode.Read)
-                                } else {
-                                    controller.completeError(resources.getString(R.string.tools_bates_error))
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
                                 }
                             }
                         }

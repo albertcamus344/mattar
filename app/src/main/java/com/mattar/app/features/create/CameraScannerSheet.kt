@@ -18,7 +18,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -29,8 +28,6 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,19 +37,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,13 +56,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -83,22 +70,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,8 +87,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,9 +96,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -135,33 +109,26 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -178,18 +145,18 @@ import com.mattar.app.data.ScanPdfQuality
 import com.mattar.app.data.ScannedPagePayload
 import com.mattar.app.data.ScannedPageSource
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
-import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
-import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MattarFilterChip
+import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
+import com.mattar.app.designsystem.components.MattarSheetHeader
+import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.PredictiveBackContainer
 import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
 import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
 import com.mattar.app.designsystem.components.findTightListSwapTarget
@@ -198,42 +165,30 @@ import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
 import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
-import com.mattar.app.designsystem.theme.MattarDarkSurfaceTheme
 import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.PlainLanguageErrorMapper
-import com.mattar.app.features.create.scanner.AutoScanModeButton
-import com.mattar.app.features.create.scanner.AutoScanPhase
 import com.mattar.app.features.create.scanner.AutoScanTracker
 import com.mattar.app.features.create.scanner.CameraAfFocusMonitor
 import com.mattar.app.features.create.scanner.CameraBindingCoordinator
-import com.mattar.app.features.create.scanner.CapturedPageFlyOverlay
+import com.mattar.app.features.create.scanner.CameraScannerReviewScreen
+import com.mattar.app.features.create.scanner.CameraScannerViewfinderScreen
 import com.mattar.app.features.create.scanner.CropHandle
 import com.mattar.app.features.create.scanner.DocumentImageProcessor
 import com.mattar.app.features.create.scanner.DocumentQuad
+import com.mattar.app.features.create.scanner.FilmstripActionDock
 import com.mattar.app.features.create.scanner.GyroStabilityMonitor
-import com.mattar.app.features.create.scanner.InteractiveQuadCropCanvas
 import com.mattar.app.features.create.scanner.LitertDocumentDetector
 import com.mattar.app.features.create.scanner.LitertUvdocDewarper
 import com.mattar.app.features.create.scanner.LiveDetectionSnapshot
-import com.mattar.app.features.create.scanner.LiveDocumentOverlayCanvas
 import com.mattar.app.features.create.scanner.NativeScannerBridge
 import com.mattar.app.features.create.scanner.PageDetectionResult
-import com.mattar.app.features.create.scanner.ScanEditorTool
-import com.mattar.app.features.create.scanner.ScanRenderQueue
 import com.mattar.app.features.create.scanner.ScannerCaptureCoordinator
 import com.mattar.app.features.create.scanner.ScannerCoordinateMapper
-import com.mattar.app.features.create.scanner.ShutterButton
-import com.mattar.app.features.create.scanner.formatCropHandleReadout
-import com.mattar.app.features.create.scanner.normalizeRotationDegrees
-import com.mattar.app.features.create.scanner.nudgeDocumentQuad
-import com.mattar.app.features.create.scanner.rememberRotatedBitmap
+import com.mattar.app.features.create.scanner.rememberCameraScannerState
 import com.mattar.app.features.create.scanner.resolveCaptureQuads
 import com.mattar.app.features.create.scanner.shouldAutoFlattenPage
-import com.mattar.app.features.create.scanner.splitQuadAlongDisplaySpine
-import com.mattar.app.model.formatFileTimestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -242,17 +197,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
-import androidx.compose.ui.geometry.Size as ComposeSize
-
-private data class ScanRenderRequest(
-    val page: ScannedPageItem,
-    val fullSig: Int,
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -282,50 +229,7 @@ fun CameraScannerSheet(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    var isPermissionPermanentlyDenied by remember { mutableStateOf(false) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
-    var captureError by remember { mutableStateOf<String?>(null) }
-    var cameraBindAttempt by remember { mutableIntStateOf(0) }
-    var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
-    var torchEnabled by remember { mutableStateOf(false) }
-    var showGrid by remember { mutableStateOf(false) }
-    var autoScanEnabled by remember { mutableStateOf(true) }
-    var batchMode by remember { mutableStateOf(true) }
-    var isCapturing by remember { mutableStateOf(false) }
-    var isImportingGallery by remember { mutableStateOf(false) }
-    var galleryImportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var galleryImportJob by remember { mutableStateOf<Job?>(null) }
-    var isSavingPdf by remember { mutableStateOf(false) }
-    var isCancellingExport by remember { mutableStateOf(false) }
-    var activeExportSource by remember { mutableStateOf<ScannedPageSource?>(null) }
-    var exportProgress by remember { mutableStateOf<ScanExportProgress?>(null) }
-    var captureFlashAlpha by remember { mutableFloatStateOf(0f) }
-    var sessionDefaultExportOptions by remember { mutableStateOf(initialExportOptions) }
-    var exportOptions by remember { mutableStateOf(initialExportOptions) }
-    var showExportOptionsDialog by remember { mutableStateOf(false) }
-
-    val pages = remember { mutableStateListOf<ScannedPageItem>() }
-    var selectedPageIndex by remember { mutableIntStateOf(0) }
-    var reviewMode by remember { mutableStateOf(false) }
-    var retakeTargetPageId by remember { mutableStateOf<String?>(null) }
-    var viewfinderZoomRatio by remember { mutableFloatStateOf(1f) }
-    var viewfinderMinZoomRatio by remember { mutableFloatStateOf(1f) }
-    var viewfinderMaxZoomRatio by remember { mutableFloatStateOf(1f) }
-    var isPinchZooming by remember { mutableStateOf(false) }
-    var activeTool by remember { mutableStateOf(ScanEditorTool.FILTERS) }
-    var compareOriginal by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var showDiscardDialog by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
-    var outputTitle by remember {
-        mutableStateOf("Scan ${formatFileTimestamp()}.pdf")
-    }
-
+    val scannerState = rememberCameraScannerState(initialExportOptions)
     // Live edge-detection (LiteRT DocAligner + fallback), sensor stability, autofocus & autoscan state
     val mlDetector = remember(context) { LitertDocumentDetector(context) }
     val sessionResources = remember(context, mlDetector) {
@@ -341,9 +245,7 @@ fun CameraScannerSheet(
     val gyroMonitor = remember(context) { GyroStabilityMonitor(context) }
     val latestLiveSnapshot = remember { AtomicReference(LiveDetectionSnapshot.EMPTY) }
     val lastAnalysisMs = remember { AtomicLong(0L) }
-    var previewSize by remember { mutableStateOf(IntSize.Zero) }
-    val latestPreviewSize by rememberUpdatedState(previewSize)
-
+    val latestPreviewSize by rememberUpdatedState(scannerState.previewSize)
     DisposableEffect(gyroMonitor, sessionResources) {
         gyroMonitor.start()
         onDispose {
@@ -351,80 +253,62 @@ fun CameraScannerSheet(
             sessionResources.onUiDisposed()
         }
     }
-    var liveQuad by remember { mutableStateOf(DocumentQuad.DEFAULT_INSET) }
-    var liveSecondaryQuad by remember { mutableStateOf<DocumentQuad?>(null) }
-    var liveSpineX by remember { mutableStateOf<Float?>(null) }
-    var liveDetected by remember { mutableStateOf(false) }
-    var livePhase by remember { mutableStateOf(AutoScanPhase.SEARCHING) }
-    var liveStability by remember { mutableFloatStateOf(0f) }
-    var liveHint by remember { mutableStateOf("Position page in frame") }
-    var liveIsDuplicate by remember { mutableStateOf(false) }
-    var showCaptureCheckmark by remember { mutableStateOf(false) }
-    var flyCardBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var flyCardAnimKey by remember { mutableIntStateOf(0) }
-    var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
-    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
-    var focusTapPoint by remember { mutableStateOf<Offset?>(null) }
-    var focusTapToken by remember { mutableIntStateOf(0) }
-    val pendingUserOverrides = remember { HashMap<String, PendingCaptureUserOverrides>() }
+    val latestAutoScanEnabled by rememberUpdatedState(scannerState.autoScanEnabled)
+    val latestIsCapturing by rememberUpdatedState(scannerState.isCapturing)
+    val latestReviewMode by rememberUpdatedState(scannerState.reviewMode)
 
-    val latestAutoScanEnabled by rememberUpdatedState(autoScanEnabled)
-    val latestIsCapturing by rememberUpdatedState(isCapturing)
-    val latestReviewMode by rememberUpdatedState(reviewMode)
-    val isViewfinderActive = hasCameraPermission && cameraError == null && (!reviewMode || pages.isEmpty())
-
-    LaunchedEffect(flyCardAnimKey) {
-        if (flyCardAnimKey > 0) {
+    LaunchedEffect(scannerState.flyCardAnimKey) {
+        if (scannerState.flyCardAnimKey > 0) {
             delay(1100L)
-            showCaptureCheckmark = false
+            scannerState.showCaptureCheckmark = false
         }
     }
 
-    LaunchedEffect(focusTapToken) {
-        if (focusTapToken > 0) {
+    LaunchedEffect(scannerState.focusTapToken) {
+        if (scannerState.focusTapToken > 0) {
             delay(900L)
-            focusTapPoint = null
+            scannerState.focusTapPoint = null
         }
     }
 
-    LaunchedEffect(isViewfinderActive) {
-        if (!isViewfinderActive) {
-            previewViewRef = null
+    LaunchedEffect(scannerState.isViewfinderActive) {
+        if (!scannerState.isViewfinderActive) {
+            scannerState.previewViewRef = null
             latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
         }
     }
 
-    LaunchedEffect(reviewMode) {
+    LaunchedEffect(scannerState.reviewMode) {
         latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
     }
 
-    LaunchedEffect(boundCamera, torchEnabled, isViewfinderActive) {
-        val cam = boundCamera ?: return@LaunchedEffect
-        val targetTorch = torchEnabled && isViewfinderActive
+    LaunchedEffect(scannerState.boundCamera, scannerState.torchEnabled, scannerState.isViewfinderActive) {
+        val cam = scannerState.boundCamera ?: return@LaunchedEffect
+        val targetTorch = scannerState.torchEnabled && scannerState.isViewfinderActive
         runCatching { cam.cameraControl.enableTorch(targetTorch) }
     }
 
-    DisposableEffect(boundCamera) {
-        val cam = boundCamera
+    DisposableEffect(scannerState.boundCamera) {
+        val cam = scannerState.boundCamera
         if (cam == null) {
-            viewfinderZoomRatio = 1f
-            viewfinderMinZoomRatio = 1f
-            viewfinderMaxZoomRatio = 1f
+            scannerState.viewfinderZoomRatio = 1f
+            scannerState.viewfinderMinZoomRatio = 1f
+            scannerState.viewfinderMaxZoomRatio = 1f
             onDispose {}
         } else {
             val zoomLiveData = cam.cameraInfo.zoomState
             val initialZoom = zoomLiveData.value
             if (initialZoom != null) {
-                viewfinderZoomRatio = initialZoom.zoomRatio
-                viewfinderMinZoomRatio = initialZoom.minZoomRatio
-                viewfinderMaxZoomRatio = initialZoom.maxZoomRatio
+                scannerState.viewfinderZoomRatio = initialZoom.zoomRatio
+                scannerState.viewfinderMinZoomRatio = initialZoom.minZoomRatio
+                scannerState.viewfinderMaxZoomRatio = initialZoom.maxZoomRatio
             }
             val observer = androidx.lifecycle.Observer<androidx.camera.core.ZoomState> { zs ->
-                if (!isPinchZooming) {
-                    viewfinderZoomRatio = zs.zoomRatio
+                if (!scannerState.isPinchZooming) {
+                    scannerState.viewfinderZoomRatio = zs.zoomRatio
                 }
-                viewfinderMinZoomRatio = zs.minZoomRatio
-                viewfinderMaxZoomRatio = zs.maxZoomRatio
+                scannerState.viewfinderMinZoomRatio = zs.minZoomRatio
+                scannerState.viewfinderMaxZoomRatio = zs.maxZoomRatio
             }
             zoomLiveData.observeForever(observer)
             onDispose {
@@ -521,29 +405,29 @@ fun CameraScannerSheet(
         cancelPendingIngestion: Boolean = false,
         transform: (ScannedPageItem) -> ScannedPageItem,
     ) {
-        val idxNow = pages.indexOfFirst { it.id == pageId }
+        val idxNow = scannerState.pages.indexOfFirst { it.id == pageId }
         if (idxNow < 0) {
             if (cancelPendingIngestion) {
                 captureCoordinator.cancelPage(pageId)
-                pendingUserOverrides.remove(pageId)
+                scannerState.pendingUserOverrides.remove(pageId)
             }
             return
         }
-        val before = pages[idxNow]
+        val before = scannerState.pages[idxNow]
         val after = transform(before)
         if (cancelPendingIngestion) {
             captureCoordinator.cancelPage(pageId)
-            pendingUserOverrides.remove(pageId)
-            pages[idxNow] = after.copy(
+            scannerState.pendingUserOverrides.remove(pageId)
+            scannerState.pages[idxNow] = after.copy(
                 isPendingProcessing = false,
                 isPendingSplitRender = false,
             )
         } else {
             if (before.isPendingProcessing) {
-                val existing = pendingUserOverrides[pageId] ?: PendingCaptureUserOverrides()
-                pendingUserOverrides[pageId] = existing.recordDiff(before, after)
+                val existing = scannerState.pendingUserOverrides[pageId] ?: PendingCaptureUserOverrides()
+                scannerState.pendingUserOverrides[pageId] = existing.recordDiff(before, after)
             }
-            pages[idxNow] = after.copy(
+            scannerState.pages[idxNow] = after.copy(
                 isPendingProcessing = before.isPendingProcessing,
                 isPendingSplitRender = before.isPendingSplitRender,
             )
@@ -573,15 +457,15 @@ fun CameraScannerSheet(
             if (!isActive) return@enqueue
             withContext(Dispatchers.Main) {
                 if (!isActive) return@withContext
-                val overrides = pendingUserOverrides.remove(targetId)
-                val idxNow = pages.indexOfFirst { it.id == targetId }
-                if (idxNow < 0 || !pages[idxNow].isPendingProcessing) return@withContext
+                val overrides = scannerState.pendingUserOverrides.remove(targetId)
+                val idxNow = scannerState.pages.indexOfFirst { it.id == targetId }
+                if (idxNow < 0 || !scannerState.pages[idxNow].isPendingProcessing) return@withContext
                 val finalItem = if (overrides != null && overrides.hasAny()) {
                     overrides.applyTo(updated).copy(
                         isPendingProcessing = false,
                         isPendingSplitRender = false,
                     )
-                } else if (pages[idxNow].processingSignature() == expectedSig) {
+                } else if (scannerState.pages[idxNow].processingSignature() == expectedSig) {
                     updated.copy(
                         isPendingProcessing = false,
                         isPendingSplitRender = false,
@@ -589,7 +473,7 @@ fun CameraScannerSheet(
                 } else {
                     return@withContext
                 }
-                pages[idxNow] = finalItem
+                scannerState.pages[idxNow] = finalItem
             }
         }
     }
@@ -663,17 +547,17 @@ fun CameraScannerSheet(
                 if (!isActive) return@enqueue
                 withContext(Dispatchers.Main) {
                     if (!isActive) return@withContext
-                    val overrides = pendingUserOverrides.remove(pendingId)
-                    val idxNow = pages.indexOfFirst { it.id == pendingId }
+                    val overrides = scannerState.pendingUserOverrides.remove(pendingId)
+                    val idxNow = scannerState.pages.indexOfFirst { it.id == pendingId }
                     // If user deleted or explicitly overrode crop while ingestion ran, discard stale results cleanly.
-                    if (idxNow < 0 || !pages[idxNow].isPendingProcessing) return@withContext
+                    if (idxNow < 0 || !scannerState.pages[idxNow].isPendingProcessing) return@withContext
                     val mergedItems = mergePendingCaptureResults(newItems, overrides)
-                    pages[idxNow] = mergedItems[0]
+                    scannerState.pages[idxNow] = mergedItems[0]
                     if (mergedItems.size > 1) {
                         val extras = mergedItems.drop(1)
-                        pages.addAll(idxNow + 1, extras)
-                        if (selectedPageIndex > idxNow) {
-                            selectedPageIndex += extras.size
+                        scannerState.pages.addAll(idxNow + 1, extras)
+                        if (scannerState.selectedPageIndex > idxNow) {
+                            scannerState.selectedPageIndex += extras.size
                         }
                     }
                 }
@@ -687,7 +571,7 @@ fun CameraScannerSheet(
     }
 
     /**
-     * Inserts a pending [ScannedPageItem] with a fast decoded thumbnail into [pages] immediately,
+     * Inserts a pending [ScannedPageItem] with a fast decoded thumbnail into [scannerState.pages] immediately,
      * triggers the fly-card animation or Studio view right away, and schedules heavy ML detection,
      * Rust processing, and `pageCache.saveProcessed` asynchronously under bounded concurrency.
      *
@@ -724,37 +608,37 @@ fun CameraScannerSheet(
             isPendingProcessing = true,
             pendingSpreadHint = liveSpreadHint,
         )
-        val activeRetakeId = retakeTargetPageId
+        val activeRetakeId = scannerState.retakeTargetPageId
         val retakeIndex = if (activeRetakeId != null) {
-            pages.indexOfFirst { it.id == activeRetakeId }
+            scannerState.pages.indexOfFirst { it.id == activeRetakeId }
         } else {
             -1
         }
         if (retakeIndex >= 0) {
-            val replaced = pages[retakeIndex]
+            val replaced = scannerState.pages[retakeIndex]
             captureCoordinator.cancelPage(replaced.id)
-            pendingUserOverrides.remove(replaced.id)
+            scannerState.pendingUserOverrides.remove(replaced.id)
             sessionResources.evictUvdocGridsForPage(replaced.id)
-            pages[retakeIndex] = pendingItem
+            scannerState.pages[retakeIndex] = pendingItem
             autoScanTracker.releaseFingerprintIfUnreferenced(
                 removedRawCacheKey = replaced.rawCacheKey,
-                remainingRawCacheKeys = pages.map { it.rawCacheKey },
+                remainingRawCacheKeys = scannerState.pages.map { it.rawCacheKey },
             )
-            selectedPageIndex = retakeIndex
-            retakeTargetPageId = null
-            reviewMode = true
+            scannerState.selectedPageIndex = retakeIndex
+            scannerState.retakeTargetPageId = null
+            scannerState.reviewMode = true
         } else {
-            retakeTargetPageId = null
-            pages.add(pendingItem)
+            scannerState.retakeTargetPageId = null
+            scannerState.pages.add(pendingItem)
             if (selectInsertedPage) {
-                selectedPageIndex = pages.lastIndex
+                scannerState.selectedPageIndex = scannerState.pages.lastIndex
             }
             if (jumpToReview) {
-                reviewMode = true
+                scannerState.reviewMode = true
             } else if (showFlyAnimation) {
-                showCaptureCheckmark = true
-                flyCardBitmaps = resolvedFlyBitmaps
-                flyCardAnimKey += 1
+                scannerState.showCaptureCheckmark = true
+                scannerState.flyCardBitmaps = resolvedFlyBitmaps
+                scannerState.flyCardAnimKey += 1
             }
         }
 
@@ -805,28 +689,28 @@ fun CameraScannerSheet(
     }
 
     fun triggerCapture(captureToken: Long? = null) {
-        if (isCapturing || isSavingPdf || reviewMode || !hasCameraPermission || cameraError != null) {
+        if (scannerState.isCapturing || scannerState.isSavingPdf || scannerState.reviewMode || !scannerState.hasCameraPermission || scannerState.cameraError != null) {
             if (captureToken != null) {
                 autoScanTracker.cancelInFlightCapture(captureToken)
             }
             return
         }
-        captureError = null
+        scannerState.captureError = null
         val captureReadMs = System.currentTimeMillis()
         val liveSnapshot = latestLiveSnapshot.getAndSet(LiveDetectionSnapshot.EMPTY)
         val livePrimaryQuadAtCapture = liveSnapshot.freshPrimaryQuadAt(captureReadMs)
         val liveSpreadAtCapture = liveSnapshot.freshSpreadQuadsAt(captureReadMs)
         val fingerprintAtCapture = liveSnapshot.freshFingerprintCopyAt(captureReadMs)
         val activeCaptureToken = captureToken ?: autoScanTracker.beginInFlightCapture()
-        val jumpToReview = !batchMode
+        val jumpToReview = !scannerState.batchMode
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        captureFlashAlpha = 0.32f
+        scannerState.captureFlashAlpha = 0.32f
         scope.launch {
             delay(110)
-            captureFlashAlpha = 0f
+            scannerState.captureFlashAlpha = 0f
         }
 
-        isCapturing = true
+        scannerState.isCapturing = true
         imageCapture.takePicture(
             captureExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
@@ -850,7 +734,7 @@ fun CameraScannerSheet(
                     // Release shutter lock immediately after JPEG extraction & image.close()
                     // without waiting on background disk persistence or bitmap decoding.
                     scope.launch(NonCancellable + Dispatchers.Main.immediate) {
-                        isCapturing = false
+                        scannerState.isCapturing = false
                     }
                     scope.launch(Dispatchers.IO) {
                         var resolvedCaptureToken = false
@@ -931,7 +815,7 @@ fun CameraScannerSheet(
                             }
 
                             withContext(NonCancellable + Dispatchers.Main) {
-                                captureError = "Couldn't read the captured photo. Hold steady and try again."
+                                scannerState.captureError = "Couldn't read the captured photo. Hold steady and try again."
                                 autoScanTracker.cancelInFlightCapture(activeCaptureToken)
                                 resolvedCaptureToken = true
                             }
@@ -947,9 +831,9 @@ fun CameraScannerSheet(
 
                 override fun onError(exception: ImageCaptureException) {
                     scope.launch(NonCancellable + Dispatchers.Main) {
-                        captureError = "Couldn't capture page. Hold steady and try again."
+                        scannerState.captureError = "Couldn't capture page. Hold steady and try again."
                         autoScanTracker.cancelInFlightCapture(activeCaptureToken)
-                        isCapturing = false
+                        scannerState.isCapturing = false
                     }
                 }
             },
@@ -1018,14 +902,14 @@ fun CameraScannerSheet(
                             null
                         }
                         ContextCompat.getMainExecutor(context).execute {
-                            liveQuad = mappedQuad
-                            liveSecondaryQuad = mappedSecondary
-                            liveSpineX = mappedSpineX
-                            liveDetected = snap.detected
-                            livePhase = snap.phase
-                            liveStability = snap.stabilityProgress
-                            liveHint = snap.statusHint
-                            liveIsDuplicate = snap.isDuplicatePage
+                            scannerState.liveQuad = mappedQuad
+                            scannerState.liveSecondaryQuad = mappedSecondary
+                            scannerState.liveSpineX = mappedSpineX
+                            scannerState.liveDetected = snap.detected
+                            scannerState.livePhase = snap.phase
+                            scannerState.liveStability = snap.stabilityProgress
+                            scannerState.liveHint = snap.statusHint
+                            scannerState.liveIsDuplicate = snap.isDuplicatePage
                             if (snap.shouldAutoCapture) {
                                 if (!latestReviewMode && !latestIsCapturing) {
                                     latestTriggerCapture(snap.captureToken)
@@ -1046,14 +930,14 @@ fun CameraScannerSheet(
             },
             unbindAll = { provider -> provider.unbindAll() },
             bind = { provider ->
-                val pv = requireNotNull(previewViewRef) { "PreviewView unavailable" }
+                val pv = requireNotNull(scannerState.previewViewRef) { "PreviewView unavailable" }
                 val previewBuilder = Preview.Builder()
                     .setResolutionSelector(shared43ResolutionSelector)
                     .also { afMonitor.attachToPreviewBuilder(it) }
                 val preview = previewBuilder.build().also {
                     it.surfaceProvider = pv.surfaceProvider
                 }
-                imageCapture.flashMode = flashMode
+                imageCapture.flashMode = scannerState.flashMode
                 val groupBuilder = UseCaseGroup.Builder()
                     .addUseCase(preview)
                     .addUseCase(imageCapture)
@@ -1075,25 +959,25 @@ fun CameraScannerSheet(
 
     DisposableEffect(Unit) {
         onDispose {
-            galleryImportJob?.cancel()
-            galleryImportJob = null
+            scannerState.galleryImportJob?.cancel()
+            scannerState.galleryImportJob = null
             latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
             latestCameraBindingCoordinator.releaseSession()
-            boundCamera = null
-            previewViewRef = null
-            pendingUserOverrides.clear()
+            scannerState.boundCamera = null
+            scannerState.previewViewRef = null
+            scannerState.pendingUserOverrides.clear()
             captureCoordinator.cancelAll()
             analysisExecutor.shutdown()
             captureExecutor.shutdown()
         }
     }
 
-    DisposableEffect(cameraBindingCoordinator, lifecycleOwner, previewViewRef, isViewfinderActive, cameraBindAttempt) {
-        val pv = previewViewRef
-        if (!isViewfinderActive || pv == null) {
+    DisposableEffect(cameraBindingCoordinator, lifecycleOwner, scannerState.previewViewRef, scannerState.isViewfinderActive, scannerState.cameraBindAttempt) {
+        val pv = scannerState.previewViewRef
+        if (!scannerState.isViewfinderActive || pv == null) {
             latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
             cameraBindingCoordinator.releaseSession()
-            boundCamera = null
+            scannerState.boundCamera = null
             onDispose { }
         } else {
             latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
@@ -1110,15 +994,15 @@ fun CameraScannerSheet(
                 }
                 when (outcome) {
                     is CameraBindingCoordinator.BindOutcome.Bound -> {
-                        boundCamera = outcome.camera
+                        scannerState.boundCamera = outcome.camera
                     }
                     CameraBindingCoordinator.BindOutcome.InactiveUnbound -> {
-                        boundCamera = null
+                        scannerState.boundCamera = null
                     }
                     CameraBindingCoordinator.BindOutcome.StaleIgnored -> Unit
                     is CameraBindingCoordinator.BindOutcome.Failed -> {
-                        boundCamera = null
-                        cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error).asString(context)
+                        scannerState.boundCamera = null
+                        scannerState.cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error).asString(context)
                     }
                 }
             }
@@ -1155,9 +1039,9 @@ fun CameraScannerSheet(
                 layoutListener?.let { pv.removeOnLayoutChangeListener(it) }
                 latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
                 cameraBindingCoordinator.releaseSession(sessionToken)
-                boundCamera = null
-                if (!isViewfinderActive) {
-                    previewViewRef = null
+                scannerState.boundCamera = null
+                if (!scannerState.isViewfinderActive) {
+                    scannerState.previewViewRef = null
                 }
             }
         }
@@ -1166,8 +1050,8 @@ fun CameraScannerSheet(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        hasCameraPermission = granted
-        isPermissionPermanentlyDenied = if (granted) {
+        scannerState.hasCameraPermission = granted
+        scannerState.isPermissionPermanentlyDenied = if (granted) {
             false
         } else {
             val activity = context.findScannerActivity()
@@ -1182,9 +1066,9 @@ fun CameraScannerSheet(
                     context,
                     Manifest.permission.CAMERA,
                 ) == PackageManager.PERMISSION_GRANTED
-                hasCameraPermission = grantedNow
+                scannerState.hasCameraPermission = grantedNow
                 if (grantedNow) {
-                    isPermissionPermanentlyDenied = false
+                    scannerState.isPermissionPermanentlyDenied = false
                 }
             }
         }
@@ -1195,12 +1079,12 @@ fun CameraScannerSheet(
     val galleryPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
-        val effectiveUris = if (retakeTargetPageId != null) uris.take(1) else uris
-        if (effectiveUris.isNotEmpty() && !isImportingGallery && galleryImportJob?.isActive != true) {
-            captureError = null
-            isImportingGallery = true
-            galleryImportProgress = 0 to effectiveUris.size
-            galleryImportJob = scope.launch(Dispatchers.IO) {
+        val effectiveUris = if (scannerState.retakeTargetPageId != null) uris.take(1) else uris
+        if (effectiveUris.isNotEmpty() && !scannerState.isImportingGallery && scannerState.galleryImportJob?.isActive != true) {
+            scannerState.captureError = null
+            scannerState.isImportingGallery = true
+            scannerState.galleryImportProgress = 0 to effectiveUris.size
+            scannerState.galleryImportJob = scope.launch(Dispatchers.IO) {
                 var stagedCount = 0
                 try {
                     effectiveUris.forEachIndexed { index, uri ->
@@ -1237,7 +1121,7 @@ fun CameraScannerSheet(
                             stagedCount += 1
                             withContext(Dispatchers.Main) {
                                 ensureActive()
-                                galleryImportProgress = (index + 1) to effectiveUris.size
+                                scannerState.galleryImportProgress = (index + 1) to effectiveUris.size
                                 enqueuePendingCapture(
                                     rawKey = rawKey,
                                     previewThumb = previewThumb,
@@ -1252,7 +1136,7 @@ fun CameraScannerSheet(
                         } else {
                             withContext(Dispatchers.Main) {
                                 if (isActive) {
-                                    galleryImportProgress = (index + 1) to effectiveUris.size
+                                    scannerState.galleryImportProgress = (index + 1) to effectiveUris.size
                                 }
                             }
                         }
@@ -1260,16 +1144,16 @@ fun CameraScannerSheet(
                     if (stagedCount == 0) {
                         withContext(Dispatchers.Main) {
                             if (isActive) {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar("Couldn't load the selected images.")
+                                scannerState.snackbarHostState.currentSnackbarData?.dismiss()
+                                scannerState.snackbarHostState.showSnackbar("Couldn't load the selected images.")
                             }
                         }
                     }
                 } finally {
                     withContext(NonCancellable + Dispatchers.Main) {
-                        isImportingGallery = false
-                        galleryImportProgress = null
-                        galleryImportJob = null
+                        scannerState.isImportingGallery = false
+                        scannerState.galleryImportProgress = null
+                        scannerState.galleryImportJob = null
                     }
                 }
             }
@@ -1277,56 +1161,56 @@ fun CameraScannerSheet(
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+        if (!scannerState.hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     fun cancelActiveExport() {
-        if (!isSavingPdf || isCancellingExport) return
-        isCancellingExport = true
+        if (!scannerState.isSavingPdf || scannerState.isCancellingExport) return
+        scannerState.isCancellingExport = true
         val externalCancel = onCancelScannedPdfExport
         if (externalCancel != null) {
             externalCancel()
         } else {
-            activeExportSource?.close()
-            activeExportSource = null
-            exportProgress = null
-            isSavingPdf = false
-            isCancellingExport = false
+            scannerState.activeExportSource?.close()
+            scannerState.activeExportSource = null
+            scannerState.exportProgress = null
+            scannerState.isSavingPdf = false
+            scannerState.isCancellingExport = false
         }
     }
 
     fun requestCloseScanner() {
-        if (isSavingPdf) {
+        if (scannerState.isSavingPdf) {
             cancelActiveExport()
             return
         }
-        if (retakeTargetPageId != null && pages.isNotEmpty()) {
-            retakeTargetPageId = null
-            reviewMode = true
+        if (scannerState.retakeTargetPageId != null && scannerState.pages.isNotEmpty()) {
+            scannerState.retakeTargetPageId = null
+            scannerState.reviewMode = true
             return
         }
-        if (pages.isNotEmpty()) {
-            showDiscardDialog = true
+        if (scannerState.pages.isNotEmpty()) {
+            scannerState.showDiscardDialog = true
         } else {
             onDismiss()
         }
     }
 
     val reducedMotion = LocalReducedMotion.current
-    val closeBackEnabled = isSavingPdf || (pages.isNotEmpty() && !reviewMode)
+    val closeBackEnabled = scannerState.isSavingPdf || (scannerState.pages.isNotEmpty() && !scannerState.reviewMode)
     val closeBackProgress = remember { Animatable(0f) }
     var closeBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val closeBackCancelSpec = MattarMotion.PredictiveBack.cancelSpec()
-    LaunchedEffect(closeBackEnabled, isSavingPdf) {
-        if ((!closeBackEnabled || isSavingPdf) && closeBackProgress.value > 0f) {
+    LaunchedEffect(closeBackEnabled, scannerState.isSavingPdf) {
+        if ((!closeBackEnabled || scannerState.isSavingPdf) && closeBackProgress.value > 0f) {
             closeBackProgress.snapTo(0f)
         }
     }
     if (reducedMotion) {
         BackHandler(enabled = closeBackEnabled) {
-            if (isSavingPdf) {
+            if (scannerState.isSavingPdf) {
                 cancelActiveExport()
             } else {
                 requestCloseScanner()
@@ -1336,12 +1220,12 @@ fun CameraScannerSheet(
         PredictiveBackHandler(enabled = closeBackEnabled) { progressFlow ->
             try {
                 progressFlow.collect { backEvent ->
-                    if (!isSavingPdf) {
+                    if (!scannerState.isSavingPdf) {
                         closeBackEdge = backEvent.swipeEdge
                         closeBackProgress.snapTo(backEvent.progress.coerceIn(0f, 1f))
                     }
                 }
-                if (isSavingPdf) {
+                if (scannerState.isSavingPdf) {
                     cancelActiveExport()
                 } else {
                     requestCloseScanner()
@@ -1367,38 +1251,38 @@ fun CameraScannerSheet(
         }
     }
 
-    if (showDiscardDialog) {
+    if (scannerState.showDiscardDialog) {
         DiscardScanConfirmDialog(
-            pageCount = pages.size,
-            onKeepScanning = { showDiscardDialog = false },
+            pageCount = scannerState.pages.size,
+            onKeepScanning = { scannerState.showDiscardDialog = false },
             onConfirmDiscard = {
-                showDiscardDialog = false
-                galleryImportJob?.cancel()
-                galleryImportJob = null
+                scannerState.showDiscardDialog = false
+                scannerState.galleryImportJob?.cancel()
+                scannerState.galleryImportJob = null
                 captureCoordinator.cancelAll()
-                pages.clear()
+                scannerState.pages.clear()
                 autoScanTracker.clearDuplicateGuard()
                 onDismiss()
             },
         )
     }
 
-    if (showRenameDialog) {
-        val initialStem = remember(outputTitle) {
-            outputTitle.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")
+    if (scannerState.showRenameDialog) {
+        val initialStem = remember(scannerState.outputTitle) {
+            scannerState.outputTitle.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")
         }
-        var draftName by remember(outputTitle) { mutableStateOf(initialStem) }
+        var draftName by remember(scannerState.outputTitle) { mutableStateOf(initialStem) }
         val sanitizedTitle = sanitizeScanPdfTitle(draftName)
         val validationError = if (sanitizedTitle == null) "Enter a valid filename" else null
 
         fun commitRename() {
             val valid = sanitizedTitle ?: return
-            outputTitle = valid
-            showRenameDialog = false
+            scannerState.outputTitle = valid
+            scannerState.showRenameDialog = false
         }
 
         MattarAlertDialog(
-            onDismissRequest = { showRenameDialog = false },
+            onDismissRequest = { scannerState.showRenameDialog = false },
             paneTitle = "Rename scan",
             title = {
                 Text(
@@ -1429,34 +1313,34 @@ fun CameraScannerSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
+                TextButton(onClick = { scannerState.showRenameDialog = false }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             },
         )
     }
 
-    if (showExportOptionsDialog) {
+    if (scannerState.showExportOptionsDialog) {
         ScanExportOptionsDialog(
-            options = exportOptions,
-            onDismiss = { showExportOptionsDialog = false },
+            options = scannerState.exportOptions,
+            onDismiss = { scannerState.showExportOptionsDialog = false },
             onSaveAsDefault = if (onSaveExportDefaults != null) {
                 { updated ->
-                    sessionDefaultExportOptions = updated
+                    scannerState.sessionDefaultExportOptions = updated
                     onSaveExportDefaults(updated)
                 }
             } else {
                 null
             },
             onConfirm = { updated ->
-                exportOptions = updated
-                showExportOptionsDialog = false
+                scannerState.exportOptions = updated
+                scannerState.showExportOptionsDialog = false
             },
         )
     }
 
     val animatedFlashAlpha by animateFloatAsState(
-        targetValue = captureFlashAlpha,
+        targetValue = scannerState.captureFlashAlpha,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "captureFlash",
     )
@@ -1469,7 +1353,7 @@ fun CameraScannerSheet(
                 swipeEdgeProvider = { closeBackEdge },
             ),
     ) {
-        if (isSavingPdf) {
+        if (scannerState.isSavingPdf) {
             // Remove editing controls from both hit testing and accessibility until the export finishes.
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(
@@ -1482,7 +1366,7 @@ fun CameraScannerSheet(
                         primaryColor = MaterialTheme.colorScheme.primary,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                     )
-                    val progress = exportProgress
+                    val progress = scannerState.exportProgress
                     if (progress == null) {
                         Text(stringResource(R.string.scanner_saving_pdf))
                     } else {
@@ -1511,2228 +1395,59 @@ fun CameraScannerSheet(
                     }
                     MattarSheetSecondaryButton(
                         onClick = { cancelActiveExport() },
-                        enabled = !isCancellingExport,
+                        enabled = !scannerState.isCancellingExport,
                         fillMaxWidth = false,
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
                         Text(
                             stringResource(
-                                if (isCancellingExport) R.string.scanner_cancelling else R.string.common_cancel,
+                                if (scannerState.isCancellingExport) R.string.scanner_cancelling else R.string.common_cancel,
                             ),
                         )
                     }
                 }
             }
-        } else if (!reviewMode || pages.isEmpty()) {
-            // =========================================================================================
-            // 3:4 viewfinder and live thumbnail strip camera screen
-            // =========================================================================================
-            MattarDarkSurfaceTheme {
-                val viewfinderScheme = MaterialTheme.colorScheme
-                val viewfinderExtended = LocalMattarExtendedColors.current
-
-                fun focusCameraAt(offset: Offset) {
-                    focusTapPoint = offset
-                    val pv = previewViewRef
-                    val cam = boundCamera
-                    if (pv != null && cam != null) {
-                        val pt = pv.meteringPointFactory.createPoint(offset.x, offset.y)
-                        val action = FocusMeteringAction.Builder(
-                            pt,
-                            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
-                        )
-                            .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                            .build()
-                        runCatching { cam.cameraControl.startFocusAndMetering(action) }
-                    }
-                    focusTapToken += 1
-                }
-
-                fun focusCameraAtDefault() {
-                    val width = previewSize.width.toFloat()
-                    val height = previewSize.height.toFloat()
-                    if (width <= 0f || height <= 0f) return
-                    val centerNorm = if (liveDetected) {
-                        val cx = (liveQuad.topLeft.x + liveQuad.topRight.x + liveQuad.bottomRight.x + liveQuad.bottomLeft.x) * 0.25f
-                        val cy = (liveQuad.topLeft.y + liveQuad.topRight.y + liveQuad.bottomRight.y + liveQuad.bottomLeft.y) * 0.25f
-                        Offset(cx.coerceIn(0.05f, 0.95f), cy.coerceIn(0.05f, 0.95f))
-                    } else {
-                        Offset(0.5f, 0.5f)
-                    }
-                    focusCameraAt(Offset(centerNorm.x * width, centerNorm.y * height))
-                }
-
-                var announcedHint by remember { mutableStateOf(liveHint) }
-                var lastHintAnnouncementMs by remember { mutableLongStateOf(0L) }
-                val displayedHint = if (showCaptureCheckmark) "Page scanned" else liveHint
-                LaunchedEffect(displayedHint, showCaptureCheckmark) {
-                    if (showCaptureCheckmark) {
-                        announcedHint = displayedHint
-                        lastHintAnnouncementMs = System.currentTimeMillis()
-                    } else if (displayedHint != announcedHint) {
-                        val elapsed = System.currentTimeMillis() - lastHintAnnouncementMs
-                        if (elapsed < 1200L) {
-                            delay(1200L - elapsed)
-                        }
-                        announcedHint = displayedHint
-                        lastHintAnnouncementMs = System.currentTimeMillis()
-                    }
-                }
-
-                val viewfinderFilmstripState = rememberLazyListState()
-                LaunchedEffect(pages.size) {
-                    if (pages.isNotEmpty()) {
-                        viewfinderFilmstripState.animateScrollToItem(pages.lastIndex)
-                    }
-                }
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(viewfinderScheme.surfaceContainerLowest)
-                        .statusBarsPadding()
-                        .navigationBarsPadding(),
-                ) {
-                    val isLandscape = maxWidth > maxHeight
-                    val viewfinderCardShape = if (isLandscape) {
-                        MaterialTheme.shapes.extraLarge.copy(
-                            topStart = MaterialTheme.shapes.small.topStart,
-                            bottomStart = MaterialTheme.shapes.small.bottomStart,
-                        )
-                    } else {
-                        MaterialTheme.shapes.extraLarge.copy(
-                            topStart = MaterialTheme.shapes.small.topStart,
-                            topEnd = MaterialTheme.shapes.small.topEnd,
-                        )
-                    }
-
-                    val viewfinderCard: @Composable (Modifier) -> Unit = { cardModifier ->
-                        // Fitted 3:4 (portrait) / 4:3 (landscape) Viewfinder Card (exact 1:1 FOV with sensor)
-                        Box(
-                            modifier = cardModifier
-                                .testTag("camera_viewfinder_card")
-                                .clip(viewfinderCardShape)
-                                .background(Color.Black),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (hasCameraPermission && cameraError == null) {
-                                BoxWithConstraints(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    val fittedPreviewSize = remember(maxWidth, maxHeight, isLandscape) {
-                                        computeFittedViewfinderSize(
-                                            availableWidth = maxWidth,
-                                            availableHeight = maxHeight,
-                                            isLandscape = isLandscape,
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(fittedPreviewSize)
-                                            .testTag("camera_viewfinder_preview")
-                                            .onSizeChanged { previewSize = it },
-                                    ) {
-                                        AndroidView(
-                                            modifier = Modifier.fillMaxSize(),
-                                            factory = { ctx ->
-                                                PreviewView(ctx).apply {
-                                                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                                                    scaleType = PreviewView.ScaleType.FIT_CENTER
-                                                }.also { created ->
-                                                    previewViewRef = created
-                                                }
-                                            },
-                                            update = { view ->
-                                                if (previewViewRef !== view) {
-                                                    previewViewRef = view
-                                                }
-                                                imageCapture.flashMode = flashMode
-                                            },
-                                        )
-
-                                        // Live detected quad(s) with theme-accent animated wash & capture checkmarks
-                                        LiveDocumentOverlayCanvas(
-                                            quad = liveQuad,
-                                            secondaryQuad = liveSecondaryQuad,
-                                            spineX = liveSpineX,
-                                            detected = liveDetected,
-                                            phase = livePhase,
-                                            showGrid = showGrid,
-                                            showCheckmark = showCaptureCheckmark || liveIsDuplicate,
-                                            focusPoint = focusTapPoint,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .semantics {
-                                                    contentDescription = "Camera viewfinder"
-                                                    customActions = listOf(
-                                                        CustomAccessibilityAction(label = "Focus camera") {
-                                                            focusCameraAtDefault()
-                                                            true
-                                                        },
-                                                    )
-                                                }
-                                                .pointerInput(boundCamera, previewViewRef) {
-                                                    detectTapGestures { offset ->
-                                                        focusCameraAt(offset)
-                                                    }
-                                                }
-                                                .pointerInput(boundCamera, viewfinderMinZoomRatio, viewfinderMaxZoomRatio) {
-                                                    awaitEachGesture {
-                                                        awaitFirstDown(requireUnconsumed = false)
-                                                        var gestureZoom = viewfinderZoomRatio
-                                                        try {
-                                                            while (true) {
-                                                                val event = awaitPointerEvent()
-                                                                val pressedCount = event.changes.count { it.pressed }
-                                                                if (pressedCount == 0) break
-                                                                if (pressedCount >= 2 && viewfinderMaxZoomRatio > viewfinderMinZoomRatio + 0.05f) {
-                                                                    val zoomChange = event.calculateZoom()
-                                                                    if (zoomChange != 1f) {
-                                                                        if (!isPinchZooming) {
-                                                                            isPinchZooming = true
-                                                                            gestureZoom = viewfinderZoomRatio
-                                                                        }
-                                                                        val cam = boundCamera
-                                                                        if (cam != null) {
-                                                                            gestureZoom = (gestureZoom * zoomChange)
-                                                                                .coerceIn(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
-                                                                            viewfinderZoomRatio = gestureZoom
-                                                                            runCatching { cam.cameraControl.setZoomRatio(gestureZoom) }
-                                                                        }
-                                                                        event.changes.forEach { it.consume() }
-                                                                    }
-                                                                }
-                                                            }
-                                                        } finally {
-                                                            isPinchZooming = false
-                                                        }
-                                                    }
-                                                },
-                                        )
-
-                                        // Retake banner when replacing a specific page in place
-                                        val activeRetakeIdx = retakeTargetPageId?.let { targetId ->
-                                            pages.indexOfFirst { it.id == targetId }.takeIf { it >= 0 }
-                                        }
-                                        if (activeRetakeIdx != null) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopCenter)
-                                                    .padding(top = 62.dp)
-                                                    .testTag("scanner_retake_banner"),
-                                                shape = CircleShape,
-                                                color = viewfinderScheme.primaryContainer.copy(alpha = 0.94f),
-                                                contentColor = viewfinderScheme.onPrimaryContainer,
-                                                shadowElevation = 4.dp,
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.scanner_retaking_page, activeRetakeIdx + 1),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    )
-                                                    TextButton(
-                                                        onClick = {
-                                                            retakeTargetPageId = null
-                                                            reviewMode = true
-                                                        },
-                                                    ) {
-                                                        Text(stringResource(R.string.common_cancel))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                // Clean fallback when camera permission is denied or unavailable
-                                ScannerPermissionFallback(
-                                    hasCameraPermission = hasCameraPermission,
-                                    isPermanentlyDenied = isPermissionPermanentlyDenied,
-                                    cameraError = cameraError,
-                                    onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                                    onOpenSettings = { openScannerAppSettings(context) },
-                                    onRetryCamera = {
-                                        cameraError = null
-                                        captureError = null
-                                        cameraBindAttempt += 1
-                                    },
-                                    onImportFromGallery = {
-                                        if (!isImportingGallery && galleryImportJob?.isActive != true) {
-                                            captureError = null
-                                            galleryPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        }
-                                    },
-                                    onSampleScan = {
-                                        val bmp = generateSyntheticScanBitmap(pages.size + 1)
-                                        ingestCapturedBitmap(bmp, jumpToReview = true)
-                                    },
-                                    showSampleScan = BuildConfig.DEBUG,
-                                    modifier = Modifier.align(Alignment.Center),
-                                )
-                            }
-
-                            // Soft capture flash feedback
-                            if (animatedFlashAlpha > 0.01f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .alpha(animatedFlashAlpha)
-                                        .background(Color.White),
-                                )
-                            }
-
-                            // Captured page card(s) fly-to-filmstrip animation
-                            if (flyCardBitmaps.isNotEmpty()) {
-                                CapturedPageFlyOverlay(
-                                    bitmaps = flyCardBitmaps,
-                                    animationKey = flyCardAnimKey,
-                                    onFinished = { flyCardBitmaps = emptyList() },
-                                    flyToEnd = isLandscape,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-
-                            // Top Viewfinder HUD: 4 primary controls (Close, Batch/Single, Flash, More)
-                            var showViewfinderMoreMenu by remember { mutableStateOf(false) }
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    .semantics {
-                                        isTraversalGroup = true
-                                        traversalIndex = 0f
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .semantics(mergeDescendants = true) {
-                                            role = Role.Button
-                                            contentDescription = "Close scanner"
-                                        }
-                                        .springClick(role = Role.Button, onClick = ::requestCloseScanner),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Surface(
-                                        modifier = Modifier.size(40.dp),
-                                        color = viewfinderScheme.scrim.copy(alpha = 0.56f),
-                                        shape = CircleShape,
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = MaterialSymbols.Close,
-                                                contentDescription = null,
-                                                tint = viewfinderScheme.onSurface,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(CircleShape)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Switch
-                                                contentDescription = "Scan mode"
-                                                stateDescription = if (batchMode) "Batch" else "Single page"
-                                            }
-                                            .springClick(role = Role.Switch) {
-                                                batchMode = !batchMode
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier.height(40.dp),
-                                            color = if (batchMode) {
-                                                viewfinderScheme.primary.copy(alpha = 0.85f)
-                                            } else {
-                                                viewfinderScheme.scrim.copy(alpha = 0.56f)
-                                            },
-                                            shape = CircleShape,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (batchMode) MaterialSymbols.Layers else MaterialSymbols.CropSquare,
-                                                    contentDescription = null,
-                                                    tint = if (batchMode) viewfinderScheme.onPrimary else viewfinderScheme.onSurface,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(
-                                                        if (batchMode) R.string.scanner_mode_batch else R.string.scanner_mode_single,
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (batchMode) viewfinderScheme.onPrimary else viewfinderScheme.onSurface,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    val flashStateLabel = when (flashMode) {
-                                        ImageCapture.FLASH_MODE_ON -> "On"
-                                        ImageCapture.FLASH_MODE_OFF -> "Off"
-                                        else -> "Auto"
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Flash mode"
-                                                stateDescription = flashStateLabel
-                                            }
-                                            .springClick(role = Role.Button) {
-                                                flashMode = when (flashMode) {
-                                                    ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
-                                                    ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF
-                                                    else -> ImageCapture.FLASH_MODE_AUTO
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier.size(40.dp),
-                                            color = viewfinderScheme.scrim.copy(alpha = 0.56f),
-                                            shape = CircleShape,
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                val icon = when (flashMode) {
-                                                    ImageCapture.FLASH_MODE_ON -> MaterialSymbols.FlashOn
-                                                    ImageCapture.FLASH_MODE_OFF -> MaterialSymbols.FlashOff
-                                                    else -> MaterialSymbols.FlashAuto
-                                                }
-                                                Icon(
-                                                    icon,
-                                                    contentDescription = null,
-                                                    tint = viewfinderScheme.onSurface,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Box {
-                                        val hasActiveSecondaryOption = torchEnabled || showGrid
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .testTag("scanner_more_options_button")
-                                                .semantics(mergeDescendants = true) {
-                                                    role = Role.Button
-                                                    contentDescription = "More camera options"
-                                                }
-                                                .springClick(role = Role.Button) { showViewfinderMoreMenu = true },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Surface(
-                                                modifier = Modifier.size(40.dp),
-                                                color = if (hasActiveSecondaryOption) {
-                                                    viewfinderScheme.primary.copy(alpha = 0.85f)
-                                                } else {
-                                                    viewfinderScheme.scrim.copy(alpha = 0.56f)
-                                                },
-                                                shape = CircleShape,
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = MaterialSymbols.MoreVert,
-                                                        contentDescription = null,
-                                                        tint = if (hasActiveSecondaryOption) {
-                                                            viewfinderScheme.onPrimary
-                                                        } else {
-                                                            viewfinderScheme.onSurface
-                                                        },
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        MattarDropdownMenu(
-                                            expanded = showViewfinderMoreMenu,
-                                            onDismissRequest = { showViewfinderMoreMenu = false },
-                                            modifier = Modifier.widthIn(min = 216.dp),
-                                        ) {
-                                            if (hasCameraPermission && cameraError == null) {
-                                                DropdownMenuItem(
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = MaterialSymbols.FitScreen,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    },
-                                                    text = { Text(stringResource(R.string.scanner_focus_camera)) },
-                                                    onClick = {
-                                                        showViewfinderMoreMenu = false
-                                                        focusCameraAtDefault()
-                                                    },
-                                                )
-                                                if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
-                                                    DropdownMenuItem(
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = MaterialSymbols.LightMode,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(20.dp),
-                                                            )
-                                                        },
-                                                        text = {
-                                                            Text(
-                                                                stringResource(
-                                                                    if (torchEnabled) R.string.scanner_torch_on else R.string.scanner_torch_off,
-                                                                ),
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            torchEnabled = !torchEnabled
-                                                            showViewfinderMoreMenu = false
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                            DropdownMenuItem(
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = MaterialSymbols.GridOn,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                },
-                                                text = {
-                                                    Text(
-                                                        stringResource(
-                                                            if (showGrid) R.string.scanner_grid_on else R.string.scanner_grid_off,
-                                                        ),
-                                                    )
-                                                },
-                                                onClick = {
-                                                    showGrid = !showGrid
-                                                    showViewfinderMoreMenu = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Gallery import progress banner
-                            if (isImportingGallery) {
-                                Surface(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                    shape = CircleShape,
-                                    color = viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        MiniLoader(
-                                            size = 20.dp,
-                                            primaryColor = viewfinderScheme.primary,
-                                            containerColor = viewfinderScheme.primaryContainer,
-                                        )
-                                        val importProgress = galleryImportProgress
-                                        val importLabel = if (importProgress != null && importProgress.second > 1) {
-                                            "Importing photos (${importProgress.first} of ${importProgress.second})…"
-                                        } else {
-                                            "Importing photos…"
-                                        }
-                                        Text(
-                                            text = importLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            color = viewfinderScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Bottom-center status stack: zoom pills + inline capture error recovery banner + dark frosted status pill
-                            val zoomPresets = remember(viewfinderMinZoomRatio, viewfinderMaxZoomRatio) {
-                                computeViewfinderZoomPresets(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (hasCameraPermission && cameraError == null && zoomPresets.size > 1) {
-                                    ViewfinderZoomPills(
-                                        presets = zoomPresets,
-                                        currentZoomRatio = viewfinderZoomRatio,
-                                        onSelectZoom = { target ->
-                                            val clamped = target.coerceIn(viewfinderMinZoomRatio, viewfinderMaxZoomRatio)
-                                            viewfinderZoomRatio = clamped
-                                            runCatching { boundCamera?.cameraControl?.setZoomRatio(clamped) }
-                                        },
-                                    )
-                                }
-
-                                val activeCaptureError = captureError
-                                if (activeCaptureError != null) {
-                                    ScannerCaptureErrorBanner(
-                                        message = activeCaptureError,
-                                        onRetry = {
-                                            captureError = null
-                                            if (hasCameraPermission && cameraError == null) {
-                                                triggerCapture()
-                                            } else {
-                                                cameraError = null
-                                                cameraBindAttempt += 1
-                                            }
-                                        },
-                                        onDismiss = { captureError = null },
-                                    )
-                                }
-
-                                if (hasCameraPermission && cameraError == null) {
-                                    Surface(
-                                        modifier = Modifier.semantics(mergeDescendants = true) {
-                                            liveRegion = LiveRegionMode.Polite
-                                            contentDescription = announcedHint
-                                        },
-                                        shape = CircleShape,
-                                        color = viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (liveIsDuplicate || showCaptureCheckmark) MaterialSymbols.Check else MaterialSymbols.DocumentScanner,
-                                                contentDescription = null,
-                                                tint = if (liveIsDuplicate || showCaptureCheckmark) {
-                                                    viewfinderExtended.success
-                                                } else {
-                                                    viewfinderScheme.onSurface.copy(alpha = 0.90f)
-                                                },
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = displayedHint,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                color = viewfinderScheme.onSurface,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    val importScanControl: @Composable () -> Unit = {
-                        // Document Scan Gallery Import (edge detection + Studio filter pipeline)
-                        Column(
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Import photos as scanned document pages"
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(CircleShape)
-                                    .springClick(
-                                        enabled = !isImportingGallery && galleryImportJob?.isActive != true,
-                                        role = Role.Button,
-                                    ) {
-                                        if (!isImportingGallery && galleryImportJob?.isActive != true) {
-                                            captureError = null
-                                            galleryPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        }
-                                    },
-                                shape = CircleShape,
-                                color = viewfinderScheme.primaryContainer,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        MaterialSymbols.PhotoLibrary,
-                                        contentDescription = null,
-                                        tint = viewfinderScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = stringResource(R.string.scanner_import_scan),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = viewfinderScheme.onSurface.copy(alpha = 0.88f),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    val shutterControl: @Composable () -> Unit = {
-                        ShutterButton(
-                            isCapturing = isCapturing,
-                            autoScanProgress = liveStability,
-                            autoScanActive = autoScanEnabled && liveDetected && !liveIsDuplicate,
-                            onClick = { triggerCapture() },
-                            enabled = hasCameraPermission && cameraError == null && !isCapturing,
-                        )
-                    }
-
-                    val autoScanControl: @Composable () -> Unit = {
-                        AutoScanModeButton(
-                            autoEnabled = autoScanEnabled,
-                            isLockingOn = liveDetected && !liveIsDuplicate,
-                            onClick = {
-                                autoScanEnabled = !autoScanEnabled
-                                autoScanTracker.reset()
-                            },
-                        )
-                    }
-
-                    val reviewPagesButton: @Composable () -> Unit = {
-                        Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Review ${pages.size} scanned pages"
-                                }
-                                .springClick(role = Role.Button) {
-                                    selectedPageIndex = pages.lastIndex
-                                    reviewMode = true
-                                },
-                            shape = CircleShape,
-                            color = viewfinderScheme.primaryContainer,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = MaterialSymbols.ArrowForward,
-                                    contentDescription = null,
-                                    tint = viewfinderScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    val viewfinderThumbItem: @Composable (Int, ScannedPageItem) -> Unit = { idx, item ->
-                        Box(
-                            modifier = Modifier
-                                .size(width = 48.dp, height = 56.dp)
-                                .clip(MaterialTheme.shapes.extraSmall)
-                                .border(
-                                    width = if (idx == pages.lastIndex) 2.dp else 1.dp,
-                                    color = if (idx == pages.lastIndex) {
-                                        viewfinderScheme.primary
-                                    } else {
-                                        viewfinderScheme.outlineVariant
-                                    },
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                )
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Review page ${idx + 1}"
-                                }
-                                .springClick(role = Role.Button) {
-                                    selectedPageIndex = idx
-                                    reviewMode = true
-                                },
-                        ) {
-                            val vfThumb = item.displayThumbnail()
-                            val vfImageBmp = remember(vfThumb) {
-                                if (!vfThumb.isRecycled) vfThumb.asImageBitmap() else null
-                            }
-                            if (vfImageBmp != null) {
-                                Image(
-                                    bitmap = vfImageBmp,
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            }
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 2.dp),
-                                shape = CircleShape,
-                                color = viewfinderScheme.scrim.copy(alpha = 0.72f),
-                            ) {
-                                Text(
-                                    text = "${idx + 1}",
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = viewfinderScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-
-                    if (isLandscape) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("camera_landscape_layout"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            viewfinderCard(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
-                            )
-
-                            // TRAILING CAMERA CONTROL RAIL (Live Thumbnail Strip + Auto · Shutter · Import)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("camera_control_dock")
-                                    .semantics {
-                                        isTraversalGroup = true
-                                        traversalIndex = 1f
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                AnimatedVisibility(visible = pages.isNotEmpty()) {
-                                    Column(
-                                        modifier = Modifier
-                                            .width(56.dp)
-                                            .fillMaxHeight(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        LazyColumn(
-                                            state = viewfinderFilmstripState,
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            contentPadding = PaddingValues(vertical = 2.dp),
-                                        ) {
-                                            itemsIndexed(pages, key = { _, p -> p.id }) { idx, item ->
-                                                viewfinderThumbItem(idx, item)
-                                            }
-                                        }
-                                        reviewPagesButton()
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .verticalScroll(rememberScrollState()),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.SpaceEvenly,
-                                ) {
-                                    autoScanControl()
-                                    shutterControl()
-                                    importScanControl()
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            viewfinderCard(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .padding(horizontal = 4.dp),
-                            )
-
-                            // BOTTOM CAMERA CONTROL DOCK (Gallery · Shutter · Auto Toggle + Live Thumbnail Strip)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 14.dp)
-                                    .testTag("camera_control_dock")
-                                    .semantics {
-                                        isTraversalGroup = true
-                                        traversalIndex = 1f
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    importScanControl()
-                                    shutterControl()
-                                    autoScanControl()
-                                }
-
-                                // Live Scanned Pages Thumbnail Strip + Next (->) Button
-                                AnimatedVisibility(visible = pages.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        LazyRow(
-                                            state = viewfinderFilmstripState,
-                                            modifier = Modifier.weight(1f),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 2.dp),
-                                        ) {
-                                            itemsIndexed(pages, key = { _, p -> p.id }) { idx, item ->
-                                                viewfinderThumbItem(idx, item)
-                                            }
-                                        }
-                                        reviewPagesButton()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // =========================================================================================
-            // Scan review and enhancement screen
-            // =========================================================================================
-            val currentIdx = selectedPageIndex.coerceIn(0, pages.lastIndex)
-            val currentPage = pages[currentIdx]
-
-            val currentSig = currentPage.processingSignature()
-            var processedBitmap by remember(currentPage.id) {
-                mutableStateOf(pageCache.getProcessedMemOnly(currentPage.id, currentSig))
-            }
-            var rawForCropOrCompare by remember(currentPage.id) { mutableStateOf<Bitmap?>(null) }
-            var holdCompareOriginal by remember(currentPage.id) { mutableStateOf(false) }
-            var holdCompareJob by remember(currentPage.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-            val isComparingOriginal = compareOriginal || holdCompareOriginal
-            var fingerReport by remember(currentPage.id) { mutableStateOf(currentPage.cachedFingerReport) }
-            var dewarpApplied by remember(currentPage.id) { mutableStateOf(currentPage.cachedDewarpApplied) }
-            var isProcessingPreview by remember { mutableStateOf(false) }
-
-            // Load raw image lazily ONLY when user enters Crop mode or holds/toggles Compare Original
-            LaunchedEffect(currentPage.id, activeTool, isComparingOriginal) {
-                val existingRaw = rawForCropOrCompare
-                if ((activeTool == ScanEditorTool.CROP || isComparingOriginal) && (existingRaw == null || existingRaw.isRecycled)) {
-                    rawForCropOrCompare = withContext(Dispatchers.IO) { pageCache.getRaw(currentPage) }
-                }
-            }
-
-            var selectedCropHandle by remember(currentPage.id) { mutableStateOf(CropHandle.TOP_LEFT) }
-            var fineCropNudge by remember { mutableStateOf(false) }
-            var showCropNudgePopover by remember { mutableStateOf(false) }
-            var cropNudgeLoupePulse by remember { mutableIntStateOf(0) }
-            var isCropPopoverNudging by remember { mutableStateOf(false) }
-
-            LaunchedEffect(activeTool, reviewMode) {
-                if (activeTool != ScanEditorTool.CROP || !reviewMode) {
-                    showCropNudgePopover = false
-                    isCropPopoverNudging = false
-                }
-            }
-
-            LaunchedEffect(showCropNudgePopover) {
-                if (!showCropNudgePopover) {
-                    isCropPopoverNudging = false
-                }
-            }
-
-            LaunchedEffect(cropNudgeLoupePulse) {
-                if (cropNudgeLoupePulse > 0) {
-                    delay(1_200L)
-                    isCropPopoverNudging = false
-                }
-            }
-
-            val popoverReducedMotion = LocalReducedMotion.current
-            val popoverBackEnabled = showCropNudgePopover && !isSavingPdf
-            if (popoverReducedMotion) {
-                BackHandler(enabled = popoverBackEnabled) {
-                    showCropNudgePopover = false
-                }
-            } else {
-                PredictiveBackHandler(enabled = popoverBackEnabled) { progressFlow ->
-                    try {
-                        progressFlow.collect { }
-                        showCropNudgePopover = false
-                    } catch (_: CancellationException) {
-                        // Back gesture cancelled; keep crop nudge popover open.
-                    }
-                }
-            }
-
-            val latestCurrentPageId by rememberUpdatedState(currentPage.id)
-            val latestCurrentSig by rememberUpdatedState(currentSig)
-            val latestActiveTool by rememberUpdatedState(activeTool)
-            val latestCurrentPagePending by rememberUpdatedState(currentPage.isPendingProcessing)
-
-            // Route queue callbacks through rememberUpdatedState so switching pages updates the
-            // active page's remember(currentPage.id) state holders rather than the first page's.
-            val latestOnRenderResult by rememberUpdatedState<
-                (ScanRenderRequest, Pair<ScannedPageItem, Bitmap>, Boolean) -> Unit,
-            >(
-                { req, (updatedItem, newBmp), hasMorePending ->
-                    val idxNow = pages.indexOfFirst { it.id == req.page.id }
-                    if (idxNow >= 0 && pages[idxNow].processingSignature() == req.fullSig) {
-                        pages[idxNow] = pages[idxNow].copy(
-                            rawBitmap = updatedItem.rawBitmap,
-                            thumbnailBitmap = updatedItem.thumbnailBitmap,
-                            processedSignature = req.fullSig,
-                            cachedFingerReport = updatedItem.cachedFingerReport,
-                            cachedDewarpApplied = updatedItem.cachedDewarpApplied,
-                        )
-                    }
-                    if (
-                        latestCurrentPageId == req.page.id &&
-                        latestCurrentSig == req.fullSig &&
-                        latestActiveTool != ScanEditorTool.CROP
-                    ) {
-                        processedBitmap = newBmp
-                        fingerReport = updatedItem.cachedFingerReport
-                        dewarpApplied = updatedItem.cachedDewarpApplied
-                        isProcessingPreview = hasMorePending
-                    } else if (!hasMorePending && !latestCurrentPagePending) {
-                        isProcessingPreview = false
-                    }
+        } else if (!scannerState.reviewMode || scannerState.pages.isEmpty()) {
+            CameraScannerViewfinderScreen(
+                state = scannerState,
+                pageCache = pageCache,
+                autoScanTracker = autoScanTracker,
+                imageCapture = imageCapture,
+                animatedFlashAlpha = animatedFlashAlpha,
+                onRequestClose = ::requestCloseScanner,
+                onTriggerCapture = ::triggerCapture,
+                onIngestCapturedBitmap = { bmp, jump -> ingestCapturedBitmap(bmp, jumpToReview = jump) },
+                onLaunchGalleryPicker = {
+                    galleryPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                onRequestCameraPermission = {
+                    permissionLauncher.launch(Manifest.permission.CAMERA)
                 },
             )
-            val latestOnRenderError by rememberUpdatedState<() -> Unit>({
-                if (!latestCurrentPagePending) {
-                    isProcessingPreview = false
-                }
-            })
-
-            val studioRenderQueue = remember(pageCache, scope) {
-                ScanRenderQueue<ScanRenderRequest, Pair<ScannedPageItem, Bitmap>>(
-                    scope = scope,
-                    workerDispatcher = Dispatchers.Default,
-                    debounceMs = 55L,
-                    render = { req ->
-                        processAndCachePage(
-                            rawBitmap = null,
-                            item = req.page,
-                            maxLongEdge = 1600,
-                        )
-                    },
-                    onResult = { req, result, hasMorePending ->
-                        withContext(Dispatchers.Main) {
-                            latestOnRenderResult(req, result, hasMorePending)
-                        }
-                    },
-                    onError = { _, _ ->
-                        withContext(Dispatchers.Main) {
-                            latestOnRenderError()
-                        }
-                    },
-                )
-            }
-
-            DisposableEffect(studioRenderQueue) {
-                onDispose { studioRenderQueue.close() }
-            }
-
-            LaunchedEffect(currentPage.id, currentSig, currentPage.isPendingProcessing, activeTool) {
-                if (activeTool == ScanEditorTool.CROP) {
-                    studioRenderQueue.cancelPending()
-                    isProcessingPreview = false
-                    return@LaunchedEffect
-                }
-                if (currentPage.isPendingProcessing) {
-                    // Background capture ingestion is still running for this page: display the fast
-                    // preview thumbnail immediately and swap in the processed bitmap once ingestion completes.
-                    studioRenderQueue.cancelPending()
-                    processedBitmap = null
-                    isProcessingPreview = true
-                    return@LaunchedEffect
-                }
-                // Fast path 1: instant 0 ms hit from in-memory LRU cache
-                val memHit = pageCache.getProcessedMemOnly(currentPage.id, currentSig)
-                if (memHit != null) {
-                    studioRenderQueue.cancelPending()
-                    processedBitmap = memHit
-                    fingerReport = currentPage.cachedFingerReport
-                    dewarpApplied = currentPage.cachedDewarpApplied
-                    isProcessingPreview = false
-                    return@LaunchedEffect
-                }
-                // Fast path 2: ~20 ms load from disk cache (still ZERO reprocessing!)
-                val diskHit = withContext(Dispatchers.IO) { pageCache.getProcessed(currentPage.id, currentSig) }
-                if (diskHit != null) {
-                    studioRenderQueue.cancelPending()
-                    processedBitmap = diskHit
-                    fingerReport = currentPage.cachedFingerReport
-                    dewarpApplied = currentPage.cachedDewarpApplied
-                    isProcessingPreview = false
-                    return@LaunchedEffect
-                }
-                // Single-flight queue: coalesce rapid slider/filter ticks and run at most one native job at a time
-                isProcessingPreview = true
-                studioRenderQueue.submit(
-                    request = ScanRenderRequest(page = currentPage, fullSig = currentSig),
-                    debounce = processedBitmap != null,
-                )
-            }
-
-            fun exitStudioToCamera(retakePageId: String? = null) {
-                retakeTargetPageId = retakePageId
-                reviewMode = false
-                compareOriginal = false
-                activeTool = ScanEditorTool.FILTERS
-            }
-
-            PredictiveBackContainer(
-                enabled = !isSavingPdf && !showCropNudgePopover,
-                onBack = {
-                    if (!isSavingPdf) {
-                        if (showCropNudgePopover) {
-                            showCropNudgePopover = false
-                        } else {
-                            exitStudioToCamera()
-                        }
-                    }
-                },
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding(),
-                    ) {
-                        val isCompactHeight = maxHeight < 480.dp
-                        val isCompactLandscape = maxWidth > maxHeight && isCompactHeight
-                        val showBottomFilmstrip = activeTool != ScanEditorTool.CROP && !isCompactLandscape
-                        val showLeadingPageStrip = activeTool != ScanEditorTool.CROP && isCompactLandscape
-                        val studioFilmstripState = rememberLazyListState()
-                        val onSelectReviewPage: (Int) -> Unit = { idx ->
-                            selectedPageIndex = idx
-                            compareOriginal = false
-                        }
-                        val onSwapReviewPage: (Int, Int) -> Unit = { fromIdx, toIdx ->
-                            if (fromIdx in pages.indices && toIdx in pages.indices && fromIdx != toIdx) {
-                                val moved = pages.removeAt(fromIdx)
-                                pages.add(toIdx, moved)
-                                selectedPageIndex = toIdx
-                            }
-                        }
-                        val onAddReviewPage: () -> Unit = {
-                            exitStudioToCamera()
-                        }
-                        val onRetakeReviewPage: () -> Unit = {
-                            if (currentIdx in pages.indices) {
-                                exitStudioToCamera(retakePageId = pages[currentIdx].id)
-                            }
-                        }
-                        val onDeleteReviewPage: () -> Unit = {
-                            val removedIndex = currentIdx
-                            val removedPage = pages[removedIndex]
-                            val wasPending = removedPage.isPendingProcessing
-                            val wasSinglePageInStudio = reviewMode && pages.size == 1
-                            captureCoordinator.cancelPage(removedPage.id)
-                            val removedOverrides = pendingUserOverrides.remove(removedPage.id)
-                            sessionResources.evictUvdocGridsForPage(removedPage.id)
-                            pages.removeAt(removedIndex)
-                            val removedRawKey = removedPage.rawCacheKey
-                            val removedFingerprint = autoScanTracker.releaseFingerprintIfUnreferenced(
-                                removedRawCacheKey = removedRawKey,
-                                remainingRawCacheKeys = pages.map { it.rawCacheKey },
-                            )
-                            compareOriginal = false
-                            selectedPageIndex = removedIndex
-                                .coerceAtMost(pages.lastIndex)
-                                .coerceAtLeast(0)
-                            if (pages.isEmpty()) {
-                                exitStudioToCamera()
-                            }
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                val result = snackbarHostState.showSnackbar(
-                                    message = "Page ${removedIndex + 1} deleted",
-                                    actionLabel = "Undo",
-                                    duration = SnackbarDuration.Short,
-                                )
-                                if (result == SnackbarResult.ActionPerformed && !isSavingPdf) {
-                                    val restoreIndex = removedIndex.coerceIn(0, pages.size)
-                                    val shouldStayInStudio = reviewMode || (wasSinglePageInStudio && pages.isEmpty())
-                                    pages.add(restoreIndex, removedPage)
-                                    if (removedRawKey != null && removedFingerprint != null) {
-                                        autoScanTracker.commitCapturedFingerprint(
-                                            pageKey = removedRawKey,
-                                            fp = removedFingerprint,
-                                            lockCurrentScene = false,
-                                        )
-                                    }
-                                    selectedPageIndex = restoreIndex
-                                    if (shouldStayInStudio) {
-                                        reviewMode = true
-                                    }
-                                    if (wasPending) {
-                                        if (removedOverrides != null) {
-                                            pendingUserOverrides[removedPage.id] = removedOverrides
-                                        }
-                                        if (removedPage.isPendingSplitRender) {
-                                            enqueueSplitHalfRender(removedPage)
-                                        } else {
-                                            processPendingCapture(removedPage)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        val sectionSpacerDp = if (isCompactHeight) {
-                            4.dp
-                        } else if (activeTool == ScanEditorTool.CROP) {
-                            8.dp
-                        } else {
-                            10.dp
-                        }
-
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            // STUDIO TOP BAR
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = 16.dp,
-                                        vertical = if (isCompactHeight) 2.dp else 10.dp,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .springClick(enabled = !isSavingPdf) {
-                                            exitStudioToCamera()
-                                        },
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = CircleShape,
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            MaterialSymbols.ArrowBack,
-                                            contentDescription = "Back to camera",
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-
-                                // Editable title pill
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .clickable { showRenameDialog = true }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = outputTitle.removeSuffix(".pdf"),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(
-                                            MaterialSymbols.Edit,
-                                            contentDescription = "Rename scan",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    val importProgress = galleryImportProgress
-                                    val studioSubtitle = if (isImportingGallery) {
-                                        if (importProgress != null && importProgress.second > 1) {
-                                            "Importing photos (${importProgress.first} of ${importProgress.second})…"
-                                        } else {
-                                            "Importing photos…"
-                                        }
-                                    } else {
-                                        "${currentIdx + 1} / ${pages.size} · ${currentPage.filter.label}"
-                                    }
-                                    Text(
-                                        text = studioSubtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                val hasCustomExportOptions = exportOptions != sessionDefaultExportOptions
-                                Surface(
-                                    modifier = Modifier
-                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                        .clip(MaterialTheme.shapes.small)
-                                        .semantics(mergeDescendants = true) {
-                                            role = Role.Button
-                                            contentDescription = "PDF export settings"
-                                            if (hasCustomExportOptions) {
-                                                stateDescription = "Custom export settings active"
-                                            }
-                                        }
-                                        .clickable(
-                                            enabled = !isSavingPdf,
-                                            role = Role.Button,
-                                            onClick = { showExportOptionsDialog = true },
-                                        ),
-                                    shape = MaterialTheme.shapes.small,
-                                    color = Color.Transparent,
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                    ) {
-                                        BadgedBox(
-                                            badge = {
-                                                if (hasCustomExportOptions) {
-                                                    Badge(
-                                                        modifier = Modifier.testTag("export_options_active_badge"),
-                                                    )
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = MaterialSymbols.Tune,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = stringResource(R.string.scanner_options),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-
-                                // Save PDF primary CTA pill
-                                val savePdfFailedMessage = stringResource(R.string.scanner_save_pdf_failed)
-                                Button(
-                                    onClick = {
-                                        if (isSavingPdf || isCapturing || isImportingGallery || pages.isEmpty()) return@Button
-                                        exportProgress = null
-                                        isSavingPdf = true
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        val title = sanitizeScanPdfTitle(outputTitle) ?: "Scanned Document.pdf"
-                                        val optionsSnapshot = exportOptions
-                                        scope.launch {
-                                            captureCoordinator.awaitAllPending()
-                                            val snapshotPages = pages.toList()
-                                            if (snapshotPages.isEmpty()) {
-                                                isSavingPdf = false
-                                                return@launch
-                                            }
-                                            val exportLease = sessionResources.tryBeginExport() ?: run {
-                                                isSavingPdf = false
-                                                return@launch
-                                            }
-                                            val decodeMaxLongEdge = optionsSnapshot.quality.decodeMaxLongEdge
-                                            val outputMaxLongEdge = optionsSnapshot.quality.outputMaxLongEdge
-                                            val exportSource = object : ScannedPageSource {
-                                                override val pageCount: Int = snapshotPages.size
-
-                                                override fun renderPage(index: Int): ScannedPagePayload? {
-                                                    if (exportLease.isClosed) return null
-                                                    val page = snapshotPages.getOrNull(index) ?: return null
-                                                    return renderScannedPageForExport(
-                                                        page = page,
-                                                        pageCache = pageCache,
-                                                        sessionResources = sessionResources,
-                                                        decodeMaxLongEdge = decodeMaxLongEdge,
-                                                        outputMaxLongEdge = outputMaxLongEdge,
-                                                    )
-                                                }
-
-                                                override fun close() {
-                                                    exportLease.close()
-                                                }
-                                            }
-                                            activeExportSource = exportSource
-                                            isCancellingExport = false
-                                            val onSaveComplete: (Boolean) -> Unit = { saved ->
-                                                val cancelled = isCancellingExport
-                                                activeExportSource = null
-                                                exportProgress = null
-                                                isSavingPdf = false
-                                                isCancellingExport = false
-                                                if (saved) {
-                                                    onDismiss()
-                                                } else {
-                                                    exportSource.close()
-                                                    if (!cancelled) {
-                                                        scope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            snackbarHostState.showSnackbar(savePdfFailedMessage)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            val onExportProgress: (ScanExportProgress) -> Unit = { progress ->
-                                                scope.launch(Dispatchers.Main.immediate) {
-                                                    if (isSavingPdf && !isCancellingExport) {
-                                                        exportProgress = progress
-                                                    }
-                                                }
-                                            }
-                                            try {
-                                                val saveWithProgress = onSaveScannedPdfWithProgress
-                                                val saveWithOptions = onSaveScannedPdfWithOptions
-                                                if (saveWithProgress != null) {
-                                                    saveWithProgress(exportSource, title, optionsSnapshot, onExportProgress, onSaveComplete)
-                                                } else if (saveWithOptions != null) {
-                                                    saveWithOptions(exportSource, title, optionsSnapshot, onSaveComplete)
-                                                } else {
-                                                    onSaveScannedPdf(exportSource, title, onSaveComplete)
-                                                }
-                                            } catch (t: Throwable) {
-                                                val cancelled = isCancellingExport
-                                                exportSource.close()
-                                                activeExportSource = null
-                                                exportProgress = null
-                                                isSavingPdf = false
-                                                isCancellingExport = false
-                                                if (t is kotlinx.coroutines.CancellationException) throw t
-                                                if (!cancelled) {
-                                                    snackbarHostState.showSnackbar(savePdfFailedMessage)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    enabled = !isCapturing && !isImportingGallery,
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Icon(MaterialSymbols.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.scanner_save_pdf), fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            // STUDIO BODY: optional leading page strip + stage/tool panel + trailing tool rail in compact landscape
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                            ) {
-                                if (showLeadingPageStrip) {
-                                    ScanFilmstrip(
-                                        pages = pages,
-                                        currentIdx = currentIdx,
-                                        listState = studioFilmstripState,
-                                        isVertical = true,
-                                        onSelectPage = onSelectReviewPage,
-                                        onSwapPage = onSwapReviewPage,
-                                        onAddPage = onAddReviewPage,
-                                        onRetakePage = onRetakeReviewPage,
-                                        onDeletePage = onDeleteReviewPage,
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(start = 8.dp, bottom = 4.dp),
-                                    )
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                ) {
-                                    // MAIN INTERACTIVE DOCUMENT STAGE
-                                    var stageSize by remember { mutableStateOf(IntSize.Zero) }
-                                    var previewZoom by remember(currentPage.id) { mutableFloatStateOf(1f) }
-                                    var previewPan by remember(currentPage.id) { mutableStateOf(Offset.Zero) }
-                                    val stageInnerPadding = when {
-                                        activeTool == ScanEditorTool.CROP -> 0.dp
-                                        isCompactHeight -> 4.dp
-                                        else -> 10.dp
-                                    }
-                                    val stageHorizontalPadding = if (showLeadingPageStrip) 8.dp else 16.dp
-                                    if (activeTool != ScanEditorTool.CROP) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = stageHorizontalPadding)
-                                                .testTag("scan_preview_hud_strip"),
-                                            shape = MaterialTheme.shapes.medium,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        ) {
-                                            ScanPreviewTopHud(
-                                                statusLabel = if (isComparingOriginal) {
-                                                    null
-                                                } else {
-                                                    buildScanStatusBadgeLabel(
-                                                        page = currentPage,
-                                                        dewarpApplied = dewarpApplied,
-                                                        fingersDetected = fingerReport.fingersDetected,
-                                                    )
-                                                },
-                                                compareOriginal = isComparingOriginal,
-                                                onToggleCompare = {
-                                                    holdCompareJob?.cancel()
-                                                    holdCompareJob = null
-                                                    holdCompareOriginal = false
-                                                    compareOriginal = !compareOriginal
-                                                },
-                                                onRotateLeft = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg - 90))
-                                                    }
-                                                },
-                                                onRotateRight = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg + 90))
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f)
-                                            .padding(horizontal = stageHorizontalPadding)
-                                            .testTag("scan_preview_canvas_box")
-                                            .clip(MaterialTheme.shapes.large)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                            .onSizeChanged { stageSize = it }
-                                            .padding(stageInnerPadding),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (activeTool == ScanEditorTool.CROP) {
-                                            val cropRawBitmap = rawForCropOrCompare?.takeIf { !it.isRecycled }
-                                            val nudgeCurrentHandle: (Int, Int) -> Unit = { dx, dy ->
-                                                val step = if (fineCropNudge) 0.01f else 0.05f
-                                                val nudged = nudgeDocumentQuad(
-                                                    rawQuad = currentPage.effectiveQuad(),
-                                                    rotationDeg = currentPage.rotationDeg,
-                                                    handle = selectedCropHandle,
-                                                    dxNorm = dx * step,
-                                                    dyNorm = dy * step,
-                                                )
-                                                if (nudged != null) {
-                                                    isCropPopoverNudging = true
-                                                    cropNudgeLoupePulse++
-                                                    updatePageById(currentPage.id, cancelPendingIngestion = true) {
-                                                        it.copy(quad = nudged)
-                                                    }
-                                                }
-                                            }
-                                            if (cropRawBitmap != null) {
-                                                InteractiveQuadCropCanvas(
-                                                    bitmap = cropRawBitmap,
-                                                    quad = currentPage.effectiveQuad(),
-                                                    rotationDeg = currentPage.rotationDeg,
-                                                    onQuadChange = { newQuad ->
-                                                        updatePageById(currentPage.id, cancelPendingIngestion = true) {
-                                                            it.copy(quad = newQuad)
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .testTag("crop_canvas"),
-                                                    selectedHandle = selectedCropHandle,
-                                                    onSelectedHandleChange = { handle ->
-                                                        if (handle != null) {
-                                                            selectedCropHandle = handle
-                                                        }
-                                                    },
-                                                    nudgeStep = if (fineCropNudge) 0.01f else 0.05f,
-                                                    showMagnifierLoupe = isCropPopoverNudging,
-                                                )
-                                            } else {
-                                                MiniLoader(
-                                                    size = 28.dp,
-                                                    primaryColor = MaterialTheme.colorScheme.primary,
-                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                )
-                                            }
-
-                                            // Top-right quick rotate controls directly accessible in Crop mode
-                                            ScanCropRotateControls(
-                                                onRotateLeft = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg - 90))
-                                                    }
-                                                },
-                                                onRotateRight = {
-                                                    updatePageById(currentPage.id) {
-                                                        it.copy(rotationDeg = normalizeRotationDegrees(it.rotationDeg + 90))
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp),
-                                            )
-
-                                            // On-demand precision Nudge popover anchored above the dock
-                                            if (showCropNudgePopover) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .testTag("crop_nudge_dismiss_scrim")
-                                                        .clickable(
-                                                            interactionSource = remember { MutableInteractionSource() },
-                                                            indication = null,
-                                                            onClick = { showCropNudgePopover = false },
-                                                        ),
-                                                )
-                                                ScanCropNudgePopover(
-                                                    selectedHandle = selectedCropHandle,
-                                                    onSelectedHandleChange = { selectedCropHandle = it },
-                                                    fineStep = fineCropNudge,
-                                                    onToggleFineStep = { fineCropNudge = !fineCropNudge },
-                                                    handleReadout = formatCropHandleReadout(
-                                                        rawQuad = currentPage.effectiveQuad(),
-                                                        rotationDeg = currentPage.rotationDeg,
-                                                        handle = selectedCropHandle,
-                                                    ),
-                                                    onNudge = nudgeCurrentHandle,
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .padding(8.dp),
-                                                )
-                                            }
-                                        } else {
-                                            val rawCompareBitmap = if (isComparingOriginal) {
-                                                rawForCropOrCompare?.takeIf { !it.isRecycled }
-                                            } else {
-                                                null
-                                            }
-                                            if (isComparingOriginal && rawCompareBitmap == null) {
-                                                MiniLoader(
-                                                    size = 28.dp,
-                                                    primaryColor = MaterialTheme.colorScheme.primary,
-                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                )
-                                            } else {
-                                                val rotatedCompareBitmap = rawCompareBitmap?.let { rawBmp ->
-                                                    rememberRotatedBitmap(rawBmp, currentPage.rotationDeg).first
-                                                }
-                                                val displayBmp = if (isComparingOriginal) {
-                                                    rotatedCompareBitmap
-                                                } else {
-                                                    processedBitmap ?: currentPage.displayThumbnail()
-                                                }
-                                                val previewImageBitmap = remember(displayBmp) {
-                                                    if (displayBmp != null && !displayBmp.isRecycled) displayBmp.asImageBitmap() else null
-                                                }
-                                                if (previewImageBitmap != null) {
-                                                    Image(
-                                                        bitmap = previewImageBitmap,
-                                                        contentDescription = "Scanned page preview",
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .graphicsLayer {
-                                                                scaleX = previewZoom
-                                                                scaleY = previewZoom
-                                                                translationX = previewPan.x
-                                                                translationY = previewPan.y
-                                                            }
-                                                            .pointerInput(currentPage.id) {
-                                                                detectTapGestures(
-                                                                    onDoubleTap = {
-                                                                        if (previewZoom > 1.05f) {
-                                                                            previewZoom = 1f
-                                                                            previewPan = Offset.Zero
-                                                                        } else {
-                                                                            previewZoom = 2.5f
-                                                                        }
-                                                                    },
-                                                                    onPress = {
-                                                                        holdCompareJob?.cancel()
-                                                                        val pendingHold = scope.launch {
-                                                                            delay(200L)
-                                                                            holdCompareOriginal = true
-                                                                        }
-                                                                        holdCompareJob = pendingHold
-                                                                        try {
-                                                                            tryAwaitRelease()
-                                                                        } finally {
-                                                                            pendingHold.cancel()
-                                                                            if (holdCompareJob === pendingHold) {
-                                                                                holdCompareJob = null
-                                                                            }
-                                                                            holdCompareOriginal = false
-                                                                        }
-                                                                    },
-                                                                )
-                                                            }
-                                                            .pointerInput(currentPage.id, stageSize) {
-                                                                detectTransformGestures { _, pan, zoom, _ ->
-                                                                    if (zoom != 1f || pan != Offset.Zero) {
-                                                                        holdCompareJob?.cancel()
-                                                                        holdCompareJob = null
-                                                                        holdCompareOriginal = false
-                                                                    }
-                                                                    val newZoom = (previewZoom * zoom).coerceIn(1f, 4f)
-                                                                    previewZoom = newZoom
-                                                                    if (newZoom <= 1.02f) {
-                                                                        previewZoom = 1f
-                                                                        previewPan = Offset.Zero
-                                                                    } else {
-                                                                        val maxX = ((stageSize.width * (newZoom - 1f)) * 0.5f).coerceAtLeast(0f)
-                                                                        val maxY = ((stageSize.height * (newZoom - 1f)) * 0.5f).coerceAtLeast(0f)
-                                                                        previewPan = Offset(
-                                                                            x = (previewPan.x + pan.x).coerceIn(-maxX, maxX),
-                                                                            y = (previewPan.y + pan.y).coerceIn(-maxY, maxY),
-                                                                        )
-                                                                    }
-                                                                }
-                                                            },
-                                                        contentScale = ContentScale.Fit,
-                                                    )
-                                                }
-                                            }
-
-                                            // Processing spinner overlay
-                                            if (isProcessingPreview && !isComparingOriginal) {
-                                                Surface(
-                                                    modifier = Modifier.align(Alignment.Center),
-                                                    shape = CircleShape,
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                                                ) {
-                                                    Box(modifier = Modifier.padding(12.dp)) {
-                                                        DelayedIndicator {
-                                                            MiniLoader(
-                                                                size = 24.dp,
-                                                                primaryColor = MaterialTheme.colorScheme.primary,
-                                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(sectionSpacerDp))
-
-                                    // COMPACT MULTI-PAGE FILMSTRIP + PINNED TRAILING ACTION DOCK
-                                    // (rendered at bottom in portrait/tablet; moved to leading vertical rail in compact landscape; hidden in Crop mode)
-                                    if (showBottomFilmstrip) {
-                                        ScanFilmstrip(
-                                            pages = pages,
-                                            currentIdx = currentIdx,
-                                            listState = studioFilmstripState,
-                                            onSelectPage = onSelectReviewPage,
-                                            onSwapPage = onSwapReviewPage,
-                                            onAddPage = onAddReviewPage,
-                                            onRetakePage = onRetakeReviewPage,
-                                            onDeletePage = onDeleteReviewPage,
-                                        )
-                                        Spacer(Modifier.height(sectionSpacerDp))
-                                    }
-
-                                    // ACTIVE TOOL CONTROL CARD (tonal surface)
-                                    fun applySettingToAllPages(
-                                        updateOverrides: (PendingCaptureUserOverrides) -> PendingCaptureUserOverrides,
-                                        transform: (ScannedPageItem) -> ScannedPageItem,
-                                    ) {
-                                        compareOriginal = false
-                                        for (i in pages.indices) {
-                                            val before = pages[i]
-                                            val after = transform(before)
-                                            if (after.processingSignature() == before.processingSignature()) continue
-                                            pages[i] = after
-                                            if (after.isPendingProcessing) {
-                                                val existing = pendingUserOverrides[after.id] ?: PendingCaptureUserOverrides()
-                                                pendingUserOverrides[after.id] = updateOverrides(existing)
-                                            } else if (after.id != currentPage.id) {
-                                                val expectedSig = after.processingSignature()
-                                                captureCoordinator.enqueue(pageId = after.id, tag = "thumb") {
-                                                    val (updated, processedBmp) = processAndCachePage(
-                                                        rawBitmap = null,
-                                                        item = after,
-                                                        maxLongEdge = SCANNER_PREVIEW_RAW_MAX_LONG_EDGE,
-                                                        keepInMemCache = false,
-                                                        cacheStageResults = true,
-                                                    )
-                                                    try {
-                                                        withContext(Dispatchers.Main) {
-                                                            val idxNow = pages.indexOfFirst { it.id == after.id }
-                                                            if (idxNow >= 0 && pages[idxNow].processingSignature() == expectedSig) {
-                                                                pages[idxNow] = pages[idxNow].copy(
-                                                                    thumbnailBitmap = updated.thumbnailBitmap,
-                                                                    processedSignature = expectedSig,
-                                                                    cachedFingerReport = updated.cachedFingerReport,
-                                                                    cachedDewarpApplied = updated.cachedDewarpApplied,
-                                                                )
-                                                            }
-                                                        }
-                                                    } finally {
-                                                        if (!processedBmp.isRecycled && processedBmp !== updated.thumbnailBitmap) {
-                                                            processedBmp.recycle()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
-                                        shape = MaterialTheme.shapes.large,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = activeTool,
-                                            label = "scanToolPanel",
-                                        ) { tool ->
-                                            when (tool) {
-                                                ScanEditorTool.FILTERS -> {
-                                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                        ) {
-                                                            Text(
-                                                                stringResource(R.string.scanner_document_filter),
-                                                                style = MaterialTheme.typography.labelLarge,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                            )
-                                                            if (pages.size > 1) {
-                                                                TextButton(
-                                                                    onClick = {
-                                                                        val f = currentPage.filter
-                                                                        applySettingToAllPages(
-                                                                            updateOverrides = { it.copy(filter = f) },
-                                                                            transform = { it.copy(filter = f) },
-                                                                        )
-                                                                    },
-                                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        stringResource(R.string.scanner_apply_to_all),
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        Spacer(Modifier.height(6.dp))
-                                                        val filterRowState = rememberLazyListState()
-                                                        val filterCardBg = MaterialTheme.colorScheme.surfaceContainerLow
-                                                        LazyRow(
-                                                            state = filterRowState,
-                                                            contentPadding = PaddingValues(horizontal = 4.dp),
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .testTag("scan_filter_lazy_row")
-                                                                .drawWithContent {
-                                                                    drawContent()
-                                                                    val fadeWidth = 24.dp.toPx().coerceAtMost(size.width * 0.2f)
-                                                                    if (filterRowState.canScrollBackward && fadeWidth > 0f) {
-                                                                        drawRect(
-                                                                            brush = Brush.horizontalGradient(
-                                                                                colors = listOf(filterCardBg, Color.Transparent),
-                                                                                startX = 0f,
-                                                                                endX = fadeWidth,
-                                                                            ),
-                                                                            topLeft = Offset.Zero,
-                                                                            size = ComposeSize(fadeWidth, size.height),
-                                                                        )
-                                                                    }
-                                                                    if (filterRowState.canScrollForward && fadeWidth > 0f) {
-                                                                        drawRect(
-                                                                            brush = Brush.horizontalGradient(
-                                                                                colors = listOf(Color.Transparent, filterCardBg),
-                                                                                startX = size.width - fadeWidth,
-                                                                                endX = size.width,
-                                                                            ),
-                                                                            topLeft = Offset(size.width - fadeWidth, 0f),
-                                                                            size = ComposeSize(fadeWidth, size.height),
-                                                                        )
-                                                                    }
-                                                                },
-                                                        ) {
-                                                            items(
-                                                                items = ScanFilterPreset.entries,
-                                                                key = { it.name },
-                                                            ) { preset ->
-                                                                MattarFilterChip(
-                                                                    selected = currentPage.filter == preset,
-                                                                    onClick = {
-                                                                        compareOriginal = false
-                                                                        updatePageById(currentPage.id) { it.copy(filter = preset) }
-                                                                    },
-                                                                    label = preset.label,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                ScanEditorTool.CROP -> {
-                                                    ScanCropToolPanel(
-                                                        onAutoCrop = {
-                                                            val targetPage = currentPage
-                                                            val expectedQuad = targetPage.quad
-                                                            val expectedRot = targetPage.rotationDeg
-                                                            captureCoordinator.cancelPage(targetPage.id)
-                                                            pendingUserOverrides.remove(targetPage.id)
-                                                            val cachedRaw = rawForCropOrCompare?.takeIf { !it.isRecycled }
-                                                            captureCoordinator.enqueue(pageId = targetPage.id, tag = "autocrop") {
-                                                                val rawBmp = cachedRaw ?: withContext(Dispatchers.IO) {
-                                                                    pageCache.getRaw(targetPage)
-                                                                }
-                                                                val det = mlDetector.detectFromBitmap(rawBmp)
-                                                                if (!isActive) return@enqueue
-                                                                val q = resolveScanAutoCropQuad(rawBmp, det)
-                                                                if (!isActive) return@enqueue
-                                                                withContext(Dispatchers.Main) {
-                                                                    val idxNow = pages.indexOfFirst { it.id == targetPage.id }
-                                                                    if (idxNow >= 0 &&
-                                                                        pages[idxNow].quad == expectedQuad &&
-                                                                        pages[idxNow].rotationDeg == expectedRot
-                                                                    ) {
-                                                                        pages[idxNow] = pages[idxNow].copy(
-                                                                            quad = q,
-                                                                            autoCropConfidence = if (det.detected) det.confidence else 0f,
-                                                                            isPendingProcessing = false,
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        onFullFrame = {
-                                                            updatePageById(currentPage.id, cancelPendingIngestion = true) {
-                                                                it.copy(quad = DocumentQuad.FULL_FRAME)
-                                                            }
-                                                        },
-                                                        onSplitSpread = {
-                                                            captureCoordinator.cancelPage(currentPage.id)
-                                                            pendingUserOverrides.remove(currentPage.id)
-                                                            val (leftQ, rightQ) = splitQuadAlongDisplaySpine(
-                                                                rawQuad = currentPage.effectiveQuad(),
-                                                                rotationDeg = currentPage.rotationDeg,
-                                                                spineX = 0.5f,
-                                                            )
-                                                            val leftItem = currentPage.copy(
-                                                                quad = leftQ,
-                                                                flattenPage = true,
-                                                                isPendingProcessing = true,
-                                                                isPendingSplitRender = true,
-                                                                pendingSpreadHint = null,
-                                                            )
-                                                            val rightItem = currentPage.copy(
-                                                                id = java.util.UUID.randomUUID().toString(),
-                                                                quad = rightQ,
-                                                                flattenPage = true,
-                                                                isPendingProcessing = true,
-                                                                isPendingSplitRender = true,
-                                                                pendingSpreadHint = null,
-                                                            )
-                                                            pages[currentIdx] = leftItem
-                                                            pages.add(currentIdx + 1, rightItem)
-                                                            val cachedRaw = rawForCropOrCompare?.takeIf { !it.isRecycled }
-                                                            enqueueSplitHalfRender(leftItem, cachedRaw)
-                                                            enqueueSplitHalfRender(rightItem, cachedRaw)
-                                                        },
-                                                        nudgeExpanded = showCropNudgePopover,
-                                                        onToggleNudge = { showCropNudgePopover = !showCropNudgePopover },
-                                                        compact = isCompactHeight,
-                                                    )
-                                                }
-
-                                                ScanEditorTool.CLEAN -> {
-                                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                        ) {
-                                                            MattarSwitchRow(
-                                                                title = "Page cleaning",
-                                                                subtitle = "Balances lighting and whitens paper",
-                                                                checked = currentPage.cleanPage,
-                                                                onCheckedChange = { enabled ->
-                                                                    compareOriginal = false
-                                                                    updatePageById(currentPage.id) { it.copy(cleanPage = enabled) }
-                                                                },
-                                                                modifier = Modifier.weight(1f),
-                                                                titleStyle = MaterialTheme.typography.labelLarge,
-                                                                titleFontWeight = FontWeight.SemiBold,
-                                                                contentPadding = PaddingValues(vertical = 2.dp),
-                                                            )
-                                                            if (pages.size > 1) {
-                                                                TextButton(
-                                                                    onClick = {
-                                                                        val c = currentPage.cleanPage
-                                                                        val s = currentPage.cleanStrength
-                                                                        applySettingToAllPages(
-                                                                            updateOverrides = { it.copy(cleanPage = c, cleanStrength = s) },
-                                                                            transform = { it.copy(cleanPage = c, cleanStrength = s) },
-                                                                        )
-                                                                    },
-                                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        stringResource(R.string.scanner_apply_to_all),
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        if (currentPage.cleanPage) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                            ) {
-                                                                Text(
-                                                                    stringResource(
-                                                                        R.string.scanner_strength_percent,
-                                                                        (currentPage.cleanStrength * 100).roundToInt(),
-                                                                    ),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.widthIn(min = 86.dp),
-                                                                )
-                                                                Slider(
-                                                                    value = currentPage.cleanStrength,
-                                                                    onValueChange = { v ->
-                                                                        compareOriginal = false
-                                                                        updatePageById(currentPage.id) { it.copy(cleanStrength = v) }
-                                                                    },
-                                                                    valueRange = 0.15f..1f,
-                                                                    modifier = Modifier.weight(1f),
-                                                                    colors = SliderDefaults.colors(
-                                                                        thumbColor = MaterialTheme.colorScheme.primary,
-                                                                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                                                                    ),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                ScanEditorTool.FLATTEN -> {
-                                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                        ) {
-                                                            MattarSwitchRow(
-                                                                title = "Page flattening",
-                                                                subtitle = if (currentPage.flattenPage && !dewarpApplied) {
-                                                                    "Page is already flat"
-                                                                } else {
-                                                                    "Straightens curved pages and text lines"
-                                                                },
-                                                                checked = currentPage.flattenPage,
-                                                                onCheckedChange = { enabled ->
-                                                                    compareOriginal = false
-                                                                    updatePageById(currentPage.id) { it.copy(flattenPage = enabled) }
-                                                                },
-                                                                modifier = Modifier.weight(1f),
-                                                                titleStyle = MaterialTheme.typography.labelLarge,
-                                                                titleFontWeight = FontWeight.SemiBold,
-                                                                contentPadding = PaddingValues(vertical = 2.dp),
-                                                            )
-                                                            if (pages.size > 1) {
-                                                                TextButton(
-                                                                    onClick = {
-                                                                        val f = currentPage.flattenPage
-                                                                        val s = currentPage.flattenStrength
-                                                                        applySettingToAllPages(
-                                                                            updateOverrides = { it.copy(flattenPage = f, flattenStrength = s) },
-                                                                            transform = { it.copy(flattenPage = f, flattenStrength = s) },
-                                                                        )
-                                                                    },
-                                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        stringResource(R.string.scanner_apply_to_all),
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        if (currentPage.flattenPage) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                            ) {
-                                                                Text(
-                                                                    stringResource(
-                                                                        R.string.scanner_strength_percent,
-                                                                        (currentPage.flattenStrength * 100).roundToInt(),
-                                                                    ),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.widthIn(min = 86.dp),
-                                                                )
-                                                                Slider(
-                                                                    value = currentPage.flattenStrength,
-                                                                    onValueChange = { v ->
-                                                                        compareOriginal = false
-                                                                        updatePageById(currentPage.id) { it.copy(flattenStrength = v) }
-                                                                    },
-                                                                    valueRange = 0.15f..1f,
-                                                                    modifier = Modifier.weight(1f),
-                                                                    colors = SliderDefaults.colors(
-                                                                        thumbColor = MaterialTheme.colorScheme.primary,
-                                                                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                                                                    ),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                ScanEditorTool.FINGERS -> {
-                                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                        ) {
-                                                            MattarSwitchRow(
-                                                                title = "Remove edge fingers",
-                                                                subtitle = when {
-                                                                    !currentPage.removeFingers -> "Disabled for this page"
-                                                                    fingerReport.fingersDetected -> "Edge fingers removed"
-                                                                    else -> null
-                                                                },
-                                                                subtitleColor = if (currentPage.removeFingers && fingerReport.fingersDetected) {
-                                                                    LocalMattarExtendedColors.current.success
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                                },
-                                                                checked = currentPage.removeFingers,
-                                                                onCheckedChange = { enabled ->
-                                                                    compareOriginal = false
-                                                                    updatePageById(currentPage.id) { it.copy(removeFingers = enabled) }
-                                                                },
-                                                                modifier = Modifier.weight(1f),
-                                                                titleStyle = MaterialTheme.typography.labelLarge,
-                                                                titleFontWeight = FontWeight.SemiBold,
-                                                                contentPadding = PaddingValues(vertical = 2.dp),
-                                                            )
-                                                            if (pages.size > 1) {
-                                                                TextButton(
-                                                                    onClick = {
-                                                                        val r = currentPage.removeFingers
-                                                                        applySettingToAllPages(
-                                                                            updateOverrides = { it.copy(removeFingers = r) },
-                                                                            transform = { it.copy(removeFingers = r) },
-                                                                        )
-                                                                    },
-                                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        stringResource(R.string.scanner_apply_to_all),
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // SIDE TOOL NAVIGATION RAIL IN COMPACT LANDSCAPE
-                                if (isCompactLandscape) {
-                                    StudioToolRail(
-                                        currentPage = currentPage,
-                                        activeTool = activeTool,
-                                        isVertical = true,
-                                        isCompactHeight = isCompactHeight,
-                                        onSelectTool = { tool ->
-                                            if (tool == ScanEditorTool.CROP) {
-                                                compareOriginal = false
-                                            }
-                                            activeTool = tool
-                                        },
-                                    )
-                                }
-                            }
-
-                            // BOTTOM TOOL NAVIGATION RAIL (portrait / non-compact)
-                            if (!isCompactLandscape) {
-                                Spacer(Modifier.height(sectionSpacerDp))
-                                StudioToolRail(
-                                    currentPage = currentPage,
-                                    activeTool = activeTool,
-                                    isVertical = false,
-                                    isCompactHeight = isCompactHeight,
-                                    onSelectTool = { tool ->
-                                        if (tool == ScanEditorTool.CROP) {
-                                            compareOriginal = false
-                                        }
-                                        activeTool = tool
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        } else {
+            CameraScannerReviewScreen(
+                state = scannerState,
+                sheetScope = scope,
+                pageCache = pageCache,
+                sessionResources = sessionResources,
+                mlDetector = mlDetector,
+                captureCoordinator = captureCoordinator,
+                autoScanTracker = autoScanTracker,
+                onUpdatePageById = ::updatePageById,
+                onProcessAndCachePage = ::processAndCachePage,
+                onEnqueueSplitHalfRender = ::enqueueSplitHalfRender,
+                onProcessPendingCapture = ::processPendingCapture,
+                onSaveScannedPdf = onSaveScannedPdf,
+                onSaveScannedPdfWithOptions = onSaveScannedPdfWithOptions,
+                onSaveScannedPdfWithProgress = onSaveScannedPdfWithProgress,
+                onDismiss = onDismiss,
+            )
         }
 
         SnackbarHost(
-            hostState = snackbarHostState,
+            hostState = scannerState.snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -4490,6 +2205,7 @@ internal fun ScanFilmstrip(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ScanExportOptionsDialog(
     options: ScanExportOptions,
@@ -4504,82 +2220,90 @@ internal fun ScanExportOptionsDialog(
 
     val pageSizes = ScanPdfPageSize.entries
     val qualities = ScanPdfQuality.entries
+    val title = stringResource(R.string.scanner_pdf_export_settings)
 
-    MattarAlertDialog(
+    MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "PDF export settings",
+        paneTitle = title,
         scrollable = true,
-        title = {
-            Text(
-                text = stringResource(R.string.scanner_pdf_export_settings),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+    ) {
+        MattarSheetHeader(
+            title = title,
+            onDismiss = onDismiss,
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.tools_image_pdf_page_size),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                ConnectedButtonGroup(
+                    options = pageSizes.map { sizeOption ->
+                        when (sizeOption) {
+                            ScanPdfPageSize.A4 -> "A4"
+                            ScanPdfPageSize.LETTER -> "Letter"
+                            ScanPdfPageSize.FIT_SCAN -> "Fit to scan"
+                        }
+                    },
+                    selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
+                    onSelect = { index -> pageSize = pageSizes[index] },
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.scanner_quality),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                ConnectedButtonGroup(
+                    options = qualities.map { qualityOption ->
+                        when (qualityOption) {
+                            ScanPdfQuality.COMPACT -> "Compact"
+                            ScanPdfQuality.STANDARD -> "Standard"
+                            ScanPdfQuality.HIGH -> "High"
+                        }
+                    },
+                    selectedIndex = qualities.indexOf(quality).coerceAtLeast(0),
+                    onSelect = { index -> quality = qualities[index] },
+                )
+            }
+
+            MattarSwitchRow(
+                title = stringResource(R.string.scanner_searchable_pdf_title),
+                checked = embedOcr,
+                onCheckedChange = { embedOcr = it },
+                titleStyle = MaterialTheme.typography.labelLarge,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 4.dp),
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.tools_image_pdf_page_size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    ConnectedButtonGroup(
-                        options = pageSizes.map { sizeOption ->
-                            when (sizeOption) {
-                                ScanPdfPageSize.A4 -> "A4"
-                                ScanPdfPageSize.LETTER -> "Letter"
-                                ScanPdfPageSize.FIT_SCAN -> "Fit to scan"
-                            }
-                        },
-                        selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
-                        onSelect = { index -> pageSize = pageSizes[index] },
-                    )
-                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.scanner_quality),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    ConnectedButtonGroup(
-                        options = qualities.map { qualityOption ->
-                            when (qualityOption) {
-                                ScanPdfQuality.COMPACT -> "Compact"
-                                ScanPdfQuality.STANDARD -> "Standard"
-                                ScanPdfQuality.HIGH -> "High"
-                            }
-                        },
-                        selectedIndex = qualities.indexOf(quality).coerceAtLeast(0),
-                        onSelect = { index -> quality = qualities[index] },
-                    )
-                }
-
+            if (onSaveAsDefault != null) {
                 MattarSwitchRow(
-                    title = stringResource(R.string.scanner_searchable_pdf_title),
-                    checked = embedOcr,
-                    onCheckedChange = { embedOcr = it },
+                    title = stringResource(R.string.scanner_save_as_default_title),
+                    checked = saveAsDefault,
+                    onCheckedChange = { saveAsDefault = it },
+                    modifier = Modifier.testTag("scan_export_save_as_default_switch"),
                     titleStyle = MaterialTheme.typography.labelLarge,
                     titleFontWeight = FontWeight.SemiBold,
                     contentPadding = PaddingValues(vertical = 4.dp),
                 )
-
-                if (onSaveAsDefault != null) {
-                    MattarSwitchRow(
-                        title = stringResource(R.string.scanner_save_as_default_title),
-                        checked = saveAsDefault,
-                        onCheckedChange = { saveAsDefault = it },
-                        modifier = Modifier.testTag("scan_export_save_as_default_switch"),
-                        titleStyle = MaterialTheme.typography.labelLarge,
-                        titleFontWeight = FontWeight.SemiBold,
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    )
-                }
             }
-        },
-        confirmButton = {
-            Button(
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MattarSheetSecondaryButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+            MattarSheetPrimaryButton(
                 onClick = {
                     val updated = ScanExportOptions(
                         pageSize = pageSize,
@@ -4591,21 +2315,12 @@ internal fun ScanExportOptionsDialog(
                     }
                     onConfirm(updated)
                 },
-                shape = CircleShape,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 Text(stringResource(R.string.common_apply), fontWeight = FontWeight.SemiBold)
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -5164,205 +2879,6 @@ internal fun formatZoomPresetLabel(ratio: Float): String =
     } else {
         "${"%.1f".format(java.util.Locale.US, ratio)}x"
     }
-
-@Composable
-private fun StudioToolRail(
-    currentPage: ScannedPageItem,
-    activeTool: ScanEditorTool,
-    isVertical: Boolean,
-    isCompactHeight: Boolean,
-    onSelectTool: (ScanEditorTool) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hasCustomCrop = currentPage.quad != null &&
-        currentPage.quad != DocumentQuad.FULL_FRAME &&
-        currentPage.quad != DocumentQuad.DEFAULT_INSET
-    val tools = listOf(
-        Triple(ScanEditorTool.FILTERS, MaterialSymbols.PhotoFilter, currentPage.filter != ScanFilterPreset.ORIGINAL),
-        Triple(ScanEditorTool.CROP, MaterialSymbols.Crop, hasCustomCrop),
-        Triple(ScanEditorTool.CLEAN, MaterialSymbols.CleaningServices, currentPage.cleanPage),
-        Triple(ScanEditorTool.FLATTEN, MaterialSymbols.Straighten, currentPage.flattenPage),
-        Triple(ScanEditorTool.FINGERS, MaterialSymbols.PanToolAlt, currentPage.removeFingers),
-    )
-
-    if (isVertical) {
-        Column(
-            modifier = modifier
-                .width(72.dp)
-                .fillMaxHeight()
-                .padding(end = 12.dp, bottom = 4.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            tools.forEach { (tool, icon, badgeActive) ->
-                ScanToolButton(
-                    label = tool.label,
-                    icon = icon,
-                    selected = activeTool == tool,
-                    badgeActive = badgeActive,
-                    onClick = { onSelectTool(tool) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    } else {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 14.dp,
-                    vertical = if (isCompactHeight) 2.dp else 6.dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tools.forEach { (tool, icon, badgeActive) ->
-                ScanToolButton(
-                    label = tool.label,
-                    icon = icon,
-                    selected = activeTool == tool,
-                    badgeActive = badgeActive,
-                    onClick = { onSelectTool(tool) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilmstripActionDock(
-    hasPages: Boolean,
-    onAddPage: () -> Unit,
-    onRetakePage: (() -> Unit)?,
-    onDeletePage: () -> Unit,
-    isVertical: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.testTag("scan_filmstrip_action_dock"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Scan another page"
-                    }
-                    .springClick(role = Role.Button, onClick = onAddPage),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = 6.dp,
-                        vertical = if (isVertical) 4.dp else 6.dp,
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        MaterialSymbols.AddAPhoto,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        stringResource(R.string.scanner_add),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (hasPages && onRetakePage != null) {
-                Surface(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .testTag("scan_retake_page_button")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Retake page"
-                        }
-                        .springClick(role = Role.Button, onClick = onRetakePage),
-                    shape = MaterialTheme.shapes.small,
-                    color = Color.Transparent,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = 6.dp,
-                            vertical = if (isVertical) 4.dp else 6.dp,
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            MaterialSymbols.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            stringResource(R.string.scanner_retake),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            if (hasPages) {
-                Surface(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Delete page"
-                        }
-                        .springClick(role = Role.Button, onClick = onDeletePage),
-                    shape = MaterialTheme.shapes.small,
-                    color = Color.Transparent,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = 6.dp,
-                            vertical = if (isVertical) 4.dp else 6.dp,
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            MaterialSymbols.Delete,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            stringResource(R.string.action_delete),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun ViewfinderZoomPills(

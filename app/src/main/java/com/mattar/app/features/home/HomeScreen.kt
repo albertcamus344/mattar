@@ -641,7 +641,12 @@ private fun CollapsibleQuickToolsHeader(
             },
     ) {
         Spacer(Modifier.height(4.dp))
-        SectionHeader("Quick tools")
+        SectionHeader(
+            title = "Quick tools",
+            grouped = true,
+            topPadding = 12.dp,
+            bottomPadding = 14.dp,
+        )
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

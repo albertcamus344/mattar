@@ -97,11 +97,13 @@ class PdfPageItemZoomRenderDebounceTest {
                 MattarTheme {
                     Box(Modifier.size(width = 1000.dp, height = 1400.dp)) {
                         PdfPageItem(
-                            session = harness.session,
-                            pageIndex = 0,
-                            widthDp = 996.dp,
-                            version = 1,
-                            mode = EditorMode.Read,
+                            renderConfig = PdfPageRenderConfig(
+                                session = harness.session,
+                                pageIndex = 0,
+                                widthDp = 996.dp,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
                         )
                     }
                 }
@@ -163,11 +165,13 @@ class PdfPageItemZoomRenderDebounceTest {
                 MattarTheme {
                     Box(Modifier.size(width = 2200.dp, height = 2800.dp)) {
                         PdfPageItem(
-                            session = harness.session,
-                            pageIndex = 0,
-                            widthDp = (baseWidthPx * zoom).dp,
-                            version = 1,
-                            mode = EditorMode.Read,
+                            renderConfig = PdfPageRenderConfig(
+                                session = harness.session,
+                                pageIndex = 0,
+                                widthDp = (baseWidthPx * zoom).dp,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
                         )
                     }
                 }
@@ -233,11 +237,13 @@ class PdfPageItemZoomRenderDebounceTest {
                 MattarTheme {
                     Box(Modifier.size(width = 2200.dp, height = 2800.dp)) {
                         PdfPageItem(
-                            session = harness.session,
-                            pageIndex = 0,
-                            widthDp = (996f * zoom).dp,
-                            version = version,
-                            mode = EditorMode.Read,
+                            renderConfig = PdfPageRenderConfig(
+                                session = harness.session,
+                                pageIndex = 0,
+                                widthDp = (996f * zoom).dp,
+                                version = version,
+                                mode = EditorMode.Read,
+                            ),
                         )
                     }
                 }

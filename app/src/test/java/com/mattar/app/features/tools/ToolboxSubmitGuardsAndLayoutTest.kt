@@ -105,11 +105,10 @@ class ToolboxSubmitGuardsAndLayoutTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("High").assertIsNotEnabled()
-        composeRule.onNodeWithText("Standard").assertIsNotEnabled()
-        composeRule.onNodeWithText("Compact").assertIsNotEnabled()
+        composeRule.onNodeWithText("Light").assertIsNotEnabled()
         composeRule.onNodeWithText("Balanced").assertIsNotEnabled()
         composeRule.onNodeWithText("Maximum").assertIsNotEnabled()
+        composeRule.onNodeWithText("Advanced").assertIsNotEnabled()
         composeRule.onNodeWithText("Remove hidden document details").assertIsNotEnabled()
     }
 

@@ -556,6 +556,7 @@ fun GlobalSearchSheet(
                                 title = tool.title,
                                 subtitle = tool.subtitle,
                                 grouped = true,
+                                showChevron = false,
                                 shape = itemShape,
                                 containerColor = Color.Transparent,
                                 onClick = {

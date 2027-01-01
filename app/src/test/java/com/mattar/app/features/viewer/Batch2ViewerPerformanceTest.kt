@@ -123,15 +123,17 @@ class Batch2ViewerPerformanceTest {
                     parentCompositionCount.incrementAndGet()
                     Box(Modifier.size(width = 1000.dp, height = 1400.dp)) {
                         PdfPageItem(
-                            session = harness.session,
-                            pageIndex = 0,
-                            widthDp = 996.dp,
-                            version = 1,
-                            mode = EditorMode.Read,
-                            zoomBucket = zoomBucket,
-                            zoomProvider = { liveZoom },
-                            visibleNormRectProvider = { RectF(0f, 0f, 0.4f, 0.4f) },
-                            tiledBitmapCache = tileCache,
+                            renderConfig = PdfPageRenderConfig(
+                                session = harness.session,
+                                pageIndex = 0,
+                                widthDp = 996.dp,
+                                version = 1,
+                                mode = EditorMode.Read,
+                                zoomBucket = zoomBucket,
+                                zoomProvider = { liveZoom },
+                                visibleNormRectProvider = { RectF(0f, 0f, 0.4f, 0.4f) },
+                                tiledBitmapCache = tileCache,
+                            ),
                         )
                     }
                 }

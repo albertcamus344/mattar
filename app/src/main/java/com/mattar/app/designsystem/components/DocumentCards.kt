@@ -1131,6 +1131,7 @@ fun ToolRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     grouped: Boolean = false,
+    showChevron: Boolean = false,
     shape: Shape = if (grouped) RectangleShape else MaterialTheme.shapes.extraLarge,
     containerColor: Color = if (grouped) Color.Transparent else MaterialTheme.colorScheme.groupSurface,
 ) {
@@ -1179,12 +1180,14 @@ fun ToolRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            imageVector = MaterialSymbols.KeyboardArrowRight,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
+        if (showChevron) {
+            Icon(
+                imageVector = MaterialSymbols.KeyboardArrowRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 

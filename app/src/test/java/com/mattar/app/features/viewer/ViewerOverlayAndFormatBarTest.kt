@@ -424,15 +424,21 @@ class ViewerOverlayAndFormatBarTest {
                             pageRecompCounts.getOrPut(pageIndex) { AtomicInteger(0) }.incrementAndGet()
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Edit,
-                            textBlocks = blocksByPage[pageIndex].orEmpty(),
-                            hostScope = hostScope,
-                            coordinator = coordinator,
-                            accessibleInputEnabled = false,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Edit,
+                                accessibleInputEnabled = false,
+                            ),
+                            content = PdfPageContentData(
+                                textBlocks = blocksByPage[pageIndex].orEmpty(),
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                                coordinator = coordinator,
+                            ),
                         )
                     }
                 }

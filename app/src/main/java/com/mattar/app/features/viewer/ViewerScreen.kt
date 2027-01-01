@@ -2,12 +2,9 @@ package com.mattar.app.features.viewer
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.view.accessibility.AccessibilityManager
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,7 +64,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +77,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,15 +100,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -128,18 +119,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
-import com.mattar.app.designsystem.components.LoadingOverlay
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MattarMenuDivider
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
@@ -148,49 +133,31 @@ import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.SaveEditorResult
-import com.mattar.app.features.exportTextFileAndShare
-import com.mattar.app.features.shareFile
-import com.mattar.app.features.tools.ToolboxSheetHost
-import com.mattar.app.features.tools.ViewerToolboxConfig
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
-import com.mattar.app.features.viewer.editor.ContentFormatBar
 import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.InSessionTextHistory
 import com.mattar.app.features.viewer.viewport.OrderedSaveResult
-import com.mattar.app.features.viewer.viewport.PdfViewportCanvas
 import com.mattar.app.features.viewer.viewport.PdfViewportController
-import com.mattar.app.features.viewer.viewport.TextEditSnapshot
 import com.mattar.app.features.viewer.viewport.commitPendingAndSave
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.features.viewer.viewport.rememberContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.rememberPdfViewportController
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
-import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
-import com.mattar.app.model.PdfHighlightAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
-import com.mattar.app.model.PdfLinkTarget
 import com.mattar.app.model.PdfNoteAnnotation
 import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
-import com.mattar.app.model.PdfStrikeoutAnnotation
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
-import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.PdfVectorBlock
-import com.mattar.app.model.SignTool
 import com.mattar.app.model.UiText
 import com.mattar.app.model.formatBytes
-import com.mattar.app.model.formatSignDate
-import com.mattar.app.pdf.printPdfDocument
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -205,6 +172,7 @@ import java.util.UUID
  * register allocation for ViewerScreen below the 255-register threshold, where
  * its `$defaults` parameter was previously aliased onto the Composer register and failed ART verification.
  */
+@androidx.compose.runtime.Stable
 internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var selectedText by mutableStateOf<PdfTextBlock?>(null)
     var selectedImage by mutableStateOf<PdfImageBlock?>(null)
@@ -279,6 +247,13 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var dismissReadOnlyBanner by mutableStateOf(false)
     var pendingExportIsFallback by mutableStateOf(false)
     var pendingCloseAfterExport by mutableStateOf(false)
+    var activeInlineBannerMessage by mutableStateOf<String?>(null)
+    var inlineBannerPulseNonce by mutableIntStateOf(0)
+    var draftHistoryRevision by mutableIntStateOf(0)
+    val lastImageCounts = mutableStateMapOf<Int, Int>()
+    var focusedGlobalSearchKey by mutableStateOf<String?>(null)
+    var viewerBackEdge by mutableIntStateOf(androidx.activity.BackEventCompat.EDGE_LEFT)
+    var viewerContainerHeightDp by mutableStateOf(0.dp)
 }
 
 internal sealed interface PendingUnsavedAction {
@@ -460,13 +435,12 @@ fun ViewerScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    val uiState = remember { ViewerUiState(openOrganizerOnStart) }
     val viewportController = rememberPdfViewportController(
         sessionProvider = { editor.session },
         pageCountProvider = { editor.pageCount },
         listState = listState,
     )
-    var activeInlineBannerMessage by remember { mutableStateOf<String?>(null) }
-    var inlineBannerPulseNonce by remember { mutableIntStateOf(0) }
     val contentEditingCoordinator = rememberContentEditingCoordinator(
         scope = scope,
         textBlocksProvider = { editor.textBlocks },
@@ -511,9 +485,9 @@ fun ViewerScreen(
         },
         onEditBlocked = { message ->
             val cleanMessage = ViewerErrorMapper.sanitizeForDisplay(message).asString(context)
-            val bannerMessage = activeInlineBannerMessage
+            val bannerMessage = uiState.activeInlineBannerMessage
             if (bannerMessage != null && bannerMessage == cleanMessage) {
-                inlineBannerPulseNonce++
+                uiState.inlineBannerPulseNonce++
             } else {
                 vm.notify(cleanMessage)
             }
@@ -521,69 +495,9 @@ fun ViewerScreen(
     )
     val contentSelection by contentEditingCoordinator.selectionSummary.collectAsStateWithLifecycle()
 
-    val uiState = remember { ViewerUiState(openOrganizerOnStart) }
     val viewerToolboxHostState = rememberToolboxSheetHostState()
     val draftHistory = remember(uiState.newTextDraft?.id) { InSessionTextHistory() }
-    var draftHistoryRevision by remember(uiState.newTextDraft?.id) { mutableIntStateOf(0) }
-    // Page image counts from the last selection/edit pass. Used to distinguish an in-place
-    // transform (ids may be renumbered while the count stays stable) from a deletion, so the
-    // selection never jumps to a neighbouring image that merely happens to be nearby.
-    val lastImageCounts = remember { mutableStateMapOf<Int, Int>() }
-
     val saveMutex = remember { Mutex() }
-
-    LaunchedEffect(editor.version) {
-        val pendingAddedPage = uiState.pendingAutoSelectImagePage
-        if (pendingAddedPage != null) {
-            val added = resolveAutoSelectedAddedImage(
-                pageIndex = pendingAddedPage,
-                imageBlocks = editor.imageBlocks,
-                knownIds = uiState.pendingAutoSelectImageKnownIds,
-            )
-            if (added != null) {
-                val samePageCount = editor.imageBlocks.count { it.pageIndex == pendingAddedPage }
-                uiState.pendingAutoSelectImagePage = null
-                uiState.pendingAutoSelectImageKnownIds = emptySet()
-                uiState.selectedText = null
-                uiState.selectedVector = null
-                uiState.imageCropMode = false
-                uiState.imageCropRectPt = null
-                lastImageCounts[pendingAddedPage] = samePageCount
-                uiState.selectedImage = added
-                contentEditingCoordinator.selectImage(added)
-                return@LaunchedEffect
-            }
-        }
-        val curImg = uiState.selectedImage
-        if (curImg != null) {
-            val samePage = editor.imageBlocks.filter { it.pageIndex == curImg.pageIndex }
-            val previousCount = lastImageCounts.put(curImg.pageIndex, samePage.size)
-            val updated = samePage.firstOrNull { it.id == curImg.id }
-                ?: samePage.firstOrNull {
-                    it.resourceName == curImg.resourceName && it.occurrence == curImg.occurrence
-                }
-                ?: samePage
-                    .takeIf { previousCount == null || samePage.size >= previousCount }
-                    ?.minByOrNull { candidate ->
-                        val dx = (candidate.x + candidate.width / 2f) - (curImg.x + curImg.width / 2f)
-                        val dy = (candidate.y + candidate.height / 2f) - (curImg.y + curImg.height / 2f)
-                        dx * dx + dy * dy
-                    }
-            uiState.selectedImage = updated
-            contentEditingCoordinator.selectImage(updated)
-            if (updated == null) {
-                uiState.imageCropMode = false
-                uiState.imageCropRectPt = null
-            } else if (uiState.imageCropMode) {
-                uiState.imageCropRectPt = RectF(
-                    updated.x,
-                    updated.y,
-                    updated.x + updated.width,
-                    updated.y + updated.height,
-                )
-            }
-        }
-    }
 
     suspend fun commitNewTextDraftIfPresentAwait(): Boolean {
         val draft = uiState.newTextDraft ?: return true
@@ -783,228 +697,6 @@ fun ViewerScreen(
         }
     }
 
-    LaunchedEffect(viewportController, editor.mode) {
-        viewportController.currentPageState.collect {
-            uiState.readSelectionClearNonce++
-            if (editor.mode == EditorMode.Annotate || editor.mode == EditorMode.Edit || editor.mode == EditorMode.Sign) {
-                uiState.lastEditingMode = editor.mode
-                uiState.showSplitMenu = false
-                uiState.readChromeVisible = true
-            }
-        }
-    }
-
-    LaunchedEffect(editor.version) {
-        uiState.selectedInkId = null
-        uiState.selectedMarkupId = null
-        contentEditingCoordinator.onDocumentVersionChanged(editor.textBlocks)
-        uiState.selectedText = contentEditingCoordinator.selectionState.value.selectedText
-        if (viewportController.currentPageState.value >= editor.pageCount) {
-            viewportController.scrollToPage((editor.pageCount - 1).coerceAtLeast(0))
-        }
-    }
-
-    // Keep screen on while reading (foreground lifecycle-aware)
-    // Preload embedded outline asynchronously once document session is open
-    LaunchedEffect(editor.doc?.id, editor.session != null, editor.isLoading) {
-        if (editor.doc != null && editor.session != null && !editor.isLoading) {
-            vm.ensureOutlineLoaded()
-        }
-    }
-
-    val hostView = LocalView.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(hostView, lifecycleOwner, profile.keepScreenOnWhileReading) {
-        var isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-
-        fun syncKeepScreenOn() {
-            hostView.keepScreenOn = profile.keepScreenOnWhileReading && isResumed
-        }
-        syncKeepScreenOn()
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    isResumed = true
-                    syncKeepScreenOn()
-                }
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> {
-                    isResumed = false
-                    syncKeepScreenOn()
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            hostView.keepScreenOn = false
-        }
-    }
-
-    // Automatically exit Reflow back to the last fixed layout mode when entering Edit,
-    // Annotate, Sign, or Organize mode.
-    val reflowExitedNotice = stringResource(R.string.viewer_reflow_exited_notice)
-    LaunchedEffect(editor.mode, uiState.showPages, profile.pdfViewLayoutMode) {
-        val currentLayout = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode)
-        val effectiveMode = if (uiState.showPages) EditorMode.Organize else editor.mode
-        val lastFixed = com.mattar.app.model.PdfViewLayoutMode.fixedFromKey(profile.lastFixedPdfViewLayoutMode)
-        val resolved = com.mattar.app.features.viewer.viewport.resolveLayoutModeForEditorMode(
-            currentLayout = currentLayout,
-            lastFixedLayout = lastFixed,
-            editorMode = effectiveMode,
-        )
-        if (resolved != currentLayout) {
-            vm.prefsStore.updateProfile { it.copy(pdfViewLayoutMode = resolved.key) }
-            vm.notify(reflowExitedNotice)
-        }
-    }
-
-    // Restore explicit initialPage, parked tab viewport state (page/offset/zoom/scroll),
-    // or saved last-read page and vertical scroll offset.
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, initialPage, initialDocId, editor.initialPage, editor.restoredZoom, editor.restoredHorizontalScroll) {
-        val targetDoc = doc ?: return@LaunchedEffect
-        val targetDocId = targetDoc.id
-        if (!editor.isLoading &&
-            editor.session != null &&
-            editor.pageCount > 0 &&
-            uiState.appliedInitialPageDocId != targetDocId
-        ) {
-            uiState.appliedInitialPageDocId = targetDocId
-            viewportController.restoreViewportState(
-                zoom = editor.restoredZoom,
-                horizontalScrollPx = editor.restoredHorizontalScroll,
-            )
-            val useRouteInitialPage = initialPage >= 0 &&
-                !uiState.consumedInitialPageRoute &&
-                (initialDocId == null || targetDocId == initialDocId)
-            if (useRouteInitialPage) {
-                uiState.consumedInitialPageRoute = true
-            }
-            val targetPage = when {
-                useRouteInitialPage -> initialPage.coerceIn(0, editor.pageCount - 1)
-                editor.initialPage > 0 || editor.restoredScrollOffset > 0 ->
-                    editor.initialPage.coerceIn(0, editor.pageCount - 1)
-                else -> -1
-            }
-            if (targetPage >= 0) {
-                val offset = if (useRouteInitialPage) 0 else editor.restoredScrollOffset.coerceAtLeast(0)
-                if (offset > 0) {
-                    listState.scrollToItem(targetPage, offset)
-                } else {
-                    viewportController.scrollToPage(targetPage)
-                }
-            } else {
-                val savedPage = targetDoc.lastReadPage
-                val savedOffset = targetDoc.lastReadScrollOffset.coerceAtLeast(0)
-                if (savedPage in 0 until editor.pageCount && (savedPage > 0 || savedOffset > 0)) {
-                    listState.scrollToItem(savedPage, savedOffset)
-                    if (com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                        com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-                    ) {
-                        viewportController.scrollToPage(savedPage)
-                    }
-                } else if (savedPage >= editor.pageCount) {
-                    // Gracefully fall back to page 1 (index 0) if page count shrunk
-                    listState.scrollToItem(0, 0)
-                    vm.updateReadingPosition(targetDocId, 0, 0)
-                }
-            }
-        }
-    }
-
-    // Track live viewport state (page, vertical scroll offset, zoom, horizontal scroll) into the
-    // active tab snapshot so switching tabs restores the exact reading position and zoom level.
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount) {
-        val activeDocId = doc?.id ?: return@LaunchedEffect
-        if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow {
-            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-            val pageIdx = if (isHorizontal) {
-                viewportController.currentPageState.value
-            } else {
-                listState.firstVisibleItemIndex
-            }
-            val scrollOff = if (isHorizontal) 0 else listState.firstVisibleItemScrollOffset
-            val z = viewportController.zoomState.value
-            val hScroll = viewportController.horizontalScrollState.value
-            listOf(pageIdx, scrollOff, (z * 1000f).toInt(), hScroll)
-        }
-            .distinctUntilChanged()
-            .collect { (pageIdx, scrollOff, zoomMilli, hScroll) ->
-                if (uiState.appliedInitialPageDocId == activeDocId) {
-                    vm.updateActiveTabViewportState(
-                        docId = activeDocId,
-                        currentPage = pageIdx,
-                        scrollOffset = scrollOff,
-                        zoom = zoomMilli / 1000f,
-                        horizontalScroll = hScroll,
-                    )
-                }
-            }
-    }
-
-    // Debounced reading-position persistence as user scrolls
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount) {
-        val activeDocId = doc?.id ?: return@LaunchedEffect
-        if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow {
-            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-            if (isHorizontal) {
-                viewportController.currentPageState.value to 0
-            } else {
-                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-            }
-        }
-            .distinctUntilChanged()
-            .debounce(450L)
-            .collect { (pageIdx, scrollOff) ->
-                if (uiState.appliedInitialPageDocId == activeDocId) {
-                    vm.updateReadingPosition(activeDocId, pageIdx, scrollOff)
-                }
-            }
-    }
-
-    // Immediate reading-position persistence when leaving viewer
-    val latestEditorForDispose by androidx.compose.runtime.rememberUpdatedState(editor)
-    val latestProfileForDispose by androidx.compose.runtime.rememberUpdatedState(profile)
-    androidx.compose.runtime.DisposableEffect(doc?.id) {
-        val closingDocId = doc?.id
-        onDispose {
-            val currentEditor = latestEditorForDispose
-            if (closingDocId != null && !currentEditor.isLoading && currentEditor.pageCount > 0) {
-                val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(latestProfileForDispose.pdfViewLayoutMode) ==
-                    com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-                val pageIdx = if (isHorizontal) {
-                    viewportController.currentPageState.value
-                } else {
-                    listState.firstVisibleItemIndex
-                }
-                val scrollOff = if (isHorizontal) 0 else listState.firstVisibleItemScrollOffset
-                vm.updateReadingPosition(closingDocId, pageIdx, scrollOff)
-            }
-        }
-    }
-
-    // Pre-fill inline Find bar when launched from global search (only for the initial route document)
-    LaunchedEffect(doc?.id, initialSearchQuery, initialDocId) {
-        val targetDocId = doc?.id ?: return@LaunchedEffect
-        val trimmedQuery = initialSearchQuery.trim()
-        val matchesRouteDoc = initialDocId == null || targetDocId == initialDocId
-        if (trimmedQuery.isNotEmpty() &&
-            matchesRouteDoc &&
-            !uiState.consumedInitialSearchRoute &&
-            uiState.appliedInitialSearchDocId != "$targetDocId|$trimmedQuery"
-        ) {
-            uiState.consumedInitialSearchRoute = true
-            uiState.appliedInitialSearchDocId = "$targetDocId|$trimmedQuery"
-            uiState.inlineSearchQuery = trimmedQuery
-            uiState.showInlineSearch = true
-        }
-    }
-
     val inlineSearch = rememberDocumentSearch(
         query = if (uiState.showInlineSearch) uiState.inlineSearchQuery else "",
         matchCase = uiState.inlineSearchMatchCase,
@@ -1014,58 +706,20 @@ fun ViewerScreen(
         hydrationRevision = if (editor.isEditorHydrated) 1 else 0,
     )
     val inlineHits = inlineSearch.page.hits
-    var focusedGlobalSearchKey by remember { mutableStateOf<String?>(null) }
-    val pendingGlobalSearchKey = doc?.id?.let { id ->
-        val q = initialSearchQuery.trim()
-        val matchesRouteDoc = initialDocId == null || id == initialDocId
-        if (matchesRouteDoc && q.isNotEmpty() && initialPage >= 0) "$id|$q|$initialPage" else null
-    }
-    LaunchedEffect(doc?.id, initialSearchQuery, initialPage, inlineHits, inlineSearch.loading, inlineSearch.page.hasMore) {
-        val key = pendingGlobalSearchKey ?: return@LaunchedEffect
-        if (inlineHits.isNotEmpty() && focusedGlobalSearchKey != key) {
-            val matchIndex = inlineHits.indexOfFirst { it.pageIndex == initialPage }
-            if (matchIndex >= 0) {
-                focusedGlobalSearchKey = key
-                inlineSearch.selectMatch(matchIndex)
-            } else if (!inlineSearch.loading && inlineSearch.page.hasMore) {
-                inlineSearch.nextPage()
-            } else if (!inlineSearch.loading) {
-                focusedGlobalSearchKey = key
-            }
-        }
-    }
-    val activeMatch = inlineHits.getOrNull(inlineSearch.activeIndex)
-    LaunchedEffect(activeMatch, pendingGlobalSearchKey, focusedGlobalSearchKey, profile.pdfViewLayoutMode, editor.mode) {
-        if (pendingGlobalSearchKey != null && focusedGlobalSearchKey != pendingGlobalSearchKey) {
-            // Wait for the target page hit from Global Search instead of yanking back to page 1.
-            return@LaunchedEffect
-        }
-        activeMatch?.let { hit ->
-            val isReflow = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                com.mattar.app.model.PdfViewLayoutMode.REFLOW &&
-                editor.mode == EditorMode.Read
-            if (isReflow) {
-                viewportController.scrollToPage(hit.pageIndex)
-                return@let
-            }
-            val firstRect = hit.matchBounds.firstOrNull()
-            val pageInfo = editor.session?.pageInfo(hit.pageIndex)
-            if (firstRect != null && pageInfo != null && pageInfo.heightPt > 0f) {
-                val layoutInfo = listState.layoutInfo
-                val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == hit.pageIndex }
-                if (targetItem != null && targetItem.size > 0) {
-                    val vpH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-                    val matchYFrac = (firstRect.centerY() / pageInfo.heightPt).coerceIn(0f, 1f)
-                    val desiredOffset = (matchYFrac * targetItem.size - vpH * 0.4f).toInt().coerceAtLeast(0)
-                    listState.scrollToItem(hit.pageIndex, desiredOffset)
-                } else {
-                    viewportController.scrollToPage(hit.pageIndex)
-                }
-            } else {
-                viewportController.scrollToPage(hit.pageIndex)
-            }
-        }
-    }
+    ViewerSideEffects(
+        vm = vm,
+        editor = editor,
+        profile = profile,
+        doc = doc,
+        uiState = uiState,
+        listState = listState,
+        viewportController = viewportController,
+        contentEditingCoordinator = contentEditingCoordinator,
+        inlineSearch = inlineSearch,
+        initialPage = initialPage,
+        initialSearchQuery = initialSearchQuery,
+        initialDocId = initialDocId,
+    )
 
     fun jumpToPage(page: Int) {
         viewportController.animateScrollToPage(page)
@@ -1427,218 +1081,36 @@ fun ViewerScreen(
     }
 
     val isEditingTextInPlace = contentSelection.isEditingInPlace && activeBlock != null
-    val backInterceptorEnabled = uiState.showInlineSearch ||
-        uiState.showSplitMenu ||
-        uiState.showModePicker ||
-        uiState.showStylePopover ||
-        uiState.showPageZoomPopover ||
-        uiState.pendingSignatureDraft != null ||
-        uiState.newTextDraft != null ||
-        uiState.activeFormFieldName != null ||
-        uiState.imageCropMode ||
-        uiState.selectedImage != null ||
-        uiState.selectedVector != null ||
-        uiState.selectedInkId != null ||
-        uiState.selectedShapeId != null ||
-        uiState.selectedStampId != null ||
-        uiState.selectedMarkupId != null ||
-        isEditingTextInPlace ||
-        editor.mode != EditorMode.Read ||
-        editor.dirty
-    val handleViewerBack: () -> Unit = {
-        when {
-            uiState.showInlineSearch -> {
-                uiState.showInlineSearch = false
-                uiState.inlineSearchQuery = ""
-            }
-            uiState.showSplitMenu -> uiState.showSplitMenu = false
-            uiState.showModePicker -> uiState.showModePicker = false
-            uiState.showStylePopover -> uiState.showStylePopover = false
-            uiState.showPageZoomPopover -> uiState.showPageZoomPopover = false
-            uiState.pendingSignatureDraft != null -> uiState.pendingSignatureDraft = null
-            uiState.activeFormFieldName != null -> {
-                keyboardController?.hide()
-                scope.launch {
-                    saveMutex.withLock {
-                        flushActiveFormFieldAwait(clearSelection = true)
-                    }
-                }
-            }
-            uiState.newTextDraft != null -> {
-                keyboardController?.hide()
-                if (uiState.newTextDraft!!.text.isNotBlank()) {
-                    commitNewTextDraftIfPresent()
-                } else {
-                    uiState.newTextDraft = null
-                }
-            }
-            uiState.imageCropMode -> {
-                uiState.imageCropMode = false
-                uiState.selectedImage?.let { b -> uiState.imageCropRectPt = RectF(b.x, b.y, b.x + b.width, b.y + b.height) }
-            }
-            uiState.selectedImage != null -> {
-                uiState.selectedImage = null
-                contentEditingCoordinator.selectImage(null)
-                uiState.imageCropRectPt = null
-            }
-            uiState.selectedVector != null -> {
-                uiState.selectedVector = null
-                uiState.showVectorStyle = false
-            }
-            uiState.selectedInkId != null -> uiState.selectedInkId = null
-            uiState.selectedShapeId != null -> uiState.selectedShapeId = null
-            uiState.selectedStampId != null -> uiState.selectedStampId = null
-            uiState.selectedMarkupId != null -> uiState.selectedMarkupId = null
-            isEditingTextInPlace -> {
-                keyboardController?.hide()
-                scope.launch {
-                    saveMutex.withLock {
-                        if (contentEditingCoordinator.hasUnsavedChanges()) {
-                            if (contentEditingCoordinator.finishEditing().await()) {
-                                uiState.selectedText = null
-                            }
-                        } else {
-                            contentEditingCoordinator.discardEditing()
-                            uiState.selectedText = null
-                        }
-                    }
-                }
-            }
-            editor.mode != EditorMode.Read -> requestExitEditMode()
-            else -> requestClose()
-        }
-    }
-    val willExitViewerOrModeOnBack = !uiState.showInlineSearch &&
-        !uiState.showSplitMenu &&
-        !uiState.showModePicker &&
-        !uiState.showStylePopover &&
-        !uiState.showPageZoomPopover &&
-        uiState.pendingSignatureDraft == null &&
-        uiState.newTextDraft == null &&
-        uiState.activeFormFieldName == null &&
-        !uiState.imageCropMode &&
-        uiState.selectedImage == null &&
-        uiState.selectedVector == null &&
-        uiState.selectedInkId == null &&
-        uiState.selectedShapeId == null &&
-        uiState.selectedStampId == null &&
-        uiState.selectedMarkupId == null &&
-        !isEditingTextInPlace &&
-        (editor.mode != EditorMode.Read || editor.dirty)
     val viewerBackProgress = remember { androidx.compose.animation.core.Animatable(0f) }
-    var viewerBackEdge by remember { mutableIntStateOf(androidx.activity.BackEventCompat.EDGE_LEFT) }
-    val viewerCancelSpec = com.mattar.app.designsystem.theme.MattarMotion.PredictiveBack.cancelSpec()
-    LaunchedEffect(backInterceptorEnabled, willExitViewerOrModeOnBack) {
-        if ((!backInterceptorEnabled || !willExitViewerOrModeOnBack) && viewerBackProgress.value > 0f) {
-            viewerBackProgress.snapTo(0f)
-        }
-    }
-    if (LocalReducedMotion.current) {
-        BackHandler(enabled = backInterceptorEnabled, onBack = handleViewerBack)
-    } else {
-        PredictiveBackHandler(enabled = backInterceptorEnabled) { progressFlow ->
-            try {
-                progressFlow.collect { backEvent ->
-                    if (willExitViewerOrModeOnBack) {
-                        viewerBackEdge = backEvent.swipeEdge
-                        viewerBackProgress.snapTo(backEvent.progress.coerceIn(0f, 1f))
-                    }
-                }
-                handleViewerBack()
-                if (viewerBackProgress.value > 0f) {
-                    scope.launch {
-                        viewerBackProgress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = viewerCancelSpec,
-                        )
-                    }
-                }
-            } catch (_: CancellationException) {
-                if (viewerBackProgress.value > 0f) {
-                    scope.launch {
-                        viewerBackProgress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = viewerCancelSpec,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
+    ViewerBackNavigationHandler(
+        editor = editor,
+        uiState = uiState,
+        contentEditingCoordinator = contentEditingCoordinator,
+        isEditingTextInPlace = isEditingTextInPlace,
+        saveMutex = saveMutex,
+        scope = scope,
+        viewerBackProgress = viewerBackProgress,
+        onFlushActiveFormField = { clearSelection -> flushActiveFormFieldAwait(clearSelection) },
+        onCommitNewTextDraftIfPresent = ::commitNewTextDraftIfPresent,
+        onRequestExitEditMode = ::requestExitEditMode,
+        onRequestClose = ::requestClose,
+    )
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             vm.closeEditor()
         }
     }
 
-    if (editor.isLoading) {
-        Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            LoadingOverlay(
-                status = stringResource(R.string.nav_opening_document),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        return
-    }
-
-    if (editor.requiresPassword && doc != null) {
-        PasswordUnlockScreen(
-            docName = doc.name,
-            sizeBytes = doc.sizeBytes,
-            errorMessage = editor.passwordError,
-            isUnlocking = editor.isUnlocking,
-            onUnlock = { password -> vm.unlockEditorDocument(password) },
-            onBack = {
-                vm.closeEditor()
-                onBack()
-            },
+    if (editor.isLoading || (editor.requiresPassword && doc != null) || editor.error != null || doc == null || editor.session == null) {
+        ViewerStatusOverlay(
+            vm = vm,
+            editor = editor,
+            doc = doc,
+            onBack = onBack,
             modifier = modifier,
         )
         return
     }
-
-    if (editor.error != null || doc == null || editor.session == null) {
-        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .semantics { liveRegion = LiveRegionMode.Assertive },
-            ) {
-                Text(stringResource(R.string.viewer_error_couldnt_open_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    editor.error ?: ViewerErrorMapper.map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message.asString(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilledTonalButton(
-                        onClick = {
-                            vm.closeEditor()
-                            onBack()
-                        },
-                        shape = CircleShape,
-                    ) {
-                        Text(stringResource(R.string.common_go_back))
-                    }
-                    if (doc != null) {
-                        Button(
-                            onClick = { vm.openEditor(doc, editor.mode) },
-                            shape = CircleShape,
-                        ) {
-                            Text(stringResource(R.string.common_try_again))
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
     val session = editor.session!!
     val pageCount = editor.pageCount
 
@@ -1654,8 +1126,8 @@ fun ViewerScreen(
 
     val editingBlock = if (editor.mode == EditorMode.Edit && contentSelection.isEditingInPlace) activeBlock else null
     val activeNewTextDraft = uiState.newTextDraft
-    val draftCanUndo = remember(activeNewTextDraft?.id, draftHistoryRevision) { draftHistory.canUndo }
-    val draftCanRedo = remember(activeNewTextDraft?.id, draftHistoryRevision) { draftHistory.canRedo }
+    val draftCanUndo = remember(activeNewTextDraft?.id, uiState.draftHistoryRevision) { draftHistory.canUndo }
+    val draftCanRedo = remember(activeNewTextDraft?.id, uiState.draftHistoryRevision) { draftHistory.canRedo }
     val topBarCanUndo = editor.canUndo ||
         (editingBlock != null && contentSelection.canUndoInSession) ||
         (activeNewTextDraft != null && draftCanUndo)
@@ -1759,2642 +1231,146 @@ fun ViewerScreen(
     }
 
     val viewerDensity = LocalDensity.current
-    var viewerContainerHeightDp by remember { mutableStateOf(0.dp) }
-    val availablePopoverMaxHeight = if (viewerContainerHeightDp > 0.dp) {
-        (viewerContainerHeightDp - topBarClearance - 116.dp).coerceAtLeast(160.dp)
+    val availablePopoverMaxHeight = if (uiState.viewerContainerHeightDp > 0.dp) {
+        (uiState.viewerContainerHeightDp - topBarClearance - 116.dp).coerceAtLeast(160.dp)
     } else {
         360.dp
+    }
+
+    val viewerActions = remember(vm, editor, uiState, doc, session) {
+        ViewerScreenActions(
+            jumpToPage = ::jumpToPage,
+            jumpToPageWithHistory = ::jumpToPageWithHistory,
+            enterModeImpl = ::enterMode,
+            applyModeTransitionImpl = ::applyModeTransition,
+            requestClose = ::requestClose,
+            requestCloseTab = ::requestCloseTab,
+            requestExitEditMode = ::requestExitEditMode,
+            performOrderedSaveImpl = { exitToRead, closeAfter, forceClean ->
+                performOrderedSave(
+                    exitToReadMode = exitToRead,
+                    closeAfterSave = closeAfter,
+                    forceSaveEvenIfClean = forceClean,
+                )
+            },
+            commitNewTextDraftIfPresent = ::commitNewTextDraftIfPresent,
+            commitNewTextDraftIfPresentAwait = ::commitNewTextDraftIfPresentAwait,
+            flushActiveFormFieldAwaitImpl = ::flushActiveFormFieldAwait,
+            placeNewTextDraftImpl = ::placeNewTextDraft,
+            dirtyTabDocIds = ::dirtyTabDocIds,
+            launchImagePicker = {
+                imagePicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            launchExport = { fileName -> exportLauncher.launch(fileName) },
+        )
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { size ->
-                viewerContainerHeightDp = with(viewerDensity) { size.height.toDp() }
+                uiState.viewerContainerHeightDp = with(viewerDensity) { size.height.toDp() }
             }
             .predictiveBackTransform(
                 progressProvider = { viewerBackProgress.value },
-                swipeEdgeProvider = { viewerBackEdge },
+                swipeEdgeProvider = { uiState.viewerBackEdge },
             )
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            val canvasObscured = uiState.showSplitMenu || uiState.showStylePopover
-            val tiledBitmapCache = remember(session) {
-                com.mattar.app.pdf.TiledPageBitmapCache()
-            }
-            androidx.compose.runtime.DisposableEffect(tiledBitmapCache) {
-                onDispose { tiledBitmapCache.clear() }
-            }
-            val orderedFormFields = remember(editor.formFields) {
-                orderedAcroFormFields(editor.formFields)
-            }
-            val activeFormField = remember(orderedFormFields, uiState.activeFormFieldName) {
-                val targetName = uiState.activeFormFieldName ?: return@remember null
-                orderedFormFields.firstOrNull { it.fullyQualifiedName == targetName }
-            }
-            val formContainerWidthPx = LocalWindowInfo.current.containerSize.width
-            val formDensity = LocalDensity.current
-            val screenWidthDpForForm = with(formDensity) { formContainerWidthPx.toDp().value }
-                .coerceAtLeast(240f)
-            val commitActiveFormFieldIfDirty: () -> Unit = {
-                activeFormField?.let { current ->
-                    if (!current.isCheckbox && !current.isRadio && !current.isChoice &&
-                        uiState.activeFormDraftText != current.value
-                    ) {
-                        vm.fillAcroFormField(current.fullyQualifiedName, uiState.activeFormDraftText)
-                    }
-                }
-            }
-            val activateInPlaceFormField: (AcroFormFieldInfo) -> Unit = { field ->
-                if (activeFormField != null && activeFormField.fullyQualifiedName != field.fullyQualifiedName) {
-                    commitActiveFormFieldIfDirty()
-                }
-                if (field.isSignature) {
-                    uiState.activeFormFieldName = null
-                    uiState.activeFormDraftText = ""
-                    uiState.pendingSignatureField = field
-                    uiState.fillSignInitialIsInitials = false
-                    uiState.showFillSignPicker = true
-                } else {
-                    uiState.activeFormFieldName = field.fullyQualifiedName
-                    uiState.activeFormDraftText = field.value
-                    if (!field.isCheckbox && !field.isRadio && !field.isChoice) {
-                        val pageWidthPt = session.pageInfo(field.pageIndex)?.widthPt?.coerceAtLeast(1f) ?: 612f
-                        val estHeightDp = field.height * (screenWidthDpForForm / pageWidthPt)
-                        if (shouldAutoZoomForFormField(estHeightDp, viewportController.zoomState.value)) {
-                            viewportController.animateZoom(2.2f)
-                            viewportController.animateScrollToPage(field.pageIndex)
-                        }
-                    }
-                }
-            }
-            val commitAndAdvanceFormField: (AcroFormFieldInfo, String, Int) -> Unit = { field, newVal, delta ->
-                if (newVal != field.value) {
-                    vm.fillAcroFormField(field.fullyQualifiedName, newVal)
-                }
-                val idx = orderedFormFields.indexOfFirst { it.fullyQualifiedName == field.fullyQualifiedName }
-                val nextIdx = idx + delta
-                if (idx >= 0 && nextIdx in orderedFormFields.indices) {
-                    val next = orderedFormFields[nextIdx]
-                    activateInPlaceFormField(next)
-                    if (next.pageIndex != viewportController.currentPageState.value) {
-                        jumpToPage(next.pageIndex)
-                    }
-                } else {
-                    uiState.activeFormFieldName = null
-                    uiState.activeFormDraftText = ""
-                }
-            }
-            val pageOverlays = rememberPageIndexedOverlays(
-                textBlocks = editor.textBlocks,
-                imageBlocks = editor.imageBlocks,
-                vectorBlocks = editor.vectorBlocks,
-                formFields = editor.formFields,
-                inkAnnotations = editor.inkAnnotations,
-                shapeAnnotations = editor.shapeAnnotations,
-                stampAnnotations = editor.stampAnnotations,
-                noteAnnotations = editor.noteAnnotations,
-                markupAnnotations = editor.markupAnnotations,
-            )
-
-            PdfViewportCanvas(
-                session = session,
-                pageCount = pageCount,
-                version = editor.version,
-                controller = viewportController,
-                layoutMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode),
-                fitToWidthLocked = profile.fitToWidthLocked,
-                isReadMode = editor.mode == EditorMode.Read,
-                pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
-                reflowFontSizeSp = profile.reflowFontSizeSp,
-                reflowLineSpacing = com.mattar.app.model.ReflowLineSpacing.fromKey(profile.reflowLineSpacing),
-                onReflowFontSizeChange = { sizeSp ->
-                    vm.prefsStore.updateProfile { it.copy(reflowFontSizeSp = sizeSp) }
-                },
-                searchQuery = if (uiState.showInlineSearch) uiState.inlineSearchQuery else "",
-                searchMatchCase = uiState.inlineSearchMatchCase,
-                activeSearchPageIndex = activeMatch?.pageIndex ?: -1,
-                activeSearchOrdinalOnPage = if (activeMatch != null) {
-                    inlineHits.take(inlineSearch.activeIndex).count { it.pageIndex == activeMatch.pageIndex }
-                } else {
-                    -1
-                },
-                onLoadReflowPageBlocks = vm::loadReflowTextBlocksForPage,
-                onViewOriginalPage = { targetPage ->
-                    val fixedMode = com.mattar.app.model.PdfViewLayoutMode.fixedFromKey(
-                        profile.lastFixedPdfViewLayoutMode,
-                    )
-                    vm.prefsStore.updateProfile { it.copy(pdfViewLayoutMode = fixedMode.key) }
-                    viewportController.scrollToPage(targetPage)
-                },
-                showScrubber = showScrubber,
-                scrubberBottomInset = scrubberBottomInset,
-                zoomResetTopInset = if (topBarVisible) topBarClearance else statusBarTop + 12.dp,
-                showPageZoomPopover = uiState.showPageZoomPopover,
-                onShowPageZoomPopoverChange = { uiState.showPageZoomPopover = it },
-                onPageIndicatorClick = { uiState.showGoToPageDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .semantics {
-                        isTraversalGroup = true
-                        traversalIndex = 1f
-                        if (canvasObscured) {
-                            hideFromAccessibility()
-                        }
-                    },
-                contentPadding = PaddingValues(
-                    top = topBarClearance,
-                    bottom = if (isFormattingDocked) {
-                        56.dp
-                    } else if (editor.mode != EditorMode.Read) {
-                        112.dp + navBarBottomPadding
-                    } else {
-                        96.dp + navBarBottomPadding
-                    },
-                ),
-            ) { index, pageWidth, hostScope ->
-                val activeHit = activeMatch
-                val pageSearchHighlights = remember(inlineHits, inlineSearch.activeIndex, index) {
-                    if (inlineHits.isEmpty()) {
-                        emptyList()
-                    } else {
-                        inlineHits.flatMapIndexed { hitIdx, hit ->
-                            if (hit.pageIndex == index && hitIdx != inlineSearch.activeIndex) {
-                                hit.matchBounds
-                            } else {
-                                emptyList()
-                            }
-                        }
-                    }
-                }
-                val pageActiveSearchHighlights = remember(activeHit, index) {
-                    if (activeHit != null && activeHit.pageIndex == index) {
-                        activeHit.matchBounds
-                    } else {
-                        emptyList()
-                    }
-                }
-                val pageSlice = remember(pageOverlays, index) { pageOverlays.sliceForPage(index) }
-                val zoomBucketFlow = remember(viewportController) {
-                    viewportController.zoomState
-                        .map { com.mattar.app.pdf.TiledPageLayout.quantizeZoomBucket(it) }
-                        .distinctUntilChanged()
-                }
-                val zoomBucket by zoomBucketFlow.collectAsStateWithLifecycle(
-                    initialValue = com.mattar.app.pdf.TiledPageLayout.quantizeZoomBucket(1f),
-                )
-                val latestHostScope by androidx.compose.runtime.rememberUpdatedState(hostScope)
-                val zoomProvider = remember(viewportController) {
-                    { viewportController.zoomState.value }
-                }
-                val visibleNormRectProvider = remember(index, listState, viewportController) {
-                    {
-                        val z = viewportController.zoomState.value
-                        if (z < com.mattar.app.pdf.TiledPageLayout.TILED_RENDER_MIN_ZOOM) {
-                            null
-                        } else {
-                            val hs = latestHostScope
-                            val vpBounds = hs.visiblePageBoundsDpProvider()
-                            if (vpBounds == null) {
-                                null
-                            } else {
-                                val safePageW = hs.pageWidthDp.value.coerceAtLeast(1f)
-                                val safePageH = hs.pageHeightDp.value.coerceAtLeast(1f)
-                                val leftFrac = (vpBounds.left / safePageW).coerceIn(0f, 1f)
-                                val rightFrac = (vpBounds.right / safePageW).coerceIn(leftFrac, 1f)
-                                val topFrac = (vpBounds.top / safePageH).coerceIn(0f, 1f)
-                                val bottomFrac = (vpBounds.bottom / safePageH).coerceIn(topFrac, 1f)
-                                val steps = 32f
-                                val qLeft = kotlin.math.floor((leftFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
-                                val qTop = kotlin.math.floor((topFrac - 0.04f).coerceIn(0f, 1f) * steps) / steps
-                                val qRight = kotlin.math.ceil((rightFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
-                                val qBottom = kotlin.math.ceil((bottomFrac + 0.04f).coerceIn(0f, 1f) * steps) / steps
-                                RectF(qLeft, qTop, qRight, qBottom)
-                            }
-                        }
-                    }
-                }
-                PdfPageItem(
-                    session = session,
-                    pageIndex = index,
-                    widthDp = pageWidth,
-                    version = editor.version,
-                    mode = editor.mode,
-                    pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
-                    textBlocks = pageSlice.textBlocks,
-                    imageBlocks = pageSlice.imageBlocks,
-                    inkAnnotations = pageSlice.inkAnnotations,
-                    shapeAnnotations = pageSlice.shapeAnnotations,
-                    stampAnnotations = pageSlice.stampAnnotations,
-                    noteAnnotations = pageSlice.noteAnnotations,
-                    markupAnnotations = pageSlice.markupAnnotations,
-                    searchHighlightRects = pageSearchHighlights,
-                    activeSearchHighlightRects = pageActiveSearchHighlights,
-                    selectedImageId = uiState.selectedImage?.id ?: contentSelection.selectedImage?.id,
-                    selectedInkId = uiState.selectedInkId,
-                    selectedShapeId = uiState.selectedShapeId,
-                    selectedStampId = uiState.selectedStampId,
-                    selectedMarkupId = uiState.selectedMarkupId,
-                    trackedSignatureImageIds = uiState.trackedSignatureImageIds,
-                    pendingSignatureDraft = uiState.pendingSignatureDraft,
-                    onPendingSignatureDraftChange = { uiState.pendingSignatureDraft = it },
-                    onConfirmSignatureDraft = { draft ->
-                        scope.launch {
-                            val newId = vm.addSignaturePlacementAwait(
-                                pageIndex = draft.pageIndex,
-                                bitmap = draft.bitmap,
-                                x = draft.xPt,
-                                y = draft.yPt,
-                                width = draft.widthPt,
-                                height = draft.heightPt,
-                            )
-                            if (newId != null) {
-                                uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
-                            }
-                            uiState.pendingSignatureDraft = null
-                        }
-                    },
-                    onCancelSignatureDraft = { uiState.pendingSignatureDraft = null },
-                    onNoteTap = { note ->
-                        uiState.editingNote = note
-                        uiState.showStickyNote = true
-                    },
-                    onNoteMove = { movedNote ->
-                        vm.updateNoteAnnotation(movedNote)
-                    },
-                    pendingNotePosition = if (uiState.showStickyNote && uiState.editingNote == null && uiState.pendingNotePage == index) {
-                        uiState.pendingNotePosition
-                    } else {
-                        null
-                    },
-                    onSelectMarkup = { id ->
-                        uiState.showStylePopover = false
-                        uiState.selectedMarkupId = id
-                        if (id != null) {
-                            uiState.selectedText = null
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.selectedVector = null
-                            contentEditingCoordinator.cancelEditing()
-                            uiState.selectedInkId = null
-                            uiState.selectedShapeId = null
-                            uiState.selectedStampId = null
-                            uiState.showVectorStyle = false
-                        }
-                    },
-                    onUpdateMarkupColor = { markup, color ->
-                        vm.updateTextMarkupColor(markup.pageIndex, markup.id, color)
-                    },
-                    onEditMarkupNote = { markup ->
-                        uiState.editingMarkupForNote = markup
-                    },
-                    onDeleteMarkup = { markup ->
-                        vm.deleteTextMarkupAnnotation(markup.pageIndex, markup.id)
-                        uiState.selectedMarkupId = null
-                    },
-                    readSelectionClearNonce = uiState.readSelectionClearNonce,
-                    onReadPageTap = {
-                        uiState.showSplitMenu = false
-                        uiState.readChromeVisible = !uiState.readChromeVisible
-                    },
-                    onReadTextCopied = { vm.notify("Copied to clipboard") },
-                    onReadTextSearch = { query ->
-                        uiState.inlineSearchQuery = query
-                        uiState.showInlineSearch = true
-                        uiState.readChromeVisible = true
-                    },
-                    onLoadPageLinks = vm::loadLinksForPage,
-                    onLinkClicked = { link ->
-                        when (val target = link.target) {
-                            is PdfLinkTarget.ExternalUri -> {
-                                uiState.pendingExternalLinkUri = target.uri
-                            }
-                            is PdfLinkTarget.InternalPage -> {
-                                uiState.readChromeVisible = true
-                                jumpToPageWithHistory(target.pageIndex)
-                            }
-                        }
-                    },
-                    vectorBlocks = pageSlice.vectorBlocks,
-                    selectedVectorId = uiState.selectedVector?.id,
-                    onSelectVector = { vector ->
-                        uiState.showStylePopover = false
-                        uiState.selectedVector = vector
-                        if (vector != null) {
-                            uiState.selectedText = null
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.selectedInkId = null
-                            uiState.selectedShapeId = null
-                            uiState.selectedStampId = null
-                            uiState.selectedMarkupId = null
-                            scope.launch { contentEditingCoordinator.finishEditing().await() }
-                        }
-                    },
-                    onVectorMoved = { vector, dx, dy -> vm.moveVector(vector, dx, dy) },
-                    onOpenVectorStyle = { vector ->
-                        uiState.selectedVector = vector
-                        uiState.showVectorStyle = true
-                    },
-                    onDeleteVector = { vector ->
-                        vm.deleteVector(vector)
-                        if (uiState.selectedVector?.id == vector.id) {
-                            uiState.selectedVector = null
-                            uiState.showVectorStyle = false
-                        }
-                    },
-                    editTool = editor.editTool,
-                    annotateTool = editor.annotateTool,
-                    shapeType = editor.shapeType,
-                    signTool = editor.signTool,
-                    formFields = pageSlice.formFields,
-                    penColor = editor.penColor,
-                    penWidth = editor.penStrokeWidth,
-                    penOpacity = editor.penOpacity,
-                    stylusOnlyMode = editor.stylusOnlyMode,
-                    highlighterColor = editor.highlighterColor,
-                    highlighterWidth = editor.highlighterStrokeWidth,
-                    highlighterOpacity = editor.highlighterOpacity,
-                    underlineColor = editor.underlineColor,
-                    strikeoutColor = editor.strikeoutColor,
-                    shapeColor = editor.shapeColor,
-                    shapeStrokeWidth = editor.shapeStrokeWidth,
-                    imageCropMode = uiState.imageCropMode,
-                    imageAspectLocked = uiState.imageAspectLocked,
-                    imageCropRectPt = uiState.imageCropRectPt,
-                    newTextDraft = uiState.newTextDraft,
-                    onNewTextDraftChange = { updated ->
-                        val previous = uiState.newTextDraft
-                        if (previous != null && previous.id == updated.id && previous.text != updated.text) {
-                            draftHistory.recordBeforeTextChange(
-                                before = TextEditSnapshot(
-                                    text = previous.text,
-                                    caretIndex = previous.text.length,
-                                    selectionRange = null,
-                                    formatting = previous.formatting,
-                                ),
-                                afterText = updated.text,
-                            )
-                            draftHistoryRevision++
-                        }
-                        uiState.newTextDraft = updated
-                    },
-                    hostScope = hostScope,
-                    coordinator = contentEditingCoordinator,
-                    onTextTap = { block ->
-                        uiState.showStylePopover = false
-                        commitNewTextDraftIfPresent()
-                        uiState.selectedText = block
-                        uiState.selectedImage = null
-                        contentEditingCoordinator.selectImage(null)
-                        uiState.imageCropMode = false
-                        uiState.imageCropRectPt = null
-                        uiState.selectedInkId = null
-                        uiState.selectedShapeId = null
-                        uiState.selectedStampId = null
-                        uiState.selectedMarkupId = null
-                        uiState.selectedVector = null
-                        uiState.showVectorStyle = false
-                        if (screenReaderOn || editor.mode != EditorMode.Edit) {
-                            vm.setMode(EditorMode.Edit)
-                            contentEditingCoordinator.selectText(block, startInPlaceEditing = true)
-                        }
-                    },
-                    onImageTap = { block ->
-                        uiState.showStylePopover = false
-                        commitNewTextDraftIfPresent()
-                        uiState.selectedImage = block
-                        lastImageCounts[block.pageIndex] =
-                            editor.imageBlocks.count { it.pageIndex == block.pageIndex }
-                        uiState.selectedText = null
-                        uiState.selectedInkId = null
-                        uiState.selectedShapeId = null
-                        uiState.selectedStampId = null
-                        uiState.selectedMarkupId = null
-                        uiState.selectedVector = null
-                        uiState.showVectorStyle = false
-                        uiState.imageCropMode = false
-                        uiState.imageCropRectPt = RectF(block.x, block.y, block.x + block.width, block.y + block.height)
-                        contentEditingCoordinator.selectImage(block)
-                    },
-                    onImageMoved = { block, dx, dy -> vm.moveImage(block, dx, dy) },
-                    onImageResized = { block, nx, ny, nw, nh -> vm.resizeImage(block, nx, ny, nw, nh) },
-                    onImageRotated = { block, deltaDeg -> vm.rotateImage(block, deltaDeg) },
-                    onImageCropRectChanged = { uiState.imageCropRectPt = it },
-                    onSelectInk = { id ->
-                        uiState.showStylePopover = false
-                        uiState.selectedInkId = id
-                        if (id != null) {
-                            uiState.selectedText = null
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.selectedVector = null
-                            contentEditingCoordinator.cancelEditing()
-                            uiState.selectedShapeId = null
-                            uiState.selectedStampId = null
-                            uiState.selectedMarkupId = null
-                            uiState.showVectorStyle = false
-                        }
-                    },
-                    onUpdateInk = { updated -> vm.updateInkAnnotation(updated) },
-                    onDeleteInk = { ink ->
-                        vm.deleteInkAnnotation(ink.pageIndex, ink.id)
-                        uiState.selectedInkId = null
-                    },
-                    onEraseInkAnnotations = { hitIds ->
-                        vm.deleteInkAnnotations(index, hitIds)
-                        if (uiState.selectedInkId in hitIds) {
-                            uiState.selectedInkId = null
-                        }
-                    },
-                    onSelectShape = { id ->
-                        uiState.showStylePopover = false
-                        uiState.selectedShapeId = id
-                        if (id != null) {
-                            uiState.selectedText = null
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.selectedVector = null
-                            contentEditingCoordinator.cancelEditing()
-                            uiState.selectedInkId = null
-                            uiState.selectedStampId = null
-                            uiState.selectedMarkupId = null
-                            uiState.showVectorStyle = false
-                        }
-                    },
-                    onUpdateShape = { updated -> vm.updateShapeAnnotation(updated) },
-                    onDeleteShape = { shape ->
-                        vm.deleteShapeAnnotation(shape.pageIndex, shape.id)
-                        uiState.selectedShapeId = null
-                    },
-                    onSelectStamp = { id ->
-                        uiState.showStylePopover = false
-                        uiState.selectedStampId = id
-                        if (id != null) {
-                            uiState.selectedText = null
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.selectedVector = null
-                            contentEditingCoordinator.cancelEditing()
-                            uiState.selectedInkId = null
-                            uiState.selectedShapeId = null
-                            uiState.selectedMarkupId = null
-                            uiState.showVectorStyle = false
-                        }
-                    },
-                    onUpdateStamp = { updated -> vm.updateStampAnnotation(updated) },
-                    onDeleteStamp = { stamp ->
-                        vm.deleteStampAnnotation(stamp.pageIndex, stamp.id)
-                        uiState.selectedStampId = null
-                    },
-                    onPageTap = {
-                        if (activeFormField != null) {
-                            commitActiveFormFieldIfDirty()
-                            uiState.activeFormFieldName = null
-                            uiState.activeFormDraftText = ""
-                        }
-                        uiState.showStylePopover = false
-                        uiState.showSplitMenu = false
-                        uiState.showModePicker = false
-                        scope.launch {
-                            saveMutex.withLock {
-                                val draftOk = commitNewTextDraftIfPresentAwait()
-                                val editOk = contentEditingCoordinator.finishEditing().await()
-                                if (draftOk && editOk) {
-                                    uiState.selectedText = null
-                                }
-                            }
-                        }
-                        uiState.selectedImage = null
-                        contentEditingCoordinator.selectImage(null)
-                        uiState.imageCropMode = false
-                        uiState.imageCropRectPt = null
-                        uiState.selectedInkId = null
-                        uiState.selectedShapeId = null
-                        uiState.selectedStampId = null
-                        uiState.selectedMarkupId = null
-                        uiState.selectedVector = null
-                        uiState.showVectorStyle = false
-                    },
-                    onInkCompleted = { ink ->
-                        uiState.showStylePopover = false
-                        vm.addInkAnnotation(ink)
-                    },
-                    onTextMarkup = { block, tool ->
-                        uiState.showStylePopover = false
-                        when (tool) {
-                            AnnotateTool.Highlight, AnnotateTool.Highlighter -> vm.addHighlight(
-                                PdfHighlightAnnotation(
-                                    id = UUID.randomUUID().toString(),
-                                    pageIndex = block.pageIndex,
-                                    x = block.x,
-                                    y = block.y,
-                                    width = block.width,
-                                    height = block.height,
-                                    color = editor.highlighterColor,
-                                ),
-                            )
-                            AnnotateTool.Underline -> vm.addUnderline(
-                                PdfUnderlineAnnotation(
-                                    id = UUID.randomUUID().toString(),
-                                    pageIndex = block.pageIndex,
-                                    x = block.x,
-                                    y = block.y,
-                                    width = block.width,
-                                    height = block.height,
-                                    color = editor.underlineColor,
-                                ),
-                            )
-                            AnnotateTool.Strikeout -> vm.addStrikeout(
-                                PdfStrikeoutAnnotation(
-                                    id = UUID.randomUUID().toString(),
-                                    pageIndex = block.pageIndex,
-                                    x = block.x,
-                                    y = block.y,
-                                    width = block.width,
-                                    height = block.height,
-                                    color = editor.strikeoutColor,
-                                ),
-                            )
-                            else -> Unit
-                        }
-                    },
-                    onSelectiveTextMarkup = { spans, tool ->
-                        uiState.showStylePopover = false
-                        when (tool) {
-                            AnnotateTool.Highlight -> vm.addHighlights(
-                                spans.map { span ->
-                                    PdfHighlightAnnotation(
-                                        id = UUID.randomUUID().toString(),
-                                        pageIndex = span.pageIndex,
-                                        x = span.rectPt.left,
-                                        y = span.rectPt.top,
-                                        width = span.rectPt.width(),
-                                        height = span.rectPt.height(),
-                                        color = editor.highlighterColor,
-                                        opacity = editor.highlighterOpacity,
-                                    )
-                                },
-                            )
-                            AnnotateTool.Underline -> vm.addUnderlines(
-                                spans.map { span ->
-                                    val underlineHeight = (span.baselinePt + span.fontSizePt * 0.16f - span.rectPt.top)
-                                        .coerceIn(4f, span.rectPt.height() + 2f)
-                                    PdfUnderlineAnnotation(
-                                        id = UUID.randomUUID().toString(),
-                                        pageIndex = span.pageIndex,
-                                        x = span.rectPt.left,
-                                        y = span.rectPt.top,
-                                        width = span.rectPt.width(),
-                                        height = underlineHeight,
-                                        color = editor.underlineColor,
-                                    )
-                                },
-                            )
-                            AnnotateTool.Strikeout -> vm.addStrikeouts(
-                                spans.map { span ->
-                                    PdfStrikeoutAnnotation(
-                                        id = UUID.randomUUID().toString(),
-                                        pageIndex = span.pageIndex,
-                                        x = span.rectPt.left,
-                                        y = span.rectPt.top,
-                                        width = span.rectPt.width(),
-                                        height = span.rectPt.height(),
-                                        color = editor.strikeoutColor,
-                                    )
-                                },
-                            )
-                            else -> Unit
-                        }
-                    },
-                    onDropNoteAt = { x, y ->
-                        uiState.showStylePopover = false
-                        uiState.pendingNotePage = index
-                        uiState.pendingNotePosition = x to y
-                        uiState.showStickyNote = true
-                    },
-                    onDropStampAt = { x, y ->
-                        uiState.showStylePopover = false
-                        uiState.pendingStampPage = index
-                        uiState.pendingStampPosition = x to y
-                        uiState.showStampPicker = true
-                    },
-                    onDropShapeAt = { type, x, y, w, h ->
-                        uiState.showStylePopover = false
-                        val shapeId = UUID.randomUUID().toString()
-                        vm.addShapeAnnotation(
-                            PdfShapeAnnotation(
-                                id = shapeId,
-                                pageIndex = index,
-                                type = type,
-                                x = x,
-                                y = y,
-                                width = w,
-                                height = h,
-                                strokeColor = editor.shapeColor,
-                                strokeWidth = editor.shapeStrokeWidth,
-                            ),
-                        )
-                        uiState.selectedShapeId = shapeId
-                        uiState.selectedInkId = null
-                        uiState.selectedStampId = null
-                        uiState.selectedMarkupId = null
-                        uiState.selectedText = null
-                        uiState.selectedImage = null
-                        uiState.selectedVector = null
-                        uiState.showVectorStyle = false
-                        contentEditingCoordinator.selectImage(null)
-                        contentEditingCoordinator.cancelEditing()
-                    },
-                    onSignTapAt = { x, y ->
-                        uiState.showStylePopover = false
-                        val sig = uiState.activePlacedSignature
-                        if (sig != null) {
-                            val aspect = if (sig.height > 0) sig.width.toFloat() / sig.height.toFloat() else 2.1f
-                            val placeW = if (uiState.isDrawingInitials) 76f else 150f
-                            val placeH = (placeW / aspect.coerceIn(0.4f, 5f)).coerceIn(28f, 120f)
-                            val info = editor.session?.pageInfo(index)
-                            val clampedX = if (info != null) (x - placeW / 2f).coerceIn(0f, (info.widthPt - placeW).coerceAtLeast(0f)) else (x - placeW / 2f)
-                            val clampedY = if (info != null) (y - placeH / 2f).coerceIn(0f, (info.heightPt - placeH).coerceAtLeast(0f)) else (y - placeH / 2f)
-                            uiState.pendingSignatureDraft = PendingSignatureDraft(
-                                pageIndex = index,
-                                bitmap = sig,
-                                xPt = clampedX,
-                                yPt = clampedY,
-                                widthPt = placeW,
-                                heightPt = placeH,
-                            )
-                            uiState.activePlacedSignature = null
-                        } else {
-                            when (editor.signTool) {
-                                SignTool.Check -> vm.addFormMark(index, "check", "✓", x - 9f, y - 9f, color = editor.signMarkColor)
-                                SignTool.Cross -> vm.addFormMark(index, "cross", "✗", x - 9f, y - 9f, color = editor.signMarkColor)
-                                SignTool.Dot -> vm.addFormMark(index, "dot", "•", x - 6f, y - 6f, color = editor.signMarkColor)
-                                SignTool.Circle -> vm.addFormMark(index, "circle", "○", x - 9f, y - 9f, color = editor.signMarkColor)
-                                SignTool.Line -> vm.addFormMark(index, "line", "—", x - 18f, y - 4f, color = editor.signMarkColor)
-                                SignTool.Date -> {
-                                    vm.addFormMark(index, "date", formatSignDate(editor.signDateFormat), x, y, color = editor.signMarkColor)
-                                }
-                                SignTool.Text -> {
-                                    placeNewTextDraft(
-                                        pageIndex = index,
-                                        xPt = x,
-                                        yPt = y,
-                                        maxWidth = 240f,
-                                        formatting = TextFormattingState(
-                                            fontSize = 13f,
-                                            color = editor.signMarkColor,
-                                            fontName = "Helvetica",
-                                            lineSpacingScale = 1.25f,
-                                        ),
-                                    )
-                                }
-                                SignTool.Signature -> {
-                                    uiState.fillSignInitialIsInitials = false
-                                    uiState.showFillSignPicker = true
-                                }
-                                SignTool.Initials -> {
-                                    uiState.fillSignInitialIsInitials = true
-                                    uiState.showFillSignPicker = true
-                                }
-                            }
-                        }
-                    },
-                    onFormFieldTap = { field ->
-                        if (field.isCheckbox) {
-                            val isChecked = isAcroFormCheckboxChecked(field.value)
-                            vm.fillAcroFormField(field.fullyQualifiedName, if (isChecked) "Off" else "Yes")
-                        } else if (field.isRadio) {
-                            vm.fillAcroFormField(field.fullyQualifiedName, resolveRadioToggleValue(field))
-                        } else {
-                            activateInPlaceFormField(field)
-                        }
-                    },
-                    onAddTextTapAt = { x, y ->
-                        uiState.showStylePopover = false
-                        placeNewTextDraft(pageIndex = index, xPt = x, yPt = y)
-                    },
-                    onRedactArea = { bounds ->
-                        uiState.pendingRedactArea = index to bounds
-                    },
-                    onRedactTextBlock = { block ->
-                        uiState.pendingRedactBlock = block
-                    },
-                    onDeleteText = { block ->
-                        vm.deleteTextBlock(block)
-                        uiState.selectedText = null
-                    },
-                    workingFile = editor.workingFile,
-                    rustBackend = vm.rustBackend,
-                    keyboardRequestNonce = uiState.keyboardRequestNonce,
-                    formatPanelExpanded = uiState.formatPanelExpanded,
-                    formatPanelRequestNonce = uiState.formatPanelRequestNonce,
-                    onOpenEditInSheet = { showAccessibleEditor = true },
-                    onActiveInlineIssueChange = { activeInlineBannerMessage = it },
-                    inlineBannerPulseNonce = inlineBannerPulseNonce,
-                    accessibleInputEnabled = screenReaderOn,
-                    onLoadPageTextBlocks = vm::loadTextBlocksForPageIfNeeded,
-                    zoomBucket = zoomBucket,
-                    zoomProvider = zoomProvider,
-                    visibleNormRectProvider = visibleNormRectProvider,
-                    tiledBitmapCache = tiledBitmapCache,
-                    activeFormFieldName = uiState.activeFormFieldName,
-                    activeFormDraftText = uiState.activeFormDraftText,
-                    onFormFieldDraftChange = { uiState.activeFormDraftText = it },
-                    onFormFieldActivate = activateInPlaceFormField,
-                    onFormFieldCommit = { field, newVal ->
-                        vm.fillAcroFormField(field.fullyQualifiedName, newVal)
-                        if (field.isChoice) {
-                            uiState.activeFormFieldName = null
-                            uiState.activeFormDraftText = ""
-                        }
-                    },
-                    onFormFieldAdvanceNext = {
-                        activeFormField?.let { current ->
-                            commitAndAdvanceFormField(current, uiState.activeFormDraftText, 1)
-                        }
-                    },
-                    onFormFieldDismiss = {
-                        activeFormField?.let { current ->
-                            if (!current.isCheckbox && !current.isRadio && !current.isChoice &&
-                                uiState.activeFormDraftText != current.value
-                            ) {
-                                vm.fillAcroFormField(current.fullyQualifiedName, uiState.activeFormDraftText)
-                            }
-                        }
-                        uiState.activeFormFieldName = null
-                        uiState.activeFormDraftText = ""
-                    },
-                )
-            }
-
-            if (activeFormField != null && !activeFormField.isCheckbox && !activeFormField.isRadio && !activeFormField.isChoice) {
-                val activeIdx = orderedFormFields.indexOfFirst { it.fullyQualifiedName == activeFormField.fullyQualifiedName }
-                FormFieldKeyboardAccessoryBar(
-                    fieldLabel = activeFormField.partialName.ifBlank { "Form field" },
-                    currentIndex = activeIdx.coerceAtLeast(0),
-                    totalFields = orderedFormFields.size,
-                    canGoPrev = activeIdx > 0,
-                    canGoNext = activeIdx in 0 until orderedFormFields.lastIndex,
-                    isDateField = activeFormField.fieldKind == com.mattar.app.model.AcroFormFieldKind.DATE,
-                    dateFormatHint = activeFormField.dateFormatHint,
-                    onDateSelected = { formatted ->
-                        uiState.activeFormDraftText = formatted
-                        vm.fillAcroFormField(activeFormField.fullyQualifiedName, formatted)
-                    },
-                    onPrev = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, -1) },
-                    onNext = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, 1) },
-                    onDone = {
-                        keyboardController?.hide()
-                        scope.launch {
-                            saveMutex.withLock {
-                                flushActiveFormFieldAwait(clearSelection = true)
-                            }
-                        }
-                    },
-                )
-            }
-
-            // Docked decluttered text formatting bar / sheet (replaces keyboard cleanly)
-            LaunchedEffect(editingBlock == null && activeNewTextDraft == null) {
-                if (editingBlock == null && activeNewTextDraft == null) {
-                    uiState.formatPanelExpanded = false
-                }
-            }
-            if (editingBlock != null) {
-                var formatState by remember(editingBlock.id) {
-                    mutableStateOf(contentSelection.formatting ?: editingBlock.defaultFormatting())
-                }
-                LaunchedEffect(editingBlock.id, contentSelection.formatting) {
-                    contentSelection.formatting?.let { formatState = it }
-                }
-                ContentFormatBar(
-                    formatState = formatState,
-                    fontLabel = com.mattar.app.model.formatDisplayFontName(editingBlock.fontName),
-                    onFormatChange = {
-                        formatState = it
-                        contentEditingCoordinator.updateFormatting(it)
-                    },
-                    onRequestKeyboard = { uiState.keyboardRequestNonce++ },
-                    onFormatPanelExpandedChange = { expanded ->
-                        uiState.formatPanelExpanded = expanded
-                        if (expanded) uiState.formatPanelRequestNonce++
-                    },
-                )
-            } else if (activeNewTextDraft != null) {
-                ContentFormatBar(
-                    formatState = activeNewTextDraft.formatting,
-                    fontLabel = activeNewTextDraft.formatting.fontName,
-                    onFormatChange = { updatedFmt ->
-                        if (activeNewTextDraft.formatting != updatedFmt) {
-                            draftHistory.recordBeforeFormattingChange(
-                                before = TextEditSnapshot(
-                                    text = activeNewTextDraft.text,
-                                    caretIndex = activeNewTextDraft.text.length,
-                                    selectionRange = null,
-                                    formatting = activeNewTextDraft.formatting,
-                                ),
-                            )
-                            draftHistoryRevision++
-                        }
-                        uiState.newTextDraft = activeNewTextDraft.copy(formatting = updatedFmt)
-                    },
-                    onRequestKeyboard = { uiState.keyboardRequestNonce++ },
-                    onFormatPanelExpandedChange = { expanded ->
-                        uiState.formatPanelExpanded = expanded
-                        if (expanded) uiState.formatPanelRequestNonce++
-                    },
-                )
-            }
-        }
-
-        // Top Overlay Chrome: EditorTopBar or unified InlineViewerSearchBar (zero viewport jump on toggle)
-        LaunchedEffect(doc.id) {
-            uiState.dismissReadOnlyBanner = false
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = topBarVisible && !uiState.showInlineSearch,
-                    enter = topChromeEnter,
-                    exit = topChromeExit,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        EditorTopBar(
-                            title = doc.name,
-                            mode = editor.mode,
-                            dirty = hasAnyUnsavedChanges,
-                            isSaving = uiState.isSaving,
-                            autoSaveEnabled = profile.autoSaveEnabled,
-                            isAutoSaving = editor.isAutoSaving,
-                            hasAutoSavedInSession = editor.hasAutoSavedInSession,
-                            onToggleAutoSave = { enabled -> vm.setAutoSaveEnabled(enabled) },
-                            onOpenInNewTab = { uiState.showOpenInNewTabPicker = true },
-                            isSourceLinked = !doc.sourceUri.isNullOrBlank(),
-                            isSourceWritable = doc.sourceWritable,
-                            canUndo = topBarCanUndo,
-                            canRedo = topBarCanRedo,
-                            moreExpanded = uiState.showMore,
-                            contextualActions = contextualTextActions,
-                            onBack = ::requestClose,
-                            onTitleClick = { uiState.showPages = true },
-                            onExitMode = {
-                                keyboardController?.hide()
-                                requestExitEditMode()
-                            },
-                            onSaveOnly = {
-                                performOrderedSave(
-                                    exitToReadMode = false,
-                                    forceSaveEvenIfClean = true,
-                                )
-                            },
-                            onUndo = {
-                                when {
-                                    editingBlock != null -> {
-                                        if (!contentEditingCoordinator.undoInSession() &&
-                                            !contentEditingCoordinator.hasUnsavedChanges()
-                                        ) {
-                                            keyboardController?.hide()
-                                            scope.launch {
-                                                saveMutex.withLock {
-                                                    contentEditingCoordinator.cancelEditing()
-                                                    uiState.selectedText = null
-                                                    vm.undoAwait()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    activeNewTextDraft != null -> {
-                                        val currentSnapshot = TextEditSnapshot(
-                                            text = activeNewTextDraft.text,
-                                            caretIndex = activeNewTextDraft.text.length,
-                                            selectionRange = null,
-                                            formatting = activeNewTextDraft.formatting,
-                                        )
-                                        val restored = draftHistory.undo(currentSnapshot)
-                                        if (restored != null) {
-                                            draftHistoryRevision++
-                                            uiState.newTextDraft = activeNewTextDraft.copy(
-                                                text = restored.text,
-                                                formatting = restored.formatting ?: activeNewTextDraft.formatting,
-                                            )
-                                        } else if (activeNewTextDraft.text.isBlank()) {
-                                            keyboardController?.hide()
-                                            scope.launch {
-                                                saveMutex.withLock {
-                                                    uiState.newTextDraft = null
-                                                    vm.undoAwait()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        scope.launch {
-                                            saveMutex.withLock {
-                                                vm.undoAwait()
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onRedo = {
-                                when {
-                                    editingBlock != null -> {
-                                        contentEditingCoordinator.redoInSession()
-                                    }
-                                    activeNewTextDraft != null -> {
-                                        val currentSnapshot = TextEditSnapshot(
-                                            text = activeNewTextDraft.text,
-                                            caretIndex = activeNewTextDraft.text.length,
-                                            selectionRange = null,
-                                            formatting = activeNewTextDraft.formatting,
-                                        )
-                                        val restored = draftHistory.redo(currentSnapshot)
-                                        if (restored != null) {
-                                            draftHistoryRevision++
-                                            uiState.newTextDraft = activeNewTextDraft.copy(
-                                                text = restored.text,
-                                                formatting = restored.formatting ?: activeNewTextDraft.formatting,
-                                            )
-                                        }
-                                    }
-                                    else -> {
-                                        scope.launch {
-                                            saveMutex.withLock {
-                                                vm.redoAwait()
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onMoreClick = {
-                                uiState.showSplitMenu = false
-                                uiState.showModePicker = false
-                                uiState.showStylePopover = false
-                                uiState.showPageZoomPopover = false
-                                uiState.showMore = true
-                            },
-                            onMoreDismiss = { uiState.showMore = false },
-                            onOutlineBookmarks = { uiState.showOutlineBookmarks = true },
-                            onGoToPage = { uiState.showGoToPageDialog = true },
-                            onComments = { uiState.showComments = true },
-                            onViewSettings = { uiState.showViewSettings = true },
-                            onSearchClick = { uiState.showInlineSearch = !uiState.showInlineSearch },
-                            onExport = {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                        val draftOk = commitNewTextDraftIfPresentAwait()
-                                        val editOk = contentEditingCoordinator.finishEditing().await()
-                                        if (formOk && draftOk && editOk) {
-                                            uiState.pendingExportIsFallback = false
-                                            exportLauncher.launch(defaultExportFileName(doc.name))
-                                        } else {
-                                            vm.notify("Couldn't apply pending edits before exporting")
-                                        }
-                                    }
-                                }
-                            },
-                            onConvert = { viewerToolboxHostState.openConvert(doc) },
-                            onShare = {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                        val draftOk = commitNewTextDraftIfPresentAwait()
-                                        val editOk = contentEditingCoordinator.finishEditing().await()
-                                        if (!formOk || !draftOk || !editOk) {
-                                            vm.notify("Couldn't apply pending edits before sharing")
-                                            return@withLock
-                                        }
-                                        val fileToShare = withContext(Dispatchers.IO) {
-                                            runCatching { vm.shareFile() }.getOrNull()
-                                        }
-                                        if (fileToShare == null) {
-                                            vm.notify("Couldn't prepare this PDF for sharing")
-                                            return@withLock
-                                        }
-                                        runCatching { shareFile(context, fileToShare, "Share PDF") }
-                                            .onFailure { vm.notify("Couldn't share this document") }
-                                    }
-                                }
-                            },
-                            onPrint = {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                        val draftOk = commitNewTextDraftIfPresentAwait()
-                                        val editOk = contentEditingCoordinator.finishEditing().await()
-                                        if (!formOk || !draftOk || !editOk) {
-                                            vm.notify("Couldn't apply pending edits before printing")
-                                            return@withLock
-                                        }
-                                        val prepared = withContext(Dispatchers.IO) {
-                                            runCatching { vm.preparePrintFile() }.getOrNull()
-                                        }
-                                        if (prepared == null) {
-                                            vm.notify("Couldn't prepare this PDF for printing")
-                                            return@withLock
-                                        }
-                                        val launched = runCatching { printPdfDocument(context, prepared) }.getOrDefault(false)
-                                        if (!launched) {
-                                            if (prepared.isTemporary && prepared.file.exists()) {
-                                                runCatching { prepared.file.delete() }
-                                            }
-                                            vm.notify("Printing is unavailable on this device")
-                                        }
-                                    }
-                                }
-                            },
-                            onPages = { uiState.showPages = true },
-                            onCrop = {
-                                if (!hasAnyUnsavedChanges) {
-                                    viewerToolboxHostState.openCrop(doc)
-                                } else {
-                                    scope.launch {
-                                        saveMutex.withLock {
-                                            val saved = commitPendingAndSave(
-                                                coordinator = contentEditingCoordinator,
-                                                commitDraft = {
-                                                    flushActiveFormFieldAwait(clearSelection = true) &&
-                                                        commitNewTextDraftIfPresentAwait()
-                                                },
-                                                isDirty = { vm.editor.value.dirty },
-                                                saveDocument = {
-                                                    vm.saveEditorDetailedAwait(silent = true).savedLocally
-                                                },
-                                                forceSaveEvenIfClean = false,
-                                            )
-                                            if (saved == OrderedSaveResult.Saved || saved == OrderedSaveResult.NothingToSave) {
-                                                viewerToolboxHostState.openCrop(doc)
-                                            } else {
-                                                vm.notify("Save your pending edits before cropping")
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onWatermark = { viewerToolboxHostState.openWatermark(doc) },
-                            onProtect = { viewerToolboxHostState.openProtect(doc) },
-                            onMetadata = { uiState.showMetadata = true },
-                        )
-                        if (showDocumentTabStrip) {
-                            DocumentTabStrip(
-                                tabs = openTabs,
-                                activeDocId = doc.id,
-                                activeTabDirty = hasAnyUnsavedChanges,
-                                onSelectTab = { tabDocId ->
-                                    if (tabDocId != doc.id) {
-                                        vm.switchToTab(tabDocId)
-                                    }
-                                },
-                                onCloseTab = { tabDocId ->
-                                    requestCloseTab(tabDocId)
-                                },
-                                onAddTab = { uiState.showOpenInNewTabPicker = true },
-                            )
-                        }
-                    }
-                }
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = uiState.showInlineSearch,
-                    enter = topChromeEnter,
-                    exit = topChromeExit,
-                ) {
-                    val searchThumbRenderer = remember(editor.session) {
-                        val activeSession = editor.session
-                        if (activeSession != null) {
-                            val fn: suspend (Int) -> Bitmap? = { pageIndex ->
-                                activeSession.renderPageSuspend(pageIndex, 160)
-                            }
-                            fn
-                        } else {
-                            null
-                        }
-                    }
-                    InlineViewerSearchBar(
-                        query = uiState.inlineSearchQuery,
-                        matchCase = uiState.inlineSearchMatchCase,
-                        search = inlineSearch,
-                        onQueryChange = { uiState.inlineSearchQuery = it },
-                        onToggleMatchCase = { uiState.inlineSearchMatchCase = !uiState.inlineSearchMatchCase },
-                        onReplaceAll = if (editor.mode != EditorMode.Read) {
-                            { query, replacement, matchCase ->
-                                vm.replaceTextInDocument(query, replacement, matchCase)
-                            }
-                        } else {
-                            null
-                        },
-                        onJumpToPage = { page ->
-                            jumpToPageWithHistory(page)
-                        },
-                        renderThumbnail = searchThumbRenderer,
-                        documentVersion = editor.version,
-                        onClose = {
-                            uiState.showInlineSearch = false
-                            uiState.inlineSearchQuery = ""
-                        },
-                        applyStatusBarPadding = true,
-                    )
-                }
-            }
-            val showReadOnlyNotice = topBarVisible &&
-                !uiState.showInlineSearch &&
-                editor.mode != EditorMode.Read &&
-                !doc.sourceUri.isNullOrBlank() &&
-                !doc.sourceWritable &&
-                !uiState.dismissReadOnlyBanner
-            AnimatedVisibility(
-                visible = showReadOnlyNotice,
-                enter = topChromeEnter,
-                exit = topChromeExit,
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("viewer_readonly_banner"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    tonalElevation = 2.dp,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbols.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.viewer_readonly_banner),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                uiState.pendingExportIsFallback = true
-                                uiState.pendingCloseAfterExport = false
-                                exportLauncher.launch(defaultExportFileName(doc.name))
-                            },
-                            modifier = Modifier.testTag("viewer_readonly_save_copy"),
-                        ) {
-                            Text(stringResource(R.string.viewer_save_copy))
-                        }
-                        IconButton(
-                            onClick = { uiState.dismissReadOnlyBanner = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("viewer_readonly_dismiss"),
-                        ) {
-                            Icon(
-                                imageVector = MaterialSymbols.Close,
-                                contentDescription = "Dismiss read-only notice",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Jump-back floating chip (after Outline / Bookmarks / Search / Comments navigation)
-        val jumpBackPage by viewportController.previousPageBeforeJump.collectAsStateWithLifecycle()
-        AnimatedVisibility(
-            visible = jumpBackPage != null && !isFormattingDocked && (editor.mode != EditorMode.Read || uiState.readChromeVisible),
-            enter = bottomChromeEnter,
-            exit = bottomChromeExit,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, bottom = if (editor.mode == EditorMode.Read) 84.dp else 96.dp),
-        ) {
-            val targetJumpBack = jumpBackPage
-            if (targetJumpBack != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    shadowElevation = 4.dp,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable {
-                                viewportController.clearJumpBack()
-                                jumpToPage(targetJumpBack)
-                            }
-                            .padding(start = 12.dp, end = 0.dp)
-                            .testTag("viewer_jump_back_chip"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(MaterialSymbols.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = stringResource(R.string.viewer_jump_back_to_page, targetJumpBack + 1),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        IconButton(
-                            onClick = { viewportController.clearJumpBack() },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("viewer_jump_back_dismiss"),
-                        ) {
-                            Icon(MaterialSymbols.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------------------------
-        // View Mode: Shared bottom row for optional Fill Form chip and Edit split button
-        // -----------------------------------------------------------------------------------------
-        val showFillFormChip = shouldShowFillFormChip(
-            mode = editor.mode,
-            readChromeVisible = uiState.readChromeVisible,
-            hasFormFields = editor.formFields.isNotEmpty(),
-            dismissed = uiState.dismissFillFormChip,
-            showSplitMenu = uiState.showSplitMenu,
-            showInlineSearch = uiState.showInlineSearch,
-        )
-        val showReadSplitButton = editor.mode == EditorMode.Read && uiState.readChromeVisible && !uiState.showInlineSearch
-        if (showFillFormChip || showReadSplitButton) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 20.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f, fill = false)) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showFillFormChip,
-                        enter = bottomChromeEnter,
-                        exit = bottomChromeExit,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            shadowElevation = 4.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clickable { enterMode(EditorMode.Sign) }
-                                    .padding(start = 14.dp, end = 0.dp)
-                                    .testTag("viewer_fill_form_chip"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(MaterialSymbols.ListAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = stringResource(R.string.viewer_fill_form),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                IconButton(
-                                    onClick = { uiState.dismissFillFormChip = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("viewer_fill_form_dismiss"),
-                                ) {
-                                    Icon(MaterialSymbols.Close, contentDescription = "Dismiss fill form hint", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                AnimatedVisibility(
-                    visible = showReadSplitButton,
-                    enter = bottomChromeEnter,
-                    exit = bottomChromeExit,
-                ) {
-                    EditorViewSplitButton(
-                        primaryMode = uiState.lastEditingMode,
-                        expanded = uiState.showSplitMenu,
-                        onPrimaryClick = { enterMode(uiState.lastEditingMode) },
-                        onToggleMenu = { uiState.showSplitMenu = !uiState.showSplitMenu },
-                        onDismiss = { uiState.showSplitMenu = false },
-                        onSelectMode = { selectedMode -> enterMode(selectedMode) },
-                    )
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------------------------
-        // Active Editing Modes: Single Floating Toolbar + On-Demand Style Popover
-        // -----------------------------------------------------------------------------------------
-        if (editor.mode != EditorMode.Read && !contentSelection.isEditingInPlace && uiState.newTextDraft == null && !uiState.showInlineSearch) {
-            val activeImage = uiState.selectedImage
-            val scheme = MaterialTheme.colorScheme
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (activeImage != null && (editor.mode == EditorMode.Edit || (editor.mode == EditorMode.Sign && activeImage.id in uiState.trackedSignatureImageIds))) {
-                    ImageSelectionActionBar(
-                        cropMode = uiState.imageCropMode,
-                        aspectLocked = uiState.imageAspectLocked,
-                        onToggleCrop = {
-                            if (uiState.imageCropMode) {
-                                uiState.imageCropMode = false
-                                uiState.imageCropRectPt = RectF(
-                                    activeImage.x,
-                                    activeImage.y,
-                                    activeImage.x + activeImage.width,
-                                    activeImage.y + activeImage.height,
-                                )
-                            } else {
-                                uiState.imageCropRectPt = RectF(
-                                    activeImage.x,
-                                    activeImage.y,
-                                    activeImage.x + activeImage.width,
-                                    activeImage.y + activeImage.height,
-                                )
-                                uiState.imageCropMode = true
-                            }
-                        },
-                        onApplyCrop = {
-                            val rect = uiState.imageCropRectPt
-                            if (rect != null && rect.width() >= 12f && rect.height() >= 12f) {
-                                vm.cropImage(activeImage, rect.left, rect.top, rect.width(), rect.height())
-                            }
-                            uiState.imageCropMode = false
-                            uiState.imageCropRectPt = null
-                        },
-                        onResetCrop = {
-                            uiState.imageCropRectPt = RectF(
-                                activeImage.x,
-                                activeImage.y,
-                                activeImage.x + activeImage.width,
-                                activeImage.y + activeImage.height,
-                            )
-                        },
-                        onRotate90 = { vm.rotateImage(activeImage, 90f) },
-                        onFlipHorizontal = { vm.flipImage(activeImage, horizontal = true, vertical = false) },
-                        onToggleAspectLock = { uiState.imageAspectLocked = !uiState.imageAspectLocked },
-                        onReplace = {
-                            uiState.pendingReplace = activeImage
-                            uiState.pendingAddImage = false
-                            uiState.pendingImportSignatureImage = false
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        onDelete = {
-                            vm.deleteImage(activeImage)
-                            uiState.selectedImage = null
-                            contentEditingCoordinator.selectImage(null)
-                            uiState.imageCropMode = false
-                            uiState.imageCropRectPt = null
-                        },
-                    )
-                } else {
-                    // On-demand Style Popover (ONLY visible when user explicitly taps Tune or re-taps active tool)
-                    AnimatedVisibility(
-                        visible = uiState.showStylePopover && editor.mode == EditorMode.Annotate,
-                        enter = expandVertically(
-                            expandFrom = Alignment.Bottom,
-                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Bottom,
-                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    ) {
-                        AnnotateStylePopover(
-                            tool = editor.annotateTool,
-                            penColor = editor.penColor,
-                            penWidth = editor.penStrokeWidth,
-                            penOpacity = editor.penOpacity,
-                            highlighterColor = editor.highlighterColor,
-                            highlighterWidth = editor.highlighterStrokeWidth,
-                            highlighterOpacity = editor.highlighterOpacity,
-                            underlineColor = editor.underlineColor,
-                            strikeoutColor = editor.strikeoutColor,
-                            shapeColor = editor.shapeColor,
-                            shapeWidth = editor.shapeStrokeWidth,
-                            shapeType = editor.shapeType,
-                            onPenColor = vm::setPenColor,
-                            onPenWidth = vm::setPenStrokeWidth,
-                            onPenOpacity = vm::setPenOpacity,
-                            onHighlighterColor = vm::setHighlighterColor,
-                            onHighlighterWidth = vm::setHighlighterStrokeWidth,
-                            onHighlighterOpacity = vm::setHighlighterOpacity,
-                            onUnderlineColor = vm::setUnderlineColor,
-                            onStrikeoutColor = vm::setStrikeoutColor,
-                            onShapeColor = vm::setShapeColor,
-                            onShapeWidth = vm::setShapeStrokeWidth,
-                            onShapeType = vm::setShapeType,
-                            onSelectHighlightMode = { hlTool -> vm.setAnnotateTool(hlTool) },
-                            stylusOnlyMode = editor.stylusOnlyMode,
-                            onStylusOnlyModeChange = vm::setStylusOnlyMode,
-                            onClose = { uiState.showStylePopover = false },
-                            maxHeight = availablePopoverMaxHeight,
-                        )
-                    }
-
-                    val showStylusOnlyPill = editor.mode == EditorMode.Annotate &&
-                        editor.stylusOnlyMode &&
-                        (
-                            editor.annotateTool == AnnotateTool.Pen ||
-                                editor.annotateTool == AnnotateTool.Highlighter ||
-                                editor.annotateTool == AnnotateTool.Eraser
-                        )
-                    AnimatedVisibility(
-                        visible = showStylusOnlyPill,
-                        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    ) {
-                        val stylusIndicatorCd = stringResource(R.string.viewer_stylus_only_indicator_cd)
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = stylusIndicatorCd,
-                                    onClick = { uiState.showStylePopover = true },
-                                )
-                                .semantics { contentDescription = stylusIndicatorCd }
-                                .testTag("viewer_stylus_only_indicator"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = scheme.secondaryContainer,
-                                contentColor = scheme.onSecondaryContainer,
-                                shadowElevation = 2.dp,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = MaterialSymbols.Draw,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.editor_stylus_only),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = uiState.showStylePopover && editor.mode == EditorMode.Sign,
-                        enter = expandVertically(
-                            expandFrom = Alignment.Bottom,
-                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Bottom,
-                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    ) {
-                        SignStylePopover(
-                            signTool = editor.signTool,
-                            signDateFormat = editor.signDateFormat,
-                            signMarkColor = editor.signMarkColor,
-                            onSelectSignTool = { tool ->
-                                uiState.activePlacedSignature = null
-                                vm.setSignTool(tool)
-                            },
-                            onSelectDateFormat = vm::setSignDateFormat,
-                            onSelectMarkColor = vm::setSignMarkColor,
-                            onClose = { uiState.showStylePopover = false },
-                            maxHeight = availablePopoverMaxHeight,
-                        )
-                    }
-
-                    // Determine companion Style/Forms Orb state
-                    val isAnnotateCustomizable = editor.mode == EditorMode.Annotate && editor.annotateTool in listOf(
-                        AnnotateTool.Highlight,
-                        AnnotateTool.Highlighter,
-                        AnnotateTool.Pen,
-                        AnnotateTool.Underline,
-                        AnnotateTool.Strikeout,
-                        AnnotateTool.Eraser,
-                        AnnotateTool.Shape,
-                        AnnotateTool.Rectangle,
-                        AnnotateTool.Circle,
-                        AnnotateTool.Arrow,
-                        AnnotateTool.Line,
-                    )
-                    val isSignCustomizable = editor.mode == EditorMode.Sign && (
-                        editor.signTool in listOf(SignTool.Check, SignTool.Cross, SignTool.Dot, SignTool.Circle, SignTool.Line, SignTool.Date)
-                    )
-                    val showFormsOrb = editor.mode == EditorMode.Sign && editor.formFields.isNotEmpty()
-
-                    // Two floating surfaces: Floating Toolbar (with integrated style/forms trigger) + Companion Mode Selector
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f, fill = false),
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHigh,
-                            contentColor = scheme.onSurface,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 6.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(FloatingToolbarPillPadding),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val toolbarFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                                AnimatedContent(
-                                    targetState = editor.mode,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    transitionSpec = {
-                                        fadeIn(animationSpec = toolbarFadeSpec) togetherWith
-                                            fadeOut(animationSpec = toolbarFadeSpec)
-                                    },
-                                    label = "editor_floating_toolbar",
-                                ) { activeMode ->
-                                    if (activeMode == EditorMode.Annotate) {
-                                        AnnotateToolStrip(
-                                            activeTool = editor.annotateTool,
-                                            hasCompanionTuneButton = isAnnotateCustomizable,
-                                            highlighterColor = editor.highlighterColor,
-                                            penColor = editor.penColor,
-                                            underlineColor = editor.underlineColor,
-                                            strikeoutColor = editor.strikeoutColor,
-                                            shapeColor = editor.shapeColor,
-                                            onSelectTool = { tool, toggleStyleIfSame ->
-                                                uiState.selectedInkId = null
-                                                uiState.selectedShapeId = null
-                                                uiState.selectedStampId = null
-                                                uiState.selectedMarkupId = null
-                                                val isSameGroup = when (tool) {
-                                                    AnnotateTool.Highlight -> editor.annotateTool == AnnotateTool.Highlight || editor.annotateTool == AnnotateTool.Highlighter
-                                                    AnnotateTool.Shape -> editor.annotateTool in listOf(
-                                                        AnnotateTool.Shape,
-                                                        AnnotateTool.Rectangle,
-                                                        AnnotateTool.Circle,
-                                                        AnnotateTool.Arrow,
-                                                        AnnotateTool.Line,
-                                                    )
-                                                    else -> editor.annotateTool == tool
-                                                }
-                                                if (toggleStyleIfSame && isSameGroup) {
-                                                    uiState.showStylePopover = !uiState.showStylePopover
-                                                } else {
-                                                    uiState.showStylePopover = false
-                                                    vm.setAnnotateTool(tool)
-                                                }
-                                            },
-                                        )
-                                    } else {
-                                        Row(
-                                            modifier = Modifier
-                                                .horizontalScroll(rememberScrollState()),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            when (activeMode) {
-                                                EditorMode.Edit -> {
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.TouchApp,
-                                                        contentDescription = "Select",
-                                                        selected = editor.editTool == EditTool.Select,
-                                                        tag = "tool_edit_select",
-                                                        onClick = { vm.setEditTool(EditTool.Select) },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.TextFields,
-                                                        contentDescription = "Add text",
-                                                        selected = editor.editTool == EditTool.Text,
-                                                        tag = "tool_edit_text",
-                                                        onClick = {
-                                                            uiState.showStylePopover = false
-                                                            uiState.selectedText = null
-                                                            uiState.selectedImage = null
-                                                            contentEditingCoordinator.selectImage(null)
-                                                            uiState.imageCropMode = false
-                                                            uiState.imageCropRectPt = null
-                                                            contentEditingCoordinator.cancelEditing()
-                                                            if (editor.editTool == EditTool.Text) {
-                                                                commitNewTextDraftIfPresent()
-                                                                vm.setEditTool(EditTool.Select)
-                                                            } else {
-                                                                vm.setEditTool(EditTool.Text)
-                                                            }
-                                                        },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.Image,
-                                                        contentDescription = "Add image",
-                                                        selected = false,
-                                                        tag = "tool_edit_image",
-                                                        onClick = {
-                                                            uiState.pendingAddImage = true
-                                                            uiState.pendingReplace = null
-                                                            uiState.pendingImportSignatureImage = false
-                                                            imagePicker.launch(
-                                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                                            )
-                                                        },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.Security,
-                                                        contentDescription = "Redact",
-                                                        selected = editor.editTool == EditTool.Redact,
-                                                        tag = "tool_edit_redact",
-                                                        onClick = {
-                                                            if (editor.editTool == EditTool.Redact) {
-                                                                vm.setEditTool(EditTool.Select)
-                                                            } else {
-                                                                vm.setEditTool(EditTool.Redact)
-                                                            }
-                                                        },
-                                                    )
-                                                }
-
-                                                EditorMode.Sign -> {
-                                                    val isMarkActive = editor.signTool in listOf(
-                                                        SignTool.Check,
-                                                        SignTool.Cross,
-                                                        SignTool.Dot,
-                                                        SignTool.Circle,
-                                                        SignTool.Line,
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.InkPen,
-                                                        contentDescription = "Signature",
-                                                        selected = uiState.activePlacedSignature != null ||
-                                                            editor.signTool == SignTool.Signature ||
-                                                            editor.signTool == SignTool.Initials,
-                                                        tag = "tool_sign_signature",
-                                                        onClick = {
-                                                            uiState.showStylePopover = false
-                                                            vm.setSignTool(SignTool.Signature)
-                                                            uiState.fillSignInitialIsInitials = false
-                                                            uiState.isDrawingInitials = false
-                                                            uiState.showFillSignPicker = true
-                                                        },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.TextFields,
-                                                        contentDescription = "Fill text",
-                                                        selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Text,
-                                                        tag = "tool_sign_text",
-                                                        onClick = {
-                                                            uiState.showStylePopover = false
-                                                            uiState.activePlacedSignature = null
-                                                            vm.setSignTool(SignTool.Text)
-                                                        },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.CheckBox,
-                                                        contentDescription = "Form marks",
-                                                        selected = uiState.activePlacedSignature == null && isMarkActive,
-                                                        colorDotArgb = editor.signMarkColor,
-                                                        tag = "tool_sign_marks",
-                                                        onClick = {
-                                                            uiState.activePlacedSignature = null
-                                                            if (isMarkActive) {
-                                                                uiState.showStylePopover = !uiState.showStylePopover
-                                                            } else {
-                                                                uiState.showStylePopover = false
-                                                                vm.setSignTool(SignTool.Check)
-                                                            }
-                                                        },
-                                                    )
-                                                    FloatingToolbarIconButton(
-                                                        icon = MaterialSymbols.DateRange,
-                                                        contentDescription = "Date stamp",
-                                                        selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Date,
-                                                        tag = "tool_sign_date",
-                                                        onClick = {
-                                                            uiState.activePlacedSignature = null
-                                                            if (editor.signTool == SignTool.Date) {
-                                                                uiState.showStylePopover = !uiState.showStylePopover
-                                                            } else {
-                                                                uiState.showStylePopover = false
-                                                                vm.setSignTool(SignTool.Date)
-                                                            }
-                                                        },
-                                                    )
-                                                }
-
-                                                else -> Unit
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Pinned integrated Style trigger inside the Floating Toolbar
-                                AnimatedVisibility(
-                                    visible = isAnnotateCustomizable || isSignCustomizable,
-                                    enter = expandHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    exit = shrinkHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(22.dp)
-                                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                                        )
-                                        CircularTonalToolbarButton(
-                                            icon = MaterialSymbols.Tune,
-                                            contentDescription = "Customize tool style",
-                                            selected = uiState.showStylePopover,
-                                            tag = "editor_style_orb",
-                                            role = Role.Button,
-                                            onClick = {
-                                                uiState.showModePicker = false
-                                                uiState.showStylePopover = !uiState.showStylePopover
-                                            },
-                                        )
-                                    }
-                                }
-
-                                // Pinned integrated AcroForm Fields trigger inside the Floating Toolbar (Sign mode)
-                                AnimatedVisibility(
-                                    visible = showFormsOrb,
-                                    enter = expandHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    exit = shrinkHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(22.dp)
-                                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                                        )
-                                        CircularTonalToolbarButton(
-                                            icon = MaterialSymbols.ListAlt,
-                                            contentDescription = "Fill form fields",
-                                            selected = uiState.showFillAcroForm,
-                                            tag = "editor_forms_orb",
-                                            role = Role.Button,
-                                            onClick = {
-                                                uiState.showModePicker = false
-                                                uiState.showFillAcroForm = true
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Single trailing companion button: Mode Selector (icon + ^)
-                        EditorModeMenuButton(
-                            currentMode = editor.mode,
-                            expanded = uiState.showModePicker,
-                            onToggle = {
-                                uiState.showStylePopover = false
-                                uiState.showModePicker = !uiState.showModePicker
-                            },
-                            onDismiss = { uiState.showModePicker = false },
-                            onSelectMode = { selectedMode -> enterMode(selectedMode) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // Accessible plain-text fallback dialog when TalkBack is active or requested from menu
-    if (editingBlock != null) {
-        val formatState = contentSelection.formatting ?: editingBlock.defaultFormatting()
-        var applyingText by remember(editingBlock.id) { mutableStateOf(false) }
-        if (showAccessibleEditor) {
-            val fullSelection by contentEditingCoordinator.selectionState.collectAsStateWithLifecycle()
-            val editingThisBlock = fullSelection.selectedText?.id == editingBlock.id
-            TextEditSheet(
-                block = editingBlock,
-                initialText = if (editingThisBlock) fullSelection.liveText else editingBlock.text,
-                initialFormatting = formatState,
-                onDismiss = { showAccessibleEditor = false },
-                dismissOnApply = false,
-                applyInProgress = applyingText,
-                onEditInPlace = { showAccessibleEditor = false },
-                onApply = { text, formatting ->
-                    if (!applyingText) {
-                        scope.launch {
-                            applyingText = true
-                            try {
-                                if (contentEditingCoordinator.commitInPlaceText(
-                                        block = editingBlock,
-                                        newText = text,
-                                        formatting = formatting,
-                                        bypassLivePreview = true,
-                                    )
-                                ) {
-                                    showAccessibleEditor = false
-                                    uiState.selectedText = null
-                                }
-                            } finally {
-                                applyingText = false
-                            }
-                        }
-                    }
-                },
-                onDelete = {
-                    vm.deleteTextBlock(editingBlock)
-                    contentEditingCoordinator.cancelEditing()
-                    uiState.selectedText = null
-                },
-            )
-        }
-    }
-
-    val activeVector = uiState.selectedVector
-    if (uiState.showVectorStyle && activeVector != null) {
-        var vectorFill by remember(activeVector.id) { mutableStateOf(activeVector.fillColorArgb) }
-        var vectorStroke by remember(activeVector.id) { mutableStateOf(activeVector.strokeColorArgb) }
-        var vectorStrokeWidth by remember(activeVector.id) { mutableFloatStateOf(activeVector.strokeWidthPt) }
-
-        fun applyVectorStyle() {
-            vm.recolorVector(activeVector, vectorFill, vectorStroke, vectorStrokeWidth)
-        }
-        MattarModalBottomSheet(
-            onDismissRequest = { uiState.showVectorStyle = false },
-            paneTitle = "Shape style",
-        ) {
-            VectorStyleSheet(
-                vector = activeVector,
-                onFillChange = {
-                    vectorFill = it
-                    applyVectorStyle()
-                },
-                onStrokeChange = {
-                    vectorStroke = it
-                    applyVectorStyle()
-                },
-                onStrokeWidthChange = {
-                    vectorStrokeWidth = it
-                    applyVectorStyle()
-                },
-                onDelete = {
-                    vm.deleteVector(activeVector)
-                    uiState.selectedVector = null
-                    uiState.showVectorStyle = false
-                },
-                onDone = { uiState.showVectorStyle = false },
-            )
-        }
-    }
-
-    val viewerPreviewPdfFile by androidx.compose.runtime.produceState<java.io.File?>(
-        initialValue = null,
-        key1 = editor.workingFile,
-        key2 = editor.version,
-    ) {
-        value = withContext(Dispatchers.IO) {
-            editor.workingFile?.takeIf { it.exists() }
-        }
-    }
-    ToolboxSheetHost(
-        state = viewerToolboxHostState,
-        vm = vm,
-        viewerConfig = ViewerToolboxConfig(
-            currentPageIndex = viewportController.currentPage,
-            previewPdfFile = viewerPreviewPdfFile,
-            activeSession = session?.takeIf { !editor.dirty && !it.isSessionClosed },
-            showSaveDestinationToggle = false,
-            showFlattenCopyToggle = false,
-            onCropCompleted = { updated ->
-                val targetPage = viewportController.currentPage
-                if (updated.id != doc.id) {
-                    onOpenDocument(updated, editor.mode, targetPage)
-                } else {
-                    vm.openEditor(updated, editor.mode, initialPage = targetPage)
-                }
-            },
-            onProtectCompleted = { updated ->
-                val targetPage = viewportController.currentPage
-                if (updated.id != doc.id) {
-                    onOpenDocument(updated, editor.mode, targetPage)
-                } else {
-                    vm.openEditor(updated, editor.mode, initialPage = targetPage)
-                }
-            },
-            onFlattenCompleted = {
-                val targetPage = viewportController.currentPage
-                viewportController.scrollToPage(targetPage)
-            },
-        ),
-    )
-
-    if (uiState.showPages) {
-        val allLibraryDocs by vm.documents.collectAsStateWithLifecycle()
-        PagesSheet(
+        ViewerDocumentCanvas(
+            vm = vm,
+            editor = editor,
+            profile = profile,
             session = session,
-            version = editor.version,
-            pageCount = pageCount,
-            onDismiss = { uiState.showPages = false },
-            onRotate = vm::rotatePage,
-            canUndo = editor.canUndo,
-            onUndo = vm::undo,
-            canRedo = editor.canRedo,
-            onRedo = vm::redo,
-            onDelete = { vm.deletePage(it) },
-            onMove = { from, to -> vm.movePage(from, to) },
-            onInsertBlank = { vm.insertBlankPage(it) },
-            onDuplicate = { vm.duplicatePage(it) },
-            onRotatePages = { pages, deg -> vm.rotatePages(pages, deg) },
-            onDeletePages = { pages -> vm.deletePages(pages) },
-            onDuplicatePages = { pages -> vm.duplicatePages(pages) },
-            onExtractPages = { pages ->
-                vm.extractWorkingPagesToNewDocument(pages) {}
-                uiState.showPages = false
-            },
-            availableDocuments = allLibraryDocs,
-            currentDocumentId = doc.id,
-            onInsertFromPdf = { sourceDoc, pages, atIndex ->
-                vm.insertPagesFromPdf(sourceDoc, pages, atIndex)
-            },
-            onInsertFromImages = { uris, atIndex ->
-                vm.insertPagesFromImages(uris, atIndex)
-            },
-            onStageExternalPdf = vm::stageExternalPdfForInsert,
-            onInsertFromPdfFile = { file, pages, atIndex, deleteAfter ->
-                vm.insertPagesFromPdfFile(file, pages, atIndex, deleteSourceAfter = deleteAfter)
-            },
-            passwordForDocument = vm::getCachedPassword,
-        )
-    }
-
-    if (uiState.showOutlineBookmarks) {
-        LaunchedEffect(doc.id, editor.version) {
-            vm.ensureOutlineLoaded()
-        }
-        val outlineThumbRenderer = remember(editor.session) {
-            val activeSession = editor.session
-            if (activeSession != null) {
-                val fn: suspend (Int, Int) -> Bitmap? = { pageIndex, maxWidth ->
-                    activeSession.renderPageSuspend(pageIndex, maxWidth)
-                }
-                fn
-            } else {
-                null
-            }
-        }
-        OutlineAndBookmarksSheetHost(
+            uiState = uiState,
+            listState = listState,
             viewportController = viewportController,
-            outlineItems = editor.outlineItems,
-            bookmarks = doc.bookmarks,
-            isOutlineLoading = editor.isOutlineLoading,
-            onJumpToPage = ::jumpToPageWithHistory,
-            onAddBookmark = { pageIdx, title -> vm.addBookmark(pageIdx, title) },
-            onRenameBookmark = { bmId, newTitle -> vm.renameBookmark(bmId, newTitle) },
-            onDeleteBookmark = { bmId -> vm.deleteBookmark(bmId) },
-            onDismiss = { uiState.showOutlineBookmarks = false },
-            renderThumbnail = outlineThumbRenderer,
+            contentEditingCoordinator = contentEditingCoordinator,
+            contentSelection = contentSelection,
+            inlineSearch = inlineSearch,
+            draftHistory = draftHistory,
+            saveMutex = saveMutex,
+            scope = scope,
+            actions = viewerActions,
+            editingBlock = editingBlock,
+            activeNewTextDraft = activeNewTextDraft,
+            isFormattingDocked = isFormattingDocked,
+            showScrubber = showScrubber,
+            topBarVisible = topBarVisible,
+            topBarClearance = topBarClearance,
+            statusBarTop = statusBarTop,
+            navBarBottomPadding = navBarBottomPadding,
+            scrubberBottomInset = scrubberBottomInset,
+            screenReaderOn = screenReaderOn,
+            onShowAccessibleEditor = { showAccessibleEditor = true },
+        )
+
+        ViewerTopChrome(
+            vm = vm,
+            editor = editor,
+            profile = profile,
+            doc = doc,
+            openTabs = openTabs,
+            uiState = uiState,
+            viewerToolboxHostState = viewerToolboxHostState,
+            viewportController = viewportController,
+            contentEditingCoordinator = contentEditingCoordinator,
+            inlineSearch = inlineSearch,
+            draftHistory = draftHistory,
+            saveMutex = saveMutex,
+            scope = scope,
+            actions = viewerActions,
+            editingBlock = editingBlock,
+            activeNewTextDraft = activeNewTextDraft,
+            hasAnyUnsavedChanges = hasAnyUnsavedChanges,
+            topBarVisible = topBarVisible,
+            showDocumentTabStrip = showDocumentTabStrip,
+            isFormattingDocked = isFormattingDocked,
+            topBarCanUndo = topBarCanUndo,
+            topBarCanRedo = topBarCanRedo,
+            contextualTextActions = contextualTextActions,
+            topChromeEnter = topChromeEnter,
+            topChromeExit = topChromeExit,
+            bottomChromeEnter = bottomChromeEnter,
+            bottomChromeExit = bottomChromeExit,
+        )
+
+        ViewerModeChrome(
+            vm = vm,
+            editor = editor,
+            uiState = uiState,
+            contentEditingCoordinator = contentEditingCoordinator,
+            contentSelection = contentSelection,
+            actions = viewerActions,
+            availablePopoverMaxHeight = availablePopoverMaxHeight,
+            bottomChromeEnter = bottomChromeEnter,
+            bottomChromeExit = bottomChromeExit,
         )
     }
 
-    uiState.pendingExternalLinkUri?.let { pendingUri ->
-        ExternalLinkConfirmDialog(
-            uri = pendingUri,
-            onDismiss = { uiState.pendingExternalLinkUri = null },
-            onOpen = { safeUri ->
-                uiState.pendingExternalLinkUri = null
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, safeUri.toUri()).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                }.onFailure {
-                    vm.notify("No app available to open this link")
-                }
-            },
-        )
-    }
-
-    if (uiState.showGoToPageDialog && editor.pageCount > 0) {
-        val currentPage by viewportController.currentPageState.collectAsStateWithLifecycle()
-        GoToPageDialog(
-            currentPage = currentPage,
-            pageCount = editor.pageCount,
-            onGoToPage = { targetZeroBased ->
-                uiState.showGoToPageDialog = false
-                jumpToPageWithHistory(targetZeroBased)
-            },
-            onDismiss = { uiState.showGoToPageDialog = false },
-        )
-    }
-
-    if (uiState.showOpenInNewTabPicker) {
-        com.mattar.app.designsystem.components.DocumentPickerDialog(
-            documents = libraryDocuments,
-            title = stringResource(R.string.viewer_open_in_new_tab_title),
-            multiSelect = false,
-            onDismiss = { uiState.showOpenInNewTabPicker = false },
-            onConfirm = { picked ->
-                uiState.showOpenInNewTabPicker = false
-                val target = picked.firstOrNull() ?: return@DocumentPickerDialog
-                if (target.id != doc.id) {
-                    vm.openEditor(target, mode = profile.defaultEditorMode)
-                }
-            },
-        )
-    }
-
-    if (uiState.showViewSettings) {
-        ViewSettingsSheet(
-            pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
-            layoutMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode),
-            reflowAvailable = editor.mode == EditorMode.Read && !uiState.showPages,
-            fitToWidthLocked = profile.fitToWidthLocked,
-            keepScreenOnWhileReading = profile.keepScreenOnWhileReading,
-            reflowFontSizeSp = profile.reflowFontSizeSp,
-            reflowLineSpacing = com.mattar.app.model.ReflowLineSpacing.fromKey(profile.reflowLineSpacing),
-            onPageColorThemeChange = { theme ->
-                vm.prefsStore.updateProfile { it.copy(pdfPageColorTheme = theme.key) }
-            },
-            onLayoutModeChange = { mode ->
-                vm.prefsStore.updateProfile { it.copy(pdfViewLayoutMode = mode.key) }
-            },
-            onReflowFontSizeChange = { sizeSp ->
-                vm.prefsStore.updateProfile { it.copy(reflowFontSizeSp = sizeSp) }
-            },
-            onReflowLineSpacingChange = { spacing ->
-                vm.prefsStore.updateProfile { it.copy(reflowLineSpacing = spacing.key) }
-            },
-            onFitToWidthLockedChange = { locked ->
-                vm.prefsStore.updateProfile { it.copy(fitToWidthLocked = locked) }
-            },
-            onKeepScreenOnWhileReadingChange = { enabled ->
-                vm.setKeepScreenOnWhileReading(enabled)
-            },
-            onDismiss = { uiState.showViewSettings = false },
-        )
-    }
-
-    if (uiState.showComments) {
-        val exportChooserTitle = stringResource(R.string.viewer_comments_export_chooser_title, doc.name)
-        CommentsSheet(
-            notes = editor.noteAnnotations,
-            markups = editor.markupAnnotations,
-            inks = editor.inkAnnotations,
-            shapes = editor.shapeAnnotations,
-            stamps = editor.stampAnnotations,
-            documentName = doc.name,
-            onJumpToNote = { note ->
-                jumpToPageWithHistory(note.pageIndex)
-                uiState.editingNote = note
-                uiState.showStickyNote = true
-            },
-            onJumpToMarkup = { markup ->
-                jumpToPageWithHistory(markup.pageIndex)
-                if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate, preservedMarkupId = markup.id)
-                    vm.setAnnotateTool(AnnotateTool.Select)
-                } else {
-                    uiState.selectedMarkupId = markup.id
-                    vm.setAnnotateTool(AnnotateTool.Select)
-                }
-            },
-            onJumpToInk = { ink ->
-                jumpToPageWithHistory(ink.pageIndex)
-                if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
-                }
-                uiState.selectedInkId = ink.id
-                vm.setAnnotateTool(AnnotateTool.Select)
-            },
-            onJumpToShape = { shape ->
-                jumpToPageWithHistory(shape.pageIndex)
-                if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
-                }
-                uiState.selectedShapeId = shape.id
-                vm.setAnnotateTool(AnnotateTool.Select)
-            },
-            onJumpToStamp = { stamp ->
-                jumpToPageWithHistory(stamp.pageIndex)
-                if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
-                }
-                uiState.selectedStampId = stamp.id
-                vm.setAnnotateTool(AnnotateTool.Select)
-            },
-            onEditNote = { note ->
-                uiState.showComments = false
-                uiState.editingNote = note
-                uiState.showStickyNote = true
-            },
-            onEditMarkupNote = { markup ->
-                uiState.showComments = false
-                uiState.editingMarkupForNote = markup
-            },
-            onDeleteNote = { note -> vm.deleteNoteAnnotation(note.pageIndex, note.id) },
-            onDeleteMarkup = { markup -> vm.deleteTextMarkupAnnotation(markup.pageIndex, markup.id) },
-            onDeleteInk = { ink -> vm.deleteInkAnnotation(ink.pageIndex, ink.id) },
-            onDeleteShape = { shape -> vm.deleteShapeAnnotation(shape.pageIndex, shape.id) },
-            onDeleteStamp = { stamp -> vm.deleteStampAnnotation(stamp.pageIndex, stamp.id) },
-            onExportAnnotations = { format, content ->
-                val ok = exportTextFileAndShare(
-                    context = context,
-                    baseName = doc.name,
-                    extension = format.extension,
-                    mimeType = format.mimeType,
-                    content = content,
-                    chooserTitle = exportChooserTitle,
-                )
-                if (!ok) {
-                    vm.notify(UiText.StringResource(R.string.viewer_comments_export_failed))
-                }
-            },
-            onDismiss = { uiState.showComments = false },
-        )
-    }
-
-    uiState.editingMarkupForNote?.let { targetMarkup ->
-        MarkupNoteDialog(
-            markup = targetMarkup,
-            onSave = { updatedContents ->
-                vm.updateTextMarkupContents(targetMarkup.pageIndex, targetMarkup.id, updatedContents)
-            },
-            onDismiss = { uiState.editingMarkupForNote = null },
-        )
-    }
-
-    if (uiState.showSignaturePad) {
-        SignaturePadSheet(
-            isInitials = uiState.isDrawingInitials,
-            onDismiss = {
-                uiState.showSignaturePad = false
-                uiState.pendingSignatureField = null
-            },
-            onConfirm = { bitmap, save ->
-                if (save) vm.saveSignatureToLibrary(bitmap, uiState.isDrawingInitials)
-                val targetField = uiState.pendingSignatureField
-                if (targetField != null) {
-                    uiState.pendingSignatureField = null
-                    uiState.showFillSignPicker = false
-                    uiState.showSignaturePad = false
-                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
-                    scope.launch {
-                        val newId = vm.addSignaturePlacementAwait(
-                            pageIndex = targetField.pageIndex,
-                            bitmap = bitmap,
-                            x = rect.left,
-                            y = rect.top,
-                            width = rect.width(),
-                            height = rect.height(),
-                        )
-                        if (newId != null) {
-                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
-                        }
-                    }
-                } else {
-                    uiState.activePlacedSignature = bitmap
-                }
-            },
-        )
-    }
-
-    if (uiState.showFillSignPicker) {
-        FillAndSignPickerSheet(
-            savedSignatures = editor.savedSignatures,
-            initialIsInitials = uiState.fillSignInitialIsInitials,
-            getCachedBitmap = { vm.sigStore.getCachedBitmap(it) },
-            loadBitmapAsync = { vm.sigStore.loadBitmapAsync(it) },
-            onDismiss = {
-                uiState.showFillSignPicker = false
-                if (!uiState.showSignaturePad && !uiState.pendingImportSignatureImage) {
-                    uiState.pendingSignatureField = null
-                }
-            },
-            onDrawNew = { isInit ->
-                uiState.isDrawingInitials = isInit
-                uiState.showSignaturePad = true
-            },
-            onImportImage = {
-                uiState.isDrawingInitials = uiState.fillSignInitialIsInitials
-                uiState.pendingImportSignatureImage = true
-                uiState.pendingAddImage = false
-                uiState.pendingReplace = null
-                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onSelectSignature = { bitmap ->
-                val targetField = uiState.pendingSignatureField
-                if (targetField != null) {
-                    uiState.pendingSignatureField = null
-                    uiState.showFillSignPicker = false
-                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
-                    scope.launch {
-                        val newId = vm.addSignaturePlacementAwait(
-                            pageIndex = targetField.pageIndex,
-                            bitmap = bitmap,
-                            x = rect.left,
-                            y = rect.top,
-                            width = rect.width(),
-                            height = rect.height(),
-                        )
-                        if (newId != null) {
-                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
-                        }
-                    }
-                } else {
-                    uiState.activePlacedSignature = bitmap
-                }
-            },
-            onDeleteSignature = { vm.deleteSignatureFromLibrary(it) },
-        )
-    }
-
-    if (uiState.showStampPicker) {
-        StampPickerSheet(
-            onDismiss = {
-                uiState.showStampPicker = false
-                uiState.pendingStampPosition = null
-                uiState.pendingStampPage = null
-            },
-            onSelectStamp = { stampType, customText ->
-                val pos = uiState.pendingStampPosition
-                val targetPage = uiState.pendingStampPage ?: viewportController.currentPageState.value
-                val x = pos?.first ?: 72f
-                val y = pos?.second ?: 120f
-                val stampId = UUID.randomUUID().toString()
-                vm.addStampAnnotation(
-                    PdfStampAnnotation(
-                        id = stampId,
-                        pageIndex = targetPage,
-                        x = x,
-                        y = y,
-                        width = 150f,
-                        height = 48f,
-                        stampType = stampType,
-                        customText = customText,
-                    ),
-                )
-                uiState.selectedStampId = stampId
-                uiState.selectedShapeId = null
-                uiState.selectedInkId = null
-                uiState.selectedMarkupId = null
-                uiState.selectedText = null
-                uiState.selectedImage = null
-                uiState.selectedVector = null
-                uiState.showVectorStyle = false
-                contentEditingCoordinator.selectImage(null)
-                contentEditingCoordinator.cancelEditing()
-                uiState.pendingStampPosition = null
-                uiState.pendingStampPage = null
-            },
-        )
-    }
-
-    if (uiState.showStickyNote) {
-        val editing = uiState.editingNote
-        val capturedPos = uiState.pendingNotePosition
-        val capturedPage = uiState.pendingNotePage
-        StickyNoteSheet(
-            existingNote = editing,
-            onDismiss = {
-                uiState.showStickyNote = false
-                uiState.editingNote = null
-                uiState.pendingNotePosition = null
-                uiState.pendingNotePage = null
-            },
-            onSave = { text, color ->
-                if (editing != null) {
-                    vm.updateNoteAnnotation(editing.copy(contents = text, color = color))
-                } else {
-                    val pos = capturedPos ?: uiState.pendingNotePosition
-                    val targetPage = capturedPage ?: uiState.pendingNotePage ?: viewportController.currentPageState.value
-                    val x = pos?.first ?: 72f
-                    val y = pos?.second ?: 120f
-                    vm.addNoteAnnotation(
-                        PdfNoteAnnotation(
-                            id = UUID.randomUUID().toString(),
-                            pageIndex = targetPage,
-                            x = x,
-                            y = y,
-                            contents = text,
-                            color = color,
-                        ),
-                    )
-                }
-                uiState.editingNote = null
-                uiState.pendingNotePosition = null
-                uiState.pendingNotePage = null
-            },
-            onDelete = if (editing != null) {
-                {
-                    vm.deleteNoteAnnotation(editing.pageIndex, editing.id)
-                    uiState.editingNote = null
-                }
-            } else {
-                null
-            },
-        )
-    }
-
-    if (uiState.showMetadata) {
-        LaunchedEffect(doc.id, editor.version) {
-            vm.ensureDocumentMetadataLoaded()
-        }
-        DocumentMetadataSheet(
-            metadata = editor.documentMetadata ?: DocumentMetadata(),
-            onDismiss = { uiState.showMetadata = false },
-            onSave = { vm.updateMetadata(it) },
-            sizeBytes = doc.sizeBytes,
-            pageCount = doc.pageCount,
-            isEncrypted = doc.isEncrypted,
-        )
-    }
-
-    if (uiState.showUnsaved) {
-        val resources = LocalResources.current
-        val pendingAction = uiState.pendingUnsavedAction
-        val isMultiTabClose = pendingAction is PendingUnsavedAction.CloseViewer && pendingAction.dirtyTabDocIds.size > 1
-        val dialogTitle = if (isMultiTabClose) {
-            stringResource(R.string.viewer_save_all_changes_title)
-        } else {
-            stringResource(R.string.viewer_save_changes_title)
-        }
-        val dialogMessage = when (pendingAction) {
-            PendingUnsavedAction.ExitReadMode -> stringResource(R.string.viewer_save_changes_before_leaving)
-            is PendingUnsavedAction.CloseSingleTab -> stringResource(R.string.viewer_save_tab_changes_message, pendingAction.docName)
-            is PendingUnsavedAction.CloseViewer -> {
-                if (pendingAction.dirtyTabDocIds.size > 1) {
-                    pluralStringResource(
-                        R.plurals.viewer_save_all_changes_message,
-                        pendingAction.dirtyTabDocIds.size,
-                        pendingAction.dirtyTabDocIds.size,
-                    )
-                } else {
-                    stringResource(R.string.viewer_save_changes_before_closing)
-                }
-            }
-        }
-        val confirmLabel = if (isMultiTabClose) {
-            stringResource(R.string.viewer_action_save_all)
-        } else {
-            stringResource(R.string.common_save)
-        }
-        val discardLabel = if (isMultiTabClose) {
-            stringResource(R.string.viewer_action_discard_all)
-        } else {
-            stringResource(R.string.common_discard)
-        }
-        MattarAlertDialog(
-            onDismissRequest = {
-                uiState.showUnsaved = false
-                uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
-            },
-            paneTitle = dialogTitle,
-            title = { Text(dialogTitle, color = MaterialTheme.colorScheme.onSurface) },
-            text = {
-                Text(
-                    dialogMessage,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val action = uiState.pendingUnsavedAction
-                    uiState.showUnsaved = false
-                    uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
-                    when (action) {
-                        PendingUnsavedAction.ExitReadMode -> {
-                            performOrderedSave(
-                                exitToReadMode = true,
-                                closeAfterSave = false,
-                                forceSaveEvenIfClean = true,
-                            )
-                        }
-                        is PendingUnsavedAction.CloseSingleTab -> {
-                            scope.launch {
-                                saveMutex.withLock {
-                                    uiState.isSaving = true
-                                    try {
-                                        val isActive = action.docId == vm.editor.value.doc?.id
-                                        val preOk = if (isActive) {
-                                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                            val draftOk = commitNewTextDraftIfPresentAwait()
-                                            val editOk = contentEditingCoordinator.finishEditing().await()
-                                            formOk && draftOk && editOk
-                                        } else {
-                                            true
-                                        }
-                                        val saveRes = if (preOk) vm.saveTabAwait(action.docId) else com.mattar.app.features.SaveEditorResult(savedLocally = false)
-                                        if (saveRes.savedLocally) {
-                                            val closed = vm.closeTabAwait(action.docId, flushAutoSave = false)
-                                            if (closed && action.isLastTab) {
-                                                keyboardController?.hide()
-                                                onBack()
-                                            }
-                                        } else if (saveRes.errorMessage != null) {
-                                            vm.notify(saveRes.errorMessage)
-                                        }
-                                    } finally {
-                                        uiState.isSaving = false
-                                    }
-                                }
-                            }
-                        }
-                        is PendingUnsavedAction.CloseViewer -> {
-                            val activeId = vm.editor.value.doc?.id
-                            val onlyActiveDirty = action.dirtyTabDocIds.size <= 1 &&
-                                (action.dirtyTabDocIds.isEmpty() || action.dirtyTabDocIds.first() == activeId)
-                            if (onlyActiveDirty) {
-                                performOrderedSave(
-                                    exitToReadMode = false,
-                                    closeAfterSave = true,
-                                    forceSaveEvenIfClean = true,
-                                )
-                            } else {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        uiState.isSaving = true
-                                        try {
-                                            val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                            val draftOk = commitNewTextDraftIfPresentAwait()
-                                            val editOk = contentEditingCoordinator.finishEditing().await()
-                                            val batchResult = if (formOk && draftOk && editOk) {
-                                                vm.saveAllDirtyTabsAwait()
-                                            } else {
-                                                com.mattar.app.features.BatchSaveTabsResult(
-                                                    failedDocErrors = mapOf((activeId ?: "") to "Couldn't apply pending edits"),
-                                                )
-                                            }
-                                            if (batchResult.allSaved) {
-                                                keyboardController?.hide()
-                                                vm.closeEditor(flushAutoSave = false)
-                                                onBack()
-                                            } else {
-                                                val failedCount = batchResult.failedDocErrors.size
-                                                vm.notify(
-                                                    resources.getQuantityString(
-                                                        R.plurals.viewer_save_tabs_failed,
-                                                        failedCount,
-                                                        failedCount,
-                                                    ),
-                                                )
-                                            }
-                                        } finally {
-                                            uiState.isSaving = false
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }) {
-                    Text(confirmLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        val action = uiState.pendingUnsavedAction
-                        uiState.showUnsaved = false
-                        uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
-                        keyboardController?.hide()
-                        when (action) {
-                            PendingUnsavedAction.ExitReadMode -> {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        contentEditingCoordinator.discardEditing()
-                                        uiState.newTextDraft = null
-                                        uiState.selectedText = null
-                                        uiState.selectedImage = null
-                                        contentEditingCoordinator.selectImage(null)
-                                        applyModeTransition(EditorMode.Read)
-                                        vm.discardChangesToReadModeAwait(viewportController.currentPageState.value)
-                                    }
-                                }
-                            }
-                            is PendingUnsavedAction.CloseSingleTab -> {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        if (action.docId == vm.editor.value.doc?.id) {
-                                            contentEditingCoordinator.discardEditing()
-                                            uiState.newTextDraft = null
-                                            uiState.selectedText = null
-                                            uiState.selectedImage = null
-                                            contentEditingCoordinator.selectImage(null)
-                                        }
-                                        val closed = vm.closeTabAwait(action.docId, flushAutoSave = false)
-                                        if (closed && action.isLastTab) {
-                                            onBack()
-                                        }
-                                    }
-                                }
-                            }
-                            is PendingUnsavedAction.CloseViewer -> {
-                                vm.closeEditor(flushAutoSave = false)
-                                onBack()
-                            }
-                        }
-                    }) {
-                        Text(discardLabel, color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = {
-                        uiState.showUnsaved = false
-                        uiState.pendingUnsavedAction = PendingUnsavedAction.ExitReadMode
-                    }) {
-                        Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            },
-        )
-    }
-
-    if (uiState.showFillAcroForm) {
-        FillAcroFormSheet(
-            fields = editor.formFields,
-            onDismiss = { uiState.showFillAcroForm = false },
-            onUpdateField = { fieldName, value ->
-                vm.fillAcroFormField(fieldName, value)
-            },
-        )
-    }
-
-    val redactArea = uiState.pendingRedactArea
-    if (redactArea != null) {
-        RedactConfirmDialog(
-            pageNumber = redactArea.first + 1,
-            onDismiss = { uiState.pendingRedactArea = null },
-            onConfirm = {
-                vm.redactArea(redactArea.first, redactArea.second)
-            },
-        )
-    }
-
-    val redactBlock = uiState.pendingRedactBlock
-    if (redactBlock != null) {
-        RedactConfirmDialog(
-            pageNumber = redactBlock.pageIndex + 1,
-            onDismiss = { uiState.pendingRedactBlock = null },
-            onConfirm = {
-                vm.redactArea(
-                    redactBlock.pageIndex,
-                    RectF(
-                        redactBlock.x,
-                        redactBlock.y,
-                        redactBlock.x + redactBlock.width,
-                        redactBlock.y + redactBlock.height,
-                    ),
-                )
-            },
-        )
-    }
+    ViewerSheetsHost(
+        vm = vm,
+        editor = editor,
+        profile = profile,
+        doc = doc,
+        session = session,
+        libraryDocuments = libraryDocuments,
+        uiState = uiState,
+        viewerToolboxHostState = viewerToolboxHostState,
+        viewportController = viewportController,
+        contentEditingCoordinator = contentEditingCoordinator,
+        contentSelection = contentSelection,
+        saveMutex = saveMutex,
+        scope = scope,
+        actions = viewerActions,
+        editingBlock = editingBlock,
+        showAccessibleEditor = showAccessibleEditor,
+        onShowAccessibleEditorChange = { showAccessibleEditor = it },
+        onBack = onBack,
+        onOpenDocument = onOpenDocument,
+    )
 }
 
 @Composable
@@ -5167,7 +2143,7 @@ private fun editorModeSplitLabel(mode: EditorMode): String = when (mode) {
  * trailing chevron segment morphs into a circle, rotates 180°, and opens the mode list.
  */
 @Composable
-private fun EditorViewSplitButton(
+internal fun EditorViewSplitButton(
     primaryMode: EditorMode,
     expanded: Boolean,
     onPrimaryClick: () -> Unit,
@@ -5473,7 +2449,7 @@ internal fun EditorModeMenuButton(
  * tonal selection indicator and optional active color indicator dot.
  */
 @Composable
-private fun FloatingToolbarIconButton(
+internal fun FloatingToolbarIconButton(
     icon: ImageVector,
     contentDescription: String,
     selected: Boolean,
@@ -5579,7 +2555,7 @@ private fun rememberAccessibleInputEnabled(): Boolean {
 }
 
 @Composable
-private fun PasswordUnlockScreen(
+internal fun PasswordUnlockScreen(
     docName: String,
     sizeBytes: Long,
     errorMessage: String?,
@@ -6331,7 +3307,7 @@ internal fun InlineViewerSearchBar(
 }
 
 @Composable
-private fun OutlineAndBookmarksSheetHost(
+internal fun OutlineAndBookmarksSheetHost(
     viewportController: PdfViewportController,
     outlineItems: List<com.mattar.app.model.PdfOutlineItem>,
     bookmarks: List<com.mattar.app.model.PdfBookmark>,

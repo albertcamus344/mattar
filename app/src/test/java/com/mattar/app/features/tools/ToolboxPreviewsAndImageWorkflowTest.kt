@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -265,7 +266,7 @@ class ToolboxPreviewsAndImageWorkflowTest {
         composeRule.onNodeWithText("2 images selected · Add more").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Remove image 1").assertIsNotEnabled()
         composeRule.onNodeWithText(PageSizePreset.LETTER.label).assertIsNotEnabled()
-        composeRule.onNodeWithText("Creating PDF...").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Creating PDF…")[0].assertIsDisplayed()
 
         // Error state restores controls, shows inline error, and keeps the 2 selected images intact
         isSubmitting = false

@@ -48,7 +48,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenuItem
@@ -1125,71 +1124,20 @@ fun PagesSheet(
 
     val sourcePdf = pendingSourcePdf
     if (sourcePdf != null) {
-        MattarAlertDialog(
-            paneTitle = "Select pages from PDF",
-            onDismissRequest = { pendingSourcePdf = null },
-            title = { Text(stringResource(R.string.editor_select_pages_from_pdf, sourcePdf.name)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(
-                                R.string.editor_pages_selected_of_total,
-                                pendingSourcePages.size,
-                                sourcePdf.pageCount.coerceAtLeast(1),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { pendingSourcePages = (0 until sourcePdf.pageCount.coerceAtLeast(1)).toSet() }) {
-                                Text(stringResource(R.string.common_all))
-                            }
-                            TextButton(onClick = { pendingSourcePages = emptySet() }) {
-                                Text(stringResource(R.string.common_clear))
-                            }
-                        }
-                    }
-                    PageThumbnailPickerGrid(
-                        pdfFile = File(sourcePdf.filePath),
-                        pageCount = sourcePdf.pageCount.coerceAtLeast(1),
-                        selectedPages = pendingSourcePages,
-                        password = passwordForDocument?.invoke(sourcePdf.id),
-                        onTogglePage = { idx ->
-                            pendingSourcePages = if (idx in pendingSourcePages) {
-                                pendingSourcePages - idx
-                            } else {
-                                pendingSourcePages + idx
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = pendingSourcePages.isNotEmpty(),
-                    onClick = {
-                        val pages = pendingSourcePages.sorted()
-                        val targetIndex = pendingInsertIndex
-                        pendingSourcePdf = null
-                        selectedPages = emptySet()
-                        onInsertFromPdf?.invoke(sourcePdf, pages, targetIndex)
-                    },
-                ) {
-                    Text(stringResource(R.string.common_insert))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingSourcePdf = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
+        SourcePdfPagePickerSheet(
+            title = stringResource(R.string.editor_select_pages_from_pdf, sourcePdf.name),
+            pdfFile = File(sourcePdf.filePath),
+            pageCount = sourcePdf.pageCount.coerceAtLeast(1),
+            selectedPages = pendingSourcePages,
+            password = passwordForDocument?.invoke(sourcePdf.id),
+            onSelectedPagesChange = { pendingSourcePages = it },
+            onDismiss = { pendingSourcePdf = null },
+            onConfirm = {
+                val pages = pendingSourcePages.sorted()
+                val targetIndex = pendingInsertIndex
+                pendingSourcePdf = null
+                selectedPages = emptySet()
+                onInsertFromPdf?.invoke(sourcePdf, pages, targetIndex)
             },
         )
     }
@@ -1197,80 +1145,113 @@ fun PagesSheet(
     val extPdf = pendingExternalPdf
     if (extPdf != null) {
         val (extFile, extPageCount) = extPdf
-        MattarAlertDialog(
-            paneTitle = "Select pages from PDF",
-            onDismissRequest = {
+        val dismissExternalPicker: () -> Unit = {
+            pendingExternalPdf = null
+            runCatching { extFile.delete() }
+        }
+        SourcePdfPagePickerSheet(
+            title = stringResource(R.string.editor_select_pages_to_insert),
+            pdfFile = extFile,
+            pageCount = extPageCount.coerceAtLeast(1),
+            selectedPages = pendingSourcePages,
+            onSelectedPagesChange = { pendingSourcePages = it },
+            onDismiss = dismissExternalPicker,
+            onConfirm = {
+                val pages = pendingSourcePages.sorted()
+                val targetIndex = pendingInsertIndex
                 pendingExternalPdf = null
-                runCatching { extFile.delete() }
-            },
-            title = { Text(stringResource(R.string.editor_select_pages_to_insert)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(
-                                R.string.editor_pages_selected_of_total,
-                                pendingSourcePages.size,
-                                extPageCount.coerceAtLeast(1),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { pendingSourcePages = (0 until extPageCount.coerceAtLeast(1)).toSet() }) {
-                                Text(stringResource(R.string.common_all))
-                            }
-                            TextButton(onClick = { pendingSourcePages = emptySet() }) {
-                                Text(stringResource(R.string.common_clear))
-                            }
-                        }
-                    }
-                    PageThumbnailPickerGrid(
-                        pdfFile = extFile,
-                        pageCount = extPageCount.coerceAtLeast(1),
-                        selectedPages = pendingSourcePages,
-                        onTogglePage = { idx ->
-                            pendingSourcePages = if (idx in pendingSourcePages) {
-                                pendingSourcePages - idx
-                            } else {
-                                pendingSourcePages + idx
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = pendingSourcePages.isNotEmpty(),
-                    onClick = {
-                        val pages = pendingSourcePages.sorted()
-                        val targetIndex = pendingInsertIndex
-                        pendingExternalPdf = null
-                        selectedPages = emptySet()
-                        onInsertFromPdfFile?.invoke(extFile, pages, targetIndex, true)
-                    },
-                ) {
-                    Text(stringResource(R.string.common_insert))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        pendingExternalPdf = null
-                        runCatching { extFile.delete() }
-                    },
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
+                selectedPages = emptySet()
+                onInsertFromPdfFile?.invoke(extFile, pages, targetIndex, true)
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourcePdfPagePickerSheet(
+    title: String,
+    pdfFile: File,
+    pageCount: Int,
+    selectedPages: Set<Int>,
+    password: String? = null,
+    onSelectedPagesChange: (Set<Int>) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val totalPages = pageCount.coerceAtLeast(1)
+    MattarModalBottomSheet(
+        onDismissRequest = onDismiss,
+        paneTitle = title,
+        scrollable = false,
+    ) {
+        MattarSheetHeader(
+            title = title,
+            onDismiss = onDismiss,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(
+                    R.string.editor_pages_selected_of_total,
+                    selectedPages.size,
+                    totalPages,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onSelectedPagesChange((0 until totalPages).toSet()) }) {
+                    Text(stringResource(R.string.common_all))
+                }
+                TextButton(onClick = { onSelectedPagesChange(emptySet()) }) {
+                    Text(stringResource(R.string.common_clear))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        PageThumbnailPickerGrid(
+            pdfFile = pdfFile,
+            pageCount = totalPages,
+            selectedPages = selectedPages,
+            password = password,
+            onTogglePage = { idx ->
+                onSelectedPagesChange(
+                    if (idx in selectedPages) {
+                        selectedPages - idx
+                    } else {
+                        selectedPages + idx
+                    },
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MattarSheetSecondaryButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+            MattarSheetPrimaryButton(
+                onClick = onConfirm,
+                enabled = selectedPages.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.common_insert))
+            }
+        }
     }
 }
 

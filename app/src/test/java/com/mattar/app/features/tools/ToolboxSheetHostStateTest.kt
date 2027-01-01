@@ -152,4 +152,47 @@ class ToolboxSheetHostStateTest {
         assertNull(serializeActiveToolboxSheet(null))
         assertNull(restoreActiveToolboxSheet(null, docs))
     }
+
+    @Test
+    fun toolOperationController_tracksSubmissionProgressCompletionAndCancellation() {
+        val controller = ToolOperationController()
+        var cancelledJob = false
+        val job = kotlinx.coroutines.Job().apply {
+            invokeOnCompletion { cancelledJob = isCancelled }
+        }
+
+        controller.start(initialProgress = 0.1f) { job }
+        assertEquals(true, controller.isSubmitting)
+        assertEquals(0.1f, controller.progress)
+        assertNull(controller.errorMessage)
+        assertNull(controller.infoMessage)
+
+        controller.updateProgress(0.6f)
+        assertEquals(0.6f, controller.progress)
+
+        controller.cancel()
+        assertEquals(true, cancelledJob)
+        assertEquals(false, controller.isSubmitting)
+        assertNull(controller.progress)
+        assertNull(controller.activeJob)
+
+        var successValue: String? = null
+        controller.start { kotlinx.coroutines.Job() }
+        controller.completeResult("ok", "failed") { successValue = it }
+        assertEquals("ok", successValue)
+        assertEquals(false, controller.isSubmitting)
+        assertNull(controller.errorMessage)
+
+        controller.start { kotlinx.coroutines.Job() }
+        controller.completeResult<String>(null, "failed") { successValue = it }
+        assertEquals(false, controller.isSubmitting)
+        assertEquals("failed", controller.errorMessage)
+
+        var boolSuccess = false
+        controller.start { kotlinx.coroutines.Job() }
+        controller.completeBoolean(true, "failed") { boolSuccess = true }
+        assertEquals(true, boolSuccess)
+        assertEquals(false, controller.isSubmitting)
+        assertNull(controller.errorMessage)
+    }
 }

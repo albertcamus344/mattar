@@ -98,12 +98,10 @@ import com.mattar.app.features.viewer.editor.InPlaceTextEditor
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.ContentSelectionSummary
 import com.mattar.app.features.viewer.viewport.PageGeometry
-import com.mattar.app.features.viewer.viewport.PageOverlayComposable
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScope
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.features.viewer.viewport.detectSingleFingerDragGestures
-import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
@@ -121,7 +119,6 @@ import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.ShapeType
-import com.mattar.app.model.SignTool
 import com.mattar.app.model.findPdfLinkAt
 import com.mattar.app.pdf.PdfDocumentSession
 import com.mattar.app.pdf.TiledPageBitmapCache
@@ -226,128 +223,71 @@ internal fun transformColorForPageTheme(color: Color, theme: PdfPageColorTheme):
  */
 @Composable
 fun PdfPageItem(
-    session: PdfDocumentSession,
-    pageIndex: Int,
-    widthDp: Dp,
-    version: Int,
-    mode: EditorMode,
+    renderConfig: PdfPageRenderConfig,
     modifier: Modifier = Modifier,
-    textBlocks: List<PdfTextBlock> = emptyList(),
-    imageBlocks: List<PdfImageBlock> = emptyList(),
-    inkAnnotations: List<PdfInkAnnotation> = emptyList(),
-    shapeAnnotations: List<PdfShapeAnnotation> = emptyList(),
-    stampAnnotations: List<PdfStampAnnotation> = emptyList(),
-    noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
-    markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
-    selectedImageId: String? = null,
-    selectedInkId: String? = null,
-    selectedShapeId: String? = null,
-    selectedStampId: String? = null,
-    selectedMarkupId: String? = null,
-    trackedSignatureImageIds: Set<String> = emptySet(),
-    pendingSignatureDraft: PendingSignatureDraft? = null,
-    onPendingSignatureDraftChange: (PendingSignatureDraft) -> Unit = {},
-    onConfirmSignatureDraft: (PendingSignatureDraft) -> Unit = {},
-    onCancelSignatureDraft: () -> Unit = {},
-    pageColorTheme: PdfPageColorTheme = PdfPageColorTheme.DAY,
-    readSelectionClearNonce: Int = 0,
-    onReadPageTap: () -> Unit = {},
-    onReadTextCopied: (String) -> Unit = {},
-    onReadTextSearch: (String) -> Unit = {},
-    onLoadPageLinks: (suspend (Int) -> List<PdfLinkAnnotation>)? = null,
-    onLinkClicked: (PdfLinkAnnotation) -> Unit = {},
-    onNoteTap: (PdfNoteAnnotation) -> Unit = {},
-    onNoteMove: (PdfNoteAnnotation) -> Unit = {},
-    pendingNotePosition: Pair<Float, Float>? = null,
-    onSelectMarkup: (String?) -> Unit = {},
-    onUpdateMarkupColor: (PdfTextMarkupAnnotation, Int) -> Unit = { _, _ -> },
-    onEditMarkupNote: (PdfTextMarkupAnnotation) -> Unit = {},
-    onDeleteMarkup: (PdfTextMarkupAnnotation) -> Unit = {},
-    vectorBlocks: List<com.mattar.app.model.PdfVectorBlock> = emptyList(),
-    selectedVectorId: String? = null,
-    onSelectVector: (com.mattar.app.model.PdfVectorBlock?) -> Unit = {},
-    onVectorMoved: (com.mattar.app.model.PdfVectorBlock, Float, Float) -> Unit = { _, _, _ -> },
-    onOpenVectorStyle: (com.mattar.app.model.PdfVectorBlock) -> Unit = {},
-    onDeleteVector: (com.mattar.app.model.PdfVectorBlock) -> Unit = {},
-    editTool: EditTool = EditTool.Select,
-    annotateTool: AnnotateTool = AnnotateTool.Highlighter,
-    shapeType: ShapeType = ShapeType.Rectangle,
-    signTool: SignTool = SignTool.Signature,
-    formFields: List<AcroFormFieldInfo> = emptyList(),
-    penColor: Int = MattarEditorSwatches.Blue,
-    penWidth: Float = 3.0f,
-    penOpacity: Float = 1.0f,
-    stylusOnlyMode: Boolean = false,
-    highlighterColor: Int = MattarEditorSwatches.highlighterPalette.first().argb,
-    highlighterWidth: Float = 14.0f,
-    highlighterOpacity: Float = 0.38f,
-    underlineColor: Int = MattarEditorSwatches.Blue,
-    strikeoutColor: Int = MattarEditorSwatches.Red,
-    shapeColor: Int = MattarEditorSwatches.Blue,
-    shapeStrokeWidth: Float = 2.5f,
-    imageCropMode: Boolean = false,
-    imageAspectLocked: Boolean = true,
-    imageCropRectPt: RectF? = null,
-    newTextDraft: NewTextDraft? = null,
-    onNewTextDraftChange: (NewTextDraft) -> Unit = {},
-    customOverlays: List<PageOverlayComposable> = emptyList(),
-    hostScope: PageOverlayHostScope? = null,
-    coordinator: ContentEditingCoordinator? = null,
-    onTextTap: (PdfTextBlock) -> Unit = {},
-    onImageTap: (PdfImageBlock) -> Unit = {},
-    onImageMoved: (PdfImageBlock, Float, Float) -> Unit = { _, _, _ -> },
-    onImageResized: (PdfImageBlock, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
-    onImageRotated: (PdfImageBlock, Float) -> Unit = { _, _ -> },
-    onImageCropRectChanged: (RectF) -> Unit = {},
-    onSelectInk: (String?) -> Unit = {},
-    onUpdateInk: (PdfInkAnnotation) -> Unit = {},
-    onDeleteInk: (PdfInkAnnotation) -> Unit = {},
-    onEraseInkAnnotations: (Set<String>) -> Unit = {},
-    onSelectShape: (String?) -> Unit = {},
-    onUpdateShape: (PdfShapeAnnotation) -> Unit = {},
-    onDeleteShape: (PdfShapeAnnotation) -> Unit = {},
-    onSelectStamp: (String?) -> Unit = {},
-    onUpdateStamp: (PdfStampAnnotation) -> Unit = {},
-    onDeleteStamp: (PdfStampAnnotation) -> Unit = {},
-    onPageTap: () -> Unit = {},
-    onInkCompleted: (PdfInkAnnotation) -> Unit = {},
-    onTextMarkup: (PdfTextBlock, AnnotateTool) -> Unit = { _, _ -> },
-    onSelectiveTextMarkup: (List<SelectiveMarkupSpan>, AnnotateTool) -> Unit = { _, _ -> },
-    onDropNoteAt: (Float, Float) -> Unit = { _, _ -> },
-    onDropStampAt: (Float, Float) -> Unit = { _, _ -> },
-    onDropShapeAt: (ShapeType, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
-    onSignTapAt: (Float, Float) -> Unit = { _, _ -> },
-    onFormFieldTap: (AcroFormFieldInfo) -> Unit = {},
-    zoomBucket: Int = 1,
-    zoomProvider: () -> Float = { 1f },
-    visibleNormRectProvider: () -> RectF? = { null },
-    tiledBitmapCache: TiledPageBitmapCache? = null,
-    activeFormFieldName: String? = null,
-    activeFormDraftText: String = "",
-    onFormFieldDraftChange: (String) -> Unit = {},
-    onFormFieldActivate: (AcroFormFieldInfo) -> Unit = {},
-    onFormFieldCommit: (AcroFormFieldInfo, String) -> Unit = { _, _ -> },
-    onFormFieldAdvanceNext: () -> Unit = {},
-    onFormFieldDismiss: () -> Unit = {},
-    onAddTextTapAt: (Float, Float) -> Unit = { _, _ -> },
-    onRedactArea: (RectF) -> Unit = {},
-    onRedactTextBlock: (PdfTextBlock) -> Unit = {},
-    /** Delete from the selected box's action pill. */
-    onDeleteText: (PdfTextBlock) -> Unit = {},
-    workingFile: java.io.File? = null,
-    rustBackend: com.mattar.app.pdf.scene.RustPdfEditingBackend? = null,
-    keyboardRequestNonce: Int = 0,
-    formatPanelExpanded: Boolean = false,
-    formatPanelRequestNonce: Int = 0,
-    onOpenEditInSheet: () -> Unit = {},
-    onActiveInlineIssueChange: (String?) -> Unit = {},
-    inlineBannerPulseNonce: Int = 0,
-    accessibleInputEnabled: Boolean = false,
-    searchHighlightRects: List<RectF> = emptyList(),
-    activeSearchHighlightRects: List<RectF> = emptyList(),
-    onLoadPageTextBlocks: (suspend (Int) -> List<PdfTextBlock>)? = null,
+    content: PdfPageContentData = PdfPageContentData(),
+    selection: PdfPageSelectionState = PdfPageSelectionState(),
+    tools: PdfPageToolConfig = PdfPageToolConfig(),
+    editing: PdfPageEditingBindings = PdfPageEditingBindings(),
+    callbacks: PdfPageCallbacks = PdfPageCallbacks(),
 ) {
-    val clipboard = LocalClipboard.current
+    val session = renderConfig.session
+    val pageIndex = renderConfig.pageIndex
+    val widthDp = renderConfig.widthDp
+    val version = renderConfig.version
+    val mode = renderConfig.mode
+    val pageColorTheme = renderConfig.pageColorTheme
+    val zoomBucket = renderConfig.zoomBucket
+    val zoomProvider = renderConfig.zoomProvider
+    val visibleNormRectProvider = renderConfig.visibleNormRectProvider
+    val tiledBitmapCache = renderConfig.tiledBitmapCache
+    val accessibleInputEnabled = renderConfig.accessibleInputEnabled
+
+    val textBlocks = content.textBlocks
+    val imageBlocks = content.imageBlocks
+    val inkAnnotations = content.inkAnnotations
+    val shapeAnnotations = content.shapeAnnotations
+    val stampAnnotations = content.stampAnnotations
+    val noteAnnotations = content.noteAnnotations
+    val markupAnnotations = content.markupAnnotations
+    val vectorBlocks = content.vectorBlocks
+    val searchHighlightRects = content.searchHighlightRects
+    val activeSearchHighlightRects = content.activeSearchHighlightRects
+    val customOverlays = content.customOverlays
+
+    val readSelectionClearNonce = selection.readSelectionClearNonce
+    val newTextDraft = selection.newTextDraft
+
+    val editTool = tools.editTool
+    val annotateTool = tools.annotateTool
+    val shapeType = tools.shapeType
+    val signTool = tools.signTool
+
+    val hostScope = editing.hostScope
+    val coordinator = editing.coordinator
+    val keyboardRequestNonce = editing.keyboardRequestNonce
+    val formatPanelExpanded = editing.formatPanelExpanded
+    val formatPanelRequestNonce = editing.formatPanelRequestNonce
+
+    val onReadPageTap = callbacks.onReadPageTap
+    val onLoadPageLinks = callbacks.onLoadPageLinks
+    val onLinkClicked = callbacks.onLinkClicked
+    val onSelectMarkup = callbacks.onSelectMarkup
+    val onSelectVector = callbacks.onSelectVector
+    val onNewTextDraftChange = callbacks.onNewTextDraftChange
+    val onTextTap = callbacks.onTextTap
+    val onImageTap = callbacks.onImageTap
+    val onSelectInk = callbacks.onSelectInk
+    val onSelectShape = callbacks.onSelectShape
+    val onSelectStamp = callbacks.onSelectStamp
+    val onPageTap = callbacks.onPageTap
+    val onTextMarkup = callbacks.onTextMarkup
+    val onDropNoteAt = callbacks.onDropNoteAt
+    val onDropStampAt = callbacks.onDropStampAt
+    val onDropShapeAt = callbacks.onDropShapeAt
+    val onSignTapAt = callbacks.onSignTapAt
+    val onAddTextTapAt = callbacks.onAddTextTapAt
+    val onRedactTextBlock = callbacks.onRedactTextBlock
     val density = LocalDensity.current
     val widthPx = with(density) { widthDp.roundToPx() }.coerceAtLeast(120)
     val pageInfoVersion by session.pageInfoVersion.collectAsStateWithLifecycle()
@@ -453,23 +393,6 @@ fun PdfPageItem(
         )
     }
 
-    // Live drawing state for Annotate Pen / Highlighter / Selective Text Markup (clears on next PDF version)
-    val pendingCommittedStrokes = remember(pageIndex, version) { mutableStateListOf<PendingVisualStroke>() }
-    var pendingCommittedMarkups by remember(pageIndex, version) {
-        mutableStateOf<List<Triple<AnnotateTool, Int, List<SelectiveMarkupSpan>>>>(emptyList())
-    }
-    var markupDragStart by remember(pageIndex, annotateTool, textBlocks, scale) { mutableStateOf<Offset?>(null) }
-    var markupPreviewSpans by remember(pageIndex, annotateTool, textBlocks, scale) {
-        mutableStateOf<List<SelectiveMarkupSpan>>(emptyList())
-    }
-    val activeStrokeBuffer = remember(pageIndex, annotateTool) { IncrementalStrokeBuffer() }
-    var shapeDragStart by remember(pageIndex, annotateTool) { mutableStateOf<Offset?>(null) }
-    var shapeDragEnd by remember(pageIndex, annotateTool) { mutableStateOf<Offset?>(null) }
-
-    // Live redaction marquee drag state
-    var redactDragStart by remember { mutableStateOf<Offset?>(null) }
-    var redactDragEnd by remember { mutableStateOf<Offset?>(null) }
-
     // Read-mode long-press text selection state
     var readSelectionResult by remember(pageIndex, mode, version, readSelectionClearNonce) {
         mutableStateOf<SelectiveTextSelectionResult?>(null)
@@ -482,8 +405,6 @@ fun PdfPageItem(
     val latestOnLoadPageLinks by rememberUpdatedState(onLoadPageLinks)
     val latestOnLinkClicked by rememberUpdatedState(onLinkClicked)
     val latestOnReadPageTap by rememberUpdatedState(onReadPageTap)
-    val latestOnReadTextSearch by rememberUpdatedState(onReadTextSearch)
-    val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val pageColorFilter = remember(pageColorTheme) {
         pageColorMatrixFor(pageColorTheme)?.let(ColorFilter::colorMatrix)
     }
@@ -599,7 +520,6 @@ fun PdfPageItem(
 
         val pageTextBlocks = textBlocks
         val pageImageBlocks = imageBlocks
-        val pageFormFields = formFields
         val nonBackdropImages = remember(pageImageBlocks, info.widthPt, info.heightPt) {
             pageImageBlocks.filter { block ->
                 !(block.width >= info.widthPt * 0.99f && block.height >= info.heightPt * 0.99f)
@@ -614,9 +534,6 @@ fun PdfPageItem(
 
         val latestScale by rememberUpdatedState(scale)
         val latestScope by rememberUpdatedState(scope)
-        val latestOnRedactArea by rememberUpdatedState(onRedactArea)
-        val latestOnSelectiveTextMarkup by rememberUpdatedState(onSelectiveTextMarkup)
-        val latestOnInkCompleted by rememberUpdatedState(onInkCompleted)
         val latestPageTextBlocks by rememberUpdatedState(pageTextBlocks)
         val latestNonBackdropImages by rememberUpdatedState(nonBackdropImages)
         val latestNonBackdropVectors by rememberUpdatedState(nonBackdropVectors)
@@ -672,12 +589,12 @@ fun PdfPageItem(
         val latestPageInks by rememberUpdatedState(pageInks)
         val latestPageShapes by rememberUpdatedState(pageShapes)
         val latestPageStamps by rememberUpdatedState(pageStamps)
-        val latestSelectedImageId by rememberUpdatedState(selectedImageId)
-        val latestSelectedVectorId by rememberUpdatedState(selectedVectorId)
-        val latestSelectedInkId by rememberUpdatedState(selectedInkId)
-        val latestSelectedShapeId by rememberUpdatedState(selectedShapeId)
-        val latestSelectedStampId by rememberUpdatedState(selectedStampId)
-        val latestSelectedMarkupId by rememberUpdatedState(selectedMarkupId)
+        val latestSelectedImageId by rememberUpdatedState(selection.selectedImageId)
+        val latestSelectedVectorId by rememberUpdatedState(selection.selectedVectorId)
+        val latestSelectedInkId by rememberUpdatedState(selection.selectedInkId)
+        val latestSelectedShapeId by rememberUpdatedState(selection.selectedShapeId)
+        val latestSelectedStampId by rememberUpdatedState(selection.selectedStampId)
+        val latestSelectedMarkupId by rememberUpdatedState(selection.selectedMarkupId)
 
         var lastCycleTapPx by remember(pageIndex, mode, editTool, annotateTool) { mutableStateOf<Offset?>(null) }
         var lastCycleKeys by remember(pageIndex, mode, editTool, annotateTool) { mutableStateOf<List<String>>(emptyList()) }
@@ -972,1106 +889,106 @@ fun PdfPageItem(
         }
 
         // -----------------------------------------------------------------------------------------
-        // Built-in Edit Mode Overlays: Active selected element chrome + gated assistive nodes
-        // -----------------------------------------------------------------------------------------
+        val cycleOrSelectTap = remember(scope) {
+            CycleOrSelectTapHandler { ptX, ptY, screenOffset, onSingleTextTap, fallbackDeselect ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = screenOffset,
+                    onSingleTextTap = onSingleTextTap,
+                    fallbackDeselect = fallbackDeselect,
+                )
+            }
+        }
+
         if (mode == EditorMode.Edit) {
-            val overlayScope = rememberCoroutineScope()
-
-            // 0. Selected native vector overlay and action pill (emitted only for the active vector).
-            if (editTool == EditTool.Select && selectedVectorId != null) {
-                val selectedVector = remember(nonBackdropVectors, selectedVectorId, pageIndex) {
-                    nonBackdropVectors.firstOrNull { it.pageIndex == pageIndex && it.id == selectedVectorId }
-                }
-                if (selectedVector != null) {
-                    VectorBlockOverlay(
-                        vector = selectedVector,
-                        hostScope = scope,
-                        selected = true,
-                        onTap = { onSelectVector(selectedVector) },
-                        onTapAt = { ptX, ptY ->
-                            handleCycleOrSelectTap(
-                                ptX = ptX,
-                                ptY = ptY,
-                                screenOffset = null,
-                                fallbackDeselect = { onSelectVector(null) },
-                            )
-                        },
-                        onMoved = { dx, dy -> onVectorMoved(selectedVector, dx, dy) },
-                    )
-                    VectorActionPill(
-                        vector = selectedVector,
-                        hostScope = scope,
-                        pageWidthDp = widthDp,
-                        pageHeightDp = heightDp,
-                        onStyle = { onOpenVectorStyle(selectedVector) },
-                        onDelete = { onDeleteVector(selectedVector) },
-                    )
-                }
-            }
-
-            // 1. Selected image overlay (emitted only for the single active selected image;
-            // passive image taps are handled by the unified page-level hit-test overlay).
-            if (editTool != EditTool.Redact && (editTool != EditTool.Text || newTextDraft == null)) {
-                val activeSelectedImgId = selectedImageId ?: coordSummary.selectedImage?.id
-                val selectedImage = remember(pageImageBlocks, nonBackdropImages, activeSelectedImgId, pageIndex) {
-                    if (activeSelectedImgId == null) {
-                        null
-                    } else {
-                        nonBackdropImages.firstOrNull { it.pageIndex == pageIndex && it.id == activeSelectedImgId }
-                            ?: pageImageBlocks.firstOrNull { it.pageIndex == pageIndex && it.id == activeSelectedImgId }
-                    }
-                }
-                if (selectedImage != null) {
-                    val defaultCrop = RectF(
-                        selectedImage.x,
-                        selectedImage.y,
-                        selectedImage.x + selectedImage.width,
-                        selectedImage.y + selectedImage.height,
-                    )
-                    InteractiveImageOverlay(
-                        block = selectedImage,
-                        hostScope = scope,
-                        selected = true,
-                        cropMode = imageCropMode,
-                        aspectLocked = imageAspectLocked,
-                        cropRectPt = imageCropRectPt ?: defaultCrop,
-                        onTap = {
-                            coordinator?.selectImage(selectedImage)
-                            onImageTap(selectedImage)
-                        },
-                        onSelectedBodyTapAt = { ptX, ptY ->
-                            handleCycleOrSelectTap(
-                                ptX = ptX,
-                                ptY = ptY,
-                                screenOffset = null,
-                                fallbackDeselect = {
-                                    coordinator?.selectImage(selectedImage)
-                                    onImageTap(selectedImage)
-                                },
-                            )
-                        },
-                        onMoved = { dx, dy -> onImageMoved(selectedImage, dx, dy) },
-                        onResized = { nx, ny, nw, nh -> onImageResized(selectedImage, nx, ny, nw, nh) },
-                        onRotated = { deg -> onImageRotated(selectedImage, deg) },
-                        onCropRectChanged = onImageCropRectChanged,
-                    )
-                }
-            }
-
-            // 2. Assistive text nodes (gated on active TalkBack / Switch Access).
-            if (accessibleInputEnabled) {
-                val editingId = activeEditBlock?.id
-                pageTextBlocks.forEachIndexed { readingIndex, block ->
-                    val isEditingThisBlock = editingId != null &&
-                        (editingId == block.id || editingId.startsWith("${block.id}_L"))
-                    if (!isEditingThisBlock) {
-                        val editBlockActions = if (editTool == EditTool.Redact) {
-                            listOf(
-                                CustomAccessibilityAction(redactParagraphLabel) {
-                                    onRedactTextBlock(block)
-                                    true
-                                },
-                            )
-                        } else {
-                            emptyList()
-                        }
-                        AccessibleTextBlock(
-                            block = block,
-                            hostScope = scope,
-                            readingIndex = readingIndex,
-                            actionLabel = if (editTool == EditTool.Redact) redactParagraphLabel else null,
-                            extraActions = editBlockActions,
-                            onActivate = {
-                                if (editTool == EditTool.Redact) {
-                                    onRedactTextBlock(block)
-                                } else {
-                                    if (coordSummary.isEditingInPlace) coordinator?.finishEditing()
-                                    coordinator?.selectText(block, startInPlaceEditing = true)
-                                    onTextTap(block)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 3. Active selection chrome and action pill (only for the single selected block on this page).
-            val selectedBlock = coordSummary.selectedText?.takeIf { it.pageIndex == pageIndex }
-            val selectedLineOwner = if (!coordSummary.isEditingInPlace &&
-                selectedBlock != null &&
-                editTool != EditTool.Redact &&
-                (editTool != EditTool.Text || newTextDraft == null)
-            ) {
-                pageTextBlocks.firstOrNull {
-                    it.pageIndex == pageIndex &&
-                        (selectedBlock.id == it.id || selectedBlock.id.startsWith("${it.id}_L"))
-                }
-            } else {
-                null
-            }
-            if (selectedLineOwner != null && selectedBlock != null) {
-                val pageBlocks = remember(pageTextBlocks, selectedLineOwner.id, selectedBlock.id) {
-                    pageTextBlocks.filter { it.id != selectedLineOwner.id && it.id != selectedBlock.id }
-                }
-                SelectedTextBox(
-                    block = selectedBlock,
-                    siblingBlocks = pageBlocks,
-                    hostScope = scope,
-                    pageBitmap = readyBitmap,
-                    pageColorFilter = pageColorFilter,
-                    onTapAt = { x, y ->
-                        handleCycleOrSelectTap(
-                            ptX = x,
-                            ptY = y,
-                            screenOffset = null,
-                            onSingleTextTap = {
-                                coordinator?.selectText(selectedBlock, startInPlaceEditing = true, charIndex = selectedBlock.hitTestCharacterIndex(x, y))
-                            },
-                        )
-                    },
-                    onDoubleTapAt = { x, y ->
-                        val idx = selectedBlock.hitTestCharacterIndex(x, y)
-                        coordinator?.selectText(selectedBlock, startInPlaceEditing = true, charIndex = idx)
-                        val (s, e) = com.mattar.app.features.viewer.editor.wordRangeAt(selectedBlock.text, idx)
-                        coordinator?.updateSelection(s, e)
-                    },
-                    onMoved = { dx, dy ->
-                        overlayScope.launch { coordinator?.moveText(selectedBlock, dx, dy) }
-                    },
-                    onResized = { newWidthPt ->
-                        overlayScope.launch { coordinator?.resizeTextWidth(selectedBlock, newWidthPt) }
-                    },
-                    onResizedFromLeft = { dxPt, newWidthPt ->
-                        overlayScope.launch { coordinator?.resizeTextWidthFromLeft(selectedBlock, dxPt, newWidthPt) }
-                    },
-                    onRotated = { deltaDeg ->
-                        overlayScope.launch { coordinator?.rotateText(selectedBlock, deltaDeg) }
-                    },
-                )
-                val isReadOnlyBlock = selectedBlock.isReadOnly || com.mattar.app.model.unsupportedScriptIn(selectedBlock.text) != null
-                FloatingTextActionPill(
-                    block = selectedBlock,
-                    isReadOnly = isReadOnlyBlock,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    pageHeightDp = heightDp,
-                    siblingBlocks = pageBlocks,
-                    onEdit = { coordinator?.selectText(selectedBlock, startInPlaceEditing = true) },
-                    onCopy = {
-                        val textToCopy = selectedBlock.text
-                        overlayScope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
-                        }
-                    },
-                    onDelete = {
-                        if (!isReadOnlyBlock) {
-                            onDeleteText(selectedBlock)
-                            coordinator?.cancelEditing()
-                        }
-                    },
-                    onCancel = { coordinator?.cancelEditing() },
-                )
-            }
-
-            // 4. Scoped active in-place editing layer: collects full coordinator.selectionState
-            // only on the owning page while typing so sibling pages never recompose per keystroke.
-            val editingOwner = if (activeEditBlock != null) {
-                pageTextBlocks.firstOrNull { activeEditBlock.id == it.id || activeEditBlock.id.startsWith("${it.id}_L") }
-            } else {
-                null
-            }
-            if (editingOwner != null && activeEditBlock != null && coordinator != null) {
-                ActiveInPlaceTextEditingLayer(
-                    session = session,
-                    activeEditBlock = activeEditBlock,
-                    coordinator = coordinator,
-                    scope = scope,
-                    widthDp = widthDp,
-                    renderWidthPx = renderWidthPx,
-                    version = version,
-                    workingFile = workingFile,
-                    rustBackend = rustBackend,
-                    keyboardRequestNonce = keyboardRequestNonce,
-                    formatPanelExpanded = formatPanelExpanded,
-                    formatPanelRequestNonce = formatPanelRequestNonce,
-                    pageColorFilter = pageColorFilter,
-                    onOpenEditInSheet = onOpenEditInSheet,
-                    onActiveInlineIssueChange = onActiveInlineIssueChange,
-                    inlineBannerPulseNonce = inlineBannerPulseNonce,
-                )
-            }
-
-            // Redaction drag marquee
-            if (editTool == EditTool.Redact) {
-                val errorColor = MaterialTheme.colorScheme.error
-                ComposeCanvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(pageIndex) {
-                            detectSingleFingerDragGestures(
-                                onDragStart = { offset ->
-                                    redactDragStart = offset
-                                    redactDragEnd = offset
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    redactDragEnd = change.position
-                                },
-                                onDragEnd = {
-                                    val start = redactDragStart
-                                    val end = redactDragEnd
-                                    if (start != null && end != null) {
-                                        val activeScale = latestScale
-                                        val left = min(start.x, end.x) / activeScale
-                                        val top = min(start.y, end.y) / activeScale
-                                        val right = max(start.x, end.x) / activeScale
-                                        val bottom = max(start.y, end.y) / activeScale
-                                        if (right - left > 8f && bottom - top > 8f) {
-                                            latestOnRedactArea(RectF(left, top, right, bottom))
-                                        }
-                                    }
-                                    redactDragStart = null
-                                    redactDragEnd = null
-                                },
-                                onDragCancel = {
-                                    redactDragStart = null
-                                    redactDragEnd = null
-                                },
-                            )
-                        },
-                ) {
-                    val start = redactDragStart
-                    val end = redactDragEnd
-                    if (start != null && end != null) {
-                        val left = min(start.x, end.x)
-                        val top = min(start.y, end.y)
-                        val w = abs(end.x - start.x)
-                        val h = abs(end.y - start.y)
-                        drawRect(
-                            color = errorColor.copy(alpha = 0.22f),
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                        )
-                        drawRect(
-                            color = errorColor,
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------------------------
-        // Read Mode Text Selection Overlay & Floating Action Bar
-        // -----------------------------------------------------------------------------------------
-        if (mode == EditorMode.Read && (pageTextBlocks.isNotEmpty() || onLoadPageTextBlocks != null)) {
-            val selectionHighlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-            var onDemandReadBlocks by remember(pageIndex, version) { mutableStateOf<List<PdfTextBlock>>(emptyList()) }
-            val effectiveReadBlocks = pageTextBlocks.ifEmpty { onDemandReadBlocks }
-            val latestEffectiveReadBlocks by rememberUpdatedState(effectiveReadBlocks)
-            val latestOnLoadPageTextBlocks by rememberUpdatedState(onLoadPageTextBlocks)
-            ComposeCanvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(pageIndex, version) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { startPx ->
-                                val startPdf = latestScope.converter.screenPxToVisualPdf(startPx.x, startPx.y)
-                                val currentBlocks = latestEffectiveReadBlocks
-                                if (currentBlocks.isNotEmpty()) {
-                                    val wordSel = computeWordSelectionAt(currentBlocks, startPdf)
-                                    if (!wordSel.isEmpty) {
-                                        hapticFeedback.performHapticFeedback(
-                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                        )
-                                        readSelectionAnchorPdf = startPdf
-                                        readSelectionResult = wordSel
-                                    } else {
-                                        readSelectionAnchorPdf = null
-                                        readSelectionResult = null
-                                    }
-                                } else {
-                                    val loader = latestOnLoadPageTextBlocks
-                                    if (loader != null) {
-                                        readSelectionAnchorPdf = startPdf
-                                        readSelectionScope.launch {
-                                            val loaded = loader(pageIndex)
-                                            onDemandReadBlocks = loaded
-                                            if (loaded.isNotEmpty()) {
-                                                val wordSel = computeWordSelectionAt(loaded, startPdf)
-                                                if (!wordSel.isEmpty) {
-                                                    hapticFeedback.performHapticFeedback(
-                                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                                    )
-                                                    readSelectionResult = wordSel
-                                                } else {
-                                                    readSelectionAnchorPdf = null
-                                                    readSelectionResult = null
-                                                }
-                                            } else {
-                                                readSelectionAnchorPdf = null
-                                                readSelectionResult = null
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onDrag = { change, _ ->
-                                val anchor = readSelectionAnchorPdf ?: return@detectDragGesturesAfterLongPress
-                                change.consume()
-                                val blocks = latestEffectiveReadBlocks
-                                if (blocks.isEmpty()) return@detectDragGesturesAfterLongPress
-                                val currentPdf = latestScope.converter.screenPxToVisualPdf(change.position.x, change.position.y)
-                                val dragSel = computeSelectiveTextSelection(blocks, anchor, currentPdf)
-                                if (!dragSel.isEmpty) {
-                                    readSelectionResult = dragSel
-                                }
-                            },
-                            onDragEnd = {
-                                readSelectionAnchorPdf = null
-                            },
-                            onDragCancel = {
-                                readSelectionAnchorPdf = null
-                            },
-                        )
-                    },
-            ) {
-                val activeSel = readSelectionResult
-                if (activeSel != null && !activeSel.isEmpty) {
-                    activeSel.spans.forEach { span ->
-                        val l = span.rectPt.left * scale
-                        val t = span.rectPt.top * scale
-                        val r = span.rectPt.right * scale
-                        val b = span.rectPt.bottom * scale
-                        drawRoundRect(
-                            color = selectionHighlightColor,
-                            topLeft = Offset(l - 1f * scale, t - 1f * scale),
-                            size = Size((r - l) + 2f * scale, (b - t) + 2f * scale),
-                            cornerRadius = CornerRadius(2.dp.toPx()),
-                        )
-                    }
-                }
-            }
-
-            val activeSel = readSelectionResult
-            if (activeSel != null && !activeSel.isEmpty) {
-                val firstSpan = activeSel.spans.first()
-                val lastSpan = activeSel.spans.last()
-                val startHandleAnchorPdf = Offset(
-                    x = firstSpan.rectPt.left,
-                    y = (firstSpan.rectPt.top + firstSpan.rectPt.bottom) * 0.5f,
-                )
-                val endHandleAnchorPdf = Offset(
-                    x = lastSpan.rectPt.right,
-                    y = (lastSpan.rectPt.top + lastSpan.rectPt.bottom) * 0.5f,
-                )
-                ReadSelectionTeardropHandle(
-                    isStart = true,
-                    anchorXPt = firstSpan.rectPt.left,
-                    anchorBottomYPt = firstSpan.rectPt.bottom,
-                    hostScope = scope,
-                    fixedOtherEndPdf = endHandleAnchorPdf,
-                    currentSelfPdf = startHandleAnchorPdf,
-                    onDragToPdfPoint = { newPointPdf, fixedEndPdf ->
-                        val blocks = latestEffectiveReadBlocks
-                        if (blocks.isNotEmpty()) {
-                            val updated = computeSelectiveTextSelection(blocks, newPointPdf, fixedEndPdf)
-                            if (!updated.isEmpty) {
-                                readSelectionResult = updated
-                            }
-                        }
-                    },
-                )
-                ReadSelectionTeardropHandle(
-                    isStart = false,
-                    anchorXPt = lastSpan.rectPt.right,
-                    anchorBottomYPt = lastSpan.rectPt.bottom,
-                    hostScope = scope,
-                    fixedOtherEndPdf = startHandleAnchorPdf,
-                    currentSelfPdf = endHandleAnchorPdf,
-                    onDragToPdfPoint = { newPointPdf, fixedStartPdf ->
-                        val blocks = latestEffectiveReadBlocks
-                        if (blocks.isNotEmpty()) {
-                            val updated = computeSelectiveTextSelection(blocks, fixedStartPdf, newPointPdf)
-                            if (!updated.isEmpty) {
-                                readSelectionResult = updated
-                            }
-                        }
-                    },
-                )
-                ReadTextSelectionActionBar(
-                    selection = activeSel,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    pageHeightDp = heightDp,
-                    onCopy = {
-                        val textToCopy = activeSel.selectedText
-                        readSelectionScope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
-                        }
-                        onReadTextCopied(textToCopy)
-                        readSelectionResult = null
-                    },
-                    onHighlight = {
-                        onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Highlight)
-                        readSelectionResult = null
-                    },
-                    onUnderline = {
-                        onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Underline)
-                        readSelectionResult = null
-                    },
-                    onStrikeout = {
-                        onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Strikeout)
-                        readSelectionResult = null
-                    },
-                    onSearch = {
-                        val query = activeSel.selectedText.trim()
-                        readSelectionResult = null
-                        if (query.isNotEmpty()) {
-                            latestOnReadTextSearch(query)
-                        }
-                    },
-                )
-            }
-        }
-
-        // -----------------------------------------------------------------------------------------
-        // Interactive Sticky Note Targets (Centered on Tap Point + Drag-to-Reposition in Annotate/Edit)
-        // -----------------------------------------------------------------------------------------
-        if (pendingNotePosition != null && (mode == EditorMode.Annotate || mode == EditorMode.Edit)) {
-            val draftCenterX = scope.toScreenDp(pendingNotePosition.first)
-            val draftCenterY = scope.toScreenDp(pendingNotePosition.second)
-            val scheme = MaterialTheme.colorScheme
-            Box(
-                modifier = Modifier
-                    .zIndex(25f)
-                    .offset(
-                        x = (draftCenterX - 15.dp).coerceIn((-15).dp, widthDp - 15.dp),
-                        y = (draftCenterY - 15.dp).coerceIn((-15).dp, heightDp - 15.dp),
-                    )
-                    .size(30.dp)
-                    .testTag("pending_sticky_note_preview"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.primaryContainer.copy(alpha = 0.85f),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = MaterialSymbols.StickyNote2,
-                            contentDescription = "New sticky note position",
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-        }
-        if ((mode == EditorMode.Read || mode == EditorMode.Annotate || mode == EditorMode.Edit) && pageNotes.isNotEmpty()) {
-            val canInteractNotes = mode == EditorMode.Read ||
-                (mode == EditorMode.Annotate && (annotateTool == AnnotateTool.Select || annotateTool == AnnotateTool.Note)) ||
-                (mode == EditorMode.Edit && editTool == EditTool.Select)
-            val canDragNotes = (mode == EditorMode.Annotate && (annotateTool == AnnotateTool.Select || annotateTool == AnnotateTool.Note)) ||
-                (mode == EditorMode.Edit && editTool == EditTool.Select)
-            pageNotes.forEach { note ->
-                androidx.compose.runtime.key(note.id) {
-                    StickyNotePin(
-                        note = note,
-                        canInteract = canInteractNotes,
-                        canDrag = canDragNotes,
-                        scale = scale,
-                        widthDp = widthDp,
-                        heightDp = heightDp,
-                        pageWidthPt = scope.geometry.widthPt,
-                        pageHeightPt = scope.geometry.heightPt,
-                        baseCenterXDp = scope.toScreenDp(note.x),
-                        baseCenterYDp = scope.toScreenDp(note.y),
-                        pageContainerColor = pageThemeTokens.pageContainer,
-                        onTap = onNoteTap,
-                        onMove = onNoteMove,
-                    )
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------------------------
-        // Sign Mode Overlays: AcroForm Fields, Tracked Signature Images, and Signature Staging Draft
-        // -----------------------------------------------------------------------------------------
-        if ((mode == EditorMode.Read || mode == EditorMode.Sign) && pageFormFields.isNotEmpty()) {
-            pageFormFields.forEach { field ->
-                InPlaceAcroFormFieldOverlay(
-                    field = field,
-                    hostScope = scope,
-                    pageColorTheme = pageColorTheme,
-                    isActive = activeFormFieldName == field.fullyQualifiedName,
-                    draftText = if (activeFormFieldName == field.fullyQualifiedName) activeFormDraftText else field.value,
-                    onDraftTextChange = onFormFieldDraftChange,
-                    onActivateField = { target ->
-                        onFormFieldActivate(target)
-                        onFormFieldTap(target)
-                    },
-                    onCommitValue = onFormFieldCommit,
-                    onAdvanceNext = onFormFieldAdvanceNext,
-                    onDismissActive = onFormFieldDismiss,
-                )
-            }
-        }
-
-        if (mode == EditorMode.Sign && trackedSignatureImageIds.isNotEmpty()) {
-            val activeSelectedImgId = selectedImageId ?: coordSummary.selectedImage?.id
-            pageImageBlocks.filter { it.id in trackedSignatureImageIds }.forEach { block ->
-                val isSel = block.id == activeSelectedImgId
-                val defaultCrop = RectF(block.x, block.y, block.x + block.width, block.y + block.height)
-                InteractiveImageOverlay(
-                    block = block,
-                    hostScope = scope,
-                    selected = isSel,
-                    cropMode = false,
-                    aspectLocked = true,
-                    cropRectPt = defaultCrop,
-                    onTap = {
-                        coordinator?.selectImage(block)
-                        onImageTap(block)
-                    },
-                    onMoved = { dx, dy -> onImageMoved(block, dx, dy) },
-                    onResized = { nx, ny, nw, nh -> onImageResized(block, nx, ny, nw, nh) },
-                    onRotated = { deg -> onImageRotated(block, deg) },
-                    onCropRectChanged = onImageCropRectChanged,
-                )
-            }
-        }
-
-        if (mode == EditorMode.Sign && pendingSignatureDraft != null && pendingSignatureDraft.pageIndex == pageIndex) {
-            SignatureDraftOverlay(
-                draft = pendingSignatureDraft,
-                hostScope = scope,
-                onDraftChange = onPendingSignatureDraftChange,
-                onConfirm = onConfirmSignatureDraft,
-                onCancel = onCancelSignatureDraft,
-                pageWidthDp = widthDp,
-                pageHeightDp = heightDp,
+            PdfPageEditOverlays(
+                renderConfig = renderConfig,
+                content = content,
+                selection = selection,
+                tools = tools,
+                editing = editing,
+                callbacks = callbacks,
+                scope = scope,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                scale = scale,
+                renderWidthPx = renderWidthPx,
+                readyBitmap = readyBitmap,
+                pageColorFilter = pageColorFilter,
+                coordSummary = coordSummary,
+                activeEditBlock = activeEditBlock,
+                nonBackdropImages = nonBackdropImages,
+                nonBackdropVectors = nonBackdropVectors,
+                redactParagraphLabel = redactParagraphLabel,
+                onCycleOrSelectTap = cycleOrSelectTap,
             )
         }
 
-        // -----------------------------------------------------------------------------------------
-        // Annotate Mode Overlays
-        // -----------------------------------------------------------------------------------------
+        if (mode == EditorMode.Read && (pageTextBlocks.isNotEmpty() || callbacks.onLoadPageTextBlocks != null)) {
+            PdfPageReadSelectionOverlay(
+                renderConfig = renderConfig,
+                pageTextBlocks = pageTextBlocks,
+                callbacks = callbacks,
+                scope = scope,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                scale = scale,
+                readSelectionResult = readSelectionResult,
+                onReadSelectionResultChange = { readSelectionResult = it },
+                readSelectionAnchorPdf = readSelectionAnchorPdf,
+                onReadSelectionAnchorPdfChange = { readSelectionAnchorPdf = it },
+            )
+        }
+
+        PdfPageStickyNotesOverlay(
+            renderConfig = renderConfig,
+            pageNotes = pageNotes,
+            selection = selection,
+            tools = tools,
+            callbacks = callbacks,
+            scope = scope,
+            scale = scale,
+            widthDp = widthDp,
+            heightDp = heightDp,
+            pageContainerColor = pageThemeTokens.pageContainer,
+        )
+
+        PdfPageSignOverlays(
+            renderConfig = renderConfig,
+            content = content,
+            selection = selection,
+            editing = editing,
+            callbacks = callbacks,
+            scope = scope,
+            widthDp = widthDp,
+            heightDp = heightDp,
+            coordSummary = coordSummary,
+        )
+
         if (mode == EditorMode.Annotate) {
-            val pageBlocks = pageTextBlocks
-
-            // 1. Selective drag-to-markup layer (Text Highlight, Underline, Strikeout)
-            if (annotateTool == AnnotateTool.Highlight ||
-                annotateTool == AnnotateTool.Underline ||
-                annotateTool == AnnotateTool.Strikeout
-            ) {
-                val markupColor = when (annotateTool) {
-                    AnnotateTool.Highlight -> highlighterColor
-                    AnnotateTool.Underline -> underlineColor
-                    else -> strikeoutColor
-                }
-                val markupLineIndex = remember(pageBlocks) { buildTextMarkupLineIndex(pageBlocks) }
-                val markupAlpha = if (annotateTool == AnnotateTool.Highlight) highlighterOpacity else 0.92f
-                ComposeCanvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(pageIndex, annotateTool, markupLineIndex, markupColor, markupAlpha) {
-                            detectSingleFingerDragGestures(
-                                onDragStart = { offset ->
-                                    markupDragStart = offset
-                                    markupPreviewSpans = emptyList()
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    val currentEnd = change.position
-                                    val st = markupDragStart
-                                    markupPreviewSpans = if (st != null) {
-                                        val converter = latestScope.converter
-                                        val startPdf = converter.screenPxToVisualPdf(st.x, st.y)
-                                        val endPdf = converter.screenPxToVisualPdf(currentEnd.x, currentEnd.y)
-                                        computeSelectiveTextMarkupRects(markupLineIndex, startPdf, endPdf)
-                                    } else {
-                                        emptyList()
-                                    }
-                                },
-                                onDragEnd = {
-                                    val spans = markupPreviewSpans
-                                    markupDragStart = null
-                                    markupPreviewSpans = emptyList()
-                                    if (spans.isNotEmpty()) {
-                                        pendingCommittedMarkups = pendingCommittedMarkups + Triple(annotateTool, markupColor, spans)
-                                        latestOnSelectiveTextMarkup(spans, annotateTool)
-                                    }
-                                },
-                                onDragCancel = {
-                                    markupDragStart = null
-                                    markupPreviewSpans = emptyList()
-                                },
-                            )
-                        },
-                ) {
-                    fun drawMarkupSpans(tool: AnnotateTool, argb: Int, alpha: Float, spans: List<SelectiveMarkupSpan>) {
-                        val color = Color(argb or (0xFF shl 24)).copy(alpha = alpha)
-                        spans.forEach { span ->
-                            val l = span.rectPt.left * scale
-                            val t = span.rectPt.top * scale
-                            val r = span.rectPt.right * scale
-                            val b = span.rectPt.bottom * scale
-                            when (tool) {
-                                AnnotateTool.Highlight -> drawRect(
-                                    color = color,
-                                    topLeft = Offset(l - 1.5f * scale, t - 1f * scale),
-                                    size = Size((r - l) + 3f * scale, (b - t) + 2f * scale),
-                                    blendMode = androidx.compose.ui.graphics.BlendMode.Multiply,
-                                )
-                                AnnotateTool.Underline -> {
-                                    val lineY = (b - 1.5f * scale).coerceAtLeast(t + 1f)
-                                    drawLine(
-                                        color = color,
-                                        start = Offset(l, lineY),
-                                        end = Offset(r, lineY),
-                                        strokeWidth = (1.5f * scale).coerceAtLeast(1.5f),
-                                        cap = StrokeCap.Round,
-                                    )
-                                }
-                                else -> {
-                                    val strikeY = t + (b - t) * 0.52f
-                                    drawLine(
-                                        color = color,
-                                        start = Offset(l, strikeY),
-                                        end = Offset(r, strikeY),
-                                        strokeWidth = (1.5f * scale).coerceAtLeast(1.5f),
-                                        cap = StrokeCap.Round,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    pendingCommittedMarkups.forEach { (t, c, s) ->
-                        val a = if (t == AnnotateTool.Highlight) highlighterOpacity else 0.92f
-                        drawMarkupSpans(t, c, a, s)
-                    }
-                    if (markupPreviewSpans.isNotEmpty()) {
-                        drawMarkupSpans(annotateTool, markupColor, markupAlpha, markupPreviewSpans)
-                    }
-                }
-            }
-
-            // 2. Shape drag-to-draw layer (drag to draw custom size, or tap to drop preset size)
-            val isShapeMode = annotateTool in listOf(
-                AnnotateTool.Shape, AnnotateTool.Rectangle, AnnotateTool.Circle, AnnotateTool.Arrow, AnnotateTool.Line,
+            PdfPageAnnotateDrawingOverlays(
+                renderConfig = renderConfig,
+                content = content,
+                tools = tools,
+                callbacks = callbacks,
+                scope = scope,
+                scale = scale,
             )
-            if (isShapeMode) {
-                val resolvedShape = when (annotateTool) {
-                    AnnotateTool.Rectangle -> ShapeType.Rectangle
-                    AnnotateTool.Circle -> ShapeType.Circle
-                    AnnotateTool.Arrow -> ShapeType.Arrow
-                    AnnotateTool.Line -> ShapeType.Line
-                    else -> shapeType
-                }
-                ComposeCanvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(pageIndex, resolvedShape) {
-                            detectSingleFingerDragGestures(
-                                onDragStart = { offset ->
-                                    shapeDragStart = offset
-                                    shapeDragEnd = offset
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    shapeDragEnd = change.position
-                                },
-                                onDragEnd = {
-                                    val st = shapeDragStart
-                                    val en = shapeDragEnd
-                                    if (st != null && en != null) {
-                                        val activeScale = latestScale
-                                        val dx = abs(en.x - st.x) / activeScale
-                                        val dy = abs(en.y - st.y) / activeScale
-                                        if (dx > 6f || dy > 6f) {
-                                            if (resolvedShape == ShapeType.Line || resolvedShape == ShapeType.Arrow) {
-                                                latestOnDropShapeAt(
-                                                    resolvedShape,
-                                                    st.x / activeScale,
-                                                    st.y / activeScale,
-                                                    (en.x - st.x) / activeScale,
-                                                    (en.y - st.y) / activeScale,
-                                                )
-                                            } else {
-                                                latestOnDropShapeAt(
-                                                    resolvedShape,
-                                                    min(st.x, en.x) / activeScale,
-                                                    min(st.y, en.y) / activeScale,
-                                                    dx.coerceAtLeast(12f),
-                                                    dy.coerceAtLeast(12f),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    shapeDragStart = null
-                                    shapeDragEnd = null
-                                },
-                                onDragCancel = {
-                                    shapeDragStart = null
-                                    shapeDragEnd = null
-                                },
-                            )
-                        },
-                ) {
-                    val st = shapeDragStart
-                    val en = shapeDragEnd
-                    if (st != null && en != null) {
-                        val c = Color(shapeColor or (0xFF shl 24))
-                        val sw = (shapeStrokeWidth * scale).coerceAtLeast(2f)
-                        when (resolvedShape) {
-                            ShapeType.Rectangle -> drawRect(
-                                color = c,
-                                topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
-                                size = Size(abs(en.x - st.x), abs(en.y - st.y)),
-                                style = Stroke(width = sw),
-                            )
-                            ShapeType.Circle -> drawOval(
-                                color = c,
-                                topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
-                                size = Size(abs(en.x - st.x), abs(en.y - st.y)),
-                                style = Stroke(width = sw),
-                            )
-                            ShapeType.Line, ShapeType.Arrow -> drawLine(
-                                color = c,
-                                start = st,
-                                end = en,
-                                strokeWidth = sw,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Instant-commit Pen, Freehand Highlighter & Whole-Stroke Eraser layer
-            val isHighlighterTool = annotateTool == AnnotateTool.Highlighter
-            val isPenTool = annotateTool == AnnotateTool.Pen
-            val isEraserTool = annotateTool == AnnotateTool.Eraser
-            if (isPenTool || isHighlighterTool || isEraserTool) {
-                val activeColor = if (isHighlighterTool) highlighterColor else penColor
-                val activeWidthPt = if (isHighlighterTool) highlighterWidth else penWidth
-                val activeOpacity = if (isHighlighterTool) highlighterOpacity else penOpacity
-                val latestStylusOnlyMode by rememberUpdatedState(stylusOnlyMode)
-                val latestPageInks by rememberUpdatedState(pageInks)
-                val latestOnEraseInkAnnotations by rememberUpdatedState(onEraseInkAnnotations)
-                var eraserReticlePx by remember(pageIndex) { mutableStateOf<Offset?>(null) }
-                var erasingHitIds by remember(pageIndex) { mutableStateOf<Set<String>>(emptySet()) }
-                val eraserRadiusPx = with(density) { 14.dp.toPx() }
-                val scheme = MaterialTheme.colorScheme
-
-                ComposeCanvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(
-                            pageIndex,
-                            isHighlighterTool,
-                            isEraserTool,
-                            activeColor,
-                            activeWidthPt,
-                            activeOpacity,
-                            activeStrokeBuffer,
-                        ) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val pointerType = down.type
-                                val isTailEraser = pointerType == androidx.compose.ui.input.pointer.PointerType.Eraser
-                                val isErasingGesture = isEraserTool || isTailEraser
-
-                                if (isErasingGesture) {
-                                    if (!isTailEraser && latestStylusOnlyMode &&
-                                        pointerType != androidx.compose.ui.input.pointer.PointerType.Stylus
-                                    ) {
-                                        return@awaitEachGesture
-                                    }
-                                    val activeScale = latestScale.coerceAtLeast(0.001f)
-                                    val radiusPt = (eraserRadiusPx / activeScale).coerceAtLeast(6f)
-                                    var prevPt = Offset(down.position.x / activeScale, down.position.y / activeScale)
-                                    var hitIds = findHitInkAnnotationIds(
-                                        annotations = latestPageInks,
-                                        fromPt = prevPt,
-                                        toPt = prevPt,
-                                        radiusPt = radiusPt,
-                                    )
-                                    eraserReticlePx = down.position
-                                    erasingHitIds = hitIds
-                                    var canceledByMultiTouch = false
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val pressedCount = event.changes.count { it.pressed }
-                                        if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
-                                            canceledByMultiTouch = true
-                                            break
-                                        }
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            change.consume()
-                                            break
-                                        }
-                                        if (change.position != change.previousPosition) {
-                                            change.consume()
-                                            eraserReticlePx = change.position
-                                            val curPt = Offset(change.position.x / activeScale, change.position.y / activeScale)
-                                            val newlyHit = findHitInkAnnotationIds(
-                                                annotations = latestPageInks,
-                                                fromPt = prevPt,
-                                                toPt = curPt,
-                                                radiusPt = radiusPt,
-                                            )
-                                            if (newlyHit.isNotEmpty()) {
-                                                hitIds = hitIds + newlyHit
-                                                erasingHitIds = hitIds
-                                            }
-                                            prevPt = curPt
-                                        }
-                                    }
-                                    eraserReticlePx = null
-                                    erasingHitIds = emptySet()
-                                    if (!canceledByMultiTouch && hitIds.isNotEmpty()) {
-                                        latestOnEraseInkAnnotations(hitIds)
-                                    }
-                                    return@awaitEachGesture
-                                }
-
-                                if (!shouldStartInkStroke(pointerType, latestStylusOnlyMode)) {
-                                    return@awaitEachGesture
-                                }
-
-                                val startPos = down.position
-                                activeStrokeBuffer.start(startPos)
-                                var canceledByMultiTouch = false
-                                var moved = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val pressedCount = event.changes.count { it.pressed }
-                                    if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
-                                        canceledByMultiTouch = true
-                                        activeStrokeBuffer.cancel()
-                                        break
-                                    }
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        break
-                                    }
-                                    if (change.position != change.previousPosition) {
-                                        moved = true
-                                        change.consume()
-                                        activeStrokeBuffer.append(change.position)
-                                    }
-                                }
-                                if (!canceledByMultiTouch) {
-                                    if (!moved) {
-                                        activeStrokeBuffer.append(startPos + Offset(0.5f, 0.5f))
-                                    }
-                                    val completed = activeStrokeBuffer.finish()
-                                    if (completed != null) {
-                                        val activeScale = latestScale
-                                        val visualStroke = PendingVisualStroke(
-                                            points = completed.points,
-                                            path = completed.path,
-                                            color = activeColor,
-                                            widthPt = activeWidthPt,
-                                            opacity = activeOpacity,
-                                            isHighlighter = isHighlighterTool,
-                                        )
-                                        pendingCommittedStrokes.add(visualStroke)
-                                        val converted = InkPath(
-                                            points = completed.points.map { InkPoint(it.x / activeScale, it.y / activeScale) },
-                                            color = activeColor,
-                                            strokeWidth = activeWidthPt,
-                                            isHighlighter = isHighlighterTool,
-                                            opacity = activeOpacity,
-                                        )
-                                        latestOnInkCompleted(
-                                            PdfInkAnnotation(
-                                                id = UUID.randomUUID().toString(),
-                                                pageIndex = pageIndex,
-                                                paths = listOf(converted),
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                ) {
-                    if (erasingHitIds.isNotEmpty()) {
-                        pageInks.forEach { ink ->
-                            if (ink.id in erasingHitIds) {
-                                ink.paths.forEach { inkPath ->
-                                    if (inkPath.points.size >= 2) {
-                                        val dimPath = androidx.compose.ui.graphics.Path().apply {
-                                            moveTo(inkPath.points.first().x * scale, inkPath.points.first().y * scale)
-                                            for (i in 1 until inkPath.points.size) {
-                                                lineTo(inkPath.points[i].x * scale, inkPath.points[i].y * scale)
-                                            }
-                                        }
-                                        drawPath(
-                                            path = dimPath,
-                                            color = scheme.surface.copy(alpha = 0.72f),
-                                            style = Stroke(
-                                                width = ((inkPath.strokeWidth + 2f) * scale).coerceAtLeast(3f),
-                                                cap = StrokeCap.Round,
-                                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    pendingCommittedStrokes.forEach { st ->
-                        drawPath(
-                            path = st.path,
-                            color = Color(st.color or (0xFF shl 24)).copy(alpha = st.opacity),
-                            style = Stroke(
-                                width = (st.widthPt * scale).coerceAtLeast(1.5f),
-                                cap = StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                            ),
-                            blendMode = if (st.isHighlighter) {
-                                androidx.compose.ui.graphics.BlendMode.Multiply
-                            } else {
-                                androidx.compose.ui.graphics.BlendMode.SrcOver
-                            },
-                        )
-                    }
-                    drawIncrementalActiveStroke(
-                        buffer = activeStrokeBuffer,
-                        color = Color(activeColor or (0xFF shl 24)).copy(alpha = activeOpacity),
-                        strokeWidthPx = (activeWidthPt * scale).coerceAtLeast(1.5f),
-                        blendMode = if (isHighlighterTool) {
-                            androidx.compose.ui.graphics.BlendMode.Multiply
-                        } else {
-                            androidx.compose.ui.graphics.BlendMode.SrcOver
-                        },
-                    )
-                    eraserReticlePx?.let { center ->
-                        drawCircle(
-                            color = scheme.error.copy(alpha = 0.14f),
-                            radius = eraserRadiusPx,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = scheme.error,
-                            radius = eraserRadiusPx,
-                            center = center,
-                            style = Stroke(width = 1.75.dp.toPx()),
-                        )
-                    }
-                }
-            }
         }
 
-        // -----------------------------------------------------------------------------------------
-        // Selectable / Movable / Resizable / Deletable Annotations (Annotate & Edit Select modes)
-        // -----------------------------------------------------------------------------------------
         if (mode == EditorMode.Annotate || mode == EditorMode.Edit) {
-            val canSelectAnnotations = (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Select) ||
-                (mode == EditorMode.Edit && editTool == EditTool.Select)
-            val canSelectStamps = canSelectAnnotations ||
-                (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Stamp)
-            val activeInkId = if (canSelectAnnotations) selectedInkId else null
-            val activeShapeId = if (canSelectAnnotations) selectedShapeId else null
-            val activeStampId = if (canSelectStamps) selectedStampId else null
-            val activeMarkupId = if (canSelectAnnotations) selectedMarkupId else null
-
-            if (pageInks.isNotEmpty() && canSelectAnnotations) {
-                EditableInkAnnotationOverlay(
-                    annotations = pageInks,
-                    selectedInkId = activeInkId,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    interactiveSelection = canSelectAnnotations,
-                    onSelectInk = onSelectInk,
-                    onUpdateInk = onUpdateInk,
-                    onDeleteInk = onDeleteInk,
-                    onSelectedBodyTapAt = { ptX, ptY ->
-                        handleCycleOrSelectTap(
-                            ptX = ptX,
-                            ptY = ptY,
-                            screenOffset = null,
-                            fallbackDeselect = { onSelectInk(null) },
-                        )
-                    },
-                )
-            }
-            if (pageShapes.isNotEmpty() && canSelectAnnotations) {
-                EditableShapeAnnotationOverlay(
-                    shapes = pageShapes,
-                    selectedShapeId = activeShapeId,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    interactiveSelection = canSelectAnnotations,
-                    onSelectShape = onSelectShape,
-                    onUpdateShape = onUpdateShape,
-                    onDeleteShape = onDeleteShape,
-                    onSelectedBodyTapAt = { ptX, ptY ->
-                        handleCycleOrSelectTap(
-                            ptX = ptX,
-                            ptY = ptY,
-                            screenOffset = null,
-                            fallbackDeselect = { onSelectShape(null) },
-                        )
-                    },
-                )
-            }
-            if (pageStamps.isNotEmpty() && canSelectStamps) {
-                EditableStampAnnotationOverlay(
-                    stamps = pageStamps,
-                    selectedStampId = activeStampId,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    interactiveSelection = canSelectStamps,
-                    onSelectStamp = onSelectStamp,
-                    onUpdateStamp = onUpdateStamp,
-                    onDeleteStamp = onDeleteStamp,
-                    onSelectedBodyTapAt = { ptX, ptY ->
-                        handleCycleOrSelectTap(
-                            ptX = ptX,
-                            ptY = ptY,
-                            screenOffset = null,
-                            fallbackDeselect = { onSelectStamp(null) },
-                        )
-                    },
-                )
-            }
-            if (pageMarkups.isNotEmpty() && canSelectAnnotations) {
-                EditableTextMarkupOverlay(
-                    markups = pageMarkups,
-                    selectedMarkupId = activeMarkupId,
-                    hostScope = scope,
-                    pageWidthDp = widthDp,
-                    pageHeightDp = heightDp,
-                    interactiveSelection = canSelectAnnotations,
-                    onSelectMarkup = onSelectMarkup,
-                    onRecolorMarkup = onUpdateMarkupColor,
-                    onEditMarkupNote = onEditMarkupNote,
-                    onDeleteMarkup = onDeleteMarkup,
-                    onSelectedBodyTapAt = { ptX, ptY ->
-                        handleCycleOrSelectTap(
-                            ptX = ptX,
-                            ptY = ptY,
-                            screenOffset = null,
-                            fallbackDeselect = { onSelectMarkup(null) },
-                        )
-                    },
-                )
-            }
+            PdfPageEditableAnnotationsOverlay(
+                renderConfig = renderConfig,
+                content = content,
+                selection = selection,
+                tools = tools,
+                callbacks = callbacks,
+                scope = scope,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                onCycleOrSelectTap = cycleOrSelectTap,
+            )
         }
 
         // -----------------------------------------------------------------------------------------
@@ -2088,6 +1005,1343 @@ fun PdfPageItem(
                 pageColorTheme = pageColorTheme,
             )
         }
+    }
+}
+
+internal fun interface CycleOrSelectTapHandler {
+    fun invoke(
+        ptX: Float,
+        ptY: Float,
+        screenOffset: Offset?,
+        onSingleTextTap: ((PdfTextBlock) -> Unit)?,
+        fallbackDeselect: (() -> Unit)?,
+    )
+}
+
+@Composable
+internal fun BoxScope.PdfPageEditOverlays(
+    renderConfig: PdfPageRenderConfig,
+    content: PdfPageContentData,
+    selection: PdfPageSelectionState,
+    tools: PdfPageToolConfig,
+    editing: PdfPageEditingBindings,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    widthDp: Dp,
+    heightDp: Dp,
+    scale: Float,
+    renderWidthPx: Int,
+    readyBitmap: Bitmap?,
+    pageColorFilter: ColorFilter?,
+    coordSummary: ContentSelectionSummary,
+    activeEditBlock: PdfTextBlock?,
+    nonBackdropImages: List<PdfImageBlock>,
+    nonBackdropVectors: List<PdfVectorBlock>,
+    redactParagraphLabel: String,
+    onCycleOrSelectTap: CycleOrSelectTapHandler,
+) {
+    val session = renderConfig.session
+    val pageIndex = renderConfig.pageIndex
+    val version = renderConfig.version
+    val workingFile = renderConfig.workingFile
+    val rustBackend = renderConfig.rustBackend
+    val accessibleInputEnabled = renderConfig.accessibleInputEnabled
+    val pageTextBlocks = content.textBlocks
+    val pageImageBlocks = content.imageBlocks
+    val selectedVectorId = selection.selectedVectorId
+    val selectedImageId = selection.selectedImageId
+    val imageCropMode = selection.imageCropMode
+    val imageAspectLocked = selection.imageAspectLocked
+    val imageCropRectPt = selection.imageCropRectPt
+    val newTextDraft = selection.newTextDraft
+    val editTool = tools.editTool
+    val coordinator = editing.coordinator
+    val keyboardRequestNonce = editing.keyboardRequestNonce
+    val formatPanelExpanded = editing.formatPanelExpanded
+    val formatPanelRequestNonce = editing.formatPanelRequestNonce
+    val inlineBannerPulseNonce = editing.inlineBannerPulseNonce
+    val onOpenEditInSheet = editing.onOpenEditInSheet
+    val onActiveInlineIssueChange = editing.onActiveInlineIssueChange
+    val onSelectVector = callbacks.onSelectVector
+    val onVectorMoved = callbacks.onVectorMoved
+    val onOpenVectorStyle = callbacks.onOpenVectorStyle
+    val onDeleteVector = callbacks.onDeleteVector
+    val onImageTap = callbacks.onImageTap
+    val onImageMoved = callbacks.onImageMoved
+    val onImageResized = callbacks.onImageResized
+    val onImageRotated = callbacks.onImageRotated
+    val onImageCropRectChanged = callbacks.onImageCropRectChanged
+    val onRedactTextBlock = callbacks.onRedactTextBlock
+    val onTextTap = callbacks.onTextTap
+    val onDeleteText = callbacks.onDeleteText
+    val latestScale by rememberUpdatedState(scale)
+    val latestOnRedactArea by rememberUpdatedState(callbacks.onRedactArea)
+    val clipboard = LocalClipboard.current
+    var redactDragStart by remember { mutableStateOf<Offset?>(null) }
+    var redactDragEnd by remember { mutableStateOf<Offset?>(null) }
+
+    fun handleCycleOrSelectTap(
+        ptX: Float,
+        ptY: Float,
+        screenOffset: Offset? = null,
+        onSingleTextTap: ((PdfTextBlock) -> Unit)? = null,
+        fallbackDeselect: (() -> Unit)? = null,
+    ) = onCycleOrSelectTap.invoke(ptX, ptY, screenOffset, onSingleTextTap, fallbackDeselect)
+
+    val overlayScope = rememberCoroutineScope()
+
+    // 0. Selected native vector overlay and action pill (emitted only for the active vector).
+    if (editTool == EditTool.Select && selectedVectorId != null) {
+        val selectedVector = remember(nonBackdropVectors, selectedVectorId, pageIndex) {
+            nonBackdropVectors.firstOrNull { it.pageIndex == pageIndex && it.id == selectedVectorId }
+        }
+        if (selectedVector != null) {
+            VectorBlockOverlay(
+                vector = selectedVector,
+                hostScope = scope,
+                selected = true,
+                onTap = { onSelectVector(selectedVector) },
+                onTapAt = { ptX, ptY ->
+                    handleCycleOrSelectTap(
+                        ptX = ptX,
+                        ptY = ptY,
+                        screenOffset = null,
+                        fallbackDeselect = { onSelectVector(null) },
+                    )
+                },
+                onMoved = { dx, dy -> onVectorMoved(selectedVector, dx, dy) },
+            )
+            VectorActionPill(
+                vector = selectedVector,
+                hostScope = scope,
+                pageWidthDp = widthDp,
+                pageHeightDp = heightDp,
+                onStyle = { onOpenVectorStyle(selectedVector) },
+                onDelete = { onDeleteVector(selectedVector) },
+            )
+        }
+    }
+
+    // 1. Selected image overlay (emitted only for the single active selected image;
+    // passive image taps are handled by the unified page-level hit-test overlay).
+    if (editTool != EditTool.Redact && (editTool != EditTool.Text || newTextDraft == null)) {
+        val activeSelectedImgId = selectedImageId ?: coordSummary.selectedImage?.id
+        val selectedImage = remember(pageImageBlocks, nonBackdropImages, activeSelectedImgId, pageIndex) {
+            if (activeSelectedImgId == null) {
+                null
+            } else {
+                nonBackdropImages.firstOrNull { it.pageIndex == pageIndex && it.id == activeSelectedImgId }
+                    ?: pageImageBlocks.firstOrNull { it.pageIndex == pageIndex && it.id == activeSelectedImgId }
+            }
+        }
+        if (selectedImage != null) {
+            val defaultCrop = RectF(
+                selectedImage.x,
+                selectedImage.y,
+                selectedImage.x + selectedImage.width,
+                selectedImage.y + selectedImage.height,
+            )
+            InteractiveImageOverlay(
+                block = selectedImage,
+                hostScope = scope,
+                selected = true,
+                cropMode = imageCropMode,
+                aspectLocked = imageAspectLocked,
+                cropRectPt = imageCropRectPt ?: defaultCrop,
+                onTap = {
+                    coordinator?.selectImage(selectedImage)
+                    onImageTap(selectedImage)
+                },
+                onSelectedBodyTapAt = { ptX, ptY ->
+                    handleCycleOrSelectTap(
+                        ptX = ptX,
+                        ptY = ptY,
+                        screenOffset = null,
+                        fallbackDeselect = {
+                            coordinator?.selectImage(selectedImage)
+                            onImageTap(selectedImage)
+                        },
+                    )
+                },
+                onMoved = { dx, dy -> onImageMoved(selectedImage, dx, dy) },
+                onResized = { nx, ny, nw, nh -> onImageResized(selectedImage, nx, ny, nw, nh) },
+                onRotated = { deg -> onImageRotated(selectedImage, deg) },
+                onCropRectChanged = onImageCropRectChanged,
+            )
+        }
+    }
+
+    // 2. Assistive text nodes (gated on active TalkBack / Switch Access).
+    if (accessibleInputEnabled) {
+        val editingId = activeEditBlock?.id
+        pageTextBlocks.forEachIndexed { readingIndex, block ->
+            val isEditingThisBlock = editingId != null &&
+                (editingId == block.id || editingId.startsWith("${block.id}_L"))
+            if (!isEditingThisBlock) {
+                val editBlockActions = if (editTool == EditTool.Redact) {
+                    listOf(
+                        CustomAccessibilityAction(redactParagraphLabel) {
+                            onRedactTextBlock(block)
+                            true
+                        },
+                    )
+                } else {
+                    emptyList()
+                }
+                AccessibleTextBlock(
+                    block = block,
+                    hostScope = scope,
+                    readingIndex = readingIndex,
+                    actionLabel = if (editTool == EditTool.Redact) redactParagraphLabel else null,
+                    extraActions = editBlockActions,
+                    onActivate = {
+                        if (editTool == EditTool.Redact) {
+                            onRedactTextBlock(block)
+                        } else {
+                            if (coordSummary.isEditingInPlace) coordinator?.finishEditing()
+                            coordinator?.selectText(block, startInPlaceEditing = true)
+                            onTextTap(block)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    // 3. Active selection chrome and action pill (only for the single selected block on this page).
+    val selectedBlock = coordSummary.selectedText?.takeIf { it.pageIndex == pageIndex }
+    val selectedLineOwner = if (!coordSummary.isEditingInPlace &&
+        selectedBlock != null &&
+        editTool != EditTool.Redact &&
+        (editTool != EditTool.Text || newTextDraft == null)
+    ) {
+        pageTextBlocks.firstOrNull {
+            it.pageIndex == pageIndex &&
+                (selectedBlock.id == it.id || selectedBlock.id.startsWith("${it.id}_L"))
+        }
+    } else {
+        null
+    }
+    if (selectedLineOwner != null && selectedBlock != null) {
+        val pageBlocks = remember(pageTextBlocks, selectedLineOwner.id, selectedBlock.id) {
+            pageTextBlocks.filter { it.id != selectedLineOwner.id && it.id != selectedBlock.id }
+        }
+        SelectedTextBox(
+            block = selectedBlock,
+            siblingBlocks = pageBlocks,
+            hostScope = scope,
+            pageBitmap = readyBitmap,
+            pageColorFilter = pageColorFilter,
+            onTapAt = { x, y ->
+                handleCycleOrSelectTap(
+                    ptX = x,
+                    ptY = y,
+                    screenOffset = null,
+                    onSingleTextTap = {
+                        coordinator?.selectText(selectedBlock, startInPlaceEditing = true, charIndex = selectedBlock.hitTestCharacterIndex(x, y))
+                    },
+                )
+            },
+            onDoubleTapAt = { x, y ->
+                val idx = selectedBlock.hitTestCharacterIndex(x, y)
+                coordinator?.selectText(selectedBlock, startInPlaceEditing = true, charIndex = idx)
+                val (s, e) = com.mattar.app.features.viewer.editor.wordRangeAt(selectedBlock.text, idx)
+                coordinator?.updateSelection(s, e)
+            },
+            onMoved = { dx, dy ->
+                overlayScope.launch { coordinator?.moveText(selectedBlock, dx, dy) }
+            },
+            onResized = { newWidthPt ->
+                overlayScope.launch { coordinator?.resizeTextWidth(selectedBlock, newWidthPt) }
+            },
+            onResizedFromLeft = { dxPt, newWidthPt ->
+                overlayScope.launch { coordinator?.resizeTextWidthFromLeft(selectedBlock, dxPt, newWidthPt) }
+            },
+            onRotated = { deltaDeg ->
+                overlayScope.launch { coordinator?.rotateText(selectedBlock, deltaDeg) }
+            },
+        )
+        val isReadOnlyBlock = selectedBlock.isReadOnly || com.mattar.app.model.unsupportedScriptIn(selectedBlock.text) != null
+        FloatingTextActionPill(
+            block = selectedBlock,
+            isReadOnly = isReadOnlyBlock,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            pageHeightDp = heightDp,
+            siblingBlocks = pageBlocks,
+            onEdit = { coordinator?.selectText(selectedBlock, startInPlaceEditing = true) },
+            onCopy = {
+                val textToCopy = selectedBlock.text
+                overlayScope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
+                }
+            },
+            onDelete = {
+                if (!isReadOnlyBlock) {
+                    onDeleteText(selectedBlock)
+                    coordinator?.cancelEditing()
+                }
+            },
+            onCancel = { coordinator?.cancelEditing() },
+        )
+    }
+
+    // 4. Scoped active in-place editing layer: collects full coordinator.selectionState
+    // only on the owning page while typing so sibling pages never recompose per keystroke.
+    val editingOwner = if (activeEditBlock != null) {
+        pageTextBlocks.firstOrNull { activeEditBlock.id == it.id || activeEditBlock.id.startsWith("${it.id}_L") }
+    } else {
+        null
+    }
+    if (editingOwner != null && activeEditBlock != null && coordinator != null) {
+        ActiveInPlaceTextEditingLayer(
+            session = session,
+            activeEditBlock = activeEditBlock,
+            coordinator = coordinator,
+            scope = scope,
+            widthDp = widthDp,
+            renderWidthPx = renderWidthPx,
+            version = version,
+            workingFile = workingFile,
+            rustBackend = rustBackend,
+            keyboardRequestNonce = keyboardRequestNonce,
+            formatPanelExpanded = formatPanelExpanded,
+            formatPanelRequestNonce = formatPanelRequestNonce,
+            pageColorFilter = pageColorFilter,
+            onOpenEditInSheet = onOpenEditInSheet,
+            onActiveInlineIssueChange = onActiveInlineIssueChange,
+            inlineBannerPulseNonce = inlineBannerPulseNonce,
+        )
+    }
+
+    // Redaction drag marquee
+    if (editTool == EditTool.Redact) {
+        val errorColor = MaterialTheme.colorScheme.error
+        ComposeCanvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(pageIndex) {
+                    detectSingleFingerDragGestures(
+                        onDragStart = { offset ->
+                            redactDragStart = offset
+                            redactDragEnd = offset
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            redactDragEnd = change.position
+                        },
+                        onDragEnd = {
+                            val start = redactDragStart
+                            val end = redactDragEnd
+                            if (start != null && end != null) {
+                                val activeScale = latestScale
+                                val left = min(start.x, end.x) / activeScale
+                                val top = min(start.y, end.y) / activeScale
+                                val right = max(start.x, end.x) / activeScale
+                                val bottom = max(start.y, end.y) / activeScale
+                                if (right - left > 8f && bottom - top > 8f) {
+                                    latestOnRedactArea(RectF(left, top, right, bottom))
+                                }
+                            }
+                            redactDragStart = null
+                            redactDragEnd = null
+                        },
+                        onDragCancel = {
+                            redactDragStart = null
+                            redactDragEnd = null
+                        },
+                    )
+                },
+        ) {
+            val start = redactDragStart
+            val end = redactDragEnd
+            if (start != null && end != null) {
+                val left = min(start.x, end.x)
+                val top = min(start.y, end.y)
+                val w = abs(end.x - start.x)
+                val h = abs(end.y - start.y)
+                drawRect(
+                    color = errorColor.copy(alpha = 0.22f),
+                    topLeft = Offset(left, top),
+                    size = Size(w, h),
+                )
+                drawRect(
+                    color = errorColor,
+                    topLeft = Offset(left, top),
+                    size = Size(w, h),
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfPageReadSelectionOverlay(
+    renderConfig: PdfPageRenderConfig,
+    pageTextBlocks: List<PdfTextBlock>,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    widthDp: Dp,
+    heightDp: Dp,
+    scale: Float,
+    readSelectionResult: SelectiveTextSelectionResult?,
+    onReadSelectionResultChange: (SelectiveTextSelectionResult?) -> Unit,
+    readSelectionAnchorPdf: Offset?,
+    onReadSelectionAnchorPdfChange: (Offset?) -> Unit,
+) {
+    val pageIndex = renderConfig.pageIndex
+    val version = renderConfig.version
+    val onLoadPageTextBlocks = callbacks.onLoadPageTextBlocks
+    val onReadTextCopied = callbacks.onReadTextCopied
+    val onSelectiveTextMarkup = callbacks.onSelectiveTextMarkup
+    val latestOnReadTextSearch by rememberUpdatedState(callbacks.onReadTextSearch)
+    val latestScope by rememberUpdatedState(scope)
+    val readSelectionScope = rememberCoroutineScope()
+    val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val clipboard = LocalClipboard.current
+    val latestReadSelectionAnchorPdf by rememberUpdatedState(readSelectionAnchorPdf)
+
+    val selectionHighlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    var onDemandReadBlocks by remember(pageIndex, version) { mutableStateOf<List<PdfTextBlock>>(emptyList()) }
+    val effectiveReadBlocks = pageTextBlocks.ifEmpty { onDemandReadBlocks }
+    val latestEffectiveReadBlocks by rememberUpdatedState(effectiveReadBlocks)
+    val latestOnLoadPageTextBlocks by rememberUpdatedState(onLoadPageTextBlocks)
+    ComposeCanvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(pageIndex, version) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { startPx ->
+                        val startPdf = latestScope.converter.screenPxToVisualPdf(startPx.x, startPx.y)
+                        val currentBlocks = latestEffectiveReadBlocks
+                        if (currentBlocks.isNotEmpty()) {
+                            val wordSel = computeWordSelectionAt(currentBlocks, startPdf)
+                            if (!wordSel.isEmpty) {
+                                hapticFeedback.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                )
+                                onReadSelectionAnchorPdfChange(startPdf)
+                                onReadSelectionResultChange(wordSel)
+                            } else {
+                                onReadSelectionAnchorPdfChange(null)
+                                onReadSelectionResultChange(null)
+                            }
+                        } else {
+                            val loader = latestOnLoadPageTextBlocks
+                            if (loader != null) {
+                                onReadSelectionAnchorPdfChange(startPdf)
+                                readSelectionScope.launch {
+                                    val loaded = loader(pageIndex)
+                                    onDemandReadBlocks = loaded
+                                    if (loaded.isNotEmpty()) {
+                                        val wordSel = computeWordSelectionAt(loaded, startPdf)
+                                        if (!wordSel.isEmpty) {
+                                            hapticFeedback.performHapticFeedback(
+                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                            )
+                                            onReadSelectionResultChange(wordSel)
+                                        } else {
+                                            onReadSelectionAnchorPdfChange(null)
+                                            onReadSelectionResultChange(null)
+                                        }
+                                    } else {
+                                        onReadSelectionAnchorPdfChange(null)
+                                        onReadSelectionResultChange(null)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        val anchor = latestReadSelectionAnchorPdf ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        val blocks = latestEffectiveReadBlocks
+                        if (blocks.isEmpty()) return@detectDragGesturesAfterLongPress
+                        val currentPdf = latestScope.converter.screenPxToVisualPdf(change.position.x, change.position.y)
+                        val dragSel = computeSelectiveTextSelection(blocks, anchor, currentPdf)
+                        if (!dragSel.isEmpty) {
+                            onReadSelectionResultChange(dragSel)
+                        }
+                    },
+                    onDragEnd = {
+                        onReadSelectionAnchorPdfChange(null)
+                    },
+                    onDragCancel = {
+                        onReadSelectionAnchorPdfChange(null)
+                    },
+                )
+            },
+    ) {
+        val activeSel = readSelectionResult
+        if (activeSel != null && !activeSel.isEmpty) {
+            activeSel.spans.forEach { span ->
+                val l = span.rectPt.left * scale
+                val t = span.rectPt.top * scale
+                val r = span.rectPt.right * scale
+                val b = span.rectPt.bottom * scale
+                drawRoundRect(
+                    color = selectionHighlightColor,
+                    topLeft = Offset(l - 1f * scale, t - 1f * scale),
+                    size = Size((r - l) + 2f * scale, (b - t) + 2f * scale),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+            }
+        }
+    }
+
+    val activeSel = readSelectionResult
+    if (activeSel != null && !activeSel.isEmpty) {
+        val firstSpan = activeSel.spans.first()
+        val lastSpan = activeSel.spans.last()
+        val startHandleAnchorPdf = Offset(
+            x = firstSpan.rectPt.left,
+            y = (firstSpan.rectPt.top + firstSpan.rectPt.bottom) * 0.5f,
+        )
+        val endHandleAnchorPdf = Offset(
+            x = lastSpan.rectPt.right,
+            y = (lastSpan.rectPt.top + lastSpan.rectPt.bottom) * 0.5f,
+        )
+        ReadSelectionTeardropHandle(
+            isStart = true,
+            anchorXPt = firstSpan.rectPt.left,
+            anchorBottomYPt = firstSpan.rectPt.bottom,
+            hostScope = scope,
+            fixedOtherEndPdf = endHandleAnchorPdf,
+            currentSelfPdf = startHandleAnchorPdf,
+            onDragToPdfPoint = { newPointPdf, fixedEndPdf ->
+                val blocks = latestEffectiveReadBlocks
+                if (blocks.isNotEmpty()) {
+                    val updated = computeSelectiveTextSelection(blocks, newPointPdf, fixedEndPdf)
+                    if (!updated.isEmpty) {
+                        onReadSelectionResultChange(updated)
+                    }
+                }
+            },
+        )
+        ReadSelectionTeardropHandle(
+            isStart = false,
+            anchorXPt = lastSpan.rectPt.right,
+            anchorBottomYPt = lastSpan.rectPt.bottom,
+            hostScope = scope,
+            fixedOtherEndPdf = startHandleAnchorPdf,
+            currentSelfPdf = endHandleAnchorPdf,
+            onDragToPdfPoint = { newPointPdf, fixedStartPdf ->
+                val blocks = latestEffectiveReadBlocks
+                if (blocks.isNotEmpty()) {
+                    val updated = computeSelectiveTextSelection(blocks, fixedStartPdf, newPointPdf)
+                    if (!updated.isEmpty) {
+                        onReadSelectionResultChange(updated)
+                    }
+                }
+            },
+        )
+        ReadTextSelectionActionBar(
+            selection = activeSel,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            pageHeightDp = heightDp,
+            onCopy = {
+                val textToCopy = activeSel.selectedText
+                readSelectionScope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
+                }
+                onReadTextCopied(textToCopy)
+                onReadSelectionResultChange(null)
+            },
+            onHighlight = {
+                onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Highlight)
+                onReadSelectionResultChange(null)
+            },
+            onUnderline = {
+                onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Underline)
+                onReadSelectionResultChange(null)
+            },
+            onStrikeout = {
+                onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Strikeout)
+                onReadSelectionResultChange(null)
+            },
+            onSearch = {
+                val query = activeSel.selectedText.trim()
+                onReadSelectionResultChange(null)
+                if (query.isNotEmpty()) {
+                    latestOnReadTextSearch(query)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfPageStickyNotesOverlay(
+    renderConfig: PdfPageRenderConfig,
+    pageNotes: List<PdfNoteAnnotation>,
+    selection: PdfPageSelectionState,
+    tools: PdfPageToolConfig,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    scale: Float,
+    widthDp: Dp,
+    heightDp: Dp,
+    pageContainerColor: Color,
+) {
+    val mode = renderConfig.mode
+    val pendingNotePosition = selection.pendingNotePosition
+    val annotateTool = tools.annotateTool
+    val editTool = tools.editTool
+    val onNoteTap = callbacks.onNoteTap
+    val onNoteMove = callbacks.onNoteMove
+
+    if (pendingNotePosition != null && (mode == EditorMode.Annotate || mode == EditorMode.Edit)) {
+        val draftCenterX = scope.toScreenDp(pendingNotePosition.first)
+        val draftCenterY = scope.toScreenDp(pendingNotePosition.second)
+        val scheme = MaterialTheme.colorScheme
+        Box(
+            modifier = Modifier
+                .zIndex(25f)
+                .offset(
+                    x = (draftCenterX - 15.dp).coerceIn((-15).dp, widthDp - 15.dp),
+                    y = (draftCenterY - 15.dp).coerceIn((-15).dp, heightDp - 15.dp),
+                )
+                .size(30.dp)
+                .testTag("pending_sticky_note_preview"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = scheme.primaryContainer.copy(alpha = 0.85f),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary),
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(28.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = MaterialSymbols.StickyNote2,
+                        contentDescription = "New sticky note position",
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+    if ((mode == EditorMode.Read || mode == EditorMode.Annotate || mode == EditorMode.Edit) && pageNotes.isNotEmpty()) {
+        val canInteractNotes = mode == EditorMode.Read ||
+            (mode == EditorMode.Annotate && (annotateTool == AnnotateTool.Select || annotateTool == AnnotateTool.Note)) ||
+            (mode == EditorMode.Edit && editTool == EditTool.Select)
+        val canDragNotes = (mode == EditorMode.Annotate && (annotateTool == AnnotateTool.Select || annotateTool == AnnotateTool.Note)) ||
+            (mode == EditorMode.Edit && editTool == EditTool.Select)
+        pageNotes.forEach { note ->
+            androidx.compose.runtime.key(note.id) {
+                StickyNotePin(
+                    note = note,
+                    canInteract = canInteractNotes,
+                    canDrag = canDragNotes,
+                    scale = scale,
+                    widthDp = widthDp,
+                    heightDp = heightDp,
+                    pageWidthPt = scope.geometry.widthPt,
+                    pageHeightPt = scope.geometry.heightPt,
+                    baseCenterXDp = scope.toScreenDp(note.x),
+                    baseCenterYDp = scope.toScreenDp(note.y),
+                    pageContainerColor = pageContainerColor,
+                    onTap = onNoteTap,
+                    onMove = onNoteMove,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfPageSignOverlays(
+    renderConfig: PdfPageRenderConfig,
+    content: PdfPageContentData,
+    selection: PdfPageSelectionState,
+    editing: PdfPageEditingBindings,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    widthDp: Dp,
+    heightDp: Dp,
+    coordSummary: ContentSelectionSummary,
+) {
+    val pageIndex = renderConfig.pageIndex
+    val mode = renderConfig.mode
+    val pageColorTheme = renderConfig.pageColorTheme
+    val pageFormFields = content.formFields
+    val pageImageBlocks = content.imageBlocks
+    val trackedSignatureImageIds = content.trackedSignatureImageIds
+    val selectedImageId = selection.selectedImageId
+    val pendingSignatureDraft = selection.pendingSignatureDraft
+    val activeFormFieldName = selection.activeFormFieldName
+    val activeFormDraftText = selection.activeFormDraftText
+    val coordinator = editing.coordinator
+    val onFormFieldDraftChange = callbacks.onFormFieldDraftChange
+    val onFormFieldActivate = callbacks.onFormFieldActivate
+    val onFormFieldTap = callbacks.onFormFieldTap
+    val onFormFieldCommit = callbacks.onFormFieldCommit
+    val onFormFieldAdvanceNext = callbacks.onFormFieldAdvanceNext
+    val onFormFieldDismiss = callbacks.onFormFieldDismiss
+    val onImageTap = callbacks.onImageTap
+    val onImageMoved = callbacks.onImageMoved
+    val onImageResized = callbacks.onImageResized
+    val onImageRotated = callbacks.onImageRotated
+    val onImageCropRectChanged = callbacks.onImageCropRectChanged
+    val onPendingSignatureDraftChange = callbacks.onPendingSignatureDraftChange
+    val onConfirmSignatureDraft = callbacks.onConfirmSignatureDraft
+    val onCancelSignatureDraft = callbacks.onCancelSignatureDraft
+
+    if ((mode == EditorMode.Read || mode == EditorMode.Sign) && pageFormFields.isNotEmpty()) {
+        pageFormFields.forEach { field ->
+            InPlaceAcroFormFieldOverlay(
+                field = field,
+                hostScope = scope,
+                pageColorTheme = pageColorTheme,
+                isActive = activeFormFieldName == field.fullyQualifiedName,
+                draftText = if (activeFormFieldName == field.fullyQualifiedName) activeFormDraftText else field.value,
+                onDraftTextChange = onFormFieldDraftChange,
+                onActivateField = { target ->
+                    onFormFieldActivate(target)
+                    onFormFieldTap(target)
+                },
+                onCommitValue = onFormFieldCommit,
+                onAdvanceNext = onFormFieldAdvanceNext,
+                onDismissActive = onFormFieldDismiss,
+            )
+        }
+    }
+
+    if (mode == EditorMode.Sign && trackedSignatureImageIds.isNotEmpty()) {
+        val activeSelectedImgId = selectedImageId ?: coordSummary.selectedImage?.id
+        pageImageBlocks.filter { it.id in trackedSignatureImageIds }.forEach { block ->
+            val isSel = block.id == activeSelectedImgId
+            val defaultCrop = RectF(block.x, block.y, block.x + block.width, block.y + block.height)
+            InteractiveImageOverlay(
+                block = block,
+                hostScope = scope,
+                selected = isSel,
+                cropMode = false,
+                aspectLocked = true,
+                cropRectPt = defaultCrop,
+                onTap = {
+                    coordinator?.selectImage(block)
+                    onImageTap(block)
+                },
+                onMoved = { dx, dy -> onImageMoved(block, dx, dy) },
+                onResized = { nx, ny, nw, nh -> onImageResized(block, nx, ny, nw, nh) },
+                onRotated = { deg -> onImageRotated(block, deg) },
+                onCropRectChanged = onImageCropRectChanged,
+            )
+        }
+    }
+
+    if (mode == EditorMode.Sign && pendingSignatureDraft != null && pendingSignatureDraft.pageIndex == pageIndex) {
+        SignatureDraftOverlay(
+            draft = pendingSignatureDraft,
+            hostScope = scope,
+            onDraftChange = onPendingSignatureDraftChange,
+            onConfirm = onConfirmSignatureDraft,
+            onCancel = onCancelSignatureDraft,
+            pageWidthDp = widthDp,
+            pageHeightDp = heightDp,
+        )
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
+    renderConfig: PdfPageRenderConfig,
+    content: PdfPageContentData,
+    tools: PdfPageToolConfig,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    scale: Float,
+) {
+    val pageIndex = renderConfig.pageIndex
+    val version = renderConfig.version
+    val pageTextBlocks = content.textBlocks
+    val pageInks = content.inkAnnotations
+    val annotateTool = tools.annotateTool
+    val shapeType = tools.shapeType
+    val penColor = tools.penColor
+    val penWidth = tools.penWidth
+    val penOpacity = tools.penOpacity
+    val stylusOnlyMode = tools.stylusOnlyMode
+    val highlighterColor = tools.highlighterColor
+    val highlighterWidth = tools.highlighterWidth
+    val highlighterOpacity = tools.highlighterOpacity
+    val underlineColor = tools.underlineColor
+    val strikeoutColor = tools.strikeoutColor
+    val shapeColor = tools.shapeColor
+    val shapeStrokeWidth = tools.shapeStrokeWidth
+    val onEraseInkAnnotations = callbacks.onEraseInkAnnotations
+    val latestScale by rememberUpdatedState(scale)
+    val latestScope by rememberUpdatedState(scope)
+    val latestOnSelectiveTextMarkup by rememberUpdatedState(callbacks.onSelectiveTextMarkup)
+    val latestOnInkCompleted by rememberUpdatedState(callbacks.onInkCompleted)
+    val latestOnDropShapeAt by rememberUpdatedState(callbacks.onDropShapeAt)
+
+    val pendingCommittedStrokes = remember(pageIndex, version) { mutableStateListOf<PendingVisualStroke>() }
+    var pendingCommittedMarkups by remember(pageIndex, version) {
+        mutableStateOf<List<Triple<AnnotateTool, Int, List<SelectiveMarkupSpan>>>>(emptyList())
+    }
+    var markupDragStart by remember(pageIndex, annotateTool, pageTextBlocks, scale) { mutableStateOf<Offset?>(null) }
+    var markupPreviewSpans by remember(pageIndex, annotateTool, pageTextBlocks, scale) {
+        mutableStateOf<List<SelectiveMarkupSpan>>(emptyList())
+    }
+    val activeStrokeBuffer = remember(pageIndex, annotateTool) { IncrementalStrokeBuffer() }
+    var shapeDragStart by remember(pageIndex, annotateTool) { mutableStateOf<Offset?>(null) }
+    var shapeDragEnd by remember(pageIndex, annotateTool) { mutableStateOf<Offset?>(null) }
+
+    val pageBlocks = pageTextBlocks
+
+    // 1. Selective drag-to-markup layer (Text Highlight, Underline, Strikeout)
+    if (annotateTool == AnnotateTool.Highlight ||
+        annotateTool == AnnotateTool.Underline ||
+        annotateTool == AnnotateTool.Strikeout
+    ) {
+        val markupColor = when (annotateTool) {
+            AnnotateTool.Highlight -> highlighterColor
+            AnnotateTool.Underline -> underlineColor
+            else -> strikeoutColor
+        }
+        val markupLineIndex = remember(pageBlocks) { buildTextMarkupLineIndex(pageBlocks) }
+        val markupAlpha = if (annotateTool == AnnotateTool.Highlight) highlighterOpacity else 0.92f
+        ComposeCanvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(pageIndex, annotateTool, markupLineIndex, markupColor, markupAlpha) {
+                    detectSingleFingerDragGestures(
+                        onDragStart = { offset ->
+                            markupDragStart = offset
+                            markupPreviewSpans = emptyList()
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val currentEnd = change.position
+                            val st = markupDragStart
+                            markupPreviewSpans = if (st != null) {
+                                val converter = latestScope.converter
+                                val startPdf = converter.screenPxToVisualPdf(st.x, st.y)
+                                val endPdf = converter.screenPxToVisualPdf(currentEnd.x, currentEnd.y)
+                                computeSelectiveTextMarkupRects(markupLineIndex, startPdf, endPdf)
+                            } else {
+                                emptyList()
+                            }
+                        },
+                        onDragEnd = {
+                            val spans = markupPreviewSpans
+                            markupDragStart = null
+                            markupPreviewSpans = emptyList()
+                            if (spans.isNotEmpty()) {
+                                pendingCommittedMarkups = pendingCommittedMarkups + Triple(annotateTool, markupColor, spans)
+                                latestOnSelectiveTextMarkup(spans, annotateTool)
+                            }
+                        },
+                        onDragCancel = {
+                            markupDragStart = null
+                            markupPreviewSpans = emptyList()
+                        },
+                    )
+                },
+        ) {
+            fun drawMarkupSpans(tool: AnnotateTool, argb: Int, alpha: Float, spans: List<SelectiveMarkupSpan>) {
+                val color = Color(argb or (0xFF shl 24)).copy(alpha = alpha)
+                spans.forEach { span ->
+                    val l = span.rectPt.left * scale
+                    val t = span.rectPt.top * scale
+                    val r = span.rectPt.right * scale
+                    val b = span.rectPt.bottom * scale
+                    when (tool) {
+                        AnnotateTool.Highlight -> drawRect(
+                            color = color,
+                            topLeft = Offset(l - 1.5f * scale, t - 1f * scale),
+                            size = Size((r - l) + 3f * scale, (b - t) + 2f * scale),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Multiply,
+                        )
+                        AnnotateTool.Underline -> {
+                            val lineY = (b - 1.5f * scale).coerceAtLeast(t + 1f)
+                            drawLine(
+                                color = color,
+                                start = Offset(l, lineY),
+                                end = Offset(r, lineY),
+                                strokeWidth = (1.5f * scale).coerceAtLeast(1.5f),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        else -> {
+                            val strikeY = t + (b - t) * 0.52f
+                            drawLine(
+                                color = color,
+                                start = Offset(l, strikeY),
+                                end = Offset(r, strikeY),
+                                strokeWidth = (1.5f * scale).coerceAtLeast(1.5f),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
+            }
+
+            pendingCommittedMarkups.forEach { (t, c, s) ->
+                val a = if (t == AnnotateTool.Highlight) highlighterOpacity else 0.92f
+                drawMarkupSpans(t, c, a, s)
+            }
+            if (markupPreviewSpans.isNotEmpty()) {
+                drawMarkupSpans(annotateTool, markupColor, markupAlpha, markupPreviewSpans)
+            }
+        }
+    }
+
+    // 2. Shape drag-to-draw layer (drag to draw custom size, or tap to drop preset size)
+    val isShapeMode = annotateTool in listOf(
+        AnnotateTool.Shape, AnnotateTool.Rectangle, AnnotateTool.Circle, AnnotateTool.Arrow, AnnotateTool.Line,
+    )
+    if (isShapeMode) {
+        val resolvedShape = when (annotateTool) {
+            AnnotateTool.Rectangle -> ShapeType.Rectangle
+            AnnotateTool.Circle -> ShapeType.Circle
+            AnnotateTool.Arrow -> ShapeType.Arrow
+            AnnotateTool.Line -> ShapeType.Line
+            else -> shapeType
+        }
+        ComposeCanvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(pageIndex, resolvedShape) {
+                    detectSingleFingerDragGestures(
+                        onDragStart = { offset ->
+                            shapeDragStart = offset
+                            shapeDragEnd = offset
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            shapeDragEnd = change.position
+                        },
+                        onDragEnd = {
+                            val st = shapeDragStart
+                            val en = shapeDragEnd
+                            if (st != null && en != null) {
+                                val activeScale = latestScale
+                                val dx = abs(en.x - st.x) / activeScale
+                                val dy = abs(en.y - st.y) / activeScale
+                                if (dx > 6f || dy > 6f) {
+                                    if (resolvedShape == ShapeType.Line || resolvedShape == ShapeType.Arrow) {
+                                        latestOnDropShapeAt(
+                                            resolvedShape,
+                                            st.x / activeScale,
+                                            st.y / activeScale,
+                                            (en.x - st.x) / activeScale,
+                                            (en.y - st.y) / activeScale,
+                                        )
+                                    } else {
+                                        latestOnDropShapeAt(
+                                            resolvedShape,
+                                            min(st.x, en.x) / activeScale,
+                                            min(st.y, en.y) / activeScale,
+                                            dx.coerceAtLeast(12f),
+                                            dy.coerceAtLeast(12f),
+                                        )
+                                    }
+                                }
+                            }
+                            shapeDragStart = null
+                            shapeDragEnd = null
+                        },
+                        onDragCancel = {
+                            shapeDragStart = null
+                            shapeDragEnd = null
+                        },
+                    )
+                },
+        ) {
+            val st = shapeDragStart
+            val en = shapeDragEnd
+            if (st != null && en != null) {
+                val c = Color(shapeColor or (0xFF shl 24))
+                val sw = (shapeStrokeWidth * scale).coerceAtLeast(2f)
+                when (resolvedShape) {
+                    ShapeType.Rectangle -> drawRect(
+                        color = c,
+                        topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
+                        size = Size(abs(en.x - st.x), abs(en.y - st.y)),
+                        style = Stroke(width = sw),
+                    )
+                    ShapeType.Circle -> drawOval(
+                        color = c,
+                        topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
+                        size = Size(abs(en.x - st.x), abs(en.y - st.y)),
+                        style = Stroke(width = sw),
+                    )
+                    ShapeType.Line, ShapeType.Arrow -> drawLine(
+                        color = c,
+                        start = st,
+                        end = en,
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+    }
+
+    // 3. Instant-commit Pen, Freehand Highlighter & Whole-Stroke Eraser layer
+    val isHighlighterTool = annotateTool == AnnotateTool.Highlighter
+    val isPenTool = annotateTool == AnnotateTool.Pen
+    val isEraserTool = annotateTool == AnnotateTool.Eraser
+    if (isPenTool || isHighlighterTool || isEraserTool) {
+        val activeColor = if (isHighlighterTool) highlighterColor else penColor
+        val activeWidthPt = if (isHighlighterTool) highlighterWidth else penWidth
+        val activeOpacity = if (isHighlighterTool) highlighterOpacity else penOpacity
+        val latestStylusOnlyMode by rememberUpdatedState(stylusOnlyMode)
+        val latestPageInks by rememberUpdatedState(pageInks)
+        val latestOnEraseInkAnnotations by rememberUpdatedState(onEraseInkAnnotations)
+        var eraserReticlePx by remember(pageIndex) { mutableStateOf<Offset?>(null) }
+        var erasingHitIds by remember(pageIndex) { mutableStateOf<Set<String>>(emptySet()) }
+        val eraserRadiusPx = with(LocalDensity.current) { 14.dp.toPx() }
+        val scheme = MaterialTheme.colorScheme
+
+        ComposeCanvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(
+                    pageIndex,
+                    isHighlighterTool,
+                    isEraserTool,
+                    activeColor,
+                    activeWidthPt,
+                    activeOpacity,
+                    activeStrokeBuffer,
+                ) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerType = down.type
+                        val isTailEraser = pointerType == androidx.compose.ui.input.pointer.PointerType.Eraser
+                        val isErasingGesture = isEraserTool || isTailEraser
+
+                        if (isErasingGesture) {
+                            if (!isTailEraser && latestStylusOnlyMode &&
+                                pointerType != androidx.compose.ui.input.pointer.PointerType.Stylus
+                            ) {
+                                return@awaitEachGesture
+                            }
+                            val activeScale = latestScale.coerceAtLeast(0.001f)
+                            val radiusPt = (eraserRadiusPx / activeScale).coerceAtLeast(6f)
+                            var prevPt = Offset(down.position.x / activeScale, down.position.y / activeScale)
+                            var hitIds = findHitInkAnnotationIds(
+                                annotations = latestPageInks,
+                                fromPt = prevPt,
+                                toPt = prevPt,
+                                radiusPt = radiusPt,
+                            )
+                            eraserReticlePx = down.position
+                            erasingHitIds = hitIds
+                            var canceledByMultiTouch = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
+                                    canceledByMultiTouch = true
+                                    break
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                if (change.position != change.previousPosition) {
+                                    change.consume()
+                                    eraserReticlePx = change.position
+                                    val curPt = Offset(change.position.x / activeScale, change.position.y / activeScale)
+                                    val newlyHit = findHitInkAnnotationIds(
+                                        annotations = latestPageInks,
+                                        fromPt = prevPt,
+                                        toPt = curPt,
+                                        radiusPt = radiusPt,
+                                    )
+                                    if (newlyHit.isNotEmpty()) {
+                                        hitIds = hitIds + newlyHit
+                                        erasingHitIds = hitIds
+                                    }
+                                    prevPt = curPt
+                                }
+                            }
+                            eraserReticlePx = null
+                            erasingHitIds = emptySet()
+                            if (!canceledByMultiTouch && hitIds.isNotEmpty()) {
+                                latestOnEraseInkAnnotations(hitIds)
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        if (!shouldStartInkStroke(pointerType, latestStylusOnlyMode)) {
+                            return@awaitEachGesture
+                        }
+
+                        val startPos = down.position
+                        activeStrokeBuffer.start(startPos)
+                        var canceledByMultiTouch = false
+                        var moved = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (shouldCancelInkStrokeOnMultiTouch(pointerType, pressedCount)) {
+                                canceledByMultiTouch = true
+                                activeStrokeBuffer.cancel()
+                                break
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            if (change.position != change.previousPosition) {
+                                moved = true
+                                change.consume()
+                                activeStrokeBuffer.append(change.position)
+                            }
+                        }
+                        if (!canceledByMultiTouch) {
+                            if (!moved) {
+                                activeStrokeBuffer.append(startPos + Offset(0.5f, 0.5f))
+                            }
+                            val completed = activeStrokeBuffer.finish()
+                            if (completed != null) {
+                                val activeScale = latestScale
+                                val visualStroke = PendingVisualStroke(
+                                    points = completed.points,
+                                    path = completed.path,
+                                    color = activeColor,
+                                    widthPt = activeWidthPt,
+                                    opacity = activeOpacity,
+                                    isHighlighter = isHighlighterTool,
+                                )
+                                pendingCommittedStrokes.add(visualStroke)
+                                val converted = InkPath(
+                                    points = completed.points.map { InkPoint(it.x / activeScale, it.y / activeScale) },
+                                    color = activeColor,
+                                    strokeWidth = activeWidthPt,
+                                    isHighlighter = isHighlighterTool,
+                                    opacity = activeOpacity,
+                                )
+                                latestOnInkCompleted(
+                                    PdfInkAnnotation(
+                                        id = UUID.randomUUID().toString(),
+                                        pageIndex = pageIndex,
+                                        paths = listOf(converted),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+        ) {
+            if (erasingHitIds.isNotEmpty()) {
+                pageInks.forEach { ink ->
+                    if (ink.id in erasingHitIds) {
+                        ink.paths.forEach { inkPath ->
+                            if (inkPath.points.size >= 2) {
+                                val dimPath = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(inkPath.points.first().x * scale, inkPath.points.first().y * scale)
+                                    for (i in 1 until inkPath.points.size) {
+                                        lineTo(inkPath.points[i].x * scale, inkPath.points[i].y * scale)
+                                    }
+                                }
+                                drawPath(
+                                    path = dimPath,
+                                    color = scheme.surface.copy(alpha = 0.72f),
+                                    style = Stroke(
+                                        width = ((inkPath.strokeWidth + 2f) * scale).coerceAtLeast(3f),
+                                        cap = StrokeCap.Round,
+                                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            pendingCommittedStrokes.forEach { st ->
+                drawPath(
+                    path = st.path,
+                    color = Color(st.color or (0xFF shl 24)).copy(alpha = st.opacity),
+                    style = Stroke(
+                        width = (st.widthPt * scale).coerceAtLeast(1.5f),
+                        cap = StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                    ),
+                    blendMode = if (st.isHighlighter) {
+                        androidx.compose.ui.graphics.BlendMode.Multiply
+                    } else {
+                        androidx.compose.ui.graphics.BlendMode.SrcOver
+                    },
+                )
+            }
+            drawIncrementalActiveStroke(
+                buffer = activeStrokeBuffer,
+                color = Color(activeColor or (0xFF shl 24)).copy(alpha = activeOpacity),
+                strokeWidthPx = (activeWidthPt * scale).coerceAtLeast(1.5f),
+                blendMode = if (isHighlighterTool) {
+                    androidx.compose.ui.graphics.BlendMode.Multiply
+                } else {
+                    androidx.compose.ui.graphics.BlendMode.SrcOver
+                },
+            )
+            eraserReticlePx?.let { center ->
+                drawCircle(
+                    color = scheme.error.copy(alpha = 0.14f),
+                    radius = eraserRadiusPx,
+                    center = center,
+                )
+                drawCircle(
+                    color = scheme.error,
+                    radius = eraserRadiusPx,
+                    center = center,
+                    style = Stroke(width = 1.75.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
+    renderConfig: PdfPageRenderConfig,
+    content: PdfPageContentData,
+    selection: PdfPageSelectionState,
+    tools: PdfPageToolConfig,
+    callbacks: PdfPageCallbacks,
+    scope: PageOverlayHostScope,
+    widthDp: Dp,
+    heightDp: Dp,
+    onCycleOrSelectTap: CycleOrSelectTapHandler,
+) {
+    val mode = renderConfig.mode
+    val pageInks = content.inkAnnotations
+    val pageShapes = content.shapeAnnotations
+    val pageStamps = content.stampAnnotations
+    val pageMarkups = content.markupAnnotations
+    val selectedInkId = selection.selectedInkId
+    val selectedShapeId = selection.selectedShapeId
+    val selectedStampId = selection.selectedStampId
+    val selectedMarkupId = selection.selectedMarkupId
+    val annotateTool = tools.annotateTool
+    val editTool = tools.editTool
+    val onSelectInk = callbacks.onSelectInk
+    val onUpdateInk = callbacks.onUpdateInk
+    val onDeleteInk = callbacks.onDeleteInk
+    val onSelectShape = callbacks.onSelectShape
+    val onUpdateShape = callbacks.onUpdateShape
+    val onDeleteShape = callbacks.onDeleteShape
+    val onSelectStamp = callbacks.onSelectStamp
+    val onUpdateStamp = callbacks.onUpdateStamp
+    val onDeleteStamp = callbacks.onDeleteStamp
+    val onSelectMarkup = callbacks.onSelectMarkup
+    val onUpdateMarkupColor = callbacks.onUpdateMarkupColor
+    val onEditMarkupNote = callbacks.onEditMarkupNote
+    val onDeleteMarkup = callbacks.onDeleteMarkup
+
+    fun handleCycleOrSelectTap(
+        ptX: Float,
+        ptY: Float,
+        screenOffset: Offset? = null,
+        onSingleTextTap: ((PdfTextBlock) -> Unit)? = null,
+        fallbackDeselect: (() -> Unit)? = null,
+    ) = onCycleOrSelectTap.invoke(ptX, ptY, screenOffset, onSingleTextTap, fallbackDeselect)
+
+    val canSelectAnnotations = (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Select) ||
+        (mode == EditorMode.Edit && editTool == EditTool.Select)
+    val canSelectStamps = canSelectAnnotations ||
+        (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Stamp)
+    val activeInkId = if (canSelectAnnotations) selectedInkId else null
+    val activeShapeId = if (canSelectAnnotations) selectedShapeId else null
+    val activeStampId = if (canSelectStamps) selectedStampId else null
+    val activeMarkupId = if (canSelectAnnotations) selectedMarkupId else null
+
+    if (pageInks.isNotEmpty() && canSelectAnnotations) {
+        EditableInkAnnotationOverlay(
+            annotations = pageInks,
+            selectedInkId = activeInkId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            interactiveSelection = canSelectAnnotations,
+            onSelectInk = onSelectInk,
+            onUpdateInk = onUpdateInk,
+            onDeleteInk = onDeleteInk,
+            onSelectedBodyTapAt = { ptX, ptY ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = null,
+                    fallbackDeselect = { onSelectInk(null) },
+                )
+            },
+        )
+    }
+    if (pageShapes.isNotEmpty() && canSelectAnnotations) {
+        EditableShapeAnnotationOverlay(
+            shapes = pageShapes,
+            selectedShapeId = activeShapeId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            interactiveSelection = canSelectAnnotations,
+            onSelectShape = onSelectShape,
+            onUpdateShape = onUpdateShape,
+            onDeleteShape = onDeleteShape,
+            onSelectedBodyTapAt = { ptX, ptY ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = null,
+                    fallbackDeselect = { onSelectShape(null) },
+                )
+            },
+        )
+    }
+    if (pageStamps.isNotEmpty() && canSelectStamps) {
+        EditableStampAnnotationOverlay(
+            stamps = pageStamps,
+            selectedStampId = activeStampId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            interactiveSelection = canSelectStamps,
+            onSelectStamp = onSelectStamp,
+            onUpdateStamp = onUpdateStamp,
+            onDeleteStamp = onDeleteStamp,
+            onSelectedBodyTapAt = { ptX, ptY ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = null,
+                    fallbackDeselect = { onSelectStamp(null) },
+                )
+            },
+        )
+    }
+    if (pageMarkups.isNotEmpty() && canSelectAnnotations) {
+        EditableTextMarkupOverlay(
+            markups = pageMarkups,
+            selectedMarkupId = activeMarkupId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            pageHeightDp = heightDp,
+            interactiveSelection = canSelectAnnotations,
+            onSelectMarkup = onSelectMarkup,
+            onRecolorMarkup = onUpdateMarkupColor,
+            onEditMarkupNote = onEditMarkupNote,
+            onDeleteMarkup = onDeleteMarkup,
+            onSelectedBodyTapAt = { ptX, ptY ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = null,
+                    fallbackDeselect = { onSelectMarkup(null) },
+                )
+            },
+        )
     }
 }
 

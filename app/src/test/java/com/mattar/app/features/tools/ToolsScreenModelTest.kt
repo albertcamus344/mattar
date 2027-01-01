@@ -22,10 +22,10 @@ class ToolsScreenModelTest {
     }
 
     @Test
-    fun categories_matchExactFiveSingleConceptSections() {
+    fun categories_matchExactFourSingleConceptSections() {
         val categories = ToolsCatalog.categories
         assertEquals(
-            listOf("Pages", "Optimize", "Convert", "Security", "Sign"),
+            listOf("Pages", "Convert", "Security", "Sign"),
             categories,
         )
         val combinedWordRegex = Regex("\\band\\b", RegexOption.IGNORE_CASE)
@@ -33,6 +33,8 @@ class ToolsScreenModelTest {
             assertFalse("Category '$cat' must not contain an ampersand", cat.contains('&'))
             assertFalse("Category '$cat' must not combine concepts with 'and'", combinedWordRegex.containsMatchIn(cat))
         }
+        val compressTool = ToolsCatalog.items.first { it.key == "compress" }
+        assertEquals("Pages", compressTool.category)
     }
 
     @Test

@@ -53,14 +53,12 @@ internal data class ToolItem(
 
 internal object ToolsCatalog {
     const val CATEGORY_PAGES = "Pages"
-    const val CATEGORY_OPTIMIZE = "Optimize"
     const val CATEGORY_CONVERT = "Convert"
     const val CATEGORY_SECURITY = "Security"
     const val CATEGORY_SIGN = "Sign"
 
     val categories: List<String> = listOf(
         CATEGORY_PAGES,
-        CATEGORY_OPTIMIZE,
         CATEGORY_CONVERT,
         CATEGORY_SECURITY,
         CATEGORY_SIGN,
@@ -97,13 +95,12 @@ internal object ToolsCatalog {
                 icon = MaterialSymbols.CallSplit,
                 category = CATEGORY_PAGES,
             ),
-            // Category: Optimize
             ToolItem(
                 key = "compress",
                 title = "Compress",
                 subtitle = "Reduce file size",
                 icon = MaterialSymbols.Compress,
-                category = CATEGORY_OPTIMIZE,
+                category = CATEGORY_PAGES,
             ),
             // Category: Convert
             ToolItem(
@@ -353,6 +350,7 @@ fun ToolsScreen(
                                                 title = tool.title,
                                                 subtitle = tool.subtitle,
                                                 grouped = true,
+                                                showChevron = false,
                                                 shape = itemShape,
                                                 onClick = { handleToolClick(tool.key) },
                                             )

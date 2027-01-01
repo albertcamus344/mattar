@@ -1492,65 +1492,59 @@ fun CommentsSheet(
     }
 
     if (showExportDialog && onExportAnnotations != null) {
-        MattarAlertDialog(
+        val exportTitle = stringResource(R.string.viewer_comments_export_title)
+        MattarModalBottomSheet(
             onDismissRequest = { showExportDialog = false },
-            paneTitle = stringResource(R.string.viewer_comments_export_title),
-            title = {
-                Text(
-                    text = stringResource(R.string.viewer_comments_export_title),
-                    color = scheme.onSurface,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            showExportDialog = false
-                            val formatted = formatAnnotationsExport(
-                                documentName = documentName,
-                                notes = notes,
-                                markups = markups,
-                                inks = inks,
-                                shapes = shapes,
-                                stamps = stamps,
-                                format = AnnotationExportFormat.MARKDOWN,
-                            )
-                            onExportAnnotations(AnnotationExportFormat.MARKDOWN, formatted)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("comments_export_markdown"),
-                    ) {
-                        Text(stringResource(R.string.viewer_comments_export_markdown))
-                    }
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            showExportDialog = false
-                            val formatted = formatAnnotationsExport(
-                                documentName = documentName,
-                                notes = notes,
-                                markups = markups,
-                                inks = inks,
-                                shapes = shapes,
-                                stamps = stamps,
-                                format = AnnotationExportFormat.PLAIN_TEXT,
-                            )
-                            onExportAnnotations(AnnotationExportFormat.PLAIN_TEXT, formatted)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("comments_export_plain_text"),
-                    ) {
-                        Text(stringResource(R.string.viewer_comments_export_plain_text))
-                    }
+            paneTitle = exportTitle,
+        ) {
+            MattarSheetHeader(
+                title = exportTitle,
+                onDismiss = { showExportDialog = false },
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MattarSheetSecondaryButton(
+                    onClick = {
+                        showExportDialog = false
+                        val formatted = formatAnnotationsExport(
+                            documentName = documentName,
+                            notes = notes,
+                            markups = markups,
+                            inks = inks,
+                            shapes = shapes,
+                            stamps = stamps,
+                            format = AnnotationExportFormat.MARKDOWN,
+                        )
+                        onExportAnnotations(AnnotationExportFormat.MARKDOWN, formatted)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("comments_export_markdown"),
+                ) {
+                    Text(stringResource(R.string.viewer_comments_export_markdown))
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text(stringResource(R.string.common_cancel), color = scheme.onSurfaceVariant)
+                MattarSheetSecondaryButton(
+                    onClick = {
+                        showExportDialog = false
+                        val formatted = formatAnnotationsExport(
+                            documentName = documentName,
+                            notes = notes,
+                            markups = markups,
+                            inks = inks,
+                            shapes = shapes,
+                            stamps = stamps,
+                            format = AnnotationExportFormat.PLAIN_TEXT,
+                        )
+                        onExportAnnotations(AnnotationExportFormat.PLAIN_TEXT, formatted)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("comments_export_plain_text"),
+                ) {
+                    Text(stringResource(R.string.viewer_comments_export_plain_text))
                 }
-            },
-        )
+            }
+        }
     }
 }
 

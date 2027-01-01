@@ -165,7 +165,7 @@ class OcrToolboxSheetPerformanceTest {
         composeRule.onNodeWithText("300").assertDoesNotExist()
 
         // Type a filter query that matches only the final line of page 300.
-        composeRule.onNodeWithText("Filter recognized text...").performTextInput("TARGET_TOKEN_LAST_PAGE")
+        composeRule.onNodeWithText("Filter recognized text…").performTextInput("TARGET_TOKEN_LAST_PAGE")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             runCatching {
                 composeRule.onNodeWithText("TARGET_TOKEN_LAST_PAGE unique invoice total 999").fetchSemanticsNode()

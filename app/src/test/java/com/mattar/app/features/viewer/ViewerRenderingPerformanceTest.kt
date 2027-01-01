@@ -97,12 +97,16 @@ class ViewerRenderingPerformanceTest {
                         showScrubber = true,
                     ) { pageIndex, pageWidth, hostScope ->
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Read,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Read,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -275,11 +279,13 @@ class ViewerRenderingPerformanceTest {
                 MattarTheme {
                     Box(Modifier.size(width = 1600.dp, height = 2000.dp)) {
                         PdfPageItem(
-                            session = session,
-                            pageIndex = 0,
-                            widthDp = (600f * zoom).dp,
-                            version = 1,
-                            mode = EditorMode.Annotate,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = 0,
+                                widthDp = (600f * zoom).dp,
+                                version = 1,
+                                mode = EditorMode.Annotate,
+                            ),
                         )
                     }
                 }

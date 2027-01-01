@@ -197,15 +197,21 @@ class PageIndexedOverlaysTest {
                             }
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Annotate,
-                            noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
-                            markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
-                            customOverlays = countingOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Annotate,
+                            ),
+                            content = PdfPageContentData(
+                                noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
+                                markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
+                                customOverlays = countingOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -284,15 +290,21 @@ class PageIndexedOverlaysTest {
                             }
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Annotate,
-                            noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
-                            markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
-                            customOverlays = countingOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Annotate,
+                            ),
+                            content = PdfPageContentData(
+                                noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
+                                markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
+                                customOverlays = countingOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }
@@ -379,15 +391,21 @@ class PageIndexedOverlaysTest {
                             }
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Annotate,
-                            noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
-                            markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
-                            customOverlays = countingOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Annotate,
+                            ),
+                            content = PdfPageContentData(
+                                noteAnnotations = pageOverlays.notesByPage[pageIndex].orEmpty(),
+                                markupAnnotations = pageOverlays.markupsByPage[pageIndex].orEmpty(),
+                                customOverlays = countingOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                     PdfViewportCanvas(
@@ -403,15 +421,21 @@ class PageIndexedOverlaysTest {
                             }
                         }
                         PdfPageItem(
-                            session = session,
-                            pageIndex = pageIndex,
-                            widthDp = pageWidth,
-                            version = 1,
-                            mode = EditorMode.Annotate,
-                            noteAnnotations = notes,
-                            markupAnnotations = markups,
-                            customOverlays = countingOverlays,
-                            hostScope = hostScope,
+                            renderConfig = PdfPageRenderConfig(
+                                session = session,
+                                pageIndex = pageIndex,
+                                widthDp = pageWidth,
+                                version = 1,
+                                mode = EditorMode.Annotate,
+                            ),
+                            content = PdfPageContentData(
+                                noteAnnotations = notes,
+                                markupAnnotations = markups,
+                                customOverlays = countingOverlays,
+                            ),
+                            editing = PdfPageEditingBindings(
+                                hostScope = hostScope,
+                            ),
                         )
                     }
                 }

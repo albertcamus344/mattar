@@ -400,7 +400,41 @@
     <!-- %1$s is doc name; %2$s is formatted byte savings; %3$d is savings percentage -->
     <string name="vm_compressed_summary">Compressed %1$s · Saved %2$s (%3$d%%)</string>
     <string name="vm_compression_complete_title">PDF compression complete</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_compress_failed">Couldn\'t compress %1$s</string>
+    <string name="vm_compress_already_optimized">Already optimized: no smaller file produced</string>
     <string name="vm_save_compressed_failed">Couldn\'t save compressed document</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_compressing">Compressing %1$s…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_splitting">Splitting %1$s by page ranges…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_cropping">Cropping %1$s…</string>
+    <string name="vm_busy_adding_page_numbering">Adding page numbering…</string>
+    <string name="vm_busy_applying_watermark">Applying watermark…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_protecting">Protecting %1$s…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_unlocking">Unlocking %1$s…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_signing">Signing %1$s…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_redacting">Redacting %1$s…</string>
+    <string name="vm_busy_adding_searchable_text">Adding searchable text…</string>
+    <string name="vm_busy_exporting_recognized_text">Exporting recognized text…</string>
+    <string name="vm_busy_converting_docx">Converting to Word…</string>
+    <string name="vm_busy_converting_csv">Converting to CSV…</string>
+    <string name="vm_busy_extracting_text">Extracting plain text…</string>
+    <string name="vm_busy_exporting_images">Exporting page images…</string>
+    <string name="vm_busy_extracting_images">Extracting embedded images…</string>
+    <!-- %1$s is the document name -->
+    <string name="vm_busy_flattening">Flattening %1$s…</string>
+    <string name="vm_busy_creating_pdf_from_images">Creating PDF from images…</string>
+    <!-- %1$d is the number of PDF documents being merged -->
+    <plurals name="vm_busy_merging_pdfs">
+        <item quantity="one">Merging %1$d PDF document…</item>
+        <item quantity="other">Merging %1$d PDF documents…</item>
+    </plurals>
     <!-- %1$s is the created document name -->
     <string name="vm_created_document">Created %1$s</string>
     <!-- %1$d is the number of split documents created -->
@@ -733,6 +767,7 @@
     <string name="tools_compress_overwrite_action">Compress and overwrite</string>
     <string name="tools_image_quality">Image quality</string>
     <string name="tools_compression_level">Compression level</string>
+    <string name="tools_compress_advanced">Advanced</string>
     <string name="tools_ocr_export_heading">Export text or Word</string>
     <string name="tools_ocr_exporting_text">Exporting text…</string>
     <string name="tools_ocr_export_text">Export text</string>

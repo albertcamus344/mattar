@@ -9,6 +9,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +52,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1036,8 +1039,15 @@ internal fun CompressToolboxSheetContent(
 ) {
     var targetDpi by remember { mutableIntStateOf(CompressionConfig.DEFAULT_TARGET_DPI) }
     var level by remember { mutableStateOf(CompressionLevel.BALANCED) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var removeMetadata by remember { mutableStateOf(true) }
     var saveAsCopy by remember { mutableStateOf(true) }
+
+    fun defaultDpiForLevel(compressionLevel: CompressionLevel): Int = when (compressionLevel) {
+        CompressionLevel.LIGHT -> CompressionConfig.DPI_PRINT
+        CompressionLevel.BALANCED -> CompressionConfig.DPI_BALANCED
+        CompressionLevel.STRONG -> CompressionConfig.DPI_WEB
+    }
 
     fun submitCompression(asCopy: Boolean) {
         val config = CompressionConfig(
@@ -1097,28 +1107,6 @@ internal fun CompressToolboxSheetContent(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            text = stringResource(R.string.tools_image_quality),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(10.dp))
-        ConnectedButtonGroup(
-            options = CompressionConfig.DPI_PRESETS.map { dpi ->
-                when (dpi) {
-                    CompressionConfig.DPI_PRINT -> "High"
-                    CompressionConfig.DPI_BALANCED -> "Standard"
-                    else -> "Compact"
-                }
-            },
-            selectedIndex = CompressionConfig.DPI_PRESETS.indexOf(targetDpi).coerceAtLeast(0),
-            onSelect = { idx -> targetDpi = CompressionConfig.DPI_PRESETS[idx] },
-            enabled = !isSubmitting,
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
             text = stringResource(R.string.tools_compression_level),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
@@ -1131,13 +1119,66 @@ internal fun CompressToolboxSheetContent(
                 title = cl.label,
                 subtitle = cl.description,
                 selected = cl == level,
-                onClick = { level = cl },
+                onClick = {
+                    level = cl
+                    targetDpi = defaultDpiForLevel(cl)
+                },
                 enabled = !isSubmitting,
             )
             Spacer(Modifier.height(10.dp))
         }
 
-        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(enabled = !isSubmitting, role = Role.Button) {
+                    showAdvanced = !showAdvanced
+                }
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.tools_compress_advanced),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                imageVector = if (showAdvanced) MaterialSymbols.KeyboardArrowUp else MaterialSymbols.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        if (showAdvanced) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.tools_image_quality),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            ConnectedButtonGroup(
+                options = CompressionConfig.DPI_PRESETS.map { dpi ->
+                    when (dpi) {
+                        CompressionConfig.DPI_PRINT -> "High"
+                        CompressionConfig.DPI_BALANCED -> "Standard"
+                        else -> "Compact"
+                    }
+                },
+                selectedIndex = CompressionConfig.DPI_PRESETS.indexOf(targetDpi).coerceAtLeast(0),
+                onSelect = { idx -> targetDpi = CompressionConfig.DPI_PRESETS[idx] },
+                enabled = !isSubmitting,
+            )
+            Spacer(Modifier.height(14.dp))
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
 
         Column(
             modifier = Modifier
@@ -1826,16 +1867,84 @@ internal fun ConvertToolboxSheetContent(
         )
         Spacer(Modifier.height(10.dp))
 
-        formatOptions.forEach { (formatKey, label) ->
-            val isSelected = selectedFormat == formatKey
-            MattarSelectableOptionCard(
-                title = label,
-                selected = isSelected,
-                onClick = { selectedFormat = formatKey },
-                enabled = !isSubmitting,
-            )
-            Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            formatOptions.chunked(2).forEach { rowOptions ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowOptions.forEach { (formatKey, label) ->
+                        val isSelected = selectedFormat == formatKey
+                        val scheme = MaterialTheme.colorScheme
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(MaterialTheme.shapes.large)
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = !isSubmitting,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedFormat = formatKey },
+                                ),
+                            shape = MaterialTheme.shapes.large,
+                            color = if (isSelected) {
+                                scheme.secondaryContainer
+                            } else {
+                                scheme.surfaceContainerLow
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) {
+                                    scheme.primary
+                                } else {
+                                    scheme.outlineVariant.copy(alpha = 0.45f)
+                                },
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        scheme.onSecondaryContainer
+                                    } else {
+                                        scheme.onSurface
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Check,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rowOptions.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         }
+        Spacer(Modifier.height(10.dp))
 
         if (isImageFormat) {
             Spacer(Modifier.height(8.dp))
@@ -2127,7 +2236,7 @@ internal fun ImagePdfToolboxSheetContent(
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
-                    statusLabel = "Creating PDF…",
+                    statusLabel = stringResource(R.string.tools_image_pdf_submitting),
                     progress = progress,
                     onCancel = onCancel,
                 )
