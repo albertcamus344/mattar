@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.designsystem.components.AccessibleIconAction
+import com.mattar.app.designsystem.components.BrowseDocumentActionDialogs
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCard
@@ -72,9 +73,6 @@ import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarTopAppBar
-import com.mattar.app.designsystem.components.MoveToFolderSheet
-import com.mattar.app.designsystem.components.RemoveDocumentsDialog
-import com.mattar.app.designsystem.components.RenameDocumentDialog
 import com.mattar.app.designsystem.components.TrackDocumentGridScrollElevation
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.rememberDocumentPagerScrollElevationState
@@ -592,59 +590,42 @@ fun FilesScreen(
         )
     }
 
-    val renDoc = renameTarget
-    if (renDoc != null && vm != null) {
-        RenameDocumentDialog(
-            document = renDoc,
-            onConfirm = { newName -> vm.renameDocument(renDoc, newName) },
-            onDismiss = { renameTarget = null },
-        )
-    }
-
-    val removeDocs = pendingRemoveDocs
-    if (!removeDocs.isNullOrEmpty()) {
-        RemoveDocumentsDialog(
-            documents = removeDocs,
-            onConfirm = {
-                val targets = removeDocs
-                pendingRemoveDocs = null
-                selectionState.clear()
-                if (vm != null) {
-                    if (targets.size == 1) {
-                        vm.moveToTrash(targets.first())
-                    } else {
-                        vm.moveToTrashBatch(targets)
-                    }
-                } else if (targets.size == 1) {
-                    onPermanentlyDelete(targets.first())
+    BrowseDocumentActionDialogs(
+        documents = documents,
+        customFolders = customFolders,
+        selectionState = selectionState,
+        renameTarget = renameTarget,
+        onDismissRename = { renameTarget = null },
+        onRenameDocument = vm?.let { viewModel -> { doc, newName -> viewModel.renameDocument(doc, newName) } },
+        pendingRemoveDocs = pendingRemoveDocs,
+        onDismissRemove = { pendingRemoveDocs = null },
+        onRemoveDocuments = { targets ->
+            if (vm != null) {
+                if (targets.size == 1) {
+                    vm.moveToTrash(targets.first())
                 } else {
-                    onPermanentlyDeleteBatch(targets)
+                    vm.moveToTrashBatch(targets)
                 }
-            },
-            onDismiss = { pendingRemoveDocs = null },
-            confirmButtonTestTag = "confirm_remove_documents_button",
-        )
-    }
-
-    val folderTargets = moveToFolderTargets
-    if (!folderTargets.isNullOrEmpty() && vm != null) {
-        MoveToFolderSheet(
-            targetDocuments = folderTargets,
-            allDocuments = documents,
-            customFolders = customFolders,
-            onSelectFolder = { folderName ->
-                if (folderTargets.size == 1) {
-                    vm.moveDocumentToFolder(folderTargets.first(), folderName)
+            } else if (targets.size == 1) {
+                onPermanentlyDelete(targets.first())
+            } else {
+                onPermanentlyDeleteBatch(targets)
+            }
+        },
+        removeConfirmButtonTestTag = "confirm_remove_documents_button",
+        moveToFolderTargets = moveToFolderTargets,
+        onDismissMoveToFolder = { moveToFolderTargets = null },
+        onMoveDocumentsToFolder = vm?.let { viewModel ->
+            { targets, folderName ->
+                if (targets.size == 1) {
+                    viewModel.moveDocumentToFolder(targets.first(), folderName)
                 } else {
-                    vm.moveDocumentsToFolder(folderTargets, folderName)
+                    viewModel.moveDocumentsToFolder(targets, folderName)
                 }
-                selectionState.clear()
-                moveToFolderTargets = null
-            },
-            onCreateFolder = { name -> vm.addFolder(name) },
-            onDismiss = { moveToFolderTargets = null },
-        )
-    }
+            }
+        },
+        onCreateFolder = vm?.let { viewModel -> { name -> viewModel.addFolder(name) } },
+    )
 
     if (showManageFolders && vm != null) {
         ManageFoldersSheet(

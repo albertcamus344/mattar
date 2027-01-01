@@ -9,6 +9,7 @@ import androidx.core.graphics.scale
 import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.ImportUriValidator
 import com.mattar.app.data.SafeFilePaths
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.pdf.PdfBoxMemory
 import com.mattar.app.pdf.PdfBoxRenderBounds
@@ -95,7 +96,7 @@ class FormatConverter(
         password: String? = null,
         pageIndices: List<Int>? = null,
     ): Result<List<File>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             outputDirectory.mkdirs()
 
@@ -148,7 +149,7 @@ class FormatConverter(
             }
 
             exportedFiles
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     suspend fun extractEmbeddedImages(
@@ -158,7 +159,7 @@ class FormatConverter(
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<List<File>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
@@ -175,16 +176,16 @@ class FormatConverter(
                 if (resources == null || depth > 4) return
                 for (name in resources.xObjectNames) {
                     coroutineContext.ensureActive()
-                    runCatching {
+                    runSuspendCatching {
                         val xObj = resources.getXObject(name)
                         when (xObj) {
                             is PDImageXObject -> {
-                                if (!visitedImages.add(xObj.cosObject)) return@runCatching
-                                if (xObj.width < 8 || xObj.height < 8) return@runCatching
+                                if (!visitedImages.add(xObj.cosObject)) return@runSuspendCatching
+                                if (xObj.width < 8 || xObj.height < 8) return@runSuspendCatching
                                 val bmp = PdfBoxMemory.decodeImageSafely(xObj)
                                 if (bmp == null) {
                                     skippedOversizedImage = true
-                                    return@runCatching
+                                    return@runSuspendCatching
                                 }
                                 try {
                                     if (bmp.width >= 8 && bmp.height >= 8) {
@@ -207,7 +208,7 @@ class FormatConverter(
                                 }
                             }
                         }
-                    }.onFailure { if (it is CancellationException) throw it }
+                    }
                 }
             }
 
@@ -230,7 +231,7 @@ class FormatConverter(
 
             if (extracted.isEmpty() && !skippedOversizedImage) {
                 // Fallback to page rendering if the PDF has no standalone embedded raster XObjects
-                return@runCatching exportPagesToImages(
+                return@runSuspendCatching exportPagesToImages(
                     pdfFile = pdfFile,
                     outputDirectory = outputDirectory,
                     format = format,
@@ -244,7 +245,7 @@ class FormatConverter(
 
             onProgress?.invoke(1.0f)
             extracted
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     suspend fun exportToPlainText(
@@ -254,7 +255,7 @@ class FormatConverter(
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             validateOutputFile(outputFile)
@@ -283,7 +284,7 @@ class FormatConverter(
             onProgress?.invoke(1.0f)
 
             outputFile
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private data class DocxMediaEntry(
@@ -323,7 +324,7 @@ class FormatConverter(
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             PdfBoxRuntime.ensureInitialized(context)
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
@@ -564,7 +565,7 @@ class FormatConverter(
             writeOpenXmlDocxZip(outputFile, bodyXml.toString(), mediaEntries)
             onProgress?.invoke(1.0f)
             outputFile
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private fun extractPlacedPageImagesForDocx(
@@ -654,7 +655,7 @@ class FormatConverter(
         includePageHeaders: Boolean = true,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
@@ -674,7 +675,7 @@ class FormatConverter(
             outputFile.writeText(text, Charsets.UTF_8)
             onProgress?.invoke(1.0f)
             outputFile
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     suspend fun exportOcrResultToDocx(
@@ -682,7 +683,7 @@ class FormatConverter(
         outputFile: File,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             validateOutputFile(outputFile)
             outputFile.parentFile?.mkdirs()
@@ -714,7 +715,7 @@ class FormatConverter(
             writeOpenXmlDocxZip(outputFile, bodyXml.toString())
             onProgress?.invoke(1.0f)
             outputFile
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     /**
@@ -727,7 +728,7 @@ class FormatConverter(
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             coroutineContext.ensureActive()
             require(pdfFile.exists()) { "PDF file does not exist: ${pdfFile.absolutePath}" }
             validateOutputFile(outputFile)
@@ -789,7 +790,7 @@ class FormatConverter(
             outputFile.writeText(csvBuilder.toString())
             onProgress?.invoke(1.0f)
             outputFile
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     /**
@@ -808,7 +809,7 @@ class FormatConverter(
         marginPt: Float = 24f,
         onProgress: ((current: Int, total: Int) -> Unit)? = null,
     ): Result<CreatedImagePdfResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val ctx = requireNotNull(context) { "Android Context is required to read image URIs" }
             PdfBoxRuntime.ensureInitialized(ctx)
             require(imageUris.isNotEmpty()) { "Image URI list cannot be empty" }
@@ -859,7 +860,7 @@ class FormatConverter(
             }
 
             CreatedImagePdfResult(file = outputFile, pageCount = embeddedPages)
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private fun embedPreparedImagePage(

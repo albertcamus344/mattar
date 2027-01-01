@@ -213,18 +213,20 @@ pub(crate) fn clean_page_lab_with_luma_hist(
 
     // Compute neutral dark-region, full-bleed header/sidebar, and monochrome photo protection
     // weights on the bw x bh grid.
+    let src_view = SourceRgbaView {
+        rgba: rgba_ref,
+        w,
+        h,
+        scale,
+        srgb_lut,
+    };
     let neutral_protect = compute_neutral_protection(
         &bg_closed,
         &bg_down,
         &bg_min,
-        rgba_ref,
-        w,
-        h,
-        bw,
-        bh,
-        scale,
+        src_view,
+        (bw, bh),
         paper_l,
-        srgb_lut,
         &mut grid_pool,
     );
     drop(grid_pool);
@@ -699,18 +701,14 @@ fn gather_fast_block_8(
     (rl, gl, bl, sc)
 }
 
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn scatter_block_8<const COLLECT_HIST: bool>(
     block: &mut [u8; 32],
-    out_r: &[u8; 8],
-    out_g: &[u8; 8],
-    out_b: &[u8; 8],
-    h0: &mut [u64; 256],
-    h1: &mut [u64; 256],
-    h2: &mut [u64; 256],
-    h3: &mut [u64; 256],
+    out_rgb: [&[u8; 8]; 3],
+    hists: [&mut [u64; 256]; 4],
 ) {
+    let [out_r, out_g, out_b] = out_rgb;
+    let [h0, h1, h2, h3] = hists;
     for i in 0..8 {
         let off = i * 4;
         block[off] = out_r[i];
@@ -809,7 +807,9 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                 let (rl, gl, bl, sc) = gather_fast_block_8(block, ci_blk, &row_scale, ctx.srgb_lut);
                 let (out_r, out_g, out_b) = eval_clean_pixels_fast_8(&rl, &gl, &bl, &sc, ctx);
                 scatter_block_8::<COLLECT_HIST>(
-                    block, &out_r, &out_g, &out_b, &mut h0, &mut h1, &mut h2, &mut h3,
+                    block,
+                    [&out_r, &out_g, &out_b],
+                    [&mut h0, &mut h1, &mut h2, &mut h3],
                 );
             }
             for (px, ci) in px_tail
@@ -882,7 +882,9 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                     (out_r, out_g, out_b)
                 };
                 scatter_block_8::<COLLECT_HIST>(
-                    block, &out_r, &out_g, &out_b, &mut h0, &mut h1, &mut h2, &mut h3,
+                    block,
+                    [&out_r, &out_g, &out_b],
+                    [&mut h0, &mut h1, &mut h2, &mut h3],
                 );
             }
             for (px, ci) in px_tail
@@ -1366,21 +1368,34 @@ fn estimate_paper_reference(
 ///    rectangular geometry, and full-bleed band proportions.
 /// 3. High-variance 2D neutral photo patches in `bg_closed`, using morphological opening on the
 ///    variance response so 1D cast-shadow step edges are completely rejected.
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+struct SourceRgbaView<'a> {
+    rgba: &'a [u8],
+    w: usize,
+    h: usize,
+    scale: usize,
+    srgb_lut: &'a [f32; 256],
+}
+
+#[derive(Clone, Copy)]
+struct CoarseBgGrid<'a> {
+    bg_closed: &'a [f32],
+    bw: usize,
+    bh: usize,
+    paper_l: f32,
+    dark_thresh: f32,
+}
+
 fn compute_neutral_protection(
     bg_closed: &[f32],
     bg_down: &[f32],
     bg_min: &[f32],
-    rgba: &[u8],
-    w: usize,
-    h: usize,
-    bw: usize,
-    bh: usize,
-    scale: usize,
+    src: SourceRgbaView<'_>,
+    bg_dims: (usize, usize),
     paper_l: f32,
-    srgb_lut: &[f32; 256],
     pool: &mut GridScratchPool,
 ) -> Vec<f32> {
+    let (bw, bh) = bg_dims;
     let n = bw * bh;
     if n == 0 {
         return Vec::new();
@@ -1506,38 +1521,18 @@ fn compute_neutral_protection(
     // `== comp.comp_id`, so all components are independent and safe to classify in parallel).
     let allow_parallel = border_comps.len() + interior_comps.len() > 1;
     let sub_comp_ref: &[u32] = &sub_comp;
+    let coarse_grid = CoarseBgGrid {
+        bg_closed,
+        bw,
+        bh,
+        paper_l,
+        dark_thresh,
+    };
     let border_accepted = classify_regions(&border_comps, allow_parallel, |comp| {
-        is_printed_border_region(
-            bg_closed,
-            bg_min,
-            rgba,
-            w,
-            h,
-            scale,
-            srgb_lut,
-            sub_comp_ref,
-            comp,
-            bw,
-            bh,
-            paper_l,
-            dark_thresh,
-        )
+        is_printed_border_region(coarse_grid, bg_min, src, sub_comp_ref, comp)
     });
     let interior_accepted = classify_regions(&interior_comps, allow_parallel, |comp| {
-        is_printed_interior_region(
-            bg_closed,
-            rgba,
-            w,
-            h,
-            scale,
-            srgb_lut,
-            sub_comp_ref,
-            comp,
-            bw,
-            bh,
-            paper_l,
-            dark_thresh,
-        )
+        is_printed_interior_region(coarse_grid, src, sub_comp_ref, comp)
     });
 
     let mut protected_border = vec![false; n];
@@ -1581,8 +1576,7 @@ fn compute_neutral_protection(
         &mut pool.b1,
         &mut pool.b2,
         &mut pool.b3,
-        bw,
-        bh,
+        (bw, bh),
         2,
     );
     for i in 0..n {
@@ -1708,21 +1702,23 @@ struct DarkComponentMetrics {
     effective_fill_ratio: f32,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn analyze_dark_component(
-    bg_closed: &[f32],
+    grid: CoarseBgGrid<'_>,
     sub_comp: &[u32],
     comp_id: u32,
     cells: &[usize],
-    min_x: usize,
-    max_x: usize,
-    min_y: usize,
-    max_y: usize,
-    bw: usize,
-    bh: usize,
-    paper_l: f32,
-    dark_thresh: f32,
+    x_bounds: (usize, usize),
+    y_bounds: (usize, usize),
 ) -> Option<DarkComponentMetrics> {
+    let CoarseBgGrid {
+        bg_closed,
+        bw,
+        bh,
+        paper_l,
+        dark_thresh,
+    } = grid;
+    let (min_x, max_x) = x_bounds;
+    let (min_y, max_y) = y_bounds;
     if cells.len() < 8 {
         return None;
     }
@@ -1857,17 +1853,16 @@ fn analyze_dark_component(
 /// Detects whether a border-connected dark component contains darker underlying ink strokes
 /// (e.g., printed text inside a cast phone shadow) by comparing `bg_min` against `bg_closed`
 /// on interior cells of the component.
-#[allow(clippy::too_many_arguments)]
 fn has_underlying_dark_ink(
     bg_closed: &[f32],
     bg_min: &[f32],
     sub_comp: &[u32],
     comp_id: u32,
     cells: &[usize],
-    bw: usize,
-    bh: usize,
+    dims: (usize, usize),
     mean_l: f32,
 ) -> bool {
+    let (bw, bh) = dims;
     let mut interior_cells = 0usize;
     let mut dark_ink_cells = 0usize;
     for &idx in cells {
@@ -1893,22 +1888,27 @@ fn has_underlying_dark_ink(
 /// paper-facing boundary of a dark component. Crisp printed banners/boxes/photos typically yield
 /// ~0.7–1.8 px, whereas 4px+ cast-shadow penumbras yield >= 2.4 px. Returns `f32::INFINITY` if
 /// no sharp paper-reaching transition is found across sampled boundary profiles.
-#[allow(clippy::too_many_arguments)]
 fn measure_boundary_penumbra_px(
-    bg_closed: &[f32],
-    rgba: &[u8],
-    w: usize,
-    h: usize,
-    scale: usize,
-    srgb_lut: &[f32; 256],
+    grid: CoarseBgGrid<'_>,
+    src: SourceRgbaView<'_>,
     sub_comp: &[u32],
     comp_id: u32,
     cells: &[usize],
-    bw: usize,
-    bh: usize,
-    paper_l: f32,
-    dark_thresh: f32,
 ) -> f32 {
+    let CoarseBgGrid {
+        bg_closed,
+        bw,
+        bh,
+        paper_l,
+        dark_thresh,
+    } = grid;
+    let SourceRgbaView {
+        rgba,
+        w,
+        h,
+        scale,
+        srgb_lut,
+    } = src;
     let dirs: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
     let mut edges: Vec<(usize, usize, isize, isize)> = Vec::new();
     for &idx in cells {
@@ -2022,27 +2022,17 @@ enum CommonRegionCheck {
 /// Shared prologue for border and interior dark-region classifiers: computes
 /// `DarkComponentMetrics` once and immediately accepts Case A inverted-text regions.
 fn classify_dark_component_common(
-    bg_closed: &[f32],
+    grid: CoarseBgGrid<'_>,
     sub_comp: &[u32],
     comp: &ExtractedComponent,
-    bw: usize,
-    bh: usize,
-    paper_l: f32,
-    dark_thresh: f32,
 ) -> CommonRegionCheck {
     let Some(m) = analyze_dark_component(
-        bg_closed,
+        grid,
         sub_comp,
         comp.comp_id,
         &comp.cells,
-        comp.min_x,
-        comp.max_x,
-        comp.min_y,
-        comp.max_y,
-        bw,
-        bh,
-        paper_l,
-        dark_thresh,
+        (comp.min_x, comp.max_x),
+        (comp.min_y, comp.max_y),
     ) else {
         return CommonRegionCheck::Reject;
     };
@@ -2093,31 +2083,14 @@ fn classify_regions<T: Sync, F: Fn(&T) -> bool + Sync>(
     accepted
 }
 
-#[allow(clippy::too_many_arguments)]
 fn is_printed_border_region(
-    bg_closed: &[f32],
+    grid: CoarseBgGrid<'_>,
     bg_min: &[f32],
-    rgba: &[u8],
-    w: usize,
-    h: usize,
-    scale: usize,
-    srgb_lut: &[f32; 256],
+    src: SourceRgbaView<'_>,
     border_comp: &[u32],
     comp: &ExtractedComponent,
-    bw: usize,
-    bh: usize,
-    paper_l: f32,
-    dark_thresh: f32,
 ) -> bool {
-    let m = match classify_dark_component_common(
-        bg_closed,
-        border_comp,
-        comp,
-        bw,
-        bh,
-        paper_l,
-        dark_thresh,
-    ) {
+    let m = match classify_dark_component_common(grid, border_comp, comp) {
         CommonRegionCheck::Reject => return false,
         CommonRegionCheck::Accept => return true,
         CommonRegionCheck::Inspect(m) => m,
@@ -2132,31 +2105,17 @@ fn is_printed_border_region(
         && m.effective_fill_ratio >= 0.85
         && m.comp_area_frac <= 0.42
         && !has_underlying_dark_ink(
-            bg_closed,
+            grid.bg_closed,
             bg_min,
             border_comp,
             comp.comp_id,
             &comp.cells,
-            bw,
-            bh,
+            (grid.bw, grid.bh),
             m.mean_l,
         )
     {
-        let penumbra_px = measure_boundary_penumbra_px(
-            bg_closed,
-            rgba,
-            w,
-            h,
-            scale,
-            srgb_lut,
-            border_comp,
-            comp.comp_id,
-            &comp.cells,
-            bw,
-            bh,
-            paper_l,
-            dark_thresh,
-        );
+        let penumbra_px =
+            measure_boundary_penumbra_px(grid, src, border_comp, comp.comp_id, &comp.cells);
         if penumbra_px < 2.2 {
             return true;
         }
@@ -2175,30 +2134,13 @@ fn is_printed_border_region(
 /// Returns `true` if a non-border interior dark basin in `bg_closed` looks like an intentional
 /// printed graphic (shaded box, dark table, monochrome photo, stamp, icon, or inverted-text badge)
 /// rather than an interior cast shadow or crease.
-#[allow(clippy::too_many_arguments)]
 fn is_printed_interior_region(
-    bg_closed: &[f32],
-    rgba: &[u8],
-    w: usize,
-    h: usize,
-    scale: usize,
-    srgb_lut: &[f32; 256],
+    grid: CoarseBgGrid<'_>,
+    src: SourceRgbaView<'_>,
     sub_comp: &[u32],
     comp: &ExtractedComponent,
-    bw: usize,
-    bh: usize,
-    paper_l: f32,
-    dark_thresh: f32,
 ) -> bool {
-    let m = match classify_dark_component_common(
-        bg_closed,
-        sub_comp,
-        comp,
-        bw,
-        bh,
-        paper_l,
-        dark_thresh,
-    ) {
+    let m = match classify_dark_component_common(grid, sub_comp, comp) {
         CommonRegionCheck::Reject => return false,
         CommonRegionCheck::Accept => return true,
         CommonRegionCheck::Inspect(m) => m,
@@ -2219,21 +2161,7 @@ fn is_printed_interior_region(
         return false;
     }
 
-    let penumbra_px = measure_boundary_penumbra_px(
-        bg_closed,
-        rgba,
-        w,
-        h,
-        scale,
-        srgb_lut,
-        sub_comp,
-        comp.comp_id,
-        &comp.cells,
-        bw,
-        bh,
-        paper_l,
-        dark_thresh,
-    );
+    let penumbra_px = measure_boundary_penumbra_px(grid, src, sub_comp, comp.comp_id, &comp.cells);
     penumbra_px < 2.6
 }
 
@@ -2623,8 +2551,7 @@ fn guided_filter_self(
         &mut pool.b1,
         &mut pool.b2,
         &mut pool.b3,
-        w,
-        h,
+        (w, h),
         radius,
     );
 
@@ -2868,17 +2795,16 @@ fn separable_box_mean_in_place(
 
 /// Fused O(N) separable box mean for `(src, src * src)` in a single horizontal + vertical pass,
 /// eliminating a separate `sq` buffer and halving worker synchronization barriers.
-#[allow(clippy::too_many_arguments)]
 fn separable_box_mean_and_sq_into(
     src: &[f32],
     dst_mean: &mut [f32],
     dst_sq: &mut [f32],
     tmp_mean: &mut [f32],
     tmp_sq: &mut [f32],
-    w: usize,
-    h: usize,
+    dims: (usize, usize),
     radius: usize,
 ) {
+    let (w, h) = dims;
     let n = w * h;
     if radius == 0 || n == 0 {
         for i in 0..n {
@@ -3268,13 +3194,15 @@ mod tests {
         );
         assert!(matches!(
             classify_dark_component_common(
-                &bg_closed,
+                CoarseBgGrid {
+                    bg_closed: &bg_closed,
+                    bw,
+                    bh,
+                    paper_l,
+                    dark_thresh,
+                },
                 &sub_comp,
                 &comp,
-                bw,
-                bh,
-                paper_l,
-                dark_thresh,
             ),
             CommonRegionCheck::Accept
         ));
@@ -3299,13 +3227,15 @@ mod tests {
         );
         assert!(matches!(
             classify_dark_component_common(
-                &plain_bg,
+                CoarseBgGrid {
+                    bg_closed: &plain_bg,
+                    bw,
+                    bh,
+                    paper_l,
+                    dark_thresh,
+                },
                 &plain_sub,
                 &plain_comp,
-                bw,
-                bh,
-                paper_l,
-                dark_thresh,
             ),
             CommonRegionCheck::Inspect(_)
         ));

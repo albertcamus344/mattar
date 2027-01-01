@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.features.viewer.viewport.buildReflowPageContent
 import com.mattar.app.model.PdfTextBlock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -413,7 +414,7 @@ class ReadAloudController(
         if (reflowParagraphs.isNotEmpty()) {
             return@withContext reflowParagraphs
         }
-        val rawText = runCatching { extractPageText(pageIndex) }.getOrDefault("")
+        val rawText = runSuspendCatching { extractPageText(pageIndex) }.getOrDefault("")
         splitFallbackParagraphs(rawText)
     }
 

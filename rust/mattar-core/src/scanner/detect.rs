@@ -48,6 +48,65 @@ struct Vec2 {
     y: f32,
 }
 
+#[derive(Clone, Copy)]
+struct LumaGrid<'a> {
+    img: &'a [f32],
+    w: usize,
+    h: usize,
+}
+
+#[derive(Clone, Copy)]
+struct GradientGrid<'a> {
+    img: &'a [f32],
+    gx: &'a [f32],
+    gy: &'a [f32],
+    w: usize,
+    h: usize,
+}
+
+impl<'a> GradientGrid<'a> {
+    #[inline(always)]
+    fn luma(self) -> LumaGrid<'a> {
+        LumaGrid {
+            img: self.img,
+            w: self.w,
+            h: self.h,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct QuadScoreContext {
+    high_thresh: f32,
+    spine: Option<SpineCandidate>,
+    ml_quad: Option<ScannerQuad>,
+    ml_confidence: f32,
+}
+
+#[derive(Clone, Copy)]
+struct SpreadSeedQuads {
+    best_quad: ScannerQuad,
+    valid_ml: Option<ScannerQuad>,
+    mask_quad: Option<ScannerQuad>,
+    bridged_mask_quad: Option<ScannerQuad>,
+}
+
+#[derive(Clone, Copy)]
+struct SideScoreStats {
+    flags: QuadSideFlags,
+    mean_diff: [f32; 4],
+    valid_c: [f32; 4],
+}
+
+#[derive(Clone, Copy)]
+struct QuadPolaritySummary {
+    polarity: f32,
+    neg_sides: u8,
+    polarity_good: f32,
+    virtual_count: u8,
+    aligned_to_spine: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct BoundaryLine {
     /// Normalized line equation: `a * x + b * y + c = 0` with `a*a + b*b == 1`.
@@ -226,10 +285,8 @@ pub fn detect_page_quad_with_workspace(
             }
             if let Some(sp_roi) = detect_angled_spine_in_span_ext(
                 &valley_map,
-                ys,
-                ye,
-                roi_x0,
-                roi_x1,
+                (ys, ye),
+                (roi_x0, roi_x1),
                 7.5,
                 0.45,
                 0.46,
@@ -248,7 +305,7 @@ pub fn detect_page_quad_with_workspace(
                 &mut scanned_wide_len,
                 (ys, ye, sx0, sx1),
             ) && let Some(sp_wide) =
-                detect_angled_spine_in_span_ext(&valley_map, ys, ye, sx0, sx1, 6.0, 0.45, 0.52)
+                detect_angled_spine_in_span_ext(&valley_map, (ys, ye), (sx0, sx1), 6.0, 0.45, 0.52)
             {
                 spine = Some(sp_wide);
             }
@@ -308,22 +365,25 @@ pub fn detect_page_quad_with_workspace(
     let mut best_edge_score = 0.0f32;
     let mut best_aligned_to_spine = false;
 
+    let grad = GradientGrid {
+        img: smooth,
+        gx,
+        gy,
+        w,
+        h,
+    };
+    let score_ctx = QuadScoreContext {
+        high_thresh,
+        spine,
+        ml_quad: valid_ml,
+        ml_confidence,
+    };
+
     let mut consider_exact = |cand: ScannerQuad| {
         if !is_plausible_quad(cand) {
             return;
         }
-        let (score, edge_sc, aligned_spine) = score_candidate_quad(
-            cand,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-            spine,
-            valid_ml,
-            ml_confidence,
-        );
+        let (score, edge_sc, aligned_spine) = score_candidate_quad(cand, grad, score_ctx);
         if score > best_score {
             best_score = score;
             best_edge_score = edge_sc;
@@ -338,44 +398,20 @@ pub fn detect_page_quad_with_workspace(
 
     let mut line_coarse_scores: Vec<(ScannerQuad, f32)> = Vec::new();
     if line_bundle.quads.len() > COARSE_TOP_K {
-        let top_profiles = LineEdgeProfile::build_bucket(
-            &line_bundle.tops,
-            SideBucket::Top,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-        );
+        let top_profiles =
+            LineEdgeProfile::build_bucket(&line_bundle.tops, SideBucket::Top, grad, high_thresh);
         let bottom_profiles = LineEdgeProfile::build_bucket(
             &line_bundle.bottoms,
             SideBucket::Bottom,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
+            grad,
             high_thresh,
         );
-        let left_profiles = LineEdgeProfile::build_bucket(
-            &line_bundle.lefts,
-            SideBucket::Left,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-        );
+        let left_profiles =
+            LineEdgeProfile::build_bucket(&line_bundle.lefts, SideBucket::Left, grad, high_thresh);
         let right_profiles = LineEdgeProfile::build_bucket(
             &line_bundle.rights,
             SideBucket::Right,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
+            grad,
             high_thresh,
         );
 
@@ -387,17 +423,14 @@ pub fn detect_page_quad_with_workspace(
         for &lq in &line_bundle.quads {
             let coarse_score = score_candidate_quad_coarse(
                 lq,
-                &top_profiles,
-                &bottom_profiles,
-                &left_profiles,
-                &right_profiles,
-                smooth,
-                w,
-                h,
-                high_thresh,
-                spine,
-                valid_ml,
-                ml_confidence,
+                [
+                    &top_profiles,
+                    &bottom_profiles,
+                    &left_profiles,
+                    &right_profiles,
+                ],
+                grad.luma(),
+                score_ctx,
             );
             line_coarse_scores.push((lq.quad, coarse_score));
             if top_k_len < COARSE_TOP_K || coarse_score > top_k[COARSE_TOP_K - 1].0 {
@@ -440,17 +473,15 @@ pub fn detect_page_quad_with_workspace(
         let (left_q, right_q, spread_conf) = detect_double_page_spread(
             &direct_candidates,
             &line_coarse_scores,
-            candidate_best_quad,
-            valid_ml,
-            mask_quad,
-            bridged_mask_quad,
+            SpreadSeedQuads {
+                best_quad: candidate_best_quad,
+                valid_ml,
+                mask_quad,
+                bridged_mask_quad,
+            },
             sp,
             grid,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
+            grad,
             high_thresh,
         )?;
         Some(PageDetectResult {
@@ -477,18 +508,7 @@ pub fn detect_page_quad_with_workspace(
     if let Some(snapped) = snap_quad_edges(best_quad, smooth, gx, gy, w, h, spine)
         && is_plausible_quad(snapped)
     {
-        let (snap_score, snap_edge, snap_spine) = score_candidate_quad(
-            snapped,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-            spine,
-            valid_ml,
-            ml_confidence,
-        );
+        let (snap_score, snap_edge, snap_spine) = score_candidate_quad(snapped, grad, score_ctx);
         if snap_score >= best_score - 0.015 && snap_edge >= best_edge_score - 0.02 {
             best_quad = snapped;
             best_score = snap_score.max(best_score);
@@ -516,7 +536,7 @@ pub fn detect_page_quad_with_workspace(
             (ys, ye, sx0, sx1),
         ) {
             spread_spine =
-                detect_angled_spine_in_span_ext(&valley_map, ys, ye, sx0, sx1, 6.0, 0.45, 0.52);
+                detect_angled_spine_in_span_ext(&valley_map, (ys, ye), (sx0, sx1), 6.0, 0.45, 0.52);
             if let Some(sp) = spread_spine
                 && let Some(res) = try_double_page_result(sp, best_quad)
             {
@@ -548,16 +568,9 @@ pub fn detect_page_quad_with_workspace(
                 seen_keys[seen_len] = key;
                 seen_len += 1;
             }
-            if let Some((top_q, bot_q, spread_conf)) = detect_horizontal_double_page_spread(
-                outer_q,
-                grid,
-                smooth,
-                gx,
-                gy,
-                w,
-                h,
-                high_thresh,
-            ) && spread_conf >= 0.50
+            if let Some((top_q, bot_q, spread_conf)) =
+                detect_horizontal_double_page_spread(outer_q, grid, grad, high_thresh)
+                && spread_conf >= 0.50
             {
                 return PageDetectResult {
                     quad: clamp_quad(top_q),
@@ -660,23 +673,34 @@ fn quad_quantized_key(q: ScannerQuad) -> [i16; 8] {
     ]
 }
 
-#[allow(clippy::too_many_arguments)]
 fn detect_double_page_spread(
     direct_candidates: &[ScannerQuad],
     line_coarse_scores: &[(ScannerQuad, f32)],
-    best_quad: ScannerQuad,
-    valid_ml: Option<ScannerQuad>,
-    mask_quad: Option<ScannerQuad>,
-    bridged_mask_quad: Option<ScannerQuad>,
+    seeds: SpreadSeedQuads,
     sp: SpineCandidate,
     grid: &[f32],
-    smooth: &[f32],
-    gx: &[f32],
-    gy: &[f32],
-    w: usize,
-    h: usize,
+    grad: GradientGrid<'_>,
     high_thresh: f32,
 ) -> Option<(ScannerQuad, ScannerQuad, f32)> {
+    let SpreadSeedQuads {
+        best_quad,
+        valid_ml,
+        mask_quad,
+        bridged_mask_quad,
+    } = seeds;
+    let GradientGrid {
+        img: smooth,
+        gx,
+        gy,
+        w,
+        h,
+    } = grad;
+    let spread_score_ctx = QuadScoreContext {
+        high_thresh,
+        spine: Some(sp),
+        ml_quad: None,
+        ml_confidence: 0.0,
+    };
     // A true two-page spread has its center spine inside the middle 56% of the frame.
     if sp.x0 < 0.22 || sp.x0 > 0.78 {
         return None;
@@ -820,18 +844,7 @@ fn detect_double_page_spread(
         |pool: &[(ScannerQuad, f32, bool, f32)]| -> Option<(ScannerQuad, f32, f32, f32)> {
             let mut best: Option<(ScannerQuad, f32, f32, f32)> = None;
             for &(cand, _, _, area) in pool {
-                let (sc, edge_sc, _) = score_candidate_quad(
-                    cand,
-                    smooth,
-                    gx,
-                    gy,
-                    w,
-                    h,
-                    high_thresh,
-                    Some(sp),
-                    None,
-                    0.0,
-                );
+                let (sc, edge_sc, _) = score_candidate_quad(cand, grad, spread_score_ctx);
                 if best.is_none_or(|b| sc > b.1) {
                     best = Some((cand, sc, edge_sc, area));
                 }
@@ -900,18 +913,7 @@ fn detect_double_page_spread(
     if let Some(snapped) = snap_quad_edges(left_q, smooth, gx, gy, w, h, Some(sp))
         && is_plausible_quad(snapped)
     {
-        let (s_sc, s_edge, _) = score_candidate_quad(
-            snapped,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-            Some(sp),
-            None,
-            0.0,
-        );
+        let (s_sc, s_edge, _) = score_candidate_quad(snapped, grad, spread_score_ctx);
         if s_sc >= left_sc - 0.015 {
             left_q = snapped;
             left_sc = s_sc.max(left_sc);
@@ -921,18 +923,7 @@ fn detect_double_page_spread(
     if let Some(snapped) = snap_quad_edges(right_q, smooth, gx, gy, w, h, Some(sp))
         && is_plausible_quad(snapped)
     {
-        let (s_sc, s_edge, _) = score_candidate_quad(
-            snapped,
-            smooth,
-            gx,
-            gy,
-            w,
-            h,
-            high_thresh,
-            Some(sp),
-            None,
-            0.0,
-        );
+        let (s_sc, s_edge, _) = score_candidate_quad(snapped, grad, spread_score_ctx);
         if s_sc >= right_sc - 0.015 {
             right_q = snapped;
             right_sc = s_sc.max(right_sc);
@@ -1929,17 +1920,15 @@ struct HorizontalSpineValleyMap {
 }
 
 impl HorizontalSpineValleyMap {
-    #[allow(clippy::too_many_arguments)]
     fn build_for_quad(
-        img: &[f32],
-        w: usize,
-        h: usize,
-        xs: f32,
-        xe: f32,
-        yi_start: i32,
-        yi_end: i32,
+        grid: LumaGrid<'_>,
+        x_span: (f32, f32),
+        yi_span: (i32, i32),
         min_valley: f32,
     ) -> Option<Self> {
+        let LumaGrid { img, w, h } = grid;
+        let (xs, xe) = x_span;
+        let (yi_start, yi_end) = yi_span;
         if w < 2 || h < 2 {
             return None;
         }
@@ -2085,20 +2074,19 @@ fn detect_angled_spine_in_span(
     y_start: f32,
     y_end: f32,
 ) -> Option<SpineCandidate> {
-    detect_angled_spine_in_span_ext(map, y_start, y_end, 0.08, 0.92, 7.5, 0.45, 0.46)
+    detect_angled_spine_in_span_ext(map, (y_start, y_end), (0.08, 0.92), 7.5, 0.45, 0.46)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn detect_angled_spine_in_span_ext(
     map: &SpineValleyMap,
-    y_start: f32,
-    y_end: f32,
-    x_min: f32,
-    x_max: f32,
+    y_span: (f32, f32),
+    x_span: (f32, f32),
     min_valley: f32,
     min_score: f32,
     min_vfrac: f32,
 ) -> Option<SpineCandidate> {
+    let (y_start, y_end) = y_span;
+    let (x_min, x_max) = x_span;
     let w = map.w;
     let h = map.h;
 
@@ -2433,16 +2421,11 @@ fn eval_horizontal_spine_line(
 /// Verifies that a candidate horizontal book spine exhibits sustained dark gutter shading across
 /// inter-line whitespace, page margins, and left/center/right thirds of the crease span.
 /// Mirrors `has_continuous_spine_gutter` to reject printed text rows on US Legal / receipts.
-#[allow(clippy::too_many_arguments)]
 fn has_continuous_horizontal_spine_gutter(
-    a: f32,
-    b: f32,
-    c: f32,
+    line: (f32, f32, f32),
     top_q: ScannerQuad,
     bot_q: ScannerQuad,
-    img: &[f32],
-    w: usize,
-    h: usize,
+    grid: LumaGrid<'_>,
 ) -> bool {
     let x_left = top_q.bl_x.max(bot_q.tl_x).clamp(0.02, 0.90);
     let x_right = top_q.br_x.min(bot_q.tr_x).clamp(0.10, 0.98);
@@ -2450,12 +2433,12 @@ fn has_continuous_horizontal_spine_gutter(
     // book binding crease extends edge-to-edge across margins, whereas printed text rows stop
     // at margins and have inter-word gaps.
     has_continuous_gutter_along_axis(
-        (a, b, c),
+        line,
         x_left,
         x_right,
-        img,
-        w,
-        h,
+        grid.img,
+        grid.w,
+        grid.h,
         SpineGutterConfig {
             axis: GutterAxis::Horizontal,
             pad_frac: 0.03,
@@ -2471,17 +2454,15 @@ fn has_continuous_horizontal_spine_gutter(
 
 /// Detects a horizontal book-spine valley across a tall sideways 2-page spread
 /// (`0.36 <= W/H <= 0.85`), returning `(top_page_quad, bottom_page_quad, confidence)`.
-#[allow(clippy::too_many_arguments)]
 fn detect_horizontal_double_page_spread(
     outer_q: ScannerQuad,
     grid: &[f32],
-    smooth: &[f32],
-    gx: &[f32],
-    gy: &[f32],
-    w: usize,
-    h: usize,
+    grad: GradientGrid<'_>,
     high_thresh: f32,
 ) -> Option<(ScannerQuad, ScannerQuad, f32)> {
+    let w = grad.w;
+    let h = grad.h;
+    let raw_luma = LumaGrid { img: grid, w, h };
     let min_x = outer_q.tl_x.min(outer_q.bl_x).clamp(0.03, 0.80);
     let max_x = outer_q.tr_x.max(outer_q.br_x).clamp(0.20, 0.97);
     let pad_x = (max_x - min_x) * 0.08;
@@ -2505,8 +2486,12 @@ fn detect_horizontal_double_page_spread(
     let yi_start = ((y_lo * 65.0).floor() as i32).clamp(16, 48);
     let yi_end = ((y_hi * 65.0).ceil() as i32).clamp(yi_start, 49);
 
-    let hmap =
-        HorizontalSpineValleyMap::build_for_quad(grid, w, h, xs, xe, yi_start, yi_end, min_valley)?;
+    let hmap = HorizontalSpineValleyMap::build_for_quad(
+        raw_luma,
+        (xs, xe),
+        (yi_start, yi_end),
+        min_valley,
+    )?;
 
     for deg_i in -6..=6 {
         let deg = deg_i as f32 * 2.5;
@@ -2597,13 +2582,17 @@ fn detect_horizontal_double_page_spread(
         return None;
     }
     // Verify sustained dark gutter shading across inter-line whitespace and all 3 horizontal thirds.
-    if !has_continuous_horizontal_spine_gutter(a, b, c, top_q, bot_q, grid, w, h) {
+    if !has_continuous_horizontal_spine_gutter((a, b, c), top_q, bot_q, raw_luma) {
         return None;
     }
-    let (tsc, _, _) =
-        score_candidate_quad(top_q, smooth, gx, gy, w, h, high_thresh, None, None, 0.0);
-    let (bsc, _, _) =
-        score_candidate_quad(bot_q, smooth, gx, gy, w, h, high_thresh, None, None, 0.0);
+    let horiz_ctx = QuadScoreContext {
+        high_thresh,
+        spine: None,
+        ml_quad: None,
+        ml_confidence: 0.0,
+    };
+    let (tsc, _, _) = score_candidate_quad(top_q, grad, horiz_ctx);
+    let (bsc, _, _) = score_candidate_quad(bot_q, grad, horiz_ctx);
     if tsc < 0.30 || bsc < 0.30 {
         return None;
     }
@@ -3173,17 +3162,13 @@ impl LineEdgeProfile {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build(
         line: BoundaryLine,
         bucket: SideBucket,
-        img: &[f32],
-        gx: &[f32],
-        gy: &[f32],
-        w: usize,
-        h: usize,
+        grad: GradientGrid<'_>,
         high_thresh: f32,
     ) -> Self {
+        let GradientGrid { img, w, h, .. } = grad;
         let wf = (w - 1).max(1) as f32;
         let hf = (h - 1).max(1) as f32;
         let is_horiz = matches!(bucket, SideBucket::Top | SideBucket::Bottom);
@@ -3298,7 +3283,12 @@ impl LineEdgeProfile {
                 border_luma[k] = sample_bilinear(img, w, h, fx, fy);
             }
             let samp = sample_edge_station(
-                img, gx, gy, w, h, wf, hf, px, py, in_nx, in_ny, unx, uny, near_off_x, near_off_y,
+                grad,
+                (wf, hf),
+                (px, py),
+                (in_nx, in_ny),
+                (unx, uny),
+                (near_off_x, near_off_y),
             );
 
             prefix_band_diff[k + 1] =
@@ -3367,20 +3357,15 @@ impl LineEdgeProfile {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build_bucket(
         lines: &[BoundaryLine],
         bucket: SideBucket,
-        img: &[f32],
-        gx: &[f32],
-        gy: &[f32],
-        w: usize,
-        h: usize,
+        grad: GradientGrid<'_>,
         high_thresh: f32,
     ) -> Vec<Self> {
         lines
             .iter()
-            .map(|&ln| Self::build(ln, bucket, img, gx, gy, w, h, high_thresh))
+            .map(|&ln| Self::build(ln, bucket, grad, high_thresh))
             .collect()
     }
 
@@ -3392,24 +3377,20 @@ impl LineEdgeProfile {
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn sample_edge_station(
-    img: &[f32],
-    gx: &[f32],
-    gy: &[f32],
-    w: usize,
-    h: usize,
-    wf: f32,
-    hf: f32,
-    px: f32,
-    py: f32,
-    in_nx: f32,
-    in_ny: f32,
-    unx: f32,
-    uny: f32,
-    near_off_x: f32,
-    near_off_y: f32,
+    grad: GradientGrid<'_>,
+    dims_f: (f32, f32),
+    pos: (f32, f32),
+    in_n: (f32, f32),
+    unit_n: (f32, f32),
+    near_off: (f32, f32),
 ) -> EdgeSample {
+    let GradientGrid { img, gx, gy, w, h } = grad;
+    let (wf, hf) = dims_f;
+    let (px, py) = pos;
+    let (in_nx, in_ny) = in_n;
+    let (unx, uny) = unit_n;
+    let (near_off_x, near_off_y) = near_off;
     let max_x = wf - 1.0;
     let max_y = hf - 1.0;
     let base_x = px * wf;
@@ -3565,19 +3546,21 @@ fn infer_quad_polarity(
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn apply_side_score_overrides(
     side_edge_scores: &mut [f32; 4],
-    flags: QuadSideFlags,
-    side_valid_c: [f32; 4],
-    side_mean_diff: [f32; 4],
+    stats: SideScoreStats,
     polarity: f32,
-    interior_p25: f32,
-    interior_p75: f32,
+    interior_iqr: (f32, f32),
     spine: Option<SpineCandidate>,
     mut border_percentiles: impl FnMut(usize) -> (f32, f32),
     mut near_mean_diff: impl FnMut(usize) -> Option<f32>,
 ) -> (f32, u8) {
+    let SideScoreStats {
+        flags,
+        mean_diff: side_mean_diff,
+        valid_c: side_valid_c,
+    } = stats;
+    let (interior_p25, interior_p75) = interior_iqr;
     let mut polarity_good = 0.0f32;
     let mut virtual_count = 0u8;
     for s in 0..4 {
@@ -3618,20 +3601,26 @@ fn apply_side_score_overrides(
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn aggregate_quad_score(
     quad: ScannerQuad,
     side_edge_scores: [f32; 4],
-    polarity: f32,
-    neg_sides: u8,
-    polarity_good: f32,
-    virtual_count: u8,
-    aligned_to_spine: bool,
+    summary: QuadPolaritySummary,
     interior_luma: f32,
-    spine: Option<SpineCandidate>,
-    ml_quad: Option<ScannerQuad>,
-    ml_confidence: f32,
+    ctx: QuadScoreContext,
 ) -> (f32, f32, bool) {
+    let QuadPolaritySummary {
+        polarity,
+        neg_sides,
+        polarity_good,
+        virtual_count,
+        aligned_to_spine,
+    } = summary;
+    let QuadScoreContext {
+        spine,
+        ml_quad,
+        ml_confidence,
+        ..
+    } = ctx;
     let mean_edge = side_edge_scores.iter().sum::<f32>() * 0.25;
     let min_edge = side_edge_scores.iter().copied().fold(f32::MAX, f32::min);
     let edge_score = (mean_edge * 0.62 + min_edge * 0.38).clamp(0.0, 1.0);
@@ -3704,20 +3693,21 @@ fn aggregate_quad_score(
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn finalize_quad_score(
     quad: ScannerQuad,
     side_samples: &[[EdgeSample; SCORE_N_SAMP]; 4],
-    flags: QuadSideFlags,
-    side_mean_diff: [f32; 4],
-    side_valid_c: [f32; 4],
+    stats: SideScoreStats,
     side_border_vals: &[[f32; SCORE_N_SAMP]; 4],
     interior: (f32, f32, f32),
-    high_thresh: f32,
-    spine: Option<SpineCandidate>,
-    ml_quad: Option<ScannerQuad>,
-    ml_confidence: f32,
+    ctx: QuadScoreContext,
 ) -> (f32, f32, bool) {
+    let SideScoreStats {
+        flags,
+        mean_diff: side_mean_diff,
+        valid_c: side_valid_c,
+    } = stats;
+    let high_thresh = ctx.high_thresh;
+    let spine = ctx.spine;
     let (interior_luma, interior_p25, interior_p75) = interior;
     let (polarity, neg_sides, pos_sides) = infer_quad_polarity(flags, side_mean_diff, side_valid_c);
 
@@ -3785,12 +3775,9 @@ fn finalize_quad_score(
 
     let (mut polarity_good, virtual_count) = apply_side_score_overrides(
         &mut side_edge_scores,
-        flags,
-        side_valid_c,
-        side_mean_diff,
+        stats,
         polarity,
-        interior_p25,
-        interior_p75,
+        (interior_p25, interior_p75),
         spine,
         |s| {
             let mut bvals = side_border_vals[s];
@@ -3828,28 +3815,22 @@ fn finalize_quad_score(
     aggregate_quad_score(
         quad,
         side_edge_scores,
-        polarity,
-        neg_sides,
-        polarity_good,
-        virtual_count,
-        flags.aligned_to_spine,
+        QuadPolaritySummary {
+            polarity,
+            neg_sides,
+            polarity_good,
+            virtual_count,
+            aligned_to_spine: flags.aligned_to_spine,
+        },
         interior_luma,
-        spine,
-        ml_quad,
-        ml_confidence,
+        ctx,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn score_candidate_quad_with<const LUMA_GRID: usize, F>(
     quad: ScannerQuad,
-    img: &[f32],
-    w: usize,
-    h: usize,
-    high_thresh: f32,
-    spine: Option<SpineCandidate>,
-    ml_quad: Option<ScannerQuad>,
-    ml_confidence: f32,
+    grid: LumaGrid<'_>,
+    ctx: QuadScoreContext,
     mut sample_side: F,
 ) -> (f32, f32, bool)
 where
@@ -3863,8 +3844,8 @@ where
     ) -> bool,
 {
     let pts = quad.points();
-    let flags = classify_quad_sides(pts, spine);
-    let interior = quad_luma_stats::<LUMA_GRID>(quad, img, w, h, flags.any_on_frame);
+    let flags = classify_quad_sides(pts, ctx.spine);
+    let interior = quad_luma_stats::<LUMA_GRID>(quad, grid.img, grid.w, grid.h, flags.any_on_frame);
 
     let mut side_samples = [[EdgeSample::default(); SCORE_N_SAMP]; 4];
     let mut side_mean_diff = [0.0f32; 4];
@@ -3903,36 +3884,27 @@ where
     finalize_quad_score(
         quad,
         &side_samples,
-        flags,
-        side_mean_diff,
-        side_valid_c,
+        SideScoreStats {
+            flags,
+            mean_diff: side_mean_diff,
+            valid_c: side_valid_c,
+        },
         &side_border_vals,
         interior,
-        high_thresh,
-        spine,
-        ml_quad,
-        ml_confidence,
+        ctx,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn score_candidate_quad_coarse(
     lq: IndexedLineQuad,
-    top_profiles: &[LineEdgeProfile],
-    bottom_profiles: &[LineEdgeProfile],
-    left_profiles: &[LineEdgeProfile],
-    right_profiles: &[LineEdgeProfile],
-    img: &[f32],
-    w: usize,
-    h: usize,
-    _high_thresh: f32,
-    spine: Option<SpineCandidate>,
-    ml_quad: Option<ScannerQuad>,
-    ml_confidence: f32,
+    profiles: [&[LineEdgeProfile]; 4],
+    grid: LumaGrid<'_>,
+    ctx: QuadScoreContext,
 ) -> f32 {
+    let [top_profiles, bottom_profiles, left_profiles, right_profiles] = profiles;
     let quad = lq.quad;
     let pts = quad.points();
-    let flags = classify_quad_sides(pts, spine);
+    let flags = classify_quad_sides(pts, ctx.spine);
     let side_profiles = [
         &top_profiles[lq.top_idx],
         &right_profiles[lq.right_idx],
@@ -3970,7 +3942,7 @@ fn score_candidate_quad_coarse(
     }
 
     let (interior_luma, interior_p25, interior_p75) =
-        quad_luma_stats::<3>(quad, img, w, h, flags.any_on_frame);
+        quad_luma_stats::<3>(quad, grid.img, grid.w, grid.h, flags.any_on_frame);
 
     let (polarity, neg_sides, _) = infer_quad_polarity(flags, side_mean_diff, side_valid_c);
 
@@ -4000,13 +3972,14 @@ fn score_candidate_quad_coarse(
 
     let (polarity_good, virtual_count) = apply_side_score_overrides(
         &mut side_edge_scores,
-        flags,
-        side_valid_c,
-        side_mean_diff,
+        SideScoreStats {
+            flags,
+            mean_diff: side_mean_diff,
+            valid_c: side_valid_c,
+        },
         polarity,
-        interior_p25,
-        interior_p75,
-        spine,
+        (interior_p25, interior_p75),
+        ctx.spine,
         |s| {
             // Sample 5 evenly spaced stations from `border_luma` to estimate p75 / p25 in O(1).
             let (lo, hi) = side_range[s];
@@ -4033,45 +4006,33 @@ fn score_candidate_quad_coarse(
     aggregate_quad_score(
         quad,
         side_edge_scores,
-        polarity,
-        neg_sides,
-        polarity_good,
-        virtual_count,
-        flags.aligned_to_spine,
+        QuadPolaritySummary {
+            polarity,
+            neg_sides,
+            polarity_good,
+            virtual_count,
+            aligned_to_spine: flags.aligned_to_spine,
+        },
         interior_luma,
-        spine,
-        ml_quad,
-        ml_confidence,
+        ctx,
     )
     .0
 }
 
-#[allow(clippy::too_many_arguments)]
 fn score_candidate_quad(
     quad: ScannerQuad,
-    img: &[f32],
-    gx: &[f32],
-    gy: &[f32],
-    w: usize,
-    h: usize,
-    high_thresh: f32,
-    spine: Option<SpineCandidate>,
-    ml_quad: Option<ScannerQuad>,
-    ml_confidence: f32,
+    grad: GradientGrid<'_>,
+    ctx: QuadScoreContext,
 ) -> (f32, f32, bool) {
+    let GradientGrid { img, w, h, .. } = grad;
     let wf = (w - 1).max(1) as f32;
     let hf = (h - 1).max(1) as f32;
     let inv_samples = 1.0 / SCORE_SAMPLES as f32;
 
     score_candidate_quad_with::<5, _>(
         quad,
-        img,
-        w,
-        h,
-        high_thresh,
-        spine,
-        ml_quad,
-        ml_confidence,
+        grad.luma(),
+        ctx,
         |_s, (ax, ay), (bx, by), on_frame_edge, samples, border_vals| {
             let dx = bx - ax;
             let dy = by - ay;
@@ -4100,8 +4061,12 @@ fn score_candidate_quad(
                 }
 
                 samples[i - 1] = sample_edge_station(
-                    img, gx, gy, w, h, wf, hf, px, py, in_nx, in_ny, unx, uny, near_off_x,
-                    near_off_y,
+                    grad,
+                    (wf, hf),
+                    (px, py),
+                    (in_nx, in_ny),
+                    (unx, uny),
+                    (near_off_x, near_off_y),
                 );
             }
             true
@@ -5090,32 +5055,22 @@ mod tests {
             bl_y: 0.856,
         };
 
-        let (outer_sc, outer_edge, _) =
-            score_candidate_quad(true_outer, &smooth, &gx, &gy, gw, gh, high, None, None, 0.0);
-        let (virt_sc, virt_edge, _) = score_candidate_quad(
-            text_plus_virtual,
-            &smooth,
-            &gx,
-            &gy,
-            gw,
-            gh,
-            high,
-            None,
-            None,
-            0.0,
-        );
-        let (inner_sc, inner_edge, _) = score_candidate_quad(
-            inner_border,
-            &smooth,
-            &gx,
-            &gy,
-            gw,
-            gh,
-            high,
-            None,
-            None,
-            0.0,
-        );
+        let grad = GradientGrid {
+            img: &smooth,
+            gx: &gx,
+            gy: &gy,
+            w: gw,
+            h: gh,
+        };
+        let ctx = QuadScoreContext {
+            high_thresh: high,
+            spine: None,
+            ml_quad: None,
+            ml_confidence: 0.0,
+        };
+        let (outer_sc, outer_edge, _) = score_candidate_quad(true_outer, grad, ctx);
+        let (virt_sc, virt_edge, _) = score_candidate_quad(text_plus_virtual, grad, ctx);
+        let (inner_sc, inner_edge, _) = score_candidate_quad(inner_border, grad, ctx);
 
         assert!(
             outer_sc > virt_sc + 0.20,
@@ -5159,30 +5114,21 @@ mod tests {
             bl_x: 0.015,
             bl_y: 0.90,
         };
-        let (one_v_sc, _, _) = score_candidate_quad(
-            one_virtual_paper,
-            &smooth,
-            &gx,
-            &gy,
-            gw,
-            gh,
-            high,
-            None,
-            None,
-            0.0,
-        );
-        let (two_v_sc, _, _) = score_candidate_quad(
-            two_virtual_desk,
-            &smooth,
-            &gx,
-            &gy,
-            gw,
-            gh,
-            high,
-            None,
-            None,
-            0.0,
-        );
+        let grad = GradientGrid {
+            img: &smooth,
+            gx: &gx,
+            gy: &gy,
+            w: gw,
+            h: gh,
+        };
+        let ctx = QuadScoreContext {
+            high_thresh: high,
+            spine: None,
+            ml_quad: None,
+            ml_confidence: 0.0,
+        };
+        let (one_v_sc, _, _) = score_candidate_quad(one_virtual_paper, grad, ctx);
+        let (two_v_sc, _, _) = score_candidate_quad(two_virtual_desk, grad, ctx);
         assert!(
             one_v_sc > two_v_sc + 0.15,
             "1 genuine paper-border virtual edge ({one_v_sc:.3}) must outscore 2 virtual edges ({two_v_sc:.3})"
@@ -5716,22 +5662,25 @@ mod tests {
                 "fixture {name} should produce line quads"
             );
 
+            let grad = GradientGrid {
+                img: &smooth,
+                gx: &gx,
+                gy: &gy,
+                w,
+                h,
+            };
+            let ctx = QuadScoreContext {
+                high_thresh,
+                spine,
+                ml_quad: None,
+                ml_confidence: 0.0,
+            };
+
             // Exhaustive exact scoring over all line quads
             let mut exh_best_q = ScannerQuad::full_frame();
             let mut exh_best_sc = -1.0f32;
             for &lq in &line_bundle.quads {
-                let (sc, _, _) = score_candidate_quad(
-                    lq.quad,
-                    &smooth,
-                    &gx,
-                    &gy,
-                    w,
-                    h,
-                    high_thresh,
-                    spine,
-                    None,
-                    0.0,
-                );
+                let (sc, _, _) = score_candidate_quad(lq.quad, grad, ctx);
                 if sc > exh_best_sc {
                     exh_best_sc = sc;
                     exh_best_q = lq.quad;
@@ -5742,41 +5691,25 @@ mod tests {
             let top_profiles = LineEdgeProfile::build_bucket(
                 &line_bundle.tops,
                 SideBucket::Top,
-                &smooth,
-                &gx,
-                &gy,
-                w,
-                h,
+                grad,
                 high_thresh,
             );
             let bottom_profiles = LineEdgeProfile::build_bucket(
                 &line_bundle.bottoms,
                 SideBucket::Bottom,
-                &smooth,
-                &gx,
-                &gy,
-                w,
-                h,
+                grad,
                 high_thresh,
             );
             let left_profiles = LineEdgeProfile::build_bucket(
                 &line_bundle.lefts,
                 SideBucket::Left,
-                &smooth,
-                &gx,
-                &gy,
-                w,
-                h,
+                grad,
                 high_thresh,
             );
             let right_profiles = LineEdgeProfile::build_bucket(
                 &line_bundle.rights,
                 SideBucket::Right,
-                &smooth,
-                &gx,
-                &gy,
-                w,
-                h,
+                grad,
                 high_thresh,
             );
 
@@ -5786,17 +5719,14 @@ mod tests {
             for &lq in &line_bundle.quads {
                 let csc = score_candidate_quad_coarse(
                     lq,
-                    &top_profiles,
-                    &bottom_profiles,
-                    &left_profiles,
-                    &right_profiles,
-                    &smooth,
-                    w,
-                    h,
-                    high_thresh,
-                    spine,
-                    None,
-                    0.0,
+                    [
+                        &top_profiles,
+                        &bottom_profiles,
+                        &left_profiles,
+                        &right_profiles,
+                    ],
+                    grad.luma(),
+                    ctx,
                 );
                 if top_k_len < TOP_K || csc > top_k[TOP_K - 1].0 {
                     let mut pos = top_k_len.min(TOP_K - 1);
@@ -5814,18 +5744,7 @@ mod tests {
             let mut c2f_best_q = ScannerQuad::full_frame();
             let mut c2f_best_sc = -1.0f32;
             for &(_, cand) in &top_k[..top_k_len] {
-                let (sc, _, _) = score_candidate_quad(
-                    cand,
-                    &smooth,
-                    &gx,
-                    &gy,
-                    w,
-                    h,
-                    high_thresh,
-                    spine,
-                    None,
-                    0.0,
-                );
+                let (sc, _, _) = score_candidate_quad(cand, grad, ctx);
                 if sc > c2f_best_sc {
                     c2f_best_sc = sc;
                     c2f_best_q = cand;
@@ -5883,12 +5802,13 @@ mod tests {
         let mut side_scores = [0.50, 0.20, 0.50, 0.10];
         let (polarity_good, virtual_count) = apply_side_score_overrides(
             &mut side_scores,
-            flags,
-            [10.0; 4],
-            [10.0, 0.0, 5.0, 0.0],
+            SideScoreStats {
+                flags,
+                mean_diff: [10.0, 0.0, 5.0, 0.0],
+                valid_c: [10.0; 4],
+            },
             1.0,
-            190.0,
-            210.0,
+            (190.0, 210.0),
             Some(spine),
             |s| {
                 border_calls.push(s);
@@ -5909,15 +5829,20 @@ mod tests {
         let (total, edge_score, aligned) = aggregate_quad_score(
             quad,
             side_scores,
-            1.0,
-            0,
-            polarity_good,
-            virtual_count,
-            flags.aligned_to_spine,
+            QuadPolaritySummary {
+                polarity: 1.0,
+                neg_sides: 0,
+                polarity_good,
+                virtual_count,
+                aligned_to_spine: flags.aligned_to_spine,
+            },
             200.0,
-            Some(spine),
-            Some(quad),
-            0.80,
+            QuadScoreContext {
+                high_thresh: 0.0,
+                spine: Some(spine),
+                ml_quad: Some(quad),
+                ml_confidence: 0.80,
+            },
         );
         assert!(aligned);
         assert!(edge_score > 0.0 && edge_score <= 1.0);
@@ -6044,8 +5969,17 @@ mod tests {
         );
         let (grid, gw, gh) = downsample_luma(&a4_single, 480, 640, 160);
         assert!(
-            HorizontalSpineValleyMap::build_for_quad(&grid, gw, gh, 0.17, 0.83, 22, 43, 10.0)
-                .is_none(),
+            HorizontalSpineValleyMap::build_for_quad(
+                LumaGrid {
+                    img: &grid,
+                    w: gw,
+                    h: gh,
+                },
+                (0.17, 0.83),
+                (22, 43),
+                10.0,
+            )
+            .is_none(),
             "Clean portrait A4 single page should abort HorizontalSpineValleyMap::build_for_quad early"
         );
         let res_a4 = detect_page_quad(&a4_single, 480, 640, None, 0.0);
@@ -6208,7 +6142,16 @@ mod tests {
             }
         }
         assert!(
-            has_continuous_horizontal_spine_gutter(0.0, 1.0, -0.5, top_q, bot_q, &img_full, w, h),
+            has_continuous_horizontal_spine_gutter(
+                (0.0, 1.0, -0.5),
+                top_q,
+                bot_q,
+                LumaGrid {
+                    img: &img_full,
+                    w,
+                    h,
+                },
+            ),
             "Full edge-to-edge horizontal crease should pass margin dip gating"
         );
 
@@ -6223,14 +6166,14 @@ mod tests {
         }
         assert!(
             !has_continuous_horizontal_spine_gutter(
-                0.0,
-                1.0,
-                -0.5,
+                (0.0, 1.0, -0.5),
                 top_q,
                 bot_q,
-                &img_no_margins,
-                w,
-                h
+                LumaGrid {
+                    img: &img_no_margins,
+                    w,
+                    h,
+                },
             ),
             "Horizontal crease missing margin dips must be rejected"
         );
@@ -6244,14 +6187,14 @@ mod tests {
         }
         assert!(
             !has_continuous_horizontal_spine_gutter(
-                0.0,
-                1.0,
-                -0.5,
+                (0.0, 1.0, -0.5),
                 top_q,
                 bot_q,
-                &img_noisy_center,
-                w,
-                h
+                LumaGrid {
+                    img: &img_noisy_center,
+                    w,
+                    h,
+                },
             ),
             "Horizontal crease with center std_c > 42.0 must be rejected"
         );

@@ -313,3 +313,58 @@ fun DocumentBrowseTabBar(
         }
     }
 }
+
+@Composable
+fun BrowseDocumentActionDialogs(
+    documents: List<PdfDocument>,
+    customFolders: List<String>,
+    selectionState: DocumentSelectionState,
+    renameTarget: PdfDocument?,
+    onDismissRename: () -> Unit,
+    onRenameDocument: ((PdfDocument, String) -> Unit)?,
+    pendingRemoveDocs: List<PdfDocument>?,
+    onDismissRemove: () -> Unit,
+    onRemoveDocuments: (List<PdfDocument>) -> Unit,
+    removeConfirmButtonTestTag: String,
+    moveToFolderTargets: List<PdfDocument>?,
+    onDismissMoveToFolder: () -> Unit,
+    onMoveDocumentsToFolder: ((List<PdfDocument>, String?) -> Unit)?,
+    onCreateFolder: ((String) -> Boolean)?,
+) {
+    if (renameTarget != null && onRenameDocument != null) {
+        RenameDocumentDialog(
+            document = renameTarget,
+            onConfirm = { newName -> onRenameDocument(renameTarget, newName) },
+            onDismiss = onDismissRename,
+        )
+    }
+
+    if (!pendingRemoveDocs.isNullOrEmpty()) {
+        RemoveDocumentsDialog(
+            documents = pendingRemoveDocs,
+            onConfirm = {
+                val targets = pendingRemoveDocs
+                onDismissRemove()
+                selectionState.clear()
+                onRemoveDocuments(targets)
+            },
+            onDismiss = onDismissRemove,
+            confirmButtonTestTag = removeConfirmButtonTestTag,
+        )
+    }
+
+    if (!moveToFolderTargets.isNullOrEmpty() && onMoveDocumentsToFolder != null && onCreateFolder != null) {
+        MoveToFolderSheet(
+            targetDocuments = moveToFolderTargets,
+            allDocuments = documents,
+            customFolders = customFolders,
+            onSelectFolder = { folderName ->
+                onMoveDocumentsToFolder(moveToFolderTargets, folderName)
+                selectionState.clear()
+                onDismissMoveToFolder()
+            },
+            onCreateFolder = onCreateFolder,
+            onDismiss = onDismissMoveToFolder,
+        )
+    }
+}

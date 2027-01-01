@@ -3,6 +3,7 @@ package com.mattar.app.pipelines
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.EncryptionConfig
 import com.mattar.app.pdf.PdfBoxMemory
 import com.mattar.app.pdf.PdfBoxRuntime
@@ -14,7 +15,6 @@ import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -70,7 +70,7 @@ class CompressionPipeline(private val context: Context? = null) {
         password: String? = null,
         encryptionConfig: EncryptionConfig? = null,
     ): Result<CompressionResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             PdfBoxRuntime.ensureInitialized(context)
             require(inputFile.exists()) { "Input file does not exist: ${inputFile.absolutePath}" }
             val originalSize = inputFile.length()
@@ -196,7 +196,7 @@ class CompressionPipeline(private val context: Context? = null) {
                 if (originalSize > 0L && (tempSize <= 0L || tempSize >= originalSize)) {
                     runCatching { finalCandidate.delete() }
                     onProgress?.invoke(1.0f)
-                    return@runCatching CompressionResult(
+                    return@runSuspendCatching CompressionResult(
                         originalSizeBytes = originalSize,
                         compressedSizeBytes = originalSize,
                         savingsPercent = 0f,
@@ -238,7 +238,7 @@ class CompressionPipeline(private val context: Context? = null) {
                     runCatching { scratchDir.deleteRecursively() }
                 }
             }
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private fun collectStreamMaxDimensions(

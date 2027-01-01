@@ -7,6 +7,8 @@ import androidx.compose.ui.test.performClick
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.testing.assertMinTouchTarget48dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -213,6 +215,74 @@ class ReadAloudControllerTest {
         advanceUntilIdle()
         assertEquals(listOf("No TTS", "No text"), notifications)
         assertFalse(emptyController.state.value.isActive)
+    }
+
+    @Test
+    fun controller_propagatesCancellationDuringExtractPageText() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val engine = FakeSpeechEngine()
+        val notifications = mutableListOf<String>()
+        val startedPage0 = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val visitedPages = mutableListOf<Int>()
+
+        val controller = ReadAloudController(
+            scope = TestScope(dispatcher),
+            speechEngine = engine,
+            loadPageBlocks = { Result.success(emptyList()) },
+            extractPageText = { page ->
+                visitedPages.add(page)
+                if (page == 0) {
+                    startedPage0.complete(Unit)
+                    gate.await()
+                }
+                "Should not be reached"
+            },
+            getPageWidthPt = { 612f },
+            onNavigateToPage = {},
+            onNotify = { notifications.add(it) },
+            noReadableTextMessage = "No text",
+            ttsUnavailableMessage = "No TTS",
+            ioDispatcher = dispatcher,
+        )
+
+        controller.start(startPageIndex = 0, pageCount = 3)
+        testScheduler.runCurrent()
+        assertTrue(startedPage0.isCompleted)
+
+        // Stopping Read Aloud cancels the in-flight extractPageText coroutine.
+        // CancellationException must propagate instead of being swallowed and continuing to page 1.
+        controller.stop()
+        advanceUntilIdle()
+
+        assertEquals(listOf(0), visitedPages)
+        assertTrue(notifications.isEmpty())
+        assertTrue(engine.spoken.isEmpty())
+        assertFalse(controller.state.value.isActive)
+        assertFalse(controller.state.value.isLoading)
+
+        // Direct CancellationException thrown by extractPageText must also propagate cleanly.
+        val directPages = mutableListOf<Int>()
+        val directController = ReadAloudController(
+            scope = TestScope(dispatcher),
+            speechEngine = FakeSpeechEngine(),
+            loadPageBlocks = { Result.success(emptyList()) },
+            extractPageText = { page ->
+                directPages.add(page)
+                throw CancellationException("aborted")
+            },
+            getPageWidthPt = { 612f },
+            onNavigateToPage = {},
+            onNotify = { notifications.add(it) },
+            noReadableTextMessage = "No text",
+            ttsUnavailableMessage = "No TTS",
+            ioDispatcher = dispatcher,
+        )
+        directController.start(startPageIndex = 0, pageCount = 3)
+        advanceUntilIdle()
+
+        assertEquals(listOf(0), directPages)
+        assertTrue(notifications.isEmpty())
     }
 
     @Test
