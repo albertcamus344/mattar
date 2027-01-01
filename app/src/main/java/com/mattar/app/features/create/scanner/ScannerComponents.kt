@@ -716,13 +716,18 @@ fun AutoScanModeButton(
         null
     }
 
-    val autoScanStateDesc = when {
-        autoEnabled && isLockingOn -> "Auto-scan locking on"
-        autoEnabled -> "Auto-scan on"
-        else -> "Manual mode"
-    }
+    val autoScanStateDesc = stringResource(
+        when {
+            autoEnabled && isLockingOn -> R.string.scanner_auto_scan_state_locking_on
+            autoEnabled -> R.string.scanner_auto_scan_state_on
+            else -> R.string.scanner_auto_scan_state_manual
+        },
+    )
 
     val autoScanModeCd = stringResource(R.string.scanner_auto_scan_mode_cd)
+    val autoScanClickLabel = stringResource(
+        if (autoEnabled) R.string.scanner_auto_scan_action_manual else R.string.scanner_auto_scan_action_enable,
+    )
     Box(
         modifier = modifier
             .size(52.dp)
@@ -734,7 +739,7 @@ fun AutoScanModeButton(
             }
             .springClick(
                 role = Role.Switch,
-                onClickLabel = if (autoEnabled) "Switch to manual mode" else "Enable auto-scan",
+                onClickLabel = autoScanClickLabel,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -826,11 +831,14 @@ fun ShutterButton(
     val ringColor = if (autoScanProgress > 0.05f) autoScanRingColor else Color.White.copy(alpha = 0.90f)
     val primaryColor = MaterialTheme.colorScheme.primary
     val shutterStateDesc = when {
-        !enabled -> "Camera unavailable"
-        isCapturing -> "Capturing page"
+        !enabled -> stringResource(R.string.scanner_shutter_state_unavailable)
+        isCapturing -> stringResource(R.string.scanner_shutter_state_capturing)
         autoScanActive && autoScanProgress > 0.05f ->
-            "Locking on ${(autoScanProgress.coerceIn(0f, 1f) * 100f).roundToInt()}%"
-        else -> "Ready"
+            stringResource(
+                R.string.scanner_shutter_state_locking_on,
+                (autoScanProgress.coerceIn(0f, 1f) * 100f).roundToInt(),
+            )
+        else -> stringResource(R.string.scanner_shutter_state_ready)
     }
 
     val capturePageCd = stringResource(R.string.scanner_capture_page_cd)
@@ -847,7 +855,7 @@ fun ShutterButton(
             .springClick(
                 enabled = enabled,
                 role = Role.Button,
-                onClickLabel = "Capture page",
+                onClickLabel = capturePageCd,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,

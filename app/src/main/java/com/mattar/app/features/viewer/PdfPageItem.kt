@@ -3538,6 +3538,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                 bannerScale.animateTo(1f, animationSpec = bannerPulseSpec)
             }
         }
+        val blockedStateDesc = stringResource(R.string.viewer_inline_error_blocked_state)
         Surface(
             color = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -3557,7 +3558,7 @@ private fun BoxScope.ActiveInPlaceTextEditingLayer(
                     traversalIndex = 1f
                     liveRegion = LiveRegionMode.Assertive
                     if (inlineBannerPulseNonce > 0) {
-                        stateDescription = "Blocked"
+                        stateDescription = blockedStateDesc
                     }
                 }
                 .testTag("live_preview_error_banner"),
@@ -4473,6 +4474,7 @@ private fun StickyNotePin(
     } ?: Offset.Zero
     val visualShiftPx = if (isDraggingNote) pendingShiftPx + dragDeltaPx else pendingShiftPx
     val stickyNoteCd = stringResource(R.string.viewer_sticky_note_preview_cd, note.contents.take(40))
+    val openStickyNoteLabel = stringResource(R.string.viewer_open_sticky_note_action)
     Box(
         modifier = Modifier
             .zIndex(if (isDraggingNote) 24f else 18f)
@@ -4550,7 +4552,7 @@ private fun StickyNotePin(
             .semantics {
                 contentDescription = stickyNoteCd
                 role = Role.Button
-                onClick(label = "Open sticky note") {
+                onClick(label = openStickyNoteLabel) {
                     latestOnTap(latestNote)
                     true
                 }

@@ -3330,7 +3330,7 @@ internal fun loadCertificateFromUri(
     }
     val resolvedName = displayName?.takeIf { it.isNotBlank() }
         ?: uri.lastPathSegment?.substringAfterLast('/')
-        ?: "Selected certificate"
+        ?: context.getString(R.string.tools_sign_cert_selected_fallback)
     return runCatching {
         val readResult = context.contentResolver.openInputStream(uri)?.use { stream ->
             PdfSigningSupport.readPkcs12StreamBounded(stream, maxBytes = maxBytes)

@@ -877,13 +877,16 @@ private fun CompactStepperPill(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val valueCd = stringResource(R.string.viewer_format_stepper_value_cd, contentDescription, valueText)
+    val decreaseCd = stringResource(R.string.viewer_format_stepper_decrease_cd, contentDescription)
+    val increaseCd = stringResource(R.string.viewer_format_stepper_increase_cd, contentDescription)
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .padding(horizontal = 4.dp)
-            .semantics { this.contentDescription = "$contentDescription: $valueText" },
+            .semantics { this.contentDescription = valueCd },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -891,7 +894,7 @@ private fun CompactStepperPill(
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onDecrease)
-                .semantics { this.contentDescription = "Decrease $contentDescription" },
+                .semantics { this.contentDescription = decreaseCd },
             contentAlignment = Alignment.Center,
         ) {
             Icon(MaterialSymbols.Remove, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -909,7 +912,7 @@ private fun CompactStepperPill(
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onIncrease)
-                .semantics { this.contentDescription = "Increase $contentDescription" },
+                .semantics { this.contentDescription = increaseCd },
             contentAlignment = Alignment.Center,
         ) {
             Icon(MaterialSymbols.Add, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -927,12 +930,15 @@ private fun LabeledSpacingStepper(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val valueCd = stringResource(R.string.viewer_format_stepper_value_cd, contentDescription, valueText)
+    val decreaseCd = stringResource(R.string.viewer_format_stepper_decrease_cd, contentDescription)
+    val increaseCd = stringResource(R.string.viewer_format_stepper_increase_cd, contentDescription)
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
-            .semantics { this.contentDescription = "$contentDescription: $valueText" },
+            .semantics { this.contentDescription = valueCd },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -941,7 +947,7 @@ private fun LabeledSpacingStepper(
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onDecrease)
-                .semantics { this.contentDescription = "Decrease $contentDescription" },
+                .semantics { this.contentDescription = decreaseCd },
             contentAlignment = Alignment.Center,
         ) {
             Icon(MaterialSymbols.Remove, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -972,7 +978,7 @@ private fun LabeledSpacingStepper(
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onIncrease)
-                .semantics { this.contentDescription = "Increase $contentDescription" },
+                .semantics { this.contentDescription = increaseCd },
             contentAlignment = Alignment.Center,
         ) {
             Icon(MaterialSymbols.Add, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -1010,20 +1016,25 @@ internal fun StyleToggleButton(
             onClick = onClick,
         )
     }
+    val toggleStateDesc = if (kind == StyleButtonKind.Toggle) {
+        stringResource(
+            when {
+                mixed -> R.string.viewer_format_state_mixed
+                active -> R.string.viewer_format_state_on
+                else -> R.string.viewer_format_state_off
+            },
+        )
+    } else {
+        null
+    }
     Box(
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
             .then(interaction)
             .semantics {
-                if (kind == StyleButtonKind.Toggle) {
-                    stateDescription = if (mixed) {
-                        "Mixed"
-                    } else if (active) {
-                        "On"
-                    } else {
-                        "Off"
-                    }
+                if (toggleStateDesc != null) {
+                    stateDescription = toggleStateDesc
                 }
             },
         contentAlignment = Alignment.Center,

@@ -418,7 +418,7 @@ fun FormFieldKeyboardAccessoryBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -430,27 +430,29 @@ fun FormFieldKeyboardAccessoryBar(
                     onClick = onPrev,
                     enabled = canGoPrev,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("form_accessory_prev"),
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.ChevronLeft,
                         contentDescription = stringResource(R.string.viewer_form_previous_field_cd),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 IconButton(
                     onClick = onNext,
                     enabled = canGoNext,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("form_accessory_next"),
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.ChevronRight,
                         contentDescription = stringResource(R.string.viewer_form_next_field_cd),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = if (totalFields > 0) "${currentIndex + 1}/$totalFields · $fieldLabel" else fieldLabel,
                     style = MaterialTheme.typography.labelLarge,
@@ -463,13 +465,14 @@ fun FormFieldKeyboardAccessoryBar(
                     IconButton(
                         onClick = { showDatePicker = true },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .testTag("form_accessory_date_picker"),
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.DateRange,
                             contentDescription = stringResource(R.string.viewer_form_pick_date_cd),
                             tint = scheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }

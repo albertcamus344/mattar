@@ -248,6 +248,9 @@ fun FastScrollScrubber(
             R.string.page_and_zoom_controls_cd
         },
     )
+    val goToPageLabel = stringResource(R.string.viewer_go_to_page_title)
+    val expandedStateLabel = stringResource(R.string.viewer_scrubber_state_expanded)
+    val collapsedStateLabel = stringResource(R.string.viewer_scrubber_state_collapsed)
 
     val scrubberCustomActions = remember(
         displayPage,
@@ -306,6 +309,9 @@ fun FastScrollScrubber(
             onPageIndicatorClick = onPageIndicatorClick,
             pageIndicatorDesc = pageIndicatorDesc,
             popoverControlsLabel = popoverControlsLabel,
+            goToPageLabel = goToPageLabel,
+            expandedStateLabel = expandedStateLabel,
+            collapsedStateLabel = collapsedStateLabel,
             customActions = scrubberCustomActions,
             onDragProgressChange = handleDragProgressChange,
             onTapProgress = handleTapProgress,
@@ -403,6 +409,9 @@ fun FastScrollScrubber(
                 .fastScrollPillSemantics(
                     pageIndicatorDesc = pageIndicatorDesc,
                     popoverControlsLabel = popoverControlsLabel,
+                    goToPageLabel = goToPageLabel,
+                    expandedStateLabel = expandedStateLabel,
+                    collapsedStateLabel = collapsedStateLabel,
                     showPageZoomPopover = showPageZoomPopover,
                     onTogglePageZoomPopover = onTogglePageZoomPopover,
                     onPageIndicatorClick = onPageIndicatorClick,
@@ -545,7 +554,12 @@ fun PageZoomPopover(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (onPageIndicatorClick != null) {
-                        val goToPageDesc = "Go to page, currently ${currentPage + 1} of $pageCount"
+                        val goToPageDesc = stringResource(
+                            R.string.viewer_go_to_page_currently_cd,
+                            currentPage + 1,
+                            pageCount,
+                        )
+                        val goToPageActionLabel = stringResource(R.string.viewer_go_to_page_title)
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -556,7 +570,7 @@ fun PageZoomPopover(
                                 .clearAndSetSemantics {
                                     contentDescription = goToPageDesc
                                     role = Role.Button
-                                    onClick(label = "Go to page") {
+                                    onClick(label = goToPageActionLabel) {
                                         onPageIndicatorClick()
                                         true
                                     }
@@ -867,6 +881,9 @@ private fun buildScrubberAccessibilityActions(
 private fun Modifier.fastScrollPillSemantics(
     pageIndicatorDesc: String,
     popoverControlsLabel: String,
+    goToPageLabel: String,
+    expandedStateLabel: String,
+    collapsedStateLabel: String,
     showPageZoomPopover: Boolean,
     onTogglePageZoomPopover: ((Boolean) -> Unit)?,
     onPageIndicatorClick: (() -> Unit)?,
@@ -875,13 +892,13 @@ private fun Modifier.fastScrollPillSemantics(
     contentDescription = pageIndicatorDesc
     role = Role.Button
     if (onTogglePageZoomPopover != null) {
-        stateDescription = if (showPageZoomPopover) "Expanded" else "Collapsed"
+        stateDescription = if (showPageZoomPopover) expandedStateLabel else collapsedStateLabel
         onClick(label = popoverControlsLabel) {
             onTogglePageZoomPopover(!showPageZoomPopover)
             true
         }
     } else if (onPageIndicatorClick != null) {
-        onClick(label = "Go to page") {
+        onClick(label = goToPageLabel) {
             onPageIndicatorClick()
             true
         }
@@ -1007,6 +1024,9 @@ private fun HorizontalFastScrollScrubber(
     onPageIndicatorClick: (() -> Unit)?,
     pageIndicatorDesc: String,
     popoverControlsLabel: String,
+    goToPageLabel: String,
+    expandedStateLabel: String,
+    collapsedStateLabel: String,
     customActions: List<CustomAccessibilityAction>,
     onDragProgressChange: (active: Boolean, fraction: Float) -> Unit,
     onTapProgress: (fraction: Float) -> Unit,
@@ -1111,6 +1131,9 @@ private fun HorizontalFastScrollScrubber(
                     .fastScrollPillSemantics(
                         pageIndicatorDesc = pageIndicatorDesc,
                         popoverControlsLabel = popoverControlsLabel,
+                        goToPageLabel = goToPageLabel,
+                        expandedStateLabel = expandedStateLabel,
+                        collapsedStateLabel = collapsedStateLabel,
                         showPageZoomPopover = showPageZoomPopover,
                         onTogglePageZoomPopover = onTogglePageZoomPopover,
                         onPageIndicatorClick = onPageIndicatorClick,

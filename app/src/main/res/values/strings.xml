@@ -1708,4 +1708,42 @@
     </plurals>
     <string name="file_sharing_save_file_failed">Couldn\'t save file to storage</string>
     <string name="file_sharing_save_folder_failed">Couldn\'t save files to selected folder</string>
+
+    <!-- Accessibility state descriptions, action labels, and fallbacks -->
+    <string name="scanner_compare_state_original">Showing original</string>
+    <string name="scanner_compare_state_enhanced">Showing enhanced</string>
+    <string name="scanner_nudge_step_fine_state">Fine 1 percent step</string>
+    <string name="scanner_nudge_step_coarse_state">Coarse 5 percent step</string>
+    <string name="scanner_nudge_controls_open_state">Nudge controls open</string>
+    <string name="scanner_nudge_controls_closed_state">Nudge controls closed</string>
+    <string name="scanner_tool_state_active">Active</string>
+    <string name="scanner_tool_state_default">Default</string>
+    <string name="scanner_export_custom_settings_active_state">Custom export settings active</string>
+    <string name="scanner_mode_single_page">Single page</string>
+    <string name="scanner_auto_scan_state_locking_on">Auto-scan locking on</string>
+    <string name="scanner_auto_scan_state_on">Auto-scan on</string>
+    <string name="scanner_auto_scan_state_manual">Manual mode</string>
+    <string name="scanner_auto_scan_action_manual">Switch to manual mode</string>
+    <string name="scanner_auto_scan_action_enable">Enable auto-scan</string>
+    <string name="scanner_shutter_state_unavailable">Camera unavailable</string>
+    <string name="scanner_shutter_state_capturing">Capturing page</string>
+    <!-- %1$d is auto-scan lock-on progress percentage -->
+    <string name="scanner_shutter_state_locking_on">Locking on %1$d%%</string>
+    <string name="scanner_shutter_state_ready">Ready</string>
+    <!-- %1$s is stepper control label, %2$s is formatted value -->
+    <string name="viewer_format_stepper_value_cd">%1$s: %2$s</string>
+    <!-- %1$s is stepper control label -->
+    <string name="viewer_format_stepper_decrease_cd">Decrease %1$s</string>
+    <!-- %1$s is stepper control label -->
+    <string name="viewer_format_stepper_increase_cd">Increase %1$s</string>
+    <string name="viewer_format_state_mixed">Mixed</string>
+    <string name="viewer_format_state_on">On</string>
+    <string name="viewer_format_state_off">Off</string>
+    <string name="viewer_inline_error_blocked_state">Blocked</string>
+    <string name="viewer_open_sticky_note_action">Open sticky note</string>
+    <!-- %1$d is 1-based current page number, %2$d is total page count -->
+    <string name="viewer_go_to_page_currently_cd">Go to page, currently %1$d of %2$d</string>
+    <string name="viewer_scrubber_state_expanded">Expanded</string>
+    <string name="viewer_scrubber_state_collapsed">Collapsed</string>
+    <string name="tools_sign_cert_selected_fallback">Selected certificate</string>
 </resources>

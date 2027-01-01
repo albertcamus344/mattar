@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import com.mattar.app.features.viewer.CircularTonalToolbarButton
 import com.mattar.app.features.viewer.CommentsSheet
 import com.mattar.app.features.viewer.EditableTextMarkupOverlay
 import com.mattar.app.features.viewer.FillAcroFormSheet
+import com.mattar.app.features.viewer.FormFieldKeyboardAccessoryBar
 import com.mattar.app.features.viewer.OutlineAndBookmarksSheet
 import com.mattar.app.features.viewer.ProtectDocumentSheetContent
 import com.mattar.app.features.viewer.QuickEditFormFieldDialog
@@ -785,5 +787,60 @@ class ViewerAndSheetsAccessibilityTest {
         composeRule.runOnIdle { showPopover = false }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("popover_next_page").assertDoesNotExist()
+    }
+
+    @Test
+    fun formFieldKeyboardAccessoryBar_meets48dpTouchTargetsAndFitsOnNarrowPhone() {
+        var prevClicks = 0
+        var nextClicks = 0
+        var doneClicks = 0
+
+        composeRule.setContent {
+            MattarA11yTestHost {
+                Box(modifier = Modifier.width(360.dp)) {
+                    FormFieldKeyboardAccessoryBar(
+                        fieldLabel = "Date of Birth",
+                        currentIndex = 1,
+                        totalFields = 5,
+                        canGoPrev = true,
+                        canGoNext = true,
+                        onPrev = { prevClicks++ },
+                        onNext = { nextClicks++ },
+                        onDone = { doneClicks++ },
+                        isDateField = true,
+                        onDateSelected = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("form_accessory_prev")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+            .performClick()
+        composeRule.onNodeWithTag("form_accessory_next")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+            .performClick()
+        composeRule.onNodeWithTag("form_accessory_date_picker")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+
+        val labelBounds = composeRule.onNodeWithText("2/5 · Date of Birth")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val doneBounds = composeRule.onNodeWithTag("form_accessory_done")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue("Expected label to have positive width", labelBounds.right > labelBounds.left)
+        assertTrue("Expected Done button to fit within 360dp width", doneBounds.right <= 360.dp)
+
+        composeRule.onNodeWithTag("form_accessory_done").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, prevClicks)
+        assertEquals(1, nextClicks)
+        assertEquals(1, doneClicks)
     }
 }

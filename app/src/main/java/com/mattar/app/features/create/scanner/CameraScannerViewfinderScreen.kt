@@ -259,6 +259,7 @@ internal fun CameraScannerViewfinderScreen(
                                 // Live detected quad(s) with theme-accent animated wash & capture checkmarks
                                 val isIdCardMode = state.captureMode == ScanCaptureMode.ID_CARD
                                 val viewfinderCd = stringResource(R.string.scanner_camera_viewfinder_cd)
+                                val focusCameraLabel = stringResource(R.string.scanner_focus_camera)
                                 LiveDocumentOverlayCanvas(
                                     quad = state.liveQuad,
                                     secondaryQuad = if (isIdCardMode) null else state.liveSecondaryQuad,
@@ -274,7 +275,7 @@ internal fun CameraScannerViewfinderScreen(
                                         .semantics {
                                             contentDescription = viewfinderCd
                                             customActions = listOf(
-                                                CustomAccessibilityAction(label = "Focus camera") {
+                                                CustomAccessibilityAction(label = focusCameraLabel) {
                                                     focusCameraAtDefault()
                                                     true
                                                 },
@@ -453,6 +454,9 @@ internal fun CameraScannerViewfinderScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val scanModeCd = stringResource(R.string.scanner_scan_mode_cd)
+                            val scanModeStateDesc = stringResource(
+                                if (state.batchMode) R.string.scanner_mode_batch else R.string.scanner_mode_single_page,
+                            )
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -460,7 +464,7 @@ internal fun CameraScannerViewfinderScreen(
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Switch
                                         contentDescription = scanModeCd
-                                        stateDescription = if (state.batchMode) "Batch" else "Single page"
+                                        stateDescription = scanModeStateDesc
                                     }
                                     .springClick(role = Role.Switch) {
                                         state.batchMode = !state.batchMode

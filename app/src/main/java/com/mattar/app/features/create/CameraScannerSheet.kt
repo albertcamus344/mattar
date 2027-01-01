@@ -2007,6 +2007,9 @@ internal fun ScanPreviewTopHud(
         }
 
         val compareOriginalCd = stringResource(R.string.scanner_compare_original_cd)
+        val compareStateDesc = stringResource(
+            if (compareOriginal) R.string.scanner_compare_state_original else R.string.scanner_compare_state_enhanced,
+        )
         Box(
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -2014,7 +2017,7 @@ internal fun ScanPreviewTopHud(
                 .semantics(mergeDescendants = true) {
                     role = Role.Switch
                     contentDescription = compareOriginalCd
-                    stateDescription = if (compareOriginal) "Showing original" else "Showing enhanced"
+                    stateDescription = compareStateDesc
                 }
                 .springClick(role = Role.Switch, onClick = onToggleCompare),
             contentAlignment = Alignment.Center,
@@ -2518,13 +2521,16 @@ internal fun ScanCropNudgePopover(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                val fineStepStateDesc = stringResource(
+                    if (fineStep) R.string.scanner_nudge_step_fine_state else R.string.scanner_nudge_step_coarse_state,
+                )
                 FilledTonalButton(
                     onClick = onToggleFineStep,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .semantics {
                             role = Role.Switch
-                            stateDescription = if (fineStep) "Fine 1 percent step" else "Coarse 5 percent step"
+                            stateDescription = fineStepStateDesc
                         },
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -2616,12 +2622,15 @@ internal fun ScanCropToolPanel(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val nudgeControlsStateDesc = stringResource(
+            if (nudgeExpanded) R.string.scanner_nudge_controls_open_state else R.string.scanner_nudge_controls_closed_state,
+        )
         val nudgeModifier = Modifier
             .weight(1f)
             .heightIn(min = 48.dp)
             .semantics {
                 role = Role.Switch
-                stateDescription = if (nudgeExpanded) "Nudge controls open" else "Nudge controls closed"
+                stateDescription = nudgeControlsStateDesc
             }
         if (nudgeExpanded) {
             Button(
@@ -2679,6 +2688,9 @@ internal fun ScanToolButton(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val toolBadgeStateDesc = stringResource(
+        if (badgeActive) R.string.scanner_tool_state_active else R.string.scanner_tool_state_default,
+    )
     Surface(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -2686,7 +2698,7 @@ internal fun ScanToolButton(
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 this.selected = selected
-                stateDescription = if (badgeActive) "Active" else "Default"
+                stateDescription = toolBadgeStateDesc
             }
             .springClick(role = Role.Tab, onClick = onClick),
         shape = MaterialTheme.shapes.medium,

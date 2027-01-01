@@ -6,7 +6,9 @@ Checks:
    hardcoded English Text("...") / Text(text = "...") literals (single-line, multiline,
    or conditional).
 2. All Compose UI Kotlin files do not introduce hardcoded English literals in
-   contentDescription or named UI parameters (title, subtitle, placeholder, actionLabel).
+   contentDescription / this.contentDescription, stateDescription, onClickLabel,
+   onClick(label = ...), CustomAccessibilityAction(...) labels, or named UI
+   parameters (title, subtitle, placeholder, actionLabel).
 3. All Kotlin files do not introduce hardcoded English literals in showSnackbar(...)
    (message or actionLabel) or notify(...) / onError(...) / latestOnError(...) calls.
 4. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
@@ -48,10 +50,19 @@ SNACKBAR_CALL_RE = re.compile(r"\bshowSnackbar\s*\(")
 NOTIFY_OR_ERROR_CALL_RE = re.compile(r"\b(notify|onError|latestOnError)\s*\(")
 
 # Matches named UI parameters or semantics assignments:
-#   contentDescription = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ...
+#   contentDescription = ..., this.contentDescription = ...,
+#   stateDescription = ..., this.stateDescription = ...,
+#   onClickLabel = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ...
 NAMED_UI_PARAM_RE = re.compile(
-    r"(?<![.\w])(contentDescription|title|subtitle|placeholder|actionLabel)\s*=\s*"
+    r"(?<![.\w])(?:(?:this\.)?(contentDescription|stateDescription)|"
+    r"(onClickLabel|title|subtitle|placeholder|actionLabel))\s*=\s*"
 )
+
+# Matches Compose semantics `onClick(label = ...)` calls.
+SEMANTICS_ON_CLICK_CALL_RE = re.compile(r"(?<![.\w])onClick\s*\(")
+
+# Matches Compose `CustomAccessibilityAction(...)` calls.
+CUSTOM_A11Y_ACTION_CALL_RE = re.compile(r"(?<![.\w])CustomAccessibilityAction\s*\(")
 
 # Matches Kotlin string interpolations: ${...} or $identifier
 INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
@@ -534,8 +545,9 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                         "use string resources (UiText.StringResource(...) / context.getString(...) / stringResource(...))"
                     )
 
-    # 3. Hardcoded contentDescription and named UI parameters (title, subtitle, placeholder, actionLabel)
-    # in Compose files.
+    # 3. Hardcoded contentDescription, stateDescription, onClickLabel, named UI parameters
+    # (title, subtitle, placeholder, actionLabel), onClick(label = ...), and
+    # CustomAccessibilityAction(...) labels in Compose files.
     if COMPOSE_IMPORT_RE.search(cleaned):
         for match in NAMED_UI_PARAM_RE.finditer(cleaned):
             # Avoid duplicate reports for showSnackbar(actionLabel = "...").
@@ -545,7 +557,7 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
             if re.search(r"\b(?:val|var)\s+$", prefix):
                 continue
 
-            param_name = match.group(1)
+            param_name = match.group(1) or match.group(2)
             expr_base = match.end()
             expr_text = _extract_assignment_rhs(cleaned, expr_base)
             for literal, lit_off in _find_top_level_string_literals(expr_text):
@@ -554,6 +566,65 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                     preview = literal.replace("\n", "\\n")
                     errors.append(
                         f'{rel_path}:{line_no}: Hardcoded Compose {param_name} literal "{preview}" — '
+                        "use stringResource(...) or @StringRes"
+                    )
+
+        for match in SEMANTICS_ON_CLICK_CALL_RE.finditer(cleaned):
+            prefix = cleaned[max(0, match.start() - 16) : match.start()]
+            if re.search(r"\bfun\s+$", prefix):
+                continue
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            for arg_text, arg_off in _split_top_level_args(args_src):
+                stripped_arg = arg_text.lstrip()
+                if re.match(r"^label\s*=", stripped_arg):
+                    eq_idx = arg_text.index("=")
+                    expr_text = arg_text[eq_idx + 1 :]
+                    expr_base = args_base + arg_off + eq_idx + 1
+                    for literal, lit_off in _find_top_level_string_literals(expr_text):
+                        if _literal_has_english_words(literal):
+                            line_no = lineno_at(expr_base + lit_off)
+                            preview = literal.replace("\n", "\\n")
+                            errors.append(
+                                f'{rel_path}:{line_no}: Hardcoded Compose onClick(label) literal "{preview}" — '
+                                "use stringResource(...) or @StringRes"
+                            )
+                    break
+
+        for match in CUSTOM_A11Y_ACTION_CALL_RE.finditer(cleaned):
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            args = _split_top_level_args(args_src)
+            if not args:
+                continue
+            target_arg: tuple[str, int] | None = None
+            for arg_text, arg_off in args:
+                stripped_arg = arg_text.lstrip()
+                if re.match(r"^label\s*=", stripped_arg):
+                    eq_idx = arg_text.index("=")
+                    target_arg = (arg_text[eq_idx + 1 :], args_base + arg_off + eq_idx + 1)
+                    break
+            if target_arg is None:
+                first_text, first_off = args[0]
+                if not re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", first_text):
+                    target_arg = (first_text, args_base + first_off)
+            if target_arg is None:
+                continue
+            expr_text, expr_base = target_arg
+            for literal, lit_off in _find_top_level_string_literals(expr_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded Compose CustomAccessibilityAction label literal "{preview}" — '
                         "use stringResource(...) or @StringRes"
                     )
 

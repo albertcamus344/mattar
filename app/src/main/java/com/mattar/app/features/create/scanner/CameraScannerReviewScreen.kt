@@ -570,6 +570,8 @@ internal fun CameraScannerReviewScreen(
 
                         val hasCustomExportOptions = state.exportOptions != state.sessionDefaultExportOptions
                         val exportSettingsCd = stringResource(R.string.scanner_pdf_export_settings)
+                        val customExportSettingsActiveState =
+                            stringResource(R.string.scanner_export_custom_settings_active_state)
                         Surface(
                             modifier = Modifier
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -578,7 +580,7 @@ internal fun CameraScannerReviewScreen(
                                     role = Role.Button
                                     contentDescription = exportSettingsCd
                                     if (hasCustomExportOptions) {
-                                        stateDescription = "Custom export settings active"
+                                        stateDescription = customExportSettingsActiveState
                                     }
                                 }
                                 .clickable(

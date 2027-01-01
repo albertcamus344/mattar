@@ -307,6 +307,78 @@ class CheckAndroidStringsTest(unittest.TestCase):
         errors = guardrail.check_kotlin_source("StrokePlurals.kt", src)
         self.assertEqual(len(errors), 2, errors)
 
+    def test_catches_hardcoded_accessibility_semantics_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.semantics.CustomAccessibilityAction
+        import androidx.compose.ui.semantics.contentDescription
+        import androidx.compose.ui.semantics.customActions
+        import androidx.compose.ui.semantics.onClick
+        import androidx.compose.ui.semantics.semantics
+        import androidx.compose.ui.semantics.stateDescription
+
+        fun Demo(expanded: Boolean, label: String) {
+            Modifier.semantics {
+                this.contentDescription = "Decrease $label"
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+                onClick(label = "Go to page") { true }
+                customActions = listOf(
+                    CustomAccessibilityAction(label = "Focus camera") { true },
+                    CustomAccessibilityAction("Reset zoom") { true },
+                )
+            }
+            Modifier.springClick(
+                onClickLabel = if (expanded) "Switch to manual mode" else "Enable auto-scan",
+                onClick = {},
+            )
+        }
+        """
+        errors = guardrail.check_kotlin_source("A11yBad.kt", bad_src)
+        self.assertEqual(len(errors), 8, errors)
+        self.assertTrue(any("contentDescription" in e and "Decrease $label" in e for e in errors))
+        self.assertTrue(any("stateDescription" in e and "Expanded" in e for e in errors))
+        self.assertTrue(any("stateDescription" in e and "Collapsed" in e for e in errors))
+        self.assertTrue(any("onClick(label)" in e and "Go to page" in e for e in errors))
+        self.assertTrue(any("CustomAccessibilityAction" in e and "Focus camera" in e for e in errors))
+        self.assertTrue(any("CustomAccessibilityAction" in e and "Reset zoom" in e for e in errors))
+        self.assertTrue(any("onClickLabel" in e and "Switch to manual mode" in e for e in errors))
+        self.assertTrue(any("onClickLabel" in e and "Enable auto-scan" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.res.stringResource
+        import androidx.compose.ui.semantics.CustomAccessibilityAction
+        import androidx.compose.ui.semantics.contentDescription
+        import androidx.compose.ui.semantics.customActions
+        import androidx.compose.ui.semantics.onClick
+        import androidx.compose.ui.semantics.semantics
+        import androidx.compose.ui.semantics.stateDescription
+
+        fun Demo(expanded: Boolean, label: String, onClick: (String) -> Unit) {
+            val decreaseCd = stringResource(R.string.viewer_format_stepper_decrease_cd, label)
+            val stateDesc = stringResource(if (expanded) R.string.expanded else R.string.collapsed)
+            val goToPage = stringResource(R.string.viewer_go_to_page_title)
+            val focusCamera = stringResource(R.string.scanner_focus_camera)
+            val clickLabel = stringResource(R.string.scanner_capture_page_cd)
+            Modifier.semantics {
+                this.contentDescription = decreaseCd
+                stateDescription = stateDesc
+                onClick(label = goToPage) { true }
+                customActions = listOf(
+                    CustomAccessibilityAction(label = focusCamera) { true },
+                    CustomAccessibilityAction(goToPage) { true },
+                )
+            }
+            Modifier.springClick(
+                onClickLabel = clickLabel,
+                onClick = { onClick("non_label_callback_id") },
+            )
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("A11yGood.kt", good_src), [])
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"
