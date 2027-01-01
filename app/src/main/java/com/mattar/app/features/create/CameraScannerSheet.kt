@@ -1696,7 +1696,7 @@ internal fun DiscardScanConfirmDialog(
         },
         confirmButton = {
             MattarDestructiveDialogButton(
-                label = "Discard",
+                label = stringResource(R.string.common_discard),
                 onClick = onConfirmDiscard,
             )
         },

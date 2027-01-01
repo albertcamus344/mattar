@@ -379,6 +379,67 @@ class CheckAndroidStringsTest(unittest.TestCase):
         """
         self.assertEqual(guardrail.check_kotlin_source("A11yGood.kt", good_src), [])
 
+    def test_catches_hardcoded_ui_composable_labels_and_allows_animation_debug_labels(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+
+        @Composable
+        fun Demo(flag: Boolean, page: Int) {
+            MattarFilterChip(selected = false, onClick = {}, label = "All pages")
+            MattarDestructiveDialogButton(label = "Delete", onClick = {})
+            MattarPrimaryDialogButton(label = if (flag) "Apply" else "Done", onClick = {})
+            MattarSheetPrimaryButton(label = "Place custom stamp", onClick = {})
+            PillActionItem(label = "Style", onClick = {})
+            QuickCreateAction(label = "Scan", onClick = {})
+            LabeledSpacingStepper(label = "Letter")
+            FilterChip(selected = true, onClick = {}, label = "Current page ($page)")
+        }
+        """
+        errors = guardrail.check_kotlin_source("UiLabelBad.kt", bad_src)
+        self.assertEqual(len(errors), 9, errors)
+        self.assertTrue(any("MattarFilterChip(label)" in e and "All pages" in e for e in errors))
+        self.assertTrue(any("MattarDestructiveDialogButton(label)" in e and "Delete" in e for e in errors))
+        self.assertTrue(any("MattarPrimaryDialogButton(label)" in e and "Apply" in e for e in errors))
+        self.assertTrue(any("MattarPrimaryDialogButton(label)" in e and "Done" in e for e in errors))
+        self.assertTrue(any("MattarSheetPrimaryButton(label)" in e and "Place custom stamp" in e for e in errors))
+        self.assertTrue(any("PillActionItem(label)" in e and "Style" in e for e in errors))
+        self.assertTrue(any("QuickCreateAction(label)" in e and "Scan" in e for e in errors))
+        self.assertTrue(any("LabeledSpacingStepper(label)" in e and "Letter" in e for e in errors))
+        self.assertTrue(any("FilterChip(label)" in e and "Current page ($page)" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.animation.AnimatedContent
+        import androidx.compose.animation.Crossfade
+        import androidx.compose.animation.core.animateColor
+        import androidx.compose.animation.core.animateFloat
+        import androidx.compose.animation.core.animateFloatAsState
+        import androidx.compose.animation.core.rememberInfiniteTransition
+        import androidx.compose.animation.core.updateTransition
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.stringResource
+
+        @Composable
+        fun Demo(flag: Boolean, page: Int) {
+            val scale = animateFloatAsState(targetValue = 1f, label = "button_scale")
+            val infinite = rememberInfiniteTransition(label = "pulse_transition")
+            val alpha = infinite.animateFloat(initialValue = 0f, targetValue = 1f, label = "pulse_alpha")
+            val transition = updateTransition(targetState = flag, label = "mode_transition")
+            val color = transition.animateColor(label = "mode_color") { it }
+            AnimatedContent(targetState = flag, label = "view_mode_transition") {}
+            Crossfade(targetState = flag, label = "toolbar_crossfade") {}
+
+            MattarFilterChip(selected = false, onClick = {}, label = stringResource(R.string.tools_pages_all))
+            MattarFilterChip(selected = false, onClick = {}, label = "${page + 1}")
+            MattarDestructiveDialogButton(label = stringResource(R.string.action_delete), onClick = {})
+            PillActionItem(label = stringResource(R.string.viewer_action_style), onClick = {})
+            QuickCreateAction(label = stringResource(R.string.create_quick_scan), onClick = {})
+            LabeledSpacingStepper(label = stringResource(R.string.viewer_format_spacing_letter))
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("UiLabelGood.kt", good_src), [])
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"

@@ -184,7 +184,7 @@ internal fun ToolboxPagePickerSection(
                 selectedPages.clear()
                 selectedPages.addAll(0 until pageCount)
             },
-            label = "All",
+            label = stringResource(R.string.common_all),
             enabled = enabled,
         )
         MattarFilterChip(
@@ -193,7 +193,7 @@ internal fun ToolboxPagePickerSection(
                 selectedPages.clear()
                 selectedPages.addAll(oddPages)
             },
-            label = "Odd",
+            label = stringResource(R.string.tools_pages_odd),
             enabled = enabled,
         )
         MattarFilterChip(
@@ -202,13 +202,13 @@ internal fun ToolboxPagePickerSection(
                 selectedPages.clear()
                 selectedPages.addAll(evenPages)
             },
-            label = "Even",
+            label = stringResource(R.string.tools_pages_even),
             enabled = enabled,
         )
         MattarFilterChip(
             selected = false,
             onClick = { selectedPages.clear() },
-            label = "Clear",
+            label = stringResource(R.string.common_clear),
             enabled = enabled,
         )
     }
@@ -1437,7 +1437,7 @@ internal fun OcrToolboxSheetContent(
                             selected = selectedPageTab == -1,
                             onClick = { selectedPageTab = -1 },
                             enabled = !isAnySubmitting,
-                            label = "All pages",
+                            label = stringResource(R.string.tools_pages_all),
                         )
                     }
                     items(
@@ -1851,19 +1851,19 @@ internal fun ConvertToolboxSheetContent(
                 MattarFilterChip(
                     selected = imagePageMode == 0,
                     onClick = { imagePageMode = 0 },
-                    label = "All pages",
+                    label = stringResource(R.string.tools_pages_all),
                     enabled = !isSubmitting,
                 )
                 MattarFilterChip(
                     selected = imagePageMode == 1,
                     onClick = { imagePageMode = 1 },
-                    label = "Page range",
+                    label = stringResource(R.string.tools_pages_range),
                     enabled = !isSubmitting,
                 )
                 MattarFilterChip(
                     selected = imagePageMode == 2,
                     onClick = { imagePageMode = 2 },
-                    label = "Pick pages",
+                    label = stringResource(R.string.tools_pages_pick),
                     enabled = !isSubmitting,
                 )
                 if (validCurrentPage != null) {
@@ -1877,7 +1877,7 @@ internal fun ConvertToolboxSheetContent(
                             pickedImagePages.clear()
                             pickedImagePages.add(validCurrentPage)
                         },
-                        label = "Current page (${validCurrentPage + 1})",
+                        label = stringResource(R.string.tools_pages_current_page, validCurrentPage + 1),
                         enabled = !isSubmitting,
                     )
                 }
@@ -2687,7 +2687,7 @@ internal fun RedactToolboxSheetContent(
             },
             confirmButton = {
                 MattarDestructiveDialogButton(
-                    label = "Redact permanently",
+                    label = stringResource(R.string.tools_redact_permanently),
                     onClick = {
                         showRedactConfirm = false
                         onConfirmScrubWithCopy?.invoke(saveAsCopy) ?: onConfirmScrub()

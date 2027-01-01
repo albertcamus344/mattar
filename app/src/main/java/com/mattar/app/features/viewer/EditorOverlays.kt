@@ -792,13 +792,13 @@ private fun AnnotationFloatingDeletePill(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         PillActionItem(
-            label = "Done",
+            label = stringResource(R.string.common_done),
             contentColor = scheme.primary,
             isBold = true,
             onClick = onDone,
         )
         PillActionItem(
-            label = "Delete",
+            label = stringResource(R.string.action_delete),
             contentColor = scheme.error,
             isBold = true,
             testTag = deleteTestTag,

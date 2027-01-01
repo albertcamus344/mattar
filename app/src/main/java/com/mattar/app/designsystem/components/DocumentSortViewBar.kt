@@ -51,7 +51,9 @@ fun DocumentSortViewBar(
     showViewToggle: Boolean = true,
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
-    val sortOrderLabel = if (sortAscending) sortField.ascendingLabel else sortField.descendingLabel
+    val sortOrderLabel = stringResource(
+        if (sortAscending) sortField.ascendingLabelRes else sortField.descendingLabelRes,
+    )
     val sortClickLabel = stringResource(R.string.sort_options_click_label)
 
     Row(
@@ -85,7 +87,7 @@ fun DocumentSortViewBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = sortField.label,
+                    text = stringResource(sortField.labelRes),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Medium,
@@ -145,7 +147,7 @@ fun DocumentSortViewBar(
                         },
                         text = {
                             Text(
-                                text = field.label,
+                                text = stringResource(field.labelRes),
                                 color = itemContentColor,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             )
@@ -163,11 +165,11 @@ fun DocumentSortViewBar(
                 }
                 MattarMenuDivider()
                 val orderOptions = if (sortField.defaultAscending) {
-                    listOf(true to sortField.ascendingLabel, false to sortField.descendingLabel)
+                    listOf(true to sortField.ascendingLabelRes, false to sortField.descendingLabelRes)
                 } else {
-                    listOf(false to sortField.descendingLabel, true to sortField.ascendingLabel)
+                    listOf(false to sortField.descendingLabelRes, true to sortField.ascendingLabelRes)
                 }
-                orderOptions.forEach { (isAsc, label) ->
+                orderOptions.forEach { (isAsc, labelRes) ->
                     val selectedOrder = sortAscending == isAsc
                     val orderContentColor = if (selectedOrder) {
                         MaterialTheme.colorScheme.onSecondaryContainer
@@ -189,7 +191,7 @@ fun DocumentSortViewBar(
                         },
                         text = {
                             Text(
-                                text = label,
+                                text = stringResource(labelRes),
                                 color = orderContentColor,
                                 fontWeight = if (selectedOrder) FontWeight.SemiBold else FontWeight.Normal,
                             )

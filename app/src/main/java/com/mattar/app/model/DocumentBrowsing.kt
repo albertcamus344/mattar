@@ -1,34 +1,52 @@
 package com.mattar.app.model
 
+import androidx.annotation.StringRes
+import com.mattar.app.R
+
 enum class DocumentSortField(
     val label: String,
     val ascendingLabel: String,
     val descendingLabel: String,
     val defaultAscending: Boolean,
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val ascendingLabelRes: Int,
+    @param:StringRes val descendingLabelRes: Int,
 ) {
     NAME(
         label = "Name",
         ascendingLabel = "A to Z",
         descendingLabel = "Z to A",
         defaultAscending = true,
+        labelRes = R.string.sort_field_name,
+        ascendingLabelRes = R.string.sort_field_name_asc,
+        descendingLabelRes = R.string.sort_field_name_desc,
     ),
     DATE(
         label = "Date modified",
         ascendingLabel = "Old to new",
         descendingLabel = "New to old",
         defaultAscending = false,
+        labelRes = R.string.sort_field_date,
+        ascendingLabelRes = R.string.sort_field_date_asc,
+        descendingLabelRes = R.string.sort_field_date_desc,
     ),
     SIZE(
         label = "Size",
         ascendingLabel = "Smallest first",
         descendingLabel = "Largest first",
         defaultAscending = false,
+        labelRes = R.string.sort_field_size,
+        ascendingLabelRes = R.string.sort_field_size_asc,
+        descendingLabelRes = R.string.sort_field_size_desc,
     ),
     PAGES(
         label = "Pages",
         ascendingLabel = "Fewest pages",
         descendingLabel = "Most pages",
         defaultAscending = false,
+        labelRes = R.string.sort_field_pages,
+        ascendingLabelRes = R.string.sort_field_pages_asc,
+        descendingLabelRes = R.string.sort_field_pages_desc,
     ),
     ;
 

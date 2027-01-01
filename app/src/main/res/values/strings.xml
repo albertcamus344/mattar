@@ -1746,4 +1746,44 @@
     <string name="viewer_scrubber_state_expanded">Expanded</string>
     <string name="viewer_scrubber_state_collapsed">Collapsed</string>
     <string name="tools_sign_cert_selected_fallback">Selected certificate</string>
+
+    <!-- UI action, chip, and stepper labels -->
+    <string name="create_quick_scan">Scan</string>
+    <string name="crop_apply_all_pages">Apply to all pages</string>
+    <string name="crop_apply_odd_pages">Apply to odd pages</string>
+    <string name="crop_apply_even_pages">Apply to even pages</string>
+    <string name="tools_pages_odd">Odd</string>
+    <string name="tools_pages_even">Even</string>
+    <string name="tools_pages_all">All pages</string>
+    <string name="tools_pages_range">Page range</string>
+    <string name="tools_pages_pick">Pick pages</string>
+    <!-- %1$d is 1-based current page number -->
+    <string name="tools_pages_current_page">Current page (%1$d)</string>
+    <string name="tools_redact_permanently">Redact permanently</string>
+    <string name="viewer_stamp_place_custom">Place custom stamp</string>
+    <string name="viewer_signature_use_initials">Use initials</string>
+    <string name="viewer_signature_use_signature">Use signature</string>
+    <string name="viewer_note_update">Update note</string>
+    <string name="viewer_note_save">Save note</string>
+    <string name="viewer_comments_filter_all_colors">All colors</string>
+    <string name="viewer_shape_style_fill">Fill</string>
+    <string name="viewer_shape_style_stroke">Stroke</string>
+    <string name="viewer_action_style">Style</string>
+    <string name="viewer_action_read_only">Read-only</string>
+    <string name="viewer_format_spacing_letter">Letter</string>
+    <string name="viewer_format_spacing_line">Line</string>
+
+    <!-- Document sort fields -->
+    <string name="sort_field_name">Name</string>
+    <string name="sort_field_name_asc">A to Z</string>
+    <string name="sort_field_name_desc">Z to A</string>
+    <string name="sort_field_date">Date modified</string>
+    <string name="sort_field_date_asc">Old to new</string>
+    <string name="sort_field_date_desc">New to old</string>
+    <string name="sort_field_size">Size</string>
+    <string name="sort_field_size_asc">Smallest first</string>
+    <string name="sort_field_size_desc">Largest first</string>
+    <string name="sort_field_pages">Pages</string>
+    <string name="sort_field_pages_asc">Fewest pages</string>
+    <string name="sort_field_pages_desc">Most pages</string>
 </resources>

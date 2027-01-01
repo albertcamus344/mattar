@@ -124,12 +124,12 @@ fun CreateScreen(
             val quickActions = listOf(
                 QuickCreateAction(
                     icon = MaterialSymbols.DocumentScanner,
-                    label = "Scan",
+                    label = stringResource(R.string.create_quick_scan),
                     onClick = onOpenScanner,
                 ),
                 QuickCreateAction(
                     icon = MaterialSymbols.Image,
-                    label = "Images",
+                    label = stringResource(R.string.tools_images_title),
                     onClick = {
                         if (onLaunchTool != null) {
                             onLaunchTool("image_pdf")

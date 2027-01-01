@@ -3760,14 +3760,14 @@ private fun VectorActionPill(
         testTag = "vector_action_pill",
     ) {
         PillActionItem(
-            label = "Style",
+            label = stringResource(R.string.viewer_action_style),
             contentColor = scheme.primary,
             isBold = true,
             testTag = "vector_action_style",
             onClick = onStyle,
         )
         PillActionItem(
-            label = "Delete",
+            label = stringResource(R.string.action_delete),
             contentColor = scheme.error,
             isBold = true,
             testTag = "vector_action_delete",
@@ -4242,7 +4242,7 @@ internal fun EditableTextMarkupOverlay(
                         onClick = { onEditMarkupNote(markup) },
                     )
                     PillActionItem(
-                        label = "Delete",
+                        label = stringResource(R.string.action_delete),
                         contentColor = scheme.error,
                         isBold = true,
                         testTag = "markup_action_delete",
@@ -4321,39 +4321,39 @@ private fun FloatingTextActionPill(
     ) {
         if (isReadOnly) {
             PillActionItem(
-                label = "Read-only",
+                label = stringResource(R.string.viewer_action_read_only),
                 contentColor = scheme.onSurfaceVariant,
                 testTag = "pill_action_readonly",
                 onClick = onEdit,
             )
             PillActionItem(
-                label = "Copy",
+                label = stringResource(R.string.read_sel_copy),
                 contentColor = scheme.onSurface,
                 testTag = "pill_action_copy",
                 onClick = onCopy,
             )
             PillActionItem(
-                label = "Close",
+                label = stringResource(R.string.common_close),
                 contentColor = scheme.onSurfaceVariant,
                 testTag = "pill_action_close",
                 onClick = onCancel,
             )
         } else {
             PillActionItem(
-                label = "Edit",
+                label = stringResource(R.string.editor_mode_edit),
                 contentColor = scheme.primary,
                 isBold = true,
                 testTag = "pill_action_edit",
                 onClick = onEdit,
             )
             PillActionItem(
-                label = "Copy",
+                label = stringResource(R.string.read_sel_copy),
                 contentColor = scheme.onSurface,
                 testTag = "pill_action_copy",
                 onClick = onCopy,
             )
             PillActionItem(
-                label = "Delete",
+                label = stringResource(R.string.action_delete),
                 contentColor = scheme.error,
                 isBold = true,
                 testTag = "pill_action_delete",

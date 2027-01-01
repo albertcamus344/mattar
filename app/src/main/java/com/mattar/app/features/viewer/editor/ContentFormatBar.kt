@@ -696,7 +696,7 @@ private fun FormatExpandedPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LabeledSpacingStepper(
-                label = "Letter",
+                label = stringResource(R.string.viewer_format_spacing_letter),
                 contentDescription = stringResource(R.string.viewer_format_letter_spacing_cd),
                 valueText = "%+.1f".format(formatState.letterSpacingPt),
                 onDecrease = {
@@ -710,7 +710,7 @@ private fun FormatExpandedPanel(
                 modifier = Modifier.weight(1f),
             )
             LabeledSpacingStepper(
-                label = "Line",
+                label = stringResource(R.string.viewer_format_spacing_line),
                 contentDescription = stringResource(R.string.viewer_format_line_spacing_cd),
                 valueText = "%.2f×".format(formatState.lineSpacingScale),
                 onDecrease = {

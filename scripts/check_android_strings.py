@@ -7,8 +7,10 @@ Checks:
    or conditional).
 2. All Compose UI Kotlin files do not introduce hardcoded English literals in
    contentDescription / this.contentDescription, stateDescription, onClickLabel,
-   onClick(label = ...), CustomAccessibilityAction(...) labels, or named UI
-   parameters (title, subtitle, placeholder, actionLabel).
+   onClick(label = ...), CustomAccessibilityAction(...) labels, named UI
+   parameters (title, subtitle, placeholder, actionLabel), or user-facing UI
+   composable `label = "..."` arguments (while allowing Compose animation debug
+   labels such as `animate*AsState(..., label = "...")`).
 3. All Kotlin files do not introduce hardcoded English literals in showSnackbar(...)
    (message or actionLabel) or notify(...) / onError(...) / latestOnError(...) calls.
 4. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
@@ -63,6 +65,32 @@ SEMANTICS_ON_CLICK_CALL_RE = re.compile(r"(?<![.\w])onClick\s*\(")
 
 # Matches Compose `CustomAccessibilityAction(...)` calls.
 CUSTOM_A11Y_ACTION_CALL_RE = re.compile(r"(?<![.\w])CustomAccessibilityAction\s*\(")
+
+# Matches user-facing UI composables that accept a localized `label: String` argument.
+# Intentionally excludes Compose animation debug label APIs (animate*AsState,
+# rememberInfiniteTransition, AnimatedContent, Crossfade, updateTransition,
+# animateFloat, animateColor, etc.).
+UI_LABEL_COMPOSABLES = (
+    "MattarFilterChip|"
+    "MattarDestructiveDialogButton|"
+    "MattarPrimaryDialogButton|"
+    "MattarSheetPrimaryButton|"
+    "MattarSheetSecondaryButton|"
+    "PillActionItem|"
+    "QuickCreateAction|"
+    "LabeledSpacingStepper|"
+    "ColorSwatchRow|"
+    "Chip|"
+    "FilterChip|"
+    "AssistChip|"
+    "SuggestionChip|"
+    "InputChip|"
+    "ActionChip|"
+    "ElevatedFilterChip|"
+    "ElevatedAssistChip|"
+    "ElevatedSuggestionChip"
+)
+UI_LABEL_CALL_RE = re.compile(rf"(?<![.\w])({UI_LABEL_COMPOSABLES})\s*\(")
 
 # Matches Kotlin string interpolations: ${...} or $identifier
 INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
@@ -627,6 +655,33 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                         f'{rel_path}:{line_no}: Hardcoded Compose CustomAccessibilityAction label literal "{preview}" — '
                         "use stringResource(...) or @StringRes"
                     )
+
+        for match in UI_LABEL_CALL_RE.finditer(cleaned):
+            prefix = cleaned[max(0, match.start() - 16) : match.start()]
+            if re.search(r"\bfun\s+$", prefix):
+                continue
+            composable_name = match.group(1)
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            for arg_text, arg_off in _split_top_level_args(args_src):
+                stripped_arg = arg_text.lstrip()
+                if re.match(r"^label\s*=", stripped_arg):
+                    eq_idx = arg_text.index("=")
+                    expr_text = arg_text[eq_idx + 1 :]
+                    expr_base = args_base + arg_off + eq_idx + 1
+                    for literal, lit_off in _find_top_level_string_literals(expr_text):
+                        if _literal_has_english_words(literal):
+                            line_no = lineno_at(expr_base + lit_off)
+                            preview = literal.replace("\n", "\\n")
+                            errors.append(
+                                f'{rel_path}:{line_no}: Hardcoded Compose {composable_name}(label) literal "{preview}" — '
+                                "use stringResource(...) or @StringRes"
+                            )
+                    break
 
     # 4. Inline English plural branches.
     for match in INLINE_PLURAL_BRANCH_RE.finditer(cleaned):

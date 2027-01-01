@@ -636,7 +636,7 @@ fun DeleteSavedSignatureDialog(
         },
         confirmButton = {
             MattarDestructiveDialogButton(
-                label = "Delete",
+                label = stringResource(R.string.action_delete),
                 onClick = onConfirm,
                 modifier = Modifier.testTag("confirm_delete_signature_button"),
             )

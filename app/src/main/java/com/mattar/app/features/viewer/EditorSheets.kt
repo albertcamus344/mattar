@@ -387,7 +387,7 @@ fun TextEditSheet(
                     Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 MattarSheetPrimaryButton(
-                    label = "Apply",
+                    label = stringResource(R.string.common_apply),
                     onClick = {
                         // Keep the exact original size when the stepper wasn't touched, so the
                         // commit no-op check and font-size comparisons see no change.
@@ -1508,7 +1508,7 @@ fun VectorStyleSheet(
             )
 
             ColorSwatchRow(
-                label = "Fill",
+                label = stringResource(R.string.viewer_shape_style_fill),
                 value = fill,
                 onColor = {
                     fill = it
@@ -1518,7 +1518,7 @@ fun VectorStyleSheet(
                 scheme = scheme,
             )
             ColorSwatchRow(
-                label = "Stroke",
+                label = stringResource(R.string.viewer_shape_style_stroke),
                 value = stroke,
                 onColor = {
                     stroke = it
@@ -1571,7 +1571,7 @@ fun VectorStyleSheet(
                     Text(stringResource(R.string.editor_delete_shape), color = scheme.error, fontWeight = FontWeight.SemiBold)
                 }
                 MattarSheetPrimaryButton(
-                    label = "Done",
+                    label = stringResource(R.string.common_done),
                     onClick = { onDone() },
                     fillMaxWidth = false,
                     modifier = Modifier.weight(1f),

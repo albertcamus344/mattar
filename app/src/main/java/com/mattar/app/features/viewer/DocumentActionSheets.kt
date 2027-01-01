@@ -423,7 +423,9 @@ fun SignaturePadSheet(
             Spacer(Modifier.height(12.dp))
 
             MattarSheetPrimaryButton(
-                label = if (isInitials) "Use initials" else "Use signature",
+                label = stringResource(
+                    if (isInitials) R.string.viewer_signature_use_initials else R.string.viewer_signature_use_signature,
+                ),
                 onClick = {
                     val bitmap = if (inputMode == 0) {
                         if (strokes.isEmpty()) return@MattarSheetPrimaryButton
@@ -883,7 +885,7 @@ fun StampPickerSheet(
                         }
 
                         MattarSheetPrimaryButton(
-                            label = "Place custom stamp",
+                            label = stringResource(R.string.viewer_stamp_place_custom),
                             onClick = {
                                 if (customText.isNotBlank()) {
                                     onSelectStamp(selectedCustomStampType, customText.uppercase())
@@ -992,7 +994,9 @@ fun StickyNoteSheet(
                     }
                 }
                 MattarSheetPrimaryButton(
-                    label = if (existingNote != null) "Update note" else "Save note",
+                    label = stringResource(
+                        if (existingNote != null) R.string.viewer_note_update else R.string.viewer_note_save,
+                    ),
                     onClick = {
                         if (text.isNotBlank()) {
                             onSave(text.trim(), selectedColorArgb)
@@ -1335,7 +1339,7 @@ fun CommentsSheet(
                         ) {
                             item {
                                 MattarFilterChip(
-                                    label = "All colors",
+                                    label = stringResource(R.string.viewer_comments_filter_all_colors),
                                     selected = colorFilter == null,
                                     onClick = { colorFilter = null },
                                 )
@@ -2006,7 +2010,7 @@ internal fun ProtectDocumentSheetContent(
             text = { Text(stringResource(R.string.viewer_protect_remove_password_body)) },
             confirmButton = {
                 MattarDestructiveDialogButton(
-                    label = "Remove",
+                    label = stringResource(R.string.components_remove),
                     onClick = {
                         showRemovePasswordConfirm = false
                         isUnlockingSubmission = true
@@ -2692,7 +2696,7 @@ fun RedactConfirmDialog(
         },
         confirmButton = {
             MattarDestructiveDialogButton(
-                label = "Redact",
+                label = stringResource(R.string.tools_catalog_redact_title),
                 onClick = {
                     onConfirm()
                     onDismiss()

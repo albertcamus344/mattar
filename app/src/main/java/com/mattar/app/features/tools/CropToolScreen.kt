@@ -937,7 +937,7 @@ internal fun CropToolFullScreenContent(
                                     batchFeedback = "Applied page ${currentPageIndex + 1} crop to all $pageCount pages"
                                 }
                             },
-                            label = "Apply to all pages",
+                            label = stringResource(R.string.crop_apply_all_pages),
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_all_pages"),
                         )
@@ -949,7 +949,7 @@ internal fun CropToolFullScreenContent(
                                     batchFeedback = "Applied page ${currentPageIndex + 1} crop to odd pages"
                                 }
                             },
-                            label = "Apply to odd pages",
+                            label = stringResource(R.string.crop_apply_odd_pages),
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_odd_pages"),
                         )
@@ -961,7 +961,7 @@ internal fun CropToolFullScreenContent(
                                     batchFeedback = "Applied page ${currentPageIndex + 1} crop to even pages"
                                 }
                             },
-                            label = "Apply to even pages",
+                            label = stringResource(R.string.crop_apply_even_pages),
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_even_pages"),
                         )
@@ -1243,7 +1243,7 @@ internal fun CropToolFullScreenContent(
             },
             confirmButton = {
                 MattarDestructiveDialogButton(
-                    label = "Discard",
+                    label = stringResource(R.string.common_discard),
                     onClick = {
                         setShowDiscardConfirm(false)
                         onDismiss()
