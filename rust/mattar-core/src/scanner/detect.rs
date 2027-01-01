@@ -205,19 +205,23 @@ pub fn detect_page_quad_with_workspace(
 
     // 3. Extract and merge oriented line segments.
     let raw_segments = extract_line_segments_into(
-        &ws.gx,
-        &ws.gy,
-        &ws.nms,
-        w,
-        h,
-        high_thresh,
-        low_thresh,
-        &mut ws.lsd_visited,
-        &mut ws.lsd_width,
-        &mut ws.lsd_height,
-        &mut ws.lsd_gen,
-        &mut ws.lsd_queue,
-        &mut ws.lsd_points,
+        &EdgeGradientMap {
+            gx: &ws.gx,
+            gy: &ws.gy,
+            nms: &ws.nms,
+            w,
+            h,
+            high_thresh,
+            low_thresh,
+        },
+        LineSegmentScratch {
+            visited: &mut ws.lsd_visited,
+            vis_w: &mut ws.lsd_width,
+            vis_h: &mut ws.lsd_height,
+            generation: &mut ws.lsd_gen,
+            queue: &mut ws.lsd_queue,
+            points: &mut ws.lsd_points,
+        },
     );
     let merged_lines = merge_collinear_lines(&raw_segments);
 
@@ -1497,6 +1501,50 @@ fn extract_line_segments(
     let mut queue = Vec::new();
     let mut points = Vec::new();
     extract_line_segments_into(
+        &EdgeGradientMap {
+            gx,
+            gy,
+            nms,
+            w,
+            h,
+            high_thresh,
+            low_thresh,
+        },
+        LineSegmentScratch {
+            visited: &mut visited,
+            vis_w: &mut vis_w,
+            vis_h: &mut vis_h,
+            generation: &mut generation,
+            queue: &mut queue,
+            points: &mut points,
+        },
+    )
+}
+
+struct EdgeGradientMap<'a> {
+    gx: &'a [f32],
+    gy: &'a [f32],
+    nms: &'a [f32],
+    w: usize,
+    h: usize,
+    high_thresh: f32,
+    low_thresh: f32,
+}
+
+struct LineSegmentScratch<'a> {
+    visited: &'a mut Vec<u32>,
+    vis_w: &'a mut usize,
+    vis_h: &'a mut usize,
+    generation: &'a mut u32,
+    queue: &'a mut Vec<(u16, u16)>,
+    points: &'a mut Vec<(f32, f32, f32)>,
+}
+
+fn extract_line_segments_into(
+    edges: &EdgeGradientMap<'_>,
+    scratch: LineSegmentScratch<'_>,
+) -> Vec<BoundaryLine> {
+    let EdgeGradientMap {
         gx,
         gy,
         nms,
@@ -1504,31 +1552,15 @@ fn extract_line_segments(
         h,
         high_thresh,
         low_thresh,
-        &mut visited,
-        &mut vis_w,
-        &mut vis_h,
-        &mut generation,
-        &mut queue,
-        &mut points,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn extract_line_segments_into(
-    gx: &[f32],
-    gy: &[f32],
-    nms: &[f32],
-    w: usize,
-    h: usize,
-    high_thresh: f32,
-    low_thresh: f32,
-    visited: &mut Vec<u32>,
-    vis_w: &mut usize,
-    vis_h: &mut usize,
-    generation: &mut u32,
-    queue: &mut Vec<(u16, u16)>,
-    points: &mut Vec<(f32, f32, f32)>,
-) -> Vec<BoundaryLine> {
+    } = *edges;
+    let LineSegmentScratch {
+        visited,
+        vis_w,
+        vis_h,
+        generation,
+        queue,
+        points,
+    } = scratch;
     let n = w * h;
     if w > u16::MAX as usize || h > u16::MAX as usize {
         return Vec::new();

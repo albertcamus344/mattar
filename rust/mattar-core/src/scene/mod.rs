@@ -2921,20 +2921,16 @@ fn push_clipped_cubic(
     *out_cur = Some(p3);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn subtract_line_segment(
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    min_x: f32,
-    min_y: f32,
-    max_x: f32,
-    max_y: f32,
+    p0: (f32, f32),
+    p1: (f32, f32),
+    rect: [f32; 4],
     out: &mut Vec<VectorPathSegment>,
     out_cur: &mut Option<(f32, f32)>,
 ) -> bool {
-    let Some((t0, t1)) = liang_barsky_clip(x0, y0, x1, y1, [min_x, min_y, max_x, max_y]) else {
+    let (x0, y0) = p0;
+    let (x1, y1) = p1;
+    let Some((t0, t1)) = liang_barsky_clip(x0, y0, x1, y1, rect) else {
         push_clipped_line(out, out_cur, x0, y0, x1, y1);
         return false;
     };
@@ -2950,20 +2946,15 @@ fn subtract_line_segment(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn subtract_cubic_segment(
-    p0: (f32, f32),
-    p1: (f32, f32),
-    p2: (f32, f32),
-    p3: (f32, f32),
-    min_x: f32,
-    min_y: f32,
-    max_x: f32,
-    max_y: f32,
+    pts: [(f32, f32); 4],
+    rect: [f32; 4],
     depth: u8,
     out: &mut Vec<VectorPathSegment>,
     out_cur: &mut Option<(f32, f32)>,
 ) -> bool {
+    let [p0, p1, p2, p3] = pts;
+    let [min_x, min_y, max_x, max_y] = rect;
     let c_min_x = p0.0.min(p1.0).min(p2.0).min(p3.0);
     let c_max_x = p0.0.max(p1.0).max(p2.0).max(p3.0);
     let c_min_y = p0.1.min(p1.1).min(p2.1).min(p3.1);
@@ -2978,9 +2969,7 @@ fn subtract_cubic_segment(
         return true;
     }
     if depth >= 6 {
-        return subtract_line_segment(
-            p0.0, p0.1, p3.0, p3.1, min_x, min_y, max_x, max_y, out, out_cur,
-        );
+        return subtract_line_segment(p0, p3, rect, out, out_cur);
     }
     let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
     let p01 = mid(p0, p1);
@@ -2989,32 +2978,8 @@ fn subtract_cubic_segment(
     let p012 = mid(p01, p12);
     let p123 = mid(p12, p23);
     let p0123 = mid(p012, p123);
-    let left_hit = subtract_cubic_segment(
-        p0,
-        p01,
-        p012,
-        p0123,
-        min_x,
-        min_y,
-        max_x,
-        max_y,
-        depth + 1,
-        out,
-        out_cur,
-    );
-    let right_hit = subtract_cubic_segment(
-        p0123,
-        p123,
-        p23,
-        p3,
-        min_x,
-        min_y,
-        max_x,
-        max_y,
-        depth + 1,
-        out,
-        out_cur,
-    );
+    let left_hit = subtract_cubic_segment([p0, p01, p012, p0123], rect, depth + 1, out, out_cur);
+    let right_hit = subtract_cubic_segment([p0123, p123, p23, p3], rect, depth + 1, out, out_cur);
     left_hit || right_hit
 }
 
@@ -3074,14 +3039,9 @@ fn clip_stroke_path_segments(
                 subpath_raw.push(seg);
                 if let Some((cx, cy)) = cur
                     && subtract_line_segment(
-                        cx,
-                        cy,
-                        x,
-                        y,
-                        min_x,
-                        min_y,
-                        max_x,
-                        max_y,
+                        (cx, cy),
+                        (x, y),
+                        [min_x, min_y, max_x, max_y],
                         &mut subpath_clipped,
                         &mut out_cur,
                     )
@@ -3101,14 +3061,8 @@ fn clip_stroke_path_segments(
                 subpath_raw.push(seg);
                 if let Some((cx, cy)) = cur
                     && subtract_cubic_segment(
-                        (cx, cy),
-                        (x1, y1),
-                        (x2, y2),
-                        (x3, y3),
-                        min_x,
-                        min_y,
-                        max_x,
-                        max_y,
+                        [(cx, cy), (x1, y1), (x2, y2), (x3, y3)],
+                        [min_x, min_y, max_x, max_y],
                         0,
                         &mut subpath_clipped,
                         &mut out_cur,
@@ -3122,14 +3076,9 @@ fn clip_stroke_path_segments(
                 subpath_raw.push(seg);
                 if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start)
                     && subtract_line_segment(
-                        cx,
-                        cy,
-                        sx,
-                        sy,
-                        min_x,
-                        min_y,
-                        max_x,
-                        max_y,
+                        (cx, cy),
+                        (sx, sy),
+                        [min_x, min_y, max_x, max_y],
                         &mut subpath_clipped,
                         &mut out_cur,
                     )

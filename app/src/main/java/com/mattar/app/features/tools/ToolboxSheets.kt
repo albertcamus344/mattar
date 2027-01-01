@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -123,6 +124,7 @@ import com.mattar.app.designsystem.components.dragReorderItem
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.components.rememberLazyListDragReorderState
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarColorSwatch
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.model.PdfDocument
@@ -2391,6 +2393,7 @@ internal fun RedactToolboxSheetContent(
     var showRedactConfirm by remember { mutableStateOf(false) }
     var saveAsCopy by remember { mutableStateOf(true) }
 
+    val reducedMotion = LocalReducedMotion.current
     val hasMatches = (matchCount ?: 0) > 0
     val bannerContainer by animateColorAsState(
         targetValue = if (hasMatches) {
@@ -2398,7 +2401,7 @@ internal fun RedactToolboxSheetContent(
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "redactBannerContainer",
     )
     val bannerContent by animateColorAsState(
@@ -2407,7 +2410,7 @@ internal fun RedactToolboxSheetContent(
         } else {
             MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "redactBannerContent",
     )
 

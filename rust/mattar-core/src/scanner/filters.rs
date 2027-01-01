@@ -772,33 +772,40 @@ fn run_color_pipeline_kernel<const IS_GAMMA: bool>(
 /// - Non-dark pages with `colored_paper_w > 0.0` blend `white_pt` upward toward `255.0`
 ///   (preserving `white_pt - black_pt >= min_span`) so kraft and pastel paper stocks are not
 ///   clipped to white. Standard white paper (`colored_paper_w == 0.0`) is unchanged.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-fn resolve_luma_endpoints(
+#[derive(Clone, Copy)]
+struct LumaPercentiles {
     p_low: f32,
     p50: f32,
     p70: f32,
     p_high: f32,
     p99: f32,
+}
+
+#[derive(Clone, Copy)]
+struct LumaEndpointBounds {
     black_cap: f32,
     min_span: f32,
     white_cap: f32,
     colored_paper_w: f32,
-) -> (f32, f32) {
-    let is_dark_bg = p50 < 105.0 && p70 < 122.0 && (p99 > p50 + 35.0 || p70 < 85.0);
+}
+
+#[inline]
+fn resolve_luma_endpoints(pct: LumaPercentiles, bounds: LumaEndpointBounds) -> (f32, f32) {
+    let is_dark_bg =
+        pct.p50 < 105.0 && pct.p70 < 122.0 && (pct.p99 > pct.p50 + 35.0 || pct.p70 < 85.0);
     if is_dark_bg {
-        let bp = (p_low * 0.25).min(8.0);
-        let wp = if p99 > p50 + 35.0 {
-            p99.clamp(180.0, 255.0)
+        let bp = (pct.p_low * 0.25).min(8.0);
+        let wp = if pct.p99 > pct.p50 + 35.0 {
+            pct.p99.clamp(180.0, 255.0)
         } else {
             255.0
         };
         (bp, wp)
     } else {
-        let bp = p_low.min(black_cap);
-        let base_wp = p_high.max(bp + min_span).min(white_cap);
-        let wp = if colored_paper_w > 0.0 {
-            (base_wp + (255.0 - base_wp) * colored_paper_w).max(bp + min_span)
+        let bp = pct.p_low.min(bounds.black_cap);
+        let base_wp = pct.p_high.max(bp + bounds.min_span).min(bounds.white_cap);
+        let wp = if bounds.colored_paper_w > 0.0 {
+            (base_wp + (255.0 - base_wp) * bounds.colored_paper_w).max(bp + bounds.min_span)
         } else {
             base_wp
         };
@@ -828,15 +835,19 @@ fn apply_color_pipeline(
     let anchor =
         estimate_bg_chroma_anchor(&rgba[..n_bytes], w, h, params.filter_kind, neutralize_cast);
     let (black_pt, white_pt) = resolve_luma_endpoints(
-        p_low,
-        p50,
-        p70,
-        p_high,
-        p99,
-        params.black_cap,
-        params.min_span,
-        params.white_cap,
-        anchor.colored_paper_w,
+        LumaPercentiles {
+            p_low,
+            p50,
+            p70,
+            p_high,
+            p99,
+        },
+        LumaEndpointBounds {
+            black_cap: params.black_cap,
+            min_span: params.min_span,
+            white_cap: params.white_cap,
+            colored_paper_w: anchor.colored_paper_w,
+        },
     );
     let inv_span = 1.0 / (white_pt - black_pt).max(1.0);
 
@@ -886,8 +897,21 @@ fn apply_grayscale(rgba: &mut [u8], w: usize, h: usize, precomputed_hist: Option
     let n_bytes = w * h * 4;
     let (p_low, p50, p70, p_high, p99) =
         luma_color_percentiles(&rgba[..n_bytes], 0.02, 0.94, precomputed_hist);
-    let (black_pt, white_pt) =
-        resolve_luma_endpoints(p_low, p50, p70, p_high, p99, 48.0, 40.0, 248.0, 0.0);
+    let (black_pt, white_pt) = resolve_luma_endpoints(
+        LumaPercentiles {
+            p_low,
+            p50,
+            p70,
+            p_high,
+            p99,
+        },
+        LumaEndpointBounds {
+            black_cap: 48.0,
+            min_span: 40.0,
+            white_cap: 248.0,
+            colored_paper_w: 0.0,
+        },
+    );
     let inv_span = 1.0 / (white_pt - black_pt).max(1.0);
 
     let mut gray_lut = [0.0f32; 257];
@@ -916,8 +940,21 @@ fn apply_warm_paper(rgba: &mut [u8], w: usize, h: usize, precomputed_hist: Optio
     let n_bytes = w * h * 4;
     let (p_low, p50, p70, p_high, p99) =
         luma_color_percentiles(&rgba[..n_bytes], 0.02, 0.95, precomputed_hist);
-    let (black_pt, white_pt) =
-        resolve_luma_endpoints(p_low, p50, p70, p_high, p99, 45.0, 40.0, 250.0, 0.0);
+    let (black_pt, white_pt) = resolve_luma_endpoints(
+        LumaPercentiles {
+            p_low,
+            p50,
+            p70,
+            p_high,
+            p99,
+        },
+        LumaEndpointBounds {
+            black_cap: 45.0,
+            min_span: 40.0,
+            white_cap: 250.0,
+            colored_paper_w: 0.0,
+        },
+    );
     let inv_span = 1.0 / (white_pt - black_pt).max(1.0);
 
     let mut warm_base_lut = [[0.0f32; 3]; 257];

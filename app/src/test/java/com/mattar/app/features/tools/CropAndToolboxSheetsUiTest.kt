@@ -3,6 +3,7 @@ package com.mattar.app.features.tools
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.viewer.ProtectDocumentSheetContent
 import com.mattar.app.model.EncryptionConfig
@@ -736,5 +738,60 @@ class CropAndToolboxSheetsUiTest {
 
         assertEquals(1, originalClicks)
         assertEquals(1, flattenedClicks)
+    }
+
+    @Test
+    fun redactToolboxSheet_reducedMotionUpdatesMatchBannerState() {
+        var matchCount by mutableStateOf<Int?>(0)
+
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    RedactToolboxSheetContent(
+                        docName = "Confidential.pdf",
+                        matchCount = matchCount,
+                        redactEmails = true,
+                        onRedactEmailsChange = {},
+                        redactPhones = false,
+                        onRedactPhonesChange = {},
+                        redactSsn = false,
+                        onRedactSsnChange = {},
+                        redactCards = false,
+                        onRedactCardsChange = {},
+                        customKeyword = "",
+                        onCustomKeywordChange = {},
+                        onDismiss = {},
+                        onConfirmScrub = {},
+                        onOpenInteractiveRedact = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("No matches found").assertIsDisplayed()
+        matchCount = 3
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("3 matches found").assertIsDisplayed()
+    }
+
+    @Test
+    fun protectDocumentSheet_reducedMotionUpdatesPasswordStrengthIndicator() {
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    ProtectDocumentSheetContent(
+                        docName = "Contract.pdf",
+                        isAlreadyProtected = false,
+                        onDismiss = {},
+                        onProtect = { _, _ -> },
+                        onRemovePassword = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Open password").performTextInput("Str0ng!Pass#2027")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Strong", substring = true).assertIsDisplayed()
     }
 }

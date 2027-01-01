@@ -6,8 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,6 +122,7 @@ import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.features.tools.SaveDestinationSection
 import com.mattar.app.features.tools.ToolboxSheetProgressSection
@@ -1744,10 +1748,11 @@ internal fun ProtectDocumentSheetContent(
     val confirmError = if (passwordsMismatch) "Passwords do not match" else null
     val isValid = userPassword.isNotBlank() && userPassword == confirmPassword
     val visualTransform = if (showPassword) VisualTransformation.None else PasswordVisualTransformation()
+    val reducedMotion = LocalReducedMotion.current
     val strength = remember(userPassword) { evaluatePasswordStrength(userPassword) }
     val strengthProgress by animateFloatAsState(
         targetValue = strength.fraction,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "protect_strength_progress",
     )
     val strengthColor by animateColorAsState(
@@ -1757,7 +1762,7 @@ internal fun ProtectDocumentSheetContent(
             PasswordStrength.FAIR -> scheme.tertiary
             PasswordStrength.STRONG -> extendedColors.success
         },
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "protect_strength_color",
     )
 
@@ -1880,8 +1885,16 @@ internal fun ProtectDocumentSheetContent(
 
         AnimatedVisibility(
             visible = userPassword.isNotEmpty(),
-            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            enter = if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
+            },
+            exit = if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+            },
         ) {
             Column(
                 modifier = Modifier

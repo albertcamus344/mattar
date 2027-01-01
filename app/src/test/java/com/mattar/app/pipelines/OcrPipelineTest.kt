@@ -22,11 +22,13 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -552,6 +554,77 @@ class OcrPipelineTest {
             assertTrue("Expected normalized text in output PDF: $extracted", extracted.contains("Alpha Beta Gamma"))
         } finally {
             PdfBoxMemory.onLoadFile = prevLoadHook
+            pdfFile.delete()
+            outFile.delete()
+        }
+    }
+
+    @Test
+    fun recognizeDocument_propagatesCancellationExceptionFromOcrEngine() = runBlocking<Unit> {
+        val pdfFile = createTempPdf(textOnPage = null)
+        val cancellingEngine = object : OcrEngine {
+            override suspend fun recognize(
+                bitmap: Bitmap,
+                pageWidthPt: Float,
+                pageHeightPt: Float,
+            ): List<OcrLineBox> {
+                throw CancellationException("User cancelled OCR")
+            }
+        }
+
+        val pipeline = OcrPipeline(
+            context = context,
+            textBackend = null,
+            ocrEngineFactory = { cancellingEngine },
+        )
+        try {
+            pipeline.recognizeDocument(pdfFile)
+            fail("Expected CancellationException to propagate out of recognizeDocument")
+        } catch (e: CancellationException) {
+            assertEquals("User cancelled OCR", e.message)
+        } finally {
+            pdfFile.delete()
+        }
+    }
+
+    @Test
+    fun injectSearchableTextLayer_propagatesCancellationExceptionInsteadOfReturningFalse() = runBlocking<Unit> {
+        val pdfFile = createTempPdf(textOnPage = null)
+        val outFile = File.createTempFile("ocr_cancel_inject_", ".pdf", context.cacheDir)
+        val ocrResult = OcrDocumentResult(
+            pages = listOf(
+                OcrPageResult(
+                    pageIndex = 0,
+                    text = "Cancelled OCR Line",
+                    lines = listOf(
+                        OcrLineBox(
+                            text = "Cancelled OCR Line",
+                            boundsPt = RectF(72f, 100f, 252f, 114f),
+                            confidence = 0.95f,
+                        ),
+                    ),
+                    wordCount = 3,
+                    charCount = 18,
+                    wasRasterScanned = true,
+                ),
+            ),
+            totalWords = 3,
+            totalChars = 18,
+            scannedPagesCount = 1,
+        )
+
+        val pipeline = OcrPipeline(context = context, textBackend = null)
+        try {
+            pipeline.injectSearchableTextLayer(
+                pdfFile = pdfFile,
+                outputFile = outFile,
+                ocrResult = ocrResult,
+                onProgress = { throw CancellationException("User cancelled searchable layer injection") },
+            )
+            fail("Expected CancellationException to propagate out of injectSearchableTextLayer")
+        } catch (e: CancellationException) {
+            assertEquals("User cancelled searchable layer injection", e.message)
+        } finally {
             pdfFile.delete()
             outFile.delete()
         }

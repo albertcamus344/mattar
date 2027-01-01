@@ -614,24 +614,34 @@ fn eval_clean_pixel_fast(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-#[inline(always)]
-fn eval_clean_pixel_general(
-    rl: f32,
-    gl: f32,
-    bl: f32,
-    bx0: usize,
-    bx1: usize,
-    wx: f32,
+struct CleanRowSlice<'a> {
     wy: f32,
     bg_row0: usize,
     bg_row1: usize,
-    row_bg: &[f32; 480],
-    row_np: &[f32; 480],
-    row_scale: &[f32; 480],
-    row_is_edge: &[bool; 480],
+    row_bg: &'a [f32; 480],
+    row_np: &'a [f32; 480],
+    row_scale: &'a [f32; 480],
+    row_is_edge: &'a [bool; 480],
+}
+
+#[inline(always)]
+fn eval_clean_pixel_general(
+    rgb_lin: [f32; 3],
+    ci: ColInterp,
+    row: &CleanRowSlice<'_>,
     ctx: &CleanPixelCtx<'_>,
 ) -> (u8, u8, u8) {
+    let [rl, gl, bl] = rgb_lin;
+    let bx0 = ci.bx0 as usize;
+    let bx1 = ci.bx1 as usize;
+    let wx = ci.wx;
+    let wy = row.wy;
+    let bg_row0 = row.bg_row0;
+    let bg_row1 = row.bg_row1;
+    let row_bg = row.row_bg;
+    let row_np = row.row_np;
+    let row_scale = row.row_scale;
+    let row_is_edge = row.row_is_edge;
     let p = eval_lab_chroma_preamble(rl, gl, bl, ctx);
 
     let norm_l = if ctx.has_neutral_bg && !row_is_edge[bx0] {
@@ -838,6 +848,15 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
             // Row has at least one shadow boundary cell (or no neutral background): use the
             // fast 8-pixel SoA block whenever all 8 pixels are non-edge, and fall back to exact
             // edge-aware 2x2 upsampling on boundary blocks.
+            let row_slice = CleanRowSlice {
+                wy,
+                bg_row0,
+                bg_row1,
+                row_bg: &row_bg,
+                row_np: &row_np,
+                row_scale: &row_scale,
+                row_is_edge: &row_is_edge,
+            };
             for (block, ci_blk) in px_blocks.iter_mut().zip(ci_blocks.iter()) {
                 let blk_fast = ctx.has_neutral_bg
                     && !row_is_edge[ci_blk[0].bx0 as usize]
@@ -860,19 +879,13 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                         let off = i * 4;
                         let ci = ci_blk[i];
                         let (r, g, b) = eval_clean_pixel_general(
-                            ctx.srgb_lut[block[off] as usize],
-                            ctx.srgb_lut[block[off + 1] as usize],
-                            ctx.srgb_lut[block[off + 2] as usize],
-                            ci.bx0 as usize,
-                            ci.bx1 as usize,
-                            ci.wx,
-                            wy,
-                            bg_row0,
-                            bg_row1,
-                            &row_bg,
-                            &row_np,
-                            &row_scale,
-                            &row_is_edge,
+                            [
+                                ctx.srgb_lut[block[off] as usize],
+                                ctx.srgb_lut[block[off + 1] as usize],
+                                ctx.srgb_lut[block[off + 2] as usize],
+                            ],
+                            ci,
+                            &row_slice,
                             ctx,
                         );
                         out_r[i] = r;
@@ -894,19 +907,13 @@ fn process_clean_chunk<const COLLECT_HIST: bool>(
                 .zip(ci_tail.iter())
             {
                 let (r, g, b) = eval_clean_pixel_general(
-                    ctx.srgb_lut[px[0] as usize],
-                    ctx.srgb_lut[px[1] as usize],
-                    ctx.srgb_lut[px[2] as usize],
-                    ci.bx0 as usize,
-                    ci.bx1 as usize,
-                    ci.wx,
-                    wy,
-                    bg_row0,
-                    bg_row1,
-                    &row_bg,
-                    &row_np,
-                    &row_scale,
-                    &row_is_edge,
+                    [
+                        ctx.srgb_lut[px[0] as usize],
+                        ctx.srgb_lut[px[1] as usize],
+                        ctx.srgb_lut[px[2] as usize],
+                    ],
+                    *ci,
+                    &row_slice,
                     ctx,
                 );
                 px[0] = r;

@@ -283,6 +283,25 @@ struct TextMutationCommit {
     timestamp_ms: u64,
 }
 
+struct EditableTextMutation<'a> {
+    page_index: usize,
+    node_id: &'a str,
+    history_suffix: &'a str,
+    dirty_mask: u32,
+    mode: TextFinalizationMode,
+    timestamp_ms: u64,
+}
+
+struct AppearanceSceneCommit<'a> {
+    page_index: usize,
+    node_id: &'a str,
+    history_suffix: &'a str,
+    before_scene: Arc<PageScene>,
+    next_scene: PageScene,
+    evict_layout: bool,
+    timestamp_ms: u64,
+}
+
 impl PdfSession {
     pub fn open(
         source: Arc<dyn ByteSource>,
@@ -579,29 +598,33 @@ impl PdfSession {
         timestamp_ms: u64,
     ) -> PdfResult<MutationFrame> {
         self.mutate_editable_text_node(
-            page_index,
-            node_id,
-            "reset",
-            DirtyMask::GLYPHS | DirtyMask::LAYOUT,
-            TextFinalizationMode::Shaped {
-                selection_range: None,
+            EditableTextMutation {
+                page_index,
+                node_id,
+                history_suffix: "reset",
+                dirty_mask: DirtyMask::GLYPHS | DirtyMask::LAYOUT,
+                mode: TextFinalizationMode::Shaped {
+                    selection_range: None,
+                },
+                timestamp_ms,
             },
-            timestamp_ms,
             |scene| scene.with_reset_text_node(node_id),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn mutate_editable_text_node(
         &mut self,
-        page_index: usize,
-        node_id: &str,
-        history_suffix: &str,
-        dirty_mask: u32,
-        mode: TextFinalizationMode,
-        timestamp_ms: u64,
+        req: EditableTextMutation<'_>,
         transform: impl FnOnce(&PageScene) -> PdfResult<PageScene>,
     ) -> PdfResult<MutationFrame> {
+        let EditableTextMutation {
+            page_index,
+            node_id,
+            history_suffix,
+            dirty_mask,
+            mode,
+            timestamp_ms,
+        } = req;
         let current_scene = self.ensure_page_scene(page_index)?;
         self.ensure_editable_text_node(page_index, node_id)?;
         let was_promoted = current_scene.promoted_node_ids.contains(node_id);
@@ -626,17 +649,19 @@ impl PdfSession {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn commit_appearance_scene_mutation(
         &mut self,
-        page_index: usize,
-        node_id: &str,
-        history_suffix: &str,
-        before_scene: Arc<PageScene>,
-        next_scene: PageScene,
-        evict_layout: bool,
-        timestamp_ms: u64,
+        commit: AppearanceSceneCommit<'_>,
     ) -> MutationFrame {
+        let AppearanceSceneCommit {
+            page_index,
+            node_id,
+            history_suffix,
+            before_scene,
+            next_scene,
+            evict_layout,
+            timestamp_ms,
+        } = commit;
         let next_scene = Arc::new(next_scene);
         self.history.push(
             page_index,
@@ -1169,14 +1194,16 @@ impl PdfSession {
             ));
         }
         self.mutate_editable_text_node(
-            page_index,
-            node_id,
-            "width",
-            DirtyMask::LAYOUT,
-            TextFinalizationMode::Shaped {
-                selection_range: None,
+            EditableTextMutation {
+                page_index,
+                node_id,
+                history_suffix: "width",
+                dirty_mask: DirtyMask::LAYOUT,
+                mode: TextFinalizationMode::Shaped {
+                    selection_range: None,
+                },
+                timestamp_ms,
             },
-            timestamp_ms,
             |scene| scene.with_text_box_width(node_id, new_width_pt),
         )
     }
@@ -1197,14 +1224,16 @@ impl PdfSession {
             ));
         }
         self.mutate_editable_text_node(
-            page_index,
-            node_id,
-            "width_left",
-            DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
-            TextFinalizationMode::Shaped {
-                selection_range: None,
+            EditableTextMutation {
+                page_index,
+                node_id,
+                history_suffix: "width_left",
+                dirty_mask: DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
+                mode: TextFinalizationMode::Shaped {
+                    selection_range: None,
+                },
+                timestamp_ms,
             },
-            timestamp_ms,
             |scene| scene.with_text_box_left_resize(node_id, delta_x_pt, new_width_pt),
         )
     }
@@ -1218,14 +1247,16 @@ impl PdfSession {
         timestamp_ms: u64,
     ) -> PdfResult<MutationFrame> {
         self.mutate_editable_text_node(
-            page_index,
-            node_id,
-            "align",
-            DirtyMask::LAYOUT,
-            TextFinalizationMode::Shaped {
-                selection_range: None,
+            EditableTextMutation {
+                page_index,
+                node_id,
+                history_suffix: "align",
+                dirty_mask: DirtyMask::LAYOUT,
+                mode: TextFinalizationMode::Shaped {
+                    selection_range: None,
+                },
+                timestamp_ms,
             },
-            timestamp_ms,
             |scene| scene.with_text_alignment(node_id, alignment),
         )
     }
@@ -1387,12 +1418,14 @@ impl PdfSession {
         // obstructed_reason, and commit without downward text-reflow collision gating so that
         // rotating a box never triggers a false `LayoutCollision` on siblings below it.
         self.mutate_editable_text_node(
-            page_index,
-            node_id,
-            "rotate",
-            DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
-            TextFinalizationMode::Geometric,
-            timestamp_ms,
+            EditableTextMutation {
+                page_index,
+                node_id,
+                history_suffix: "rotate",
+                dirty_mask: DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
+                mode: TextFinalizationMode::Geometric,
+                timestamp_ms,
+            },
             |scene| scene.with_rotated_node(node_id, delta_degrees),
         )
     }
@@ -1407,15 +1440,17 @@ impl PdfSession {
         let current_scene = self.ensure_page_scene(page_index)?;
         self.ensure_editable_text_node(page_index, node_id)?;
         let next_scene = current_scene.with_deleted_node(node_id)?;
-        Ok(self.commit_appearance_scene_mutation(
-            page_index,
-            node_id,
-            "delete",
-            current_scene,
-            next_scene,
-            true,
-            timestamp_ms,
-        ))
+        Ok(
+            self.commit_appearance_scene_mutation(AppearanceSceneCommit {
+                page_index,
+                node_id,
+                history_suffix: "delete",
+                before_scene: current_scene,
+                next_scene,
+                evict_layout: true,
+                timestamp_ms,
+            }),
+        )
     }
 
     /// Recolors and/or updates the stroke width of an existing `VectorPathNode` in-place.
@@ -1440,15 +1475,17 @@ impl PdfSession {
             stroke_argb,
             stroke_width_pt,
         )?;
-        Ok(self.commit_appearance_scene_mutation(
-            page_index,
-            node_id,
-            "recolor",
-            current_scene,
-            next_scene,
-            false,
-            timestamp_ms,
-        ))
+        Ok(
+            self.commit_appearance_scene_mutation(AppearanceSceneCommit {
+                page_index,
+                node_id,
+                history_suffix: "recolor",
+                before_scene: current_scene,
+                next_scene,
+                evict_layout: false,
+                timestamp_ms,
+            }),
+        )
     }
     /// draws a solid redaction box, returning both the `MutationFrame` and count of stripped nodes.
     pub fn redact_region(
