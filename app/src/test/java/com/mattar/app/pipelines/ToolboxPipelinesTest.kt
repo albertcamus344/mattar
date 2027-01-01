@@ -3,6 +3,7 @@ package com.mattar.app.pipelines
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.model.PageTemplate
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -101,11 +102,13 @@ class ToolboxPipelinesTest {
                 )
             }
         }
-        val scannedPdf = store.exportScannedPages(
-            scanSource,
-            "Scanned Receipt Batch.pdf",
-            com.mattar.app.data.ScanExportOptions(),
-        )?.document
+        val scannedPdf = runBlocking {
+            store.exportScannedPages(
+                scanSource,
+                "Scanned Receipt Batch.pdf",
+                com.mattar.app.data.ScanExportOptions(),
+            )?.document
+        }
         assertTrue("Scanned PDF should be created", scannedPdf != null && scannedPdf.pageCount == 2)
         assertEquals("Scans", scannedPdf!!.categoryTag)
 

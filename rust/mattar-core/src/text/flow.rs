@@ -1329,15 +1329,16 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             } else if owned_lines.len() > 1 {
                 let owned_nodes: Vec<TextFrameNode> =
                     owned_lines.into_iter().map(|(_, tf)| tf).collect();
-                let para = build_merged_paragraph_node(
+                if let Some(para) = build_merged_paragraph_node(
                     owned_nodes,
                     &plan.join_decisions,
                     plan.col_rect,
                     plan.edit_wrap_right,
                     obstacles,
                     plan.container_idx,
-                );
-                merged_entries.push((plan.min_orig_idx, para));
+                ) {
+                    merged_entries.push((plan.min_orig_idx, para));
+                }
             }
         }
     }
@@ -3488,9 +3489,9 @@ fn build_merged_paragraph_node(
     inferred_wrap_right: f32,
     obstacles: &[PageObstacle],
     container_idx: Option<usize>,
-) -> TextFrameNode {
+) -> Option<TextFrameNode> {
     // Compute geometric metrics and alignment before moving owned line payloads.
-    let mut union_bounds = lines[0].bounds_pt;
+    let mut union_bounds = lines.first()?.bounds_pt;
     let mut total_text_bytes = lines.len();
     let mut total_runs = 0usize;
     let mut total_tokens = 0usize;
@@ -3561,9 +3562,7 @@ fn build_merged_paragraph_node(
 
     let line_count = lines.len();
     let mut lines_iter = lines.into_iter();
-    let mut merged = lines_iter
-        .next()
-        .expect("build_merged_paragraph_node requires at least one line");
+    let mut merged = lines_iter.next()?;
     let mut merged_text = std::mem::take(&mut merged.text);
     merged_text.reserve(total_text_bytes.saturating_sub(merged_text.len()));
     let first_char_len = merged_text.chars().count();
@@ -3881,7 +3880,7 @@ fn build_merged_paragraph_node(
     merged.column_bounds_pt = Some(effective_col);
     merged.original_lines = Arc::new(orig_lines);
     merged.dirty_mask = DirtyMask::CLEAN;
-    merged
+    Some(merged)
 }
 
 fn detect_paragraph_alignment(lines: &[TextFrameNode], union: PdfRect) -> TextAlignment {

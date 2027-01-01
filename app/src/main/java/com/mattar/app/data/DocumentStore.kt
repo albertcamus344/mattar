@@ -53,6 +53,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,7 +61,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1306,7 +1306,7 @@ class DocumentStore private constructor(
         }
     }
 
-    internal fun exportScannedPages(
+    internal suspend fun exportScannedPages(
         source: ScannedPageSource,
         title: String,
         exportOptions: ScanExportOptions,
@@ -1316,6 +1316,10 @@ class DocumentStore private constructor(
         checkCancelled: () -> Unit = {},
         ocrFactory: () -> ScanOcr = ::ScannedPageOcr,
     ): ScannedPdfExport? {
+        suspend fun ensureNotCancelled() {
+            currentCoroutineContext().ensureActive()
+            checkCancelled()
+        }
         if (source.pageCount <= 0) {
             runCatching { source.close() }
             return null
@@ -1345,12 +1349,12 @@ class DocumentStore private constructor(
         var imageOnlyPages = 0
 
         return try {
-            runCatching {
+            runSuspendCatching {
                 PdfBoxMemory.createDocument(
                     maxMainMemoryBytes = PdfBoxMemory.DEFAULT_MAIN_MEMORY_BYTES,
                     tempDir = scratchDir,
                 ).use { doc ->
-                    runBlocking {
+                    coroutineScope {
                         val channel = Channel<PreparedExportPage>(
                             capacity = 1,
                             onUndeliveredElement = { it.recycleOwnedBitmap() },
@@ -1359,7 +1363,7 @@ class DocumentStore private constructor(
                         val producer = launch(Dispatchers.Default) {
                             try {
                                 for (index in 0 until source.pageCount) {
-                                    checkCancelled()
+                                    ensureNotCancelled()
                                     val payload = source.renderPage(index)
                                     if (payload == null) {
                                         channel.close(ExportPageRenderFailedException())
@@ -1368,7 +1372,7 @@ class DocumentStore private constructor(
                                     val bitmap = payload.bitmap
                                     var ownershipTransferred = false
                                     try {
-                                        checkCancelled()
+                                        ensureNotCancelled()
                                         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
                                             channel.close(ExportPageRenderFailedException())
                                             return@launch
@@ -1396,7 +1400,7 @@ class DocumentStore private constructor(
                                                 recycleAfterEmbed = false,
                                             )
                                         }
-                                        checkCancelled()
+                                        ensureNotCancelled()
                                         ownershipTransferred = true
                                         channel.send(prepared)
                                     } finally {
@@ -1416,7 +1420,7 @@ class DocumentStore private constructor(
 
                         try {
                             for (index in 0 until source.pageCount) {
-                                checkCancelled()
+                                ensureNotCancelled()
                                 val pageNumber = index + 1
                                 onProgress(
                                     ScanExportProgress(
@@ -1431,10 +1435,10 @@ class DocumentStore private constructor(
                                 if (prepared == null) {
                                     val cause = received.exceptionOrNull()
                                     if (cause is CancellationException) throw cause
-                                    return@runBlocking
+                                    return@coroutineScope
                                 }
                                 try {
-                                    checkCancelled()
+                                    ensureNotCancelled()
                                     val bmpW = prepared.encoded.width
                                     val bmpH = prepared.encoded.height
                                     val resolvedPageSize = if (fitScanToPage) {
@@ -1461,7 +1465,7 @@ class DocumentStore private constructor(
                                         cs.drawImage(image, x, y, drawW, drawH)
                                     }
                                     if (ocrSession != null) {
-                                        checkCancelled()
+                                        ensureNotCancelled()
                                         onProgress(
                                             ScanExportProgress(
                                                 completedPages = index,
@@ -1470,7 +1474,7 @@ class DocumentStore private constructor(
                                                 stage = ScanExportStage.OCR,
                                             ),
                                         )
-                                        val ocrBitmap = prepared.ocrBitmap ?: return@runBlocking
+                                        val ocrBitmap = prepared.ocrBitmap ?: return@coroutineScope
                                         val lines = ocrSession.recognize(ocrBitmap).mapNotNull { line ->
                                             val text = sanitizePdfWinAnsi(line.text).trim()
                                             if (text.isEmpty()) null else line.copy(text = text)
@@ -1503,8 +1507,8 @@ class DocumentStore private constructor(
                             }
                         }
                     }
-                    if (doc.numberOfPages != source.pageCount) return@runCatching null
-                    checkCancelled()
+                    if (doc.numberOfPages != source.pageCount) return@runSuspendCatching null
+                    ensureNotCancelled()
                     onProgress(
                         ScanExportProgress(
                             completedPages = source.pageCount,
@@ -1515,10 +1519,10 @@ class DocumentStore private constructor(
                     )
                     doc.save(temp)
                 }
-                checkCancelled()
+                ensureNotCancelled()
                 val pageCount = readPageCount(temp)
-                if (pageCount <= 0) return@runCatching null
-                checkCancelled()
+                if (pageCount <= 0) return@runSuspendCatching null
+                ensureNotCancelled()
                 replaceFileAtomically(temp, destination, AtomicMoveFallback.ANY_EXCEPTION)
                 val thumbPath = renderThumbnailFileForPath(id, destination, false)?.absolutePath
                 val doc = addDocument(
@@ -1533,8 +1537,6 @@ class DocumentStore private constructor(
                 // Index after saving so any embedded OCR text layer is immediately searchable.
                 scheduleBackgroundIndex(doc)
                 ScannedPdfExport(doc, imageOnlyPages)
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
             }.getOrNull()
         } finally {
             ocrSession?.close()

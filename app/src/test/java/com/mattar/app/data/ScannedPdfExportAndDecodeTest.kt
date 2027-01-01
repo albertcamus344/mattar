@@ -20,6 +20,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,7 +49,7 @@ class ScannedPdfExportAndDecodeTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun exportScannedPages_streams32PagesWithSingleLiveBitmapAndDelaysCacheCleanup() {
+    fun exportScannedPages_streams32PagesWithSingleLiveBitmapAndDelaysCacheCleanup() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         val sessionDir = File(context.cacheDir, "test_scan_session_${System.nanoTime()}").apply { mkdirs() }
@@ -110,7 +111,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_embedsHighDpiJpegAndCcittGroup4StreamsCompactly() {
+    fun exportScannedPages_embedsHighDpiJpegAndCcittGroup4StreamsCompactly(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
 
@@ -247,7 +248,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_cleansUpTempFileAndClosesSourceOnFailure() {
+    fun exportScannedPages_cleansUpTempFileAndClosesSourceOnFailure() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         var closed = false
@@ -358,7 +359,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_matchesLandscapePortraitAndNonStandardPageBoxesWithSymmetricMargins() {
+    fun exportScannedPages_matchesLandscapePortraitAndNonStandardPageBoxesWithSymmetricMargins() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
 
@@ -422,7 +423,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_encodesGrayscalePresetAs1ChannelDeviceGraySmallerThanColorJpeg() {
+    fun exportScannedPages_encodesGrayscalePresetAs1ChannelDeviceGraySmallerThanColorJpeg() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
 
@@ -509,7 +510,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_usesSetupMixedScratchMemoryAndCleansUpTempAndScratchFiles() {
+    fun exportScannedPages_usesSetupMixedScratchMemoryAndCleansUpTempAndScratchFiles() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         val capturedSettings = mutableListOf<MemoryUsageSetting>()
@@ -573,21 +574,23 @@ class ScannedPdfExportAndDecodeTest {
 
         try {
             val exportFuture = executor.submit<com.mattar.app.model.PdfDocument?> {
-                store.exportScannedPages(
-                    source = object : ScannedPageSource {
-                        override val pageCount: Int = 1
+                runBlocking {
+                    store.exportScannedPages(
+                        source = object : ScannedPageSource {
+                            override val pageCount: Int = 1
 
-                        override fun renderPage(index: Int): ScannedPagePayload {
-                            enteredRender.countDown()
-                            assertTrue("renderPage release latch timed out", releaseRender.await(10, TimeUnit.SECONDS))
-                            val bmp = createBitmap(400, 300)
-                            Canvas(bmp).drawColor(Color.WHITE)
-                            return ScannedPagePayload(bmp, ScannedPageEncoding.GRAYSCALE_JPEG, recycleAfterEmbed = true)
-                        }
-                    },
-                    title = "Concurrent Scan Export.pdf",
-                    exportOptions = ScanExportOptions(),
-                )?.document
+                            override fun renderPage(index: Int): ScannedPagePayload {
+                                enteredRender.countDown()
+                                assertTrue("renderPage release latch timed out", releaseRender.await(10, TimeUnit.SECONDS))
+                                val bmp = createBitmap(400, 300)
+                                Canvas(bmp).drawColor(Color.WHITE)
+                                return ScannedPagePayload(bmp, ScannedPageEncoding.GRAYSCALE_JPEG, recycleAfterEmbed = true)
+                            }
+                        },
+                        title = "Concurrent Scan Export.pdf",
+                        exportOptions = ScanExportOptions(),
+                    )?.document
+                }
             }
 
             assertTrue("Export thread did not enter renderPage in time", enteredRender.await(5, TimeUnit.SECONDS))
@@ -612,7 +615,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_respectsExportOptions_andWritesValidCcittDecodeParms() {
+    fun exportScannedPages_respectsExportOptions_andWritesValidCcittDecodeParms() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
 
@@ -688,7 +691,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun searchableExportCountsOnlyPagesWithEmbeddedTextAndReportsImageOnlyFallback() {
+    fun searchableExportCountsOnlyPagesWithEmbeddedTextAndReportsImageOnlyFallback() = runBlocking {
         val store = DocumentStore(ApplicationProvider.getApplicationContext<Context>())
         val source = object : ScannedPageSource {
             override val pageCount = 3
@@ -727,7 +730,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun missingPageFailsExportInsteadOfSavingAnIncompleteScan() {
+    fun missingPageFailsExportInsteadOfSavingAnIncompleteScan() = runBlocking {
         val store = DocumentStore(ApplicationProvider.getApplicationContext<Context>())
         val source = object : ScannedPageSource {
             override val pageCount = 2
@@ -741,7 +744,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_emitsPerPageRenderOcrAndFinalizingProgress() {
+    fun exportScannedPages_emitsPerPageRenderOcrAndFinalizingProgress() = runBlocking {
         val store = DocumentStore(ApplicationProvider.getApplicationContext<Context>())
 
         fun makeSource() = object : ScannedPageSource {
@@ -802,7 +805,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_cooperativeCancellationAbortsBetweenPagesAndCleansUpTempFiles() {
+    fun exportScannedPages_cooperativeCancellationAbortsBetweenPagesAndCleansUpTempFiles() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         val renderedPages = mutableListOf<Int>()
@@ -857,7 +860,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_boundedPipelineWithOcrPreservesOrderCapsLiveBitmapsAndPreservesCachedBitmaps() {
+    fun exportScannedPages_boundedPipelineWithOcrPreservesOrderCapsLiveBitmapsAndPreservesCachedBitmaps() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         val cachedBitmaps = mutableListOf<Bitmap>()
@@ -921,7 +924,7 @@ class ScannedPdfExportAndDecodeTest {
     }
 
     @Test
-    fun exportScannedPages_cancellationMidOcrRecyclesBufferedOwnedBitmapsCleanly() {
+    fun exportScannedPages_cancellationMidOcrRecyclesBufferedOwnedBitmapsCleanly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DocumentStore(context)
         val ownedBitmaps = mutableListOf<Bitmap>()

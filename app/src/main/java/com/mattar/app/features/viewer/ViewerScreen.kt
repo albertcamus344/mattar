@@ -1366,10 +1366,12 @@ fun ViewerScreen(
                         isTextInputActive = isTextInputActive,
                         hasBlockingModalOpen = hasBlockingModalOpen,
                         isReflowMode = isReflowMode,
+                        isInlineSearchOpen = uiState.showInlineSearch,
                         hasAnyUnsavedChanges = hasAnyUnsavedChanges,
                         canUndo = topBarCanUndo,
                         canRedo = topBarCanRedo,
                         pageCount = editor.pageCount,
+                        openTabCount = openTabs.size,
                     )
                 },
                 onAction = { action ->
@@ -1379,6 +1381,10 @@ fun ViewerScreen(
                             if (editor.mode == EditorMode.Read) {
                                 uiState.readChromeVisible = true
                             }
+                        }
+                        ViewerKeyboardAction.CloseSearch -> {
+                            uiState.showInlineSearch = false
+                            uiState.inlineSearchQuery = ""
                         }
                         ViewerKeyboardAction.Save -> {
                             performOrderedSave(
@@ -1428,6 +1434,33 @@ fun ViewerScreen(
                                 pageCount = editor.pageCount,
                                 delta = 1,
                             )?.let(::jumpToPage)
+                        }
+                        ViewerKeyboardAction.FirstPage -> {
+                            if (editor.pageCount > 0) {
+                                jumpToPage(0)
+                            }
+                        }
+                        ViewerKeyboardAction.LastPage -> {
+                            if (editor.pageCount > 0) {
+                                jumpToPage(editor.pageCount - 1)
+                            }
+                        }
+                        ViewerKeyboardAction.NextTab -> {
+                            resolveAdjacentTabDocId(
+                                tabDocIds = openTabs.map { it.docId },
+                                activeDocId = doc.id,
+                                delta = 1,
+                            )?.let { vm.switchToTab(it) }
+                        }
+                        ViewerKeyboardAction.PreviousTab -> {
+                            resolveAdjacentTabDocId(
+                                tabDocIds = openTabs.map { it.docId },
+                                activeDocId = doc.id,
+                                delta = -1,
+                            )?.let { vm.switchToTab(it) }
+                        }
+                        ViewerKeyboardAction.CloseTab -> {
+                            requestCloseTab(doc.id)
                         }
                     }
                 },

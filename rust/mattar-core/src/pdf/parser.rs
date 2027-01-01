@@ -661,7 +661,11 @@ impl PageSceneParser {
                     pending_clip = None;
                     skip_inline_image(stream_bytes, &mut lex.pos);
                     let inline_end = lex.pos;
-                    let state = gstack.last().expect("graphics state stack non-empty");
+                    let Some(state) = gstack.last() else {
+                        return Err(PdfError::InvalidPdf(
+                            "PDF graphics state stack unexpectedly empty".to_string(),
+                        ));
+                    };
                     let m = state.ctm;
                     let bounds_pt = unit_square_visual_bounds(m, crop, rotate_deg);
                     node_seq += 1;
@@ -694,10 +698,11 @@ impl PageSceneParser {
                             "PDF graphics state stack exceeded maximum depth ({MAX_GSTACK_DEPTH})"
                         )));
                     }
-                    let cloned = gstack
-                        .last()
-                        .expect("graphics state stack non-empty")
-                        .clone();
+                    let Some(cloned) = gstack.last().cloned() else {
+                        return Err(PdfError::InvalidPdf(
+                            "PDF graphics state stack unexpectedly empty".to_string(),
+                        ));
+                    };
                     gstack.push(cloned);
                     operands.clear();
                     continue;
@@ -713,7 +718,11 @@ impl PageSceneParser {
                     continue;
                 }
 
-                let state = gstack.last_mut().expect("graphics state stack non-empty");
+                let Some(state) = gstack.last_mut() else {
+                    return Err(PdfError::InvalidPdf(
+                        "PDF graphics state stack unexpectedly empty".to_string(),
+                    ));
+                };
                 let in_decor_bdc = !active_mattar_bdcs.is_empty();
 
                 match op {
@@ -3424,15 +3433,15 @@ fn finalize_unclustered_children(
     let mut frags_iter = raw_text_fragments.into_iter().enumerate();
     children
         .into_iter()
-        .map(|child| match child {
+        .filter_map(|child| match child {
             ParsedRawChild::Text(frag_idx) => {
-                let (actual_idx, frag) = frags_iter
-                    .next()
-                    .expect("ParsedRawChild::Text index must match raw_text_fragments");
+                let (actual_idx, frag) = frags_iter.next()?;
                 debug_assert_eq!(actual_idx, frag_idx);
-                ParsedChild::Text(Box::new(frag.into_staged_text_frame(prefix)))
+                Some(ParsedChild::Text(Box::new(
+                    frag.into_staged_text_frame(prefix),
+                )))
             }
-            ParsedRawChild::Other(other) => ParsedChild::Other(other),
+            ParsedRawChild::Other(other) => Some(ParsedChild::Other(other)),
         })
         .collect()
 }
@@ -3974,10 +3983,11 @@ fn cluster_text_fragments_into_lines(
             }
             continue;
         }
-        let merged = merge_cluster_into_node(frags, prefix, font_atlas);
-        replacement_at.insert(anchor_idx, ParsedChild::Text(Box::new(merged)));
-        for &idx in &cluster[1..] {
-            absorbed.insert(idx);
+        if let Some(merged) = merge_cluster_into_node(frags, prefix, font_atlas) {
+            replacement_at.insert(anchor_idx, ParsedChild::Text(Box::new(merged)));
+            for &idx in &cluster[1..] {
+                absorbed.insert(idx);
+            }
         }
     }
 
@@ -4008,7 +4018,7 @@ fn merge_cluster_into_node(
     frags: Vec<(RawTextFragment, FragmentGeom)>,
     prefix: &str,
     font_atlas: &FontAtlas,
-) -> TextFrameNode {
+) -> Option<TextFrameNode> {
     let mut total_text_bytes = frags.len();
     let mut total_runs = 0usize;
     let mut total_tokens = 0usize;
@@ -4021,9 +4031,7 @@ fn merge_cluster_into_node(
     }
 
     let mut frags_iter = frags.into_iter();
-    let (mut first_frag, first_geom) = frags_iter
-        .next()
-        .expect("merge_cluster_into_node requires at least one fragment");
+    let (mut first_frag, first_geom) = frags_iter.next()?;
     let mut union_bounds = first_frag.bounds_pt;
     let first_font_key = first_frag.text_state_after.font_key.clone();
 
@@ -4233,7 +4241,7 @@ fn merge_cluster_into_node(
     merged.original_tokens = Arc::new(merged_tokens);
     merged.show_op_span = merged_op_spans.first().map(|s| s.span);
     merged.op_spans = Arc::new(merged_op_spans);
-    merged
+    Some(merged)
 }
 
 fn outline_ops_subpath_bboxes(ops: &[OutlineOp]) -> Vec<PdfRect> {

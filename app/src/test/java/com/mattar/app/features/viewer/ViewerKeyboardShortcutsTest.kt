@@ -42,10 +42,12 @@ class ViewerKeyboardShortcutsTest {
         isTextInputActive = false,
         hasBlockingModalOpen = false,
         isReflowMode = false,
+        isInlineSearchOpen = false,
         hasAnyUnsavedChanges = true,
         canUndo = true,
         canRedo = true,
         pageCount = 5,
+        openTabCount = 3,
     )
 
     @Test
@@ -458,6 +460,264 @@ class ViewerKeyboardShortcutsTest {
                 isShiftPressed = false,
                 isAltPressed = false,
                 context = modalContext,
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Escape,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = modalContext.copy(isInlineSearchOpen = true, isTextInputActive = true),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.W,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = modalContext,
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Tab,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = modalContext,
+            ),
+        )
+    }
+
+    @Test
+    fun resolvesEscapeToCloseInlineSearchEvenWhenTextInputActive() {
+        // Closed search -> Escape does nothing
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Escape,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isInlineSearchOpen = false),
+            ),
+        )
+        // Open search with text input active -> CloseSearch
+        assertEquals(
+            ViewerKeyboardAction.CloseSearch,
+            resolveViewerKeyboardShortcut(
+                key = Key.Escape,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isInlineSearchOpen = true, isTextInputActive = true),
+            ),
+        )
+        // Open search without text input active -> CloseSearch
+        assertEquals(
+            ViewerKeyboardAction.CloseSearch,
+            resolveViewerKeyboardShortcut(
+                key = Key.Escape,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isInlineSearchOpen = true, isTextInputActive = false),
+            ),
+        )
+        // Modified Escape -> ignored
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Escape,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isInlineSearchOpen = true),
+            ),
+        )
+    }
+
+    @Test
+    fun resolvesHomeAndEndPageBoundShortcuts() {
+        assertEquals(
+            ViewerKeyboardAction.FirstPage,
+            resolveViewerKeyboardShortcut(
+                key = Key.MoveHome,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext,
+            ),
+        )
+        assertEquals(
+            ViewerKeyboardAction.LastPage,
+            resolveViewerKeyboardShortcut(
+                key = Key.MoveEnd,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext,
+            ),
+        )
+        // Suppressed when text input is active or document has no pages
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.MoveHome,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isTextInputActive = true),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.MoveEnd,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(pageCount = 0),
+            ),
+        )
+        // Modified Home/End -> ignored
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.MoveHome,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext,
+            ),
+        )
+    }
+
+    @Test
+    fun resolvesTabCycleAndCloseTabShortcuts() {
+        // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs when >= 2 tabs open
+        assertEquals(
+            ViewerKeyboardAction.NextTab,
+            resolveViewerKeyboardShortcut(
+                key = Key.Tab,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(openTabCount = 2),
+            ),
+        )
+        assertEquals(
+            ViewerKeyboardAction.PreviousTab,
+            resolveViewerKeyboardShortcut(
+                key = Key.Tab,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = true,
+                isAltPressed = false,
+                context = defaultContext.copy(openTabCount = 2),
+            ),
+        )
+        // Suppressed with single tab or Meta+Tab
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Tab,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(openTabCount = 1),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.Tab,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = true,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(openTabCount = 3),
+            ),
+        )
+
+        // Adjacent tab resolution wraps cleanly in both directions
+        val tabs = listOf("a", "b", "c")
+        assertEquals("b", resolveAdjacentTabDocId(tabs, "a", 1))
+        assertEquals("c", resolveAdjacentTabDocId(tabs, "a", -1))
+        assertEquals("a", resolveAdjacentTabDocId(tabs, "c", 1))
+        assertNull(resolveAdjacentTabDocId(listOf("a"), "a", 1))
+
+        // Ctrl+W / Meta+W close tab when text input is inactive
+        assertEquals(
+            ViewerKeyboardAction.CloseTab,
+            resolveViewerKeyboardShortcut(
+                key = Key.W,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext,
+            ),
+        )
+        assertEquals(
+            ViewerKeyboardAction.CloseTab,
+            resolveViewerKeyboardShortcut(
+                key = Key.W,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = true,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext,
+            ),
+        )
+        // Suppressed when text input is active or Shift is held
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.W,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = false,
+                context = defaultContext.copy(isTextInputActive = true),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.W,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = true,
+                isAltPressed = false,
+                context = defaultContext,
             ),
         )
     }

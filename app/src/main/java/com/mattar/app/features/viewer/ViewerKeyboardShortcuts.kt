@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.type
 
 internal enum class ViewerKeyboardAction {
     OpenSearch,
+    CloseSearch,
     Save,
     Undo,
     Redo,
@@ -22,16 +23,23 @@ internal enum class ViewerKeyboardAction {
     ResetZoom,
     PreviousPage,
     NextPage,
+    FirstPage,
+    LastPage,
+    NextTab,
+    PreviousTab,
+    CloseTab,
 }
 
 internal data class ViewerKeyboardShortcutContext(
     val isTextInputActive: Boolean = false,
     val hasBlockingModalOpen: Boolean = false,
     val isReflowMode: Boolean = false,
+    val isInlineSearchOpen: Boolean = false,
     val hasAnyUnsavedChanges: Boolean = false,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val pageCount: Int = 0,
+    val openTabCount: Int = 0,
 )
 
 internal fun resolveViewerKeyboardShortcut(
@@ -65,6 +73,12 @@ internal fun resolveViewerKeyboardShortcut(
         return when (key) {
             Key.F -> if (!isShiftPressed) ViewerKeyboardAction.OpenSearch else null
             Key.S -> if (!isShiftPressed && context.hasAnyUnsavedChanges) ViewerKeyboardAction.Save else null
+            Key.W -> if (!isShiftPressed && !context.isTextInputActive) ViewerKeyboardAction.CloseTab else null
+            Key.Tab -> if (isCtrlPressed && !isMetaPressed && context.openTabCount >= 2) {
+                if (isShiftPressed) ViewerKeyboardAction.PreviousTab else ViewerKeyboardAction.NextTab
+            } else {
+                null
+            }
             Key.Z -> when {
                 context.isTextInputActive -> null
                 isShiftPressed -> if (context.canRedo) ViewerKeyboardAction.Redo else null
@@ -97,6 +111,7 @@ internal fun resolveViewerKeyboardShortcut(
     if (isShiftPressed) return null
 
     return when (key) {
+        Key.Escape -> if (context.isInlineSearchOpen) ViewerKeyboardAction.CloseSearch else null
         Key.PageUp -> if (!context.isTextInputActive && context.pageCount > 0) {
             ViewerKeyboardAction.PreviousPage
         } else {
@@ -104,6 +119,16 @@ internal fun resolveViewerKeyboardShortcut(
         }
         Key.PageDown -> if (!context.isTextInputActive && context.pageCount > 0) {
             ViewerKeyboardAction.NextPage
+        } else {
+            null
+        }
+        Key.MoveHome -> if (!context.isTextInputActive && context.pageCount > 0) {
+            ViewerKeyboardAction.FirstPage
+        } else {
+            null
+        }
+        Key.MoveEnd -> if (!context.isTextInputActive && context.pageCount > 0) {
+            ViewerKeyboardAction.LastPage
         } else {
             null
         }
@@ -118,6 +143,18 @@ internal fun resolveShortcutTargetPage(
 ): Int? {
     if (pageCount <= 0) return null
     return (currentPage + delta).coerceIn(0, pageCount - 1)
+}
+
+internal fun resolveAdjacentTabDocId(
+    tabDocIds: List<String>,
+    activeDocId: String,
+    delta: Int,
+): String? {
+    if (tabDocIds.size < 2) return null
+    val currentIndex = tabDocIds.indexOf(activeDocId)
+    if (currentIndex < 0) return tabDocIds.firstOrNull { it != activeDocId }
+    val targetIndex = Math.floorMod(currentIndex + delta, tabDocIds.size)
+    return tabDocIds[targetIndex].takeIf { it != activeDocId }
 }
 
 internal fun Modifier.viewerKeyboardShortcuts(
