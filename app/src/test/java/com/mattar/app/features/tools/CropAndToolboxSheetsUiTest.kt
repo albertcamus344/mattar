@@ -705,4 +705,36 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithText("Select on page").performClick()
         assertEquals(1, interactiveClicks)
     }
+
+    @Test
+    fun viewerToolboxConfig_defaultsShowFlattenCopyToggleToTrue() {
+        val config = ViewerToolboxConfig()
+        assertTrue(
+            "ViewerToolboxConfig should default showFlattenCopyToggle to true",
+            config.showFlattenCopyToggle,
+        )
+    }
+
+    @Test
+    fun viewerShareOptionsSheet_offersOriginalAndFlattenedShareCallbacks() {
+        var originalClicks = 0
+        var flattenedClicks = 0
+
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                com.mattar.app.features.viewer.ViewerShareOptionsSheet(
+                    onDismiss = {},
+                    onShareOriginal = { originalClicks += 1 },
+                    onShareFlattened = { flattenedClicks += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("viewer_share_options_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_share_original_option").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("viewer_share_flattened_option").assertIsDisplayed().performClick()
+
+        assertEquals(1, originalClicks)
+        assertEquals(1, flattenedClicks)
+    }
 }

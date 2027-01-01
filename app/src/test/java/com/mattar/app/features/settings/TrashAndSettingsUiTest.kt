@@ -256,10 +256,56 @@ class TrashAndSettingsUiTest {
         composeRule.onNodeWithText("Auto-save edits").assertIsDisplayed()
         composeRule.onNodeWithText("Automatically save edits when closing a document").assertDoesNotExist()
 
-        // Disabled Changelog row is removed from About
+        // About section exposes Report a bug, Offline help, and working Changelog
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_report_bug"))
         composeRule.onNodeWithTag("settings_about_report_bug").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_about_changelog").assertDoesNotExist()
-        composeRule.onNodeWithText("Changelog").assertDoesNotExist()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_changelog"))
+        composeRule.onNodeWithTag("settings_about_changelog").assertIsDisplayed()
+    }
+
+    @Test
+    fun profileSettingsSheet_showsStorageCacheOfflineHelpAndWorkingChangelog() {
+        var reopenWelcomeClicks = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                ProfileSettingsSheet(
+                    profile = UserProfilePreferences(),
+                    savedSignatures = emptyList(),
+                    onUpdateProfile = {},
+                    onDeleteSignature = {},
+                    onLoadSignatureBitmap = { null },
+                    onOpenWelcomeGuide = { reopenWelcomeClicks += 1 },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Storage & cache section rows are present
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_storage_documents_row"))
+        composeRule.onNodeWithTag("settings_storage_documents_row").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_storage_cache_row"))
+        composeRule.onNodeWithTag("settings_storage_cache_row").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_clear_cache_row"))
+        composeRule.onNodeWithTag("settings_clear_cache_row").assertIsDisplayed()
+
+        // Offline help & quick guide dialog opens and exposes Re-open Welcome Guide
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_help"))
+        composeRule.onNodeWithTag("settings_about_help").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_help_dialog_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_help_reopen_welcome_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, reopenWelcomeClicks)
+
+        // Working Changelog dialog opens and closes cleanly
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_changelog"))
+        composeRule.onNodeWithTag("settings_about_changelog").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_changelog_dialog_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_changelog_dialog_close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_changelog_dialog_content").assertDoesNotExist()
     }
 }

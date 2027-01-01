@@ -3,11 +3,20 @@ package com.mattar.app.features.viewer
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,21 +27,30 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
+import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
+import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.EditorUiState
 import com.mattar.app.features.SaveEditorResult
 import com.mattar.app.features.exportTextFileAndShare
+import com.mattar.app.features.shareFile
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.ViewerToolboxConfig
@@ -194,7 +212,7 @@ internal fun ViewerSheetsHost(
             previewPdfFile = viewerPreviewPdfFile,
             activeSession = session?.takeIf { !editor.dirty && !it.isSessionClosed },
             showSaveDestinationToggle = false,
-            showFlattenCopyToggle = false,
+            showFlattenCopyToggle = true,
             onCropCompleted = { updated ->
                 val targetPage = viewportController.currentPage
                 if (updated.id != doc.id) {
@@ -850,6 +868,92 @@ internal fun ViewerSheetsHost(
             onUpdateField = { fieldName, value ->
                 vm.fillAcroFormField(fieldName, value)
             },
+            onResetAllFields = {
+                uiState.showClearFormConfirm = true
+            },
+        )
+    }
+
+    if (uiState.showClearFormConfirm) {
+        val clearFormTitle = stringResource(R.string.viewer_form_clear_confirm_title)
+        MattarAlertDialog(
+            onDismissRequest = { uiState.showClearFormConfirm = false },
+            paneTitle = clearFormTitle,
+            title = { Text(clearFormTitle, color = MaterialTheme.colorScheme.onSurface) },
+            text = {
+                Text(
+                    stringResource(R.string.viewer_form_clear_confirm_message),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        uiState.showClearFormConfirm = false
+                        uiState.activeFormFieldName = null
+                        uiState.activeFormDraftText = ""
+                        keyboardController?.hide()
+                        vm.resetAllFormFields()
+                    },
+                    modifier = Modifier.testTag("confirm_clear_form_button"),
+                ) {
+                    Text(
+                        stringResource(R.string.viewer_form_clear_confirm_action),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { uiState.showClearFormConfirm = false }) {
+                    Text(
+                        stringResource(R.string.common_cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
+
+    if (uiState.showShareOptions) {
+        val resources = LocalResources.current
+
+        fun launchViewerShare(flattened: Boolean) {
+            uiState.showShareOptions = false
+            scope.launch {
+                saveMutex.withLock {
+                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                    val draftOk = commitNewTextDraftIfPresentAwait()
+                    val editOk = contentEditingCoordinator.finishEditing().await()
+                    if (!formOk || !draftOk || !editOk) {
+                        vm.notify(resources.getString(R.string.viewer_share_pending_edits_failed))
+                        return@withLock
+                    }
+                    val fileToShare = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (flattened) vm.shareFlattenedFile() else vm.shareFile()
+                        }.getOrNull()
+                    }
+                    if (fileToShare == null) {
+                        vm.notify(resources.getString(R.string.viewer_share_prepare_failed))
+                        return@withLock
+                    }
+                    runCatching {
+                        shareFile(
+                            context = context,
+                            file = fileToShare,
+                            chooserTitle = resources.getString(R.string.viewer_share_sheet_title),
+                        )
+                    }.onFailure {
+                        vm.notify(resources.getString(R.string.viewer_share_launch_failed))
+                    }
+                }
+            }
+        }
+        ViewerShareOptionsSheet(
+            onDismiss = { uiState.showShareOptions = false },
+            onShareOriginal = { launchViewerShare(flattened = false) },
+            onShareFlattened = { launchViewerShare(flattened = true) },
         )
     }
 
@@ -881,5 +985,99 @@ internal fun ViewerSheetsHost(
                 )
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ViewerShareOptionsSheet(
+    onDismiss: () -> Unit,
+    onShareOriginal: () -> Unit,
+    onShareFlattened: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sheetTitle = stringResource(R.string.viewer_share_sheet_title)
+    MattarModalBottomSheet(
+        onDismissRequest = onDismiss,
+        paneTitle = sheetTitle,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("viewer_share_options_sheet"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MattarSheetHeader(
+                title = sheetTitle,
+                onDismiss = onDismiss,
+                closeContentDescription = stringResource(R.string.viewer_share_sheet_close_cd),
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(scheme.surfaceContainerLow)
+                    .clickable(role = Role.Button, onClick = onShareOriginal)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("viewer_share_original_option"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Description,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.viewer_share_original_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.viewer_share_original_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(scheme.surfaceContainerLow)
+                    .clickable(role = Role.Button, onClick = onShareFlattened)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("viewer_share_flattened_option"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Layers,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.viewer_share_flattened_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.viewer_share_flattened_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
     }
 }

@@ -575,4 +575,71 @@ class ViewerSheetsUiTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    @Test
+    fun fillAcroFormSheet_showsClearAllOnlyWhenMutableFieldsExist() {
+        var resetClicks = 0
+        val mutableFields = listOf(
+            AcroFormFieldInfo(
+                fullyQualifiedName = "full_name",
+                partialName = "Full Name",
+                fieldType = "Text",
+                value = "Ada",
+            ),
+            AcroFormFieldInfo(
+                fullyQualifiedName = "sig_1",
+                partialName = "Signature",
+                fieldType = "Signature",
+                value = "",
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                FillAcroFormSheet(
+                    fields = mutableFields,
+                    onUpdateField = { _, _ -> },
+                    onResetAllFields = { resetClicks += 1 },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("form_sheet_clear_all_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, resetClicks)
+    }
+
+    @Test
+    fun fillAcroFormSheet_hidesClearAllWhenOnlySignatureOrReadOnlyFieldsExist() {
+        val nonMutableFields = listOf(
+            AcroFormFieldInfo(
+                fullyQualifiedName = "sig_1",
+                partialName = "Signature",
+                fieldType = "Signature",
+                value = "",
+            ),
+            AcroFormFieldInfo(
+                fullyQualifiedName = "ref_id",
+                partialName = "Ref ID",
+                fieldType = "Text",
+                value = "REF-9",
+                isReadOnly = true,
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                FillAcroFormSheet(
+                    fields = nonMutableFields,
+                    onUpdateField = { _, _ -> },
+                    onResetAllFields = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("form_sheet_clear_all_button").assertDoesNotExist()
+    }
 }

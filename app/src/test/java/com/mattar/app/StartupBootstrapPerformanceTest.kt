@@ -420,4 +420,68 @@ class StartupBootstrapPerformanceTest {
             asyncParseCount <= eagerParseCount,
         )
     }
+
+    @Test
+    fun freshInstallSeedsWelcomePdfUnfiledAndDoesNotReseedAfterDeletion() = runBlocking {
+        val vm1 = AppViewModel(app)
+        withTimeout(10_000L) { vm1.libraryLoaded.first { it } }
+        withTimeout(10_000L) { vm1.deferredMaintenanceJob?.join() }
+
+        val seeded = vm1.documents.value
+        assertEquals(1, seeded.size)
+        val welcome = seeded.first()
+        assertEquals("Welcome.pdf", welcome.name)
+        assertEquals("Welcome.pdf must be stored unfiled (folderName == null)", null, welcome.folderName)
+        assertTrue("welcomeSampleSeeded must be persisted after seeding", vm1.prefsStore.welcomeSampleSeeded.value)
+
+        // Delete Welcome.pdf permanently (move to trash & empty trash)
+        assertNotNull(vm1.store.moveToTrash(welcome.id))
+        vm1.store.emptyTrash()
+        assertTrue(vm1.store.listDocuments().isEmpty())
+        assertTrue(vm1.store.trashedDocumentsFlow.value.isEmpty())
+
+        // Restart AppViewModel -> must NOT re-seed Welcome.pdf
+        val vm2 = AppViewModel(app)
+        withTimeout(10_000L) { vm2.libraryLoaded.first { it } }
+        withTimeout(10_000L) { vm2.deferredMaintenanceJob?.join() }
+
+        assertTrue("Deleted Welcome.pdf must not be re-seeded on restart", vm2.documents.value.isEmpty())
+        assertTrue(vm2.prefsStore.welcomeSampleSeeded.value)
+    }
+
+    @Test
+    fun upgradedInstallWithExistingDocsMarksSeededAndMigratesLegacyWelcomeDownloadsFolder() = runBlocking {
+        val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+        val welcomeFile = File(docsDir, "${UUID.randomUUID()}_Welcome.pdf").also { writeValidPdf(it, 1) }
+        writeDocumentsJson(
+            listOf(
+                PdfDocument(
+                    id = "legacy-welcome",
+                    name = "Welcome.pdf",
+                    filePath = welcomeFile.absolutePath,
+                    sizeBytes = welcomeFile.length(),
+                    pageCount = 1,
+                    addedAt = 10_000L,
+                    modifiedAt = 10_000L,
+                    folderName = "Downloads",
+                ),
+            ),
+        )
+        // Simulate upgraded install where welcome_sample_seeded flag is not yet set
+        val prefs = UserPreferencesStore(app)
+        assertFalse(prefs.welcomeSampleSeeded.value)
+        assertFalse(prefs.folders.value.contains("Downloads"))
+
+        val vm = AppViewModel(app)
+        withTimeout(10_000L) { vm.libraryLoaded.first { it } }
+        withTimeout(10_000L) { vm.deferredMaintenanceJob?.join() }
+
+        assertTrue("Upgraded install with existing docs should mark welcomeSampleSeeded", vm.prefsStore.welcomeSampleSeeded.value)
+        assertEquals(1, vm.documents.value.size)
+        assertEquals(
+            "Legacy Welcome.pdf in synthetic Downloads folder should be migrated to unfiled (null)",
+            null,
+            vm.documents.value.first().folderName,
+        )
+    }
 }

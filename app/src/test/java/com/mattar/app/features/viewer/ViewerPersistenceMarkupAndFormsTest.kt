@@ -550,4 +550,105 @@ class ViewerPersistenceMarkupAndFormsTest {
         sigStore.deleteSignature(saved)
         assertNull("Expected cache eviction on delete", sigStore.getCachedBitmap(saved.id))
     }
+
+    // -------------------------------------------------------------------------
+    // Bulk AcroForm Reset
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun resetAllAcroFormFields_restoresDefaultsClearsValuesSkipsReadOnlyAndSignature() {
+        val pdf = tempFolder.newFile("acroform_bulk_reset.pdf")
+        PDDocument().use { doc ->
+            val page = PDPage(PDRectangle.LETTER)
+            doc.addPage(page)
+            val form = PDAcroForm(doc).apply {
+                defaultResources = com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(com.tom_roush.pdfbox.cos.COSName.getPDFName("Helv"), PDType1Font.HELVETICA)
+                }
+                defaultAppearance = "/Helv 12 Tf 0 g"
+            }
+            doc.documentCatalog.acroForm = form
+
+            // Text field with no DV -> should clear to empty
+            val nameField = PDTextField(form).apply {
+                partialName = "Applicant_Name"
+                widgets[0].rectangle = PDRectangle(72f, 700f, 180f, 22f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+                value = "Jane Doe"
+            }
+
+            // Text field with DV -> should restore DV
+            val countryField = PDTextField(form).apply {
+                partialName = "Country_Code"
+                defaultValue = "US"
+                widgets[0].rectangle = PDRectangle(72f, 660f, 120f, 22f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+                value = "CA"
+            }
+
+            // Read-only text field -> must NOT be modified
+            val readOnlyField = PDTextField(form).apply {
+                partialName = "Reference_ID"
+                isReadOnly = true
+                widgets[0].rectangle = PDRectangle(72f, 620f, 120f, 22f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+                value = "LOCKED-123"
+            }
+
+            // ComboBox -> should clear to empty
+            val comboField = PDComboBox(form).apply {
+                partialName = "Department"
+                setOptions(listOf("Legal", "Finance", "Engineering"))
+                widgets[0].rectangle = PDRectangle(72f, 580f, 160f, 22f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+                setValue("Finance")
+            }
+
+            // Checkbox -> should reset to Off
+            val checkBox = com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox(form).apply {
+                partialName = "Accept_Terms"
+                widgets[0].rectangle = PDRectangle(72f, 540f, 18f, 18f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+                check()
+            }
+
+            // Signature field -> must NOT be cleared or crash
+            val sigField = com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField(form).apply {
+                partialName = "Customer_Signature"
+                widgets[0].rectangle = PDRectangle(72f, 480f, 200f, 40f)
+                widgets[0].page = page
+                page.annotations.add(widgets[0])
+            }
+
+            form.fields = listOf(nameField, countryField, readOnlyField, comboField, checkBox, sigField)
+            doc.save(pdf)
+        }
+
+        val changed = pdfOps.resetAllAcroFormFields(pdf)
+        assertTrue("Expected resetAllAcroFormFields to report changes", changed)
+
+        val fieldsAfter = pdfOps.getAcroFormFields(pdf).associateBy { it.partialName }
+        assertEquals("", fieldsAfter["Applicant_Name"]?.value)
+        assertEquals("US", fieldsAfter["Country_Code"]?.value)
+        assertEquals("LOCKED-123", fieldsAfter["Reference_ID"]?.value)
+        assertTrue(
+            "ComboBox should be empty after reset, got ${fieldsAfter["Department"]?.value}",
+            fieldsAfter["Department"]?.value in setOf("", "[]"),
+        )
+        assertTrue(
+            "Checkbox should be Off or empty after reset",
+            fieldsAfter["Accept_Terms"]?.value.isNullOrEmpty() ||
+                fieldsAfter["Accept_Terms"]?.value.equals("Off", ignoreCase = true),
+        )
+        assertNotNull("Signature field must remain intact", fieldsAfter["Customer_Signature"])
+
+        // Second reset on already-clean form should return false (no-op)
+        val secondPass = pdfOps.resetAllAcroFormFields(pdf)
+        assertFalse("Already-reset form should return false on second reset", secondPass)
+    }
 }

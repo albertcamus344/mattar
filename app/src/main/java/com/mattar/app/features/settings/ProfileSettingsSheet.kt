@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,9 +44,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,8 +78,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.mattar.app.BuildConfig
 import com.mattar.app.R
+import com.mattar.app.data.AppStorageUsage
 import com.mattar.app.data.ScanPdfPageSize
 import com.mattar.app.data.ScanPdfQuality
+import com.mattar.app.data.StoragePreflightChecker
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
@@ -97,7 +103,9 @@ import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ThemeMode
 import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.model.formatBackupTimestamp
+import com.mattar.app.model.formatBytes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -110,6 +118,8 @@ private enum class SettingsPickerSheet {
     LibraryLayout,
     OpeningMode,
     Signatures,
+    Help,
+    Changelog,
 }
 
 /**
@@ -145,14 +155,24 @@ fun ProfileSettingsSheet(
         }
     },
     onMessage: (String) -> Unit = {},
+    onOpenWelcomeGuide: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
     var activePickerSheet by remember { mutableStateOf<SettingsPickerSheet?>(null) }
     var pendingDeleteSignature by remember { mutableStateOf<SavedSignature?>(null) }
     var isHubScrolled by remember { mutableStateOf(false) }
+    var cacheRefreshNonce by remember { mutableIntStateOf(0) }
+    var isClearingCache by remember { mutableStateOf(false) }
+    val storageUsage by produceState<AppStorageUsage?>(
+        initialValue = null,
+        key1 = cacheRefreshNonce,
+    ) {
+        value = StoragePreflightChecker.computeStorageUsage(context)
+    }
 
     val activeTheme = ThemeMode.fromKey(profile.themeMode)
     val activeAccent = AccentPalette.fromKey(profile.accentPalette)
@@ -423,6 +443,66 @@ fun ProfileSettingsSheet(
                     .build()
                     .toString()
 
+                val storageItems = listOf<@Composable (Shape) -> Unit>(
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.Description,
+                            title = stringResource(R.string.settings_storage_documents_title),
+                            trailingText = storageUsage?.let { formatBytes(it.documentsBytes) }
+                                ?: stringResource(R.string.settings_storage_calculating),
+                            shape = itemShape,
+                            testTag = "settings_storage_documents_row",
+                            onClick = null,
+                        )
+                    },
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.Layers,
+                            title = stringResource(R.string.settings_storage_cache_title),
+                            trailingText = storageUsage?.let { formatBytes(it.tempCacheBytes) }
+                                ?: stringResource(R.string.settings_storage_calculating),
+                            shape = itemShape,
+                            testTag = "settings_storage_cache_row",
+                            onClick = null,
+                        )
+                    },
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.CleaningServices,
+                            title = stringResource(
+                                if (isClearingCache) {
+                                    R.string.settings_clear_cache_clearing
+                                } else {
+                                    R.string.settings_clear_cache_title
+                                },
+                            ),
+                            subtitle = stringResource(R.string.settings_clear_cache_subtitle),
+                            enabled = !isClearingCache,
+                            shape = itemShape,
+                            testTag = "settings_clear_cache_row",
+                            onClick = {
+                                if (!isClearingCache) {
+                                    isClearingCache = true
+                                    scope.launch {
+                                        val freed = try {
+                                            StoragePreflightChecker.clearTemporaryCache(context)
+                                        } finally {
+                                            isClearingCache = false
+                                            cacheRefreshNonce++
+                                        }
+                                        val msg = if (freed > 0L) {
+                                            resources.getString(R.string.settings_clear_cache_done, formatBytes(freed))
+                                        } else {
+                                            resources.getString(R.string.settings_clear_cache_already_empty)
+                                        }
+                                        onMessage(msg)
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+
                 val aboutItems = listOf<@Composable (Shape) -> Unit>(
                     { itemShape ->
                         SettingsRowCard(
@@ -432,6 +512,26 @@ fun ProfileSettingsSheet(
                             trailingText = stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME),
                             shape = itemShape,
                             onClick = null,
+                        )
+                    },
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.Info,
+                            title = stringResource(R.string.settings_help_title),
+                            showChevron = true,
+                            shape = itemShape,
+                            testTag = "settings_about_help",
+                            onClick = { activePickerSheet = SettingsPickerSheet.Help },
+                        )
+                    },
+                    { itemShape ->
+                        SettingsRowCard(
+                            icon = MaterialSymbols.Description,
+                            title = stringResource(R.string.settings_changelog_title),
+                            showChevron = true,
+                            shape = itemShape,
+                            testTag = "settings_about_changelog",
+                            onClick = { activePickerSheet = SettingsPickerSheet.Changelog },
                         )
                     },
                     { itemShape ->
@@ -449,6 +549,7 @@ fun ProfileSettingsSheet(
                 val sections = listOf(
                     Triple("section_appearance", stringResource(R.string.settings_section_appearance), appearanceItems),
                     Triple("section_documents_editor", stringResource(R.string.settings_section_documents_editor), editorItems),
+                    Triple("section_storage_cache", stringResource(R.string.settings_section_storage_cache), storageItems),
                     Triple("section_about", stringResource(R.string.settings_section_about), aboutItems),
                 )
 
@@ -707,6 +808,121 @@ fun ProfileSettingsSheet(
                     )
                 }
             }
+        }
+
+        SettingsPickerSheet.Help -> {
+            val helpTitle = stringResource(R.string.settings_help_dialog_title)
+            val topics = listOf(
+                R.string.settings_help_topic_scanning_title to R.string.settings_help_topic_scanning_body,
+                R.string.settings_help_topic_annotations_title to R.string.settings_help_topic_annotations_body,
+                R.string.settings_help_topic_forms_title to R.string.settings_help_topic_forms_body,
+                R.string.settings_help_topic_privacy_title to R.string.settings_help_topic_privacy_body,
+            )
+            MattarAlertDialog(
+                onDismissRequest = { activePickerSheet = null },
+                paneTitle = helpTitle,
+                title = { Text(helpTitle, color = scheme.onSurface) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("settings_help_dialog_content"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        topics.forEach { (titleRes, bodyRes) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(titleRes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(bodyRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { activePickerSheet = null },
+                        modifier = Modifier.testTag("settings_help_dialog_close"),
+                    ) {
+                        Text(stringResource(R.string.common_done), color = scheme.primary)
+                    }
+                },
+                dismissButton = if (onOpenWelcomeGuide != null) {
+                    {
+                        TextButton(
+                            onClick = {
+                                activePickerSheet = null
+                                onOpenWelcomeGuide()
+                            },
+                            modifier = Modifier.testTag("settings_help_reopen_welcome_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_help_reopen_welcome),
+                                color = scheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+
+        SettingsPickerSheet.Changelog -> {
+            val changelogTitle = stringResource(R.string.settings_changelog_dialog_title)
+            val entries = listOf(
+                R.string.settings_changelog_entry_flatten,
+                R.string.settings_changelog_entry_forms,
+                R.string.settings_changelog_entry_storage,
+                R.string.settings_changelog_entry_help,
+            )
+            MattarAlertDialog(
+                onDismissRequest = { activePickerSheet = null },
+                paneTitle = changelogTitle,
+                title = { Text(changelogTitle, color = scheme.onSurface) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("settings_changelog_dialog_content"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_changelog_version_header, BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
+                        entries.forEach { entryRes ->
+                            Text(
+                                text = "• ${stringResource(entryRes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { activePickerSheet = null },
+                        modifier = Modifier.testTag("settings_changelog_dialog_close"),
+                    ) {
+                        Text(stringResource(R.string.common_done), color = scheme.primary)
+                    }
+                },
+            )
         }
 
         SettingsPickerSheet.Signatures -> {

@@ -43,7 +43,6 @@ import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.DocumentTabSnapshot
 import com.mattar.app.features.EditorUiState
-import com.mattar.app.features.shareFile
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.InSessionTextHistory
@@ -261,28 +260,7 @@ internal fun BoxScope.ViewerTopChrome(
                             }
                         },
                         onConvert = { viewerToolboxHostState.openConvert(doc) },
-                        onShare = {
-                            scope.launch {
-                                saveMutex.withLock {
-                                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                    val draftOk = commitNewTextDraftIfPresentAwait()
-                                    val editOk = contentEditingCoordinator.finishEditing().await()
-                                    if (!formOk || !draftOk || !editOk) {
-                                        vm.notify("Couldn't apply pending edits before sharing")
-                                        return@withLock
-                                    }
-                                    val fileToShare = withContext(Dispatchers.IO) {
-                                        runCatching { vm.shareFile() }.getOrNull()
-                                    }
-                                    if (fileToShare == null) {
-                                        vm.notify("Couldn't prepare this PDF for sharing")
-                                        return@withLock
-                                    }
-                                    runCatching { shareFile(context, fileToShare, "Share PDF") }
-                                        .onFailure { vm.notify("Couldn't share this document") }
-                                }
-                            }
-                        },
+                        onShare = { uiState.showShareOptions = true },
                         onPrint = {
                             scope.launch {
                                 saveMutex.withLock {
@@ -340,6 +318,11 @@ internal fun BoxScope.ViewerTopChrome(
                         },
                         onWatermark = { viewerToolboxHostState.openWatermark(doc) },
                         onProtect = { viewerToolboxHostState.openProtect(doc) },
+                        onClearForm = if (editor.formFields.any { it.isMutableNonSignature }) {
+                            { uiState.showClearFormConfirm = true }
+                        } else {
+                            null
+                        },
                         onMetadata = { uiState.showMetadata = true },
                     )
                     if (showDocumentTabStrip) {

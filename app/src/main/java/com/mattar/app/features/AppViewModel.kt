@@ -612,9 +612,29 @@ class AppViewModel internal constructor(
                 prefsStore.initialize()
                 val initialSnapshot = store.bootstrapIndex()
                 _documents.value = initialSnapshot.documents
-                if (initialSnapshot.documents.isEmpty()) {
-                    store.ensureSampleDocument()
-                    _documents.value = store.documentsFlow.value
+                val hasCustomDownloadsFolder = prefsStore.folders.value.any {
+                    it.equals("Downloads", ignoreCase = true)
+                }
+                if (!hasCustomDownloadsFolder) {
+                    val welcomeInDownloads = initialSnapshot.documents.firstOrNull {
+                        it.name == com.mattar.app.data.WelcomePdfGenerator.FILE_NAME &&
+                            it.folderName == "Downloads"
+                    }
+                    if (welcomeInDownloads != null) {
+                        store.setDocumentFolder(welcomeInDownloads.id, null)
+                        _documents.value = store.documentsFlow.value
+                    }
+                }
+                if (!prefsStore.welcomeSampleSeeded.value) {
+                    if (initialSnapshot.documents.isNotEmpty() || store.trashedDocumentsFlow.value.isNotEmpty()) {
+                        prefsStore.markWelcomeSampleSeeded()
+                    } else {
+                        val seeded = store.ensureSampleDocument()
+                        _documents.value = store.documentsFlow.value
+                        if (seeded != null) {
+                            prefsStore.markWelcomeSampleSeeded()
+                        }
+                    }
                 }
             } finally {
                 _libraryLoaded.value = true
@@ -1623,7 +1643,10 @@ class AppViewModel internal constructor(
                     requestSystemSave(listOf(doc), openAfterSave = doc)
                     withContext(Dispatchers.Main) { onComplete(doc) }
                 } else {
-                    if (!suppressFailureNotification) {
+                    val storageErr = store.consumeLastStorageError()
+                    if (storageErr != null) {
+                        notify(storageErr)
+                    } else if (!suppressFailureNotification) {
                         notify(UiText.StringResource(R.string.vm_scan_save_failed))
                     }
                     withContext(Dispatchers.Main) { onComplete(null) }
@@ -1777,7 +1800,10 @@ class AppViewModel internal constructor(
                     else -> {
                         val merged = store.mergeDocuments(imported, "Merged Import.pdf")
                         if (merged == null) {
-                            if (imported.any { it.isEncrypted }) {
+                            val storageErr = store.consumeLastStorageError()
+                            if (storageErr != null) {
+                                notify(storageErr)
+                            } else if (imported.any { it.isEncrypted }) {
                                 notify(UiText.StringResource(R.string.vm_merge_locked_imported_separately))
                             } else {
                                 notify(UiText.StringResource(R.string.vm_merge_pdfs_failed))
@@ -1823,7 +1849,12 @@ class AppViewModel internal constructor(
                     requestSystemSave(listOf(merged))
                     notify(UiText.PluralResource(R.plurals.vm_merged_documents_into, docs.size, docs.size, merged.name))
                 } else {
-                    notify(UiText.StringResource(R.string.nav_merge_failed))
+                    val storageErr = store.consumeLastStorageError()
+                    if (storageErr != null) {
+                        notify(storageErr)
+                    } else {
+                        notify(UiText.StringResource(R.string.nav_merge_failed))
+                    }
                 }
             }
         }
@@ -4792,6 +4823,33 @@ class AppViewModel internal constructor(
         }
     }
 
+    suspend fun resetAllFormFieldsAwait(): Boolean =
+        withContext(Dispatchers.IO) {
+            val resolvedPages = _editor.value.formFields
+                .asSequence()
+                .filter { it.isMutableNonSignature }
+                .map { it.pageIndex }
+                .toSet()
+            val scopedPages = resolvedPages.takeIf { it.isNotEmpty() }
+            val affectedDomains = if (scopedPages != null) {
+                setOf(EditorRefreshDomain.FORMS)
+            } else {
+                EditorRefreshDomain.ALL
+            }
+            mutate(
+                label = app.getString(R.string.viewer_form_reset_undo_label),
+                editedPages = scopedPages,
+                affectedDomains = affectedDomains,
+                successMessage = { app.getString(R.string.vm_form_fields_reset) },
+            ) { work -> pdfOps.resetAllAcroFormFields(work) }
+        }
+
+    fun resetAllFormFields() {
+        viewModelScope.launch {
+            resetAllFormFieldsAwait()
+        }
+    }
+
     fun saveSignatureToLibrary(bitmap: Bitmap, isInitials: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             val sig = sigStore.saveSignature(bitmap, isInitials)
@@ -5767,6 +5825,67 @@ class AppViewModel internal constructor(
         return sharedFile
     }
 
+    fun shareFlattenedFile(): File? {
+        val state = _editor.value
+        val doc = state.doc
+        val work = state.workingFile?.takeIf { it.exists() }
+        val source = work ?: doc?.file?.takeIf { it.exists() } ?: return null
+        val sharedDir = File(app.cacheDir, "shared").apply { mkdirs() }
+        val tempFile = SafeFilePaths.resolveConfinedFile(
+            sharedDir,
+            ".tmp_flat_share_${UUID.randomUUID()}.pdf",
+        )
+        val flattenedName = flattenedCopyName(doc?.name ?: "Shared.pdf")
+        val safeName = SafeFilePaths.sanitizeFileSegment(
+            raw = flattenedName,
+            fallback = "Flattened.pdf",
+        ).let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
+        val sharedFile = SafeFilePaths.resolveConfinedFile(
+            sharedDir,
+            "${UUID.randomUUID()}_$safeName",
+        )
+        try {
+            val needsDecrypt = work == null && doc != null && doc.isEncrypted
+            val prepared = if (needsDecrypt) {
+                val password = sessionPasswords[doc.id]
+                password != null &&
+                    PdfPasswordHelper.decryptToFile(source, tempFile, password) is PdfDecryptResult.Success &&
+                    tempFile.exists() && tempFile.length() > 0L
+            } else {
+                runCatching {
+                    source.copyTo(tempFile, overwrite = true)
+                    tempFile.exists() && tempFile.length() > 0L
+                }.getOrDefault(false)
+            }
+            if (!prepared) {
+                return null
+            }
+            val flattenResult = pdfOps.flattenDocumentDetailed(tempFile)
+            if (!flattenResult.success) {
+                return null
+            }
+            val ok = if (doc != null) {
+                writeProtectedOutput(doc, tempFile, sharedFile)
+            } else {
+                runCatching {
+                    tempFile.copyTo(sharedFile, overwrite = true)
+                    sharedFile.exists()
+                }.getOrDefault(false)
+            }
+            if (!ok) {
+                if (sharedFile.exists()) runCatching { sharedFile.delete() }
+                return null
+            }
+            return sharedFile
+        } catch (t: Throwable) {
+            if (sharedFile.exists()) runCatching { sharedFile.delete() }
+            if (t is CancellationException) throw t
+            return null
+        } finally {
+            if (tempFile.exists()) runCatching { tempFile.delete() }
+        }
+    }
+
     /**
      * Prepares a print-ready unencrypted PDF reflecting the current editor state,
      * including any pending/unsaved edits, document metadata title, and password-unlocked sessions.
@@ -5882,6 +6001,110 @@ class AppViewModel internal constructor(
         ensureActive()
         reportProgress(1f)
         withContext(Dispatchers.Main) { onComplete?.invoke(ok) }
+    }
+
+    fun flattenCurrentDocumentAsCopy(
+        onProgress: ((Float?) -> Unit)? = null,
+        onCancelled: (() -> Unit)? = null,
+        onComplete: ((PdfDocument?) -> Unit)? = null,
+    ): Job = launchCancellableToolOperation(
+        onProgress = onProgress,
+        onExecutionCancelled = onCancelled,
+    ) {
+        val state = _editor.value
+        val doc = state.doc
+        val work = state.workingFile?.takeIf { it.exists() }
+        val source = work ?: doc?.file?.takeIf { it.exists() }
+        if (doc == null || source == null) {
+            val err = app.getString(R.string.vm_flatten_failed)
+            notify(err)
+            withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+            return@launchCancellableToolOperation
+        }
+        val (flattenResult, savedDoc) = withBusy(app.getString(R.string.vm_busy_flattening, doc.name)) {
+            val temp = File(workDir, "flat_copy_${UUID.randomUUID()}.pdf")
+            var reencTemp: File? = null
+            try {
+                ensureActive()
+                reportProgress(0.15f)
+                val password = sessionPasswords[doc.id]
+                val needsDecrypt = work == null && doc.isEncrypted
+                val ready = if (needsDecrypt) {
+                    password != null &&
+                        PdfPasswordHelper.decryptToFile(source, temp, password) is PdfDecryptResult.Success &&
+                        temp.exists() && temp.length() > 0L
+                } else {
+                    source.copyTo(temp, overwrite = true)
+                    temp.exists() && temp.length() > 0L
+                }
+                ensureActive()
+                reportProgress(0.5f)
+                val res = if (ready) {
+                    pdfOps.flattenDocumentDetailed(temp)
+                } else {
+                    PdfDocumentOperations.FlattenResult(success = false)
+                }
+                ensureActive()
+                reportProgress(0.85f)
+                val outDoc = if (res.success) {
+                    val encPolicy = resolveEncryptionConfig(doc)
+                    val finalSource = if (encPolicy != null || doc.isEncrypted) {
+                        val reenc = File(workDir, "flat_copy_enc_${UUID.randomUUID()}.pdf")
+                        if (encPolicy != null && PdfPasswordHelper.encryptFile(temp, reenc, encPolicy)) {
+                            reencTemp = reenc
+                            reenc
+                        } else {
+                            if (reenc.exists()) runCatching { reenc.delete() }
+                            null
+                        }
+                    } else {
+                        temp
+                    }
+                    if (finalSource == null) {
+                        null
+                    } else {
+                        val id = UUID.randomUUID().toString()
+                        val name = SafeFilePaths.sanitizeDocumentName(flattenedCopyName(doc.name), "Flattened.pdf")
+                        val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
+                        val safeFileName = SafeFilePaths.sanitizeFileSegment(name, "Flattened.pdf")
+                        val dest = SafeFilePaths.resolveConfinedFile(docsDir, "${id}_$safeFileName")
+                        finalSource.copyTo(dest, overwrite = true)
+                        store.registerNewDocument(
+                            id = id,
+                            name = name,
+                            file = dest,
+                            knownPageCount = state.pageCount.takeIf { it > 0 } ?: doc.pageCount.takeIf { it > 0 },
+                            isEncrypted = encPolicy != null,
+                        ).also { registered ->
+                            if (registered == null && dest.exists()) {
+                                runCatching { dest.delete() }
+                            } else if (registered != null) {
+                                if (encPolicy != null && password != null) {
+                                    sessionPasswords[registered.id] = password
+                                    sessionEncryptionPolicies[registered.id] = encPolicy
+                                }
+                                requestSystemSave(listOf(registered))
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
+                reportProgress(1f)
+                res to outDoc
+            } finally {
+                if (temp.exists()) runCatching { temp.delete() }
+                reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+                if (isActive) refresh()
+            }
+        }
+        if (savedDoc != null) {
+            notify(formatLibraryFlattenMessage(savedDoc.name, flattenResult, savedAsCopy = true))
+            withContext(Dispatchers.Main) { onComplete?.invoke(savedDoc) }
+        } else {
+            notify(app.getString(R.string.vm_flatten_failed))
+            withContext(Dispatchers.Main) { onComplete?.invoke(null) }
+        }
     }
 
     private data class CachedPageTextKey(
@@ -7492,9 +7715,29 @@ class AppViewModel internal constructor(
                     postSystemNotificationTitle = UiText.StringResource(R.string.vm_merge_complete_title),
                 )
             } else {
-                notify(UiText.StringResource(R.string.vm_merge_documents_failed))
+                val storageErr = store.consumeLastStorageError()
+                if (storageErr != null) {
+                    notify(storageErr)
+                } else {
+                    notify(UiText.StringResource(R.string.vm_merge_documents_failed))
+                }
             }
             withContext(Dispatchers.Main) { onComplete(merged) }
+        }
+    }
+
+    fun openWelcomeGuide(onReady: (PdfDocument) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val doc = store.openOrCreateWelcomeGuide()
+            if (doc != null) {
+                prefsStore.markWelcomeSampleSeeded()
+                _documents.value = store.documentsFlow.value
+                withContext(Dispatchers.Main) {
+                    onReady(doc)
+                }
+            } else {
+                notify(UiText.StringResource(R.string.vm_welcome_guide_failed))
+            }
         }
     }
 

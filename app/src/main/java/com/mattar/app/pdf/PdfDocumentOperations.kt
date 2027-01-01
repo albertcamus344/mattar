@@ -33,6 +33,7 @@ import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSFloat
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSObject
+import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -2093,6 +2094,233 @@ class PdfDocumentOperations(
                     }
                 }
                 form.refreshAppearances(listOf(field))
+            }
+            true
+        }
+    }
+
+    fun resetAllAcroFormFields(file: File): Boolean {
+        return PdfBoxMemory.editDocument(file) { doc ->
+            val form = runCatching { doc.documentCatalog.getAcroForm(null) }.getOrNull()
+                ?: runCatching {
+                    val dict = doc.documentCatalog.cosObject.getDictionaryObject(COSName.ACRO_FORM) as? COSDictionary
+                    if (dict != null) PDAcroForm(doc, dict) else null
+                }.getOrNull()
+                ?: runCatching { doc.documentCatalog.acroForm }.getOrNull()
+
+            var changed = false
+            val modifiedFields = mutableListOf<PDField>()
+            val handledWidgets = java.util.Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
+
+            if (form != null) {
+                for (field in form.fieldTree) {
+                    if (field !is PDTerminalField) continue
+                    field.widgets.forEach { widget -> handledWidgets.add(widget.cosObject) }
+                    if (field is PDSignatureField || field is PDPushButton || field.isReadOnly) {
+                        continue
+                    }
+
+                    val dv = field.cosObject.getDictionaryObject(COSName.DV)
+                    val dvStr = when (dv) {
+                        is COSString -> dv.string
+                        is COSName -> dv.name
+                        else -> null
+                    }
+                    var fieldChanged = false
+
+                    when (field) {
+                        is PDTextField -> {
+                            val target = dvStr.orEmpty()
+                            val current = runCatching { field.value }.getOrNull().orEmpty()
+                            if (current != target) {
+                                runCatching {
+                                    field.setValue(target)
+                                }.onFailure {
+                                    if (target.isEmpty()) {
+                                        field.cosObject.removeItem(COSName.V)
+                                    } else {
+                                        field.cosObject.setString(COSName.V, target)
+                                    }
+                                }
+                                fieldChanged = true
+                            }
+                        }
+
+                        is PDCheckBox -> {
+                            val target = dvStr?.trim()?.takeIf { it.isNotEmpty() } ?: "Off"
+                            val current = runCatching { field.value }.getOrNull()?.trim().orEmpty().ifEmpty { "Off" }
+                            val targetOff = target.equals("Off", ignoreCase = true)
+                            val currentOff = current.equals("Off", ignoreCase = true) &&
+                                !runCatching { field.isChecked }.getOrDefault(false)
+                            if (targetOff) {
+                                if (!currentOff) {
+                                    runCatching { field.unCheck() }.onFailure {
+                                        field.cosObject.setName(COSName.V, "Off")
+                                        field.widgets.forEach { it.cosObject.setName(COSName.AS, "Off") }
+                                    }
+                                    fieldChanged = true
+                                }
+                            } else if (!current.equals(target, ignoreCase = true)) {
+                                runCatching { field.setValue(target) }.onFailure {
+                                    runCatching { field.check() }.onFailure {
+                                        field.cosObject.setName(COSName.V, target)
+                                        field.widgets.forEach { it.cosObject.setName(COSName.AS, target) }
+                                    }
+                                }
+                                fieldChanged = true
+                            }
+                        }
+
+                        is PDRadioButton -> {
+                            val target = dvStr?.trim()?.takeIf { it.isNotEmpty() } ?: "Off"
+                            val current = runCatching { field.value }.getOrNull()?.trim().orEmpty().ifEmpty { "Off" }
+                            if (current != target) {
+                                runCatching { field.setValue(target) }.onFailure {
+                                    field.cosObject.setName(COSName.V, target)
+                                    field.widgets.forEach { widget ->
+                                        val onState = extractWidgetOnState(widget.cosObject)
+                                        val stateName = if (onState != null && onState == target) target else "Off"
+                                        widget.cosObject.setName(COSName.AS, stateName)
+                                    }
+                                }
+                                fieldChanged = true
+                            }
+                        }
+
+                        is PDChoice -> {
+                            val targetList: List<String> = when (dv) {
+                                is COSArray -> buildList {
+                                    for (i in 0 until dv.size()) {
+                                        val item = dv.getObject(i)
+                                        when (item) {
+                                            is COSString -> add(item.string)
+                                            is COSName -> add(item.name)
+                                        }
+                                    }
+                                }
+                                else -> dvStr?.takeIf { it.isNotEmpty() }?.let(::listOf) ?: emptyList()
+                            }
+                            val currentList = runCatching { field.value }.getOrNull().orEmpty().filter { it.isNotEmpty() }
+                            if (currentList != targetList) {
+                                if (targetList.isEmpty()) {
+                                    runCatching { field.setValue(emptyList<String>()) }.onFailure {
+                                        runCatching { field.setValue("") }.onFailure {
+                                            field.cosObject.removeItem(COSName.V)
+                                            field.cosObject.removeItem(COSName.I)
+                                        }
+                                    }
+                                } else if (targetList.size == 1) {
+                                    runCatching { field.setValue(targetList.first()) }.onFailure {
+                                        field.cosObject.setString(COSName.V, targetList.first())
+                                    }
+                                } else {
+                                    runCatching { field.setValue(targetList) }.onFailure {
+                                        runCatching { field.setValue(targetList.first()) }.onFailure {
+                                            field.cosObject.setString(COSName.V, targetList.first())
+                                        }
+                                    }
+                                }
+                                fieldChanged = true
+                            }
+                        }
+
+                        else -> {
+                            val target = dvStr.orEmpty()
+                            val current = runCatching { field.valueAsString }.getOrNull().orEmpty()
+                            if (current != target) {
+                                runCatching { field.setValue(target) }.onFailure {
+                                    if (target.isEmpty()) {
+                                        field.cosObject.removeItem(COSName.V)
+                                    } else {
+                                        field.cosObject.setString(COSName.V, target)
+                                    }
+                                }
+                                fieldChanged = true
+                            }
+                        }
+                    }
+
+                    if (fieldChanged) {
+                        changed = true
+                        modifiedFields.add(field)
+                    }
+                }
+            }
+
+            // Fallback: handle non-signature widget annotations not registered in PDAcroForm.
+            for (page in doc.pages) {
+                for (annot in page.annotations) {
+                    val dict = annot.cosObject
+                    if (handledWidgets.contains(dict)) continue
+                    if (dict.getNameAsString(COSName.SUBTYPE) != "Widget") continue
+                    val parent = dict.getDictionaryObject(COSName.PARENT) as? COSDictionary
+                    val ft = dict.getNameAsString(COSName.FT) ?: parent?.getNameAsString(COSName.FT)
+                    if (ft == COSName.SIG.name) continue
+                    val ff = dict.getInt(COSName.FF, parent?.getInt(COSName.FF, 0) ?: 0)
+                    val isReadOnly = (ff and 1) != 0
+                    val isPushButton = ft == COSName.BTN.name && (ff and (1 shl 16)) != 0
+                    if (isReadOnly || isPushButton) continue
+
+                    val targetDict = if (dict.containsKey(COSName.V) || dict.containsKey(COSName.T) || parent == null) {
+                        dict
+                    } else {
+                        parent
+                    }
+                    val dv = targetDict.getDictionaryObject(COSName.DV)
+                    val dvStr = when (dv) {
+                        is COSString -> dv.string
+                        is COSName -> dv.name
+                        else -> null
+                    }
+                    val currentBase = targetDict.getDictionaryObject(COSName.V)
+                    val currentStr = when (currentBase) {
+                        is COSString -> currentBase.string
+                        is COSName -> currentBase.name
+                        else -> ""
+                    }
+                    if (ft == COSName.BTN.name) {
+                        val targetName = dvStr?.trim()?.takeIf { it.isNotEmpty() } ?: "Off"
+                        val currentAs = dict.getNameAsString(COSName.AS).orEmpty().ifEmpty { "Off" }
+                        if (currentStr.ifEmpty { "Off" } != targetName || currentAs != targetName) {
+                            targetDict.setName(COSName.V, targetName)
+                            dict.setName(COSName.AS, targetName)
+                            changed = true
+                        }
+                    } else {
+                        val targetStr = dvStr.orEmpty()
+                        if (currentStr != targetStr) {
+                            if (targetStr.isEmpty()) {
+                                targetDict.removeItem(COSName.V)
+                            } else {
+                                targetDict.setString(COSName.V, targetStr)
+                            }
+                            dict.removeItem(COSName.AP)
+                            changed = true
+                        }
+                    }
+                }
+            }
+
+            if (!changed) {
+                return@editDocument false
+            }
+
+            if (form != null) {
+                runCatching { form.needAppearances = true }
+                runCatching {
+                    modifiedFields.forEach { field ->
+                        if (field !is PDCheckBox && field !is PDRadioButton) {
+                            field.widgets.forEach { widget ->
+                                widget.cosObject.removeItem(COSName.AP)
+                            }
+                        }
+                    }
+                    if (modifiedFields.isNotEmpty()) {
+                        form.refreshAppearances(modifiedFields)
+                    } else {
+                        form.refreshAppearances()
+                    }
+                }
             }
             true
         }

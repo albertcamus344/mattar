@@ -74,6 +74,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -171,6 +172,7 @@ enum class PdfImportFailureReason {
     EmptyFile,
     PasswordProtected,
     CorruptedOrInvalid,
+    InsufficientStorage,
 }
 
 sealed class PdfImportResult {
@@ -179,6 +181,7 @@ sealed class PdfImportResult {
     data class Failure(
         val reason: PdfImportFailureReason,
         val displayName: String? = null,
+        val detailMessage: String? = null,
     ) : PdfImportResult() {
         fun userMessage(): String = when (reason) {
             PdfImportFailureReason.UnreadableUri ->
@@ -189,6 +192,9 @@ sealed class PdfImportResult {
                 "This PDF is password-protected and needs to be unlocked to open."
             PdfImportFailureReason.CorruptedOrInvalid ->
                 "Couldn't open that file. It may be corrupted or not a valid PDF."
+            PdfImportFailureReason.InsufficientStorage ->
+                detailMessage
+                    ?: "Not enough free storage space to complete this operation. Free up space on your device and try again."
         }
     }
 }
@@ -237,6 +243,11 @@ class DocumentStore private constructor(
     private val rootDir: File by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         File(context.filesDir, "documents")
     }
+    internal var storagePreflightChecker: StoragePreflightChecker = StoragePreflightChecker()
+    private val lastStorageErrorRef = AtomicReference<String?>(null)
+
+    fun consumeLastStorageError(): String? = lastStorageErrorRef.getAndSet(null)
+
     private val thumbDir: File by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         File(context.cacheDir, "thumbnails")
     }
@@ -781,9 +792,33 @@ class DocumentStore private constructor(
         }
         if (hasExisting) return null
         return runCatching {
-            val sample = createSamplePdf() ?: return@runCatching null
+            val sample = createSamplePdf(requireEmptyCache = true) ?: return@runCatching null
             scheduleBackgroundIndex(sample)
             sample
+        }.getOrNull()
+    }
+
+    /**
+     * Returns an existing non-trashed `Welcome.pdf` if its file is present, or regenerates a
+     * fresh unfiled `Welcome.pdf` via [WelcomePdfGenerator] even when the library is non-empty.
+     */
+    fun openOrCreateWelcomeGuide(): PdfDocument? {
+        ensureDirectories()
+        val existing = synchronized(metadataLock) {
+            ensureDirectoriesLocked()
+            val cache = ensureCacheLoadedLocked()
+            cache.values.firstOrNull { doc ->
+                !doc.isTrashed &&
+                    doc.name == WelcomePdfGenerator.FILE_NAME &&
+                    doc.file.exists() &&
+                    doc.file.length() > 0L
+            }?.let { applyReadingPosition(it, readingPositionStore.get(it.id)) }
+        }
+        if (existing != null) return existing
+        return runCatching {
+            val created = createSamplePdf(requireEmptyCache = false) ?: return@runCatching null
+            scheduleBackgroundIndex(created)
+            created
         }.getOrNull()
     }
 
@@ -923,6 +958,19 @@ class DocumentStore private constructor(
         val resolver = context.contentResolver
         val rawDisplayName = queryDisplayName(uri) ?: "Imported document.pdf"
         val displayName = SafeFilePaths.sanitizeDocumentName(rawDisplayName, "Imported document.pdf")
+        val estimatedBytes = preStagedFile?.takeIf { it.exists() }?.length()
+            ?: queryUriByteSize(uri)
+            ?: StoragePreflightChecker.DEFAULT_FALLBACK_IMPORT_ESTIMATE_BYTES
+        val storageCheck = storagePreflightChecker.checkAvailableSpaceSync(context, estimatedBytes)
+        if (!storageCheck.hasEnoughSpace) {
+            val msg = storagePreflightChecker.formatLowStorageMessage(context, storageCheck)
+            lastStorageErrorRef.set(msg)
+            return PdfImportResult.Failure(
+                reason = PdfImportFailureReason.InsufficientStorage,
+                displayName = displayName,
+                detailMessage = msg,
+            )
+        }
         val safe = sanitizeFileName(displayName)
         val id = UUID.randomUUID().toString()
 
@@ -1268,6 +1316,13 @@ class DocumentStore private constructor(
         ocrFactory: () -> ScanOcr = ::ScannedPageOcr,
     ): ScannedPdfExport? {
         if (source.pageCount <= 0) {
+            runCatching { source.close() }
+            return null
+        }
+        val estimatedScanBytes = source.pageCount.toLong() * StoragePreflightChecker.ESTIMATED_BYTES_PER_SCAN_PAGE
+        val storageCheck = storagePreflightChecker.checkAvailableSpaceSync(context, estimatedScanBytes)
+        if (!storageCheck.hasEnoughSpace) {
+            lastStorageErrorRef.set(storagePreflightChecker.formatLowStorageMessage(context, storageCheck))
             runCatching { source.close() }
             return null
         }
@@ -1772,6 +1827,12 @@ class DocumentStore private constructor(
         PdfBoxRuntime.ensureInitialized(context)
         val validDocs = docs.filter { it.file.exists() && it.file.length() > 0L }
         if (validDocs.isEmpty()) return null
+        val estimatedMergeBytes = validDocs.sumOf { it.file.length() }
+        val storageCheck = storagePreflightChecker.checkAvailableSpaceSync(context, estimatedMergeBytes)
+        if (!storageCheck.hasEnoughSpace) {
+            lastStorageErrorRef.set(storagePreflightChecker.formatLowStorageMessage(context, storageCheck))
+            return null
+        }
 
         val id = UUID.randomUUID().toString()
         val rawName = customTitle?.trim()?.takeIf { it.isNotEmpty() }
@@ -2627,7 +2688,20 @@ class DocumentStore private constructor(
     // Default starter PDF shown when the library is empty
     // ---------------------------------------------------------------------------------------------
 
-    private fun createSamplePdf(): PdfDocument? {
+    private fun queryUriByteSize(uri: Uri): Long? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && cursor.moveToFirst() && !cursor.isNull(idx)) {
+                    cursor.getLong(idx).takeIf { it > 0L }
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun createSamplePdf(requireEmptyCache: Boolean = true): PdfDocument? {
         PdfBoxRuntime.ensureInitialized(context)
         val id = UUID.randomUUID().toString()
         val name = WelcomePdfGenerator.FILE_NAME
@@ -2642,7 +2716,7 @@ class DocumentStore private constructor(
             val committed = synchronized(metadataLock) {
                 ensureDirectoriesLocked()
                 val cache = ensureCacheLoadedLocked()
-                if (cache.isNotEmpty()) {
+                if (requireEmptyCache && cache.isNotEmpty()) {
                     null
                 } else {
                     val now = System.currentTimeMillis()
@@ -2655,7 +2729,7 @@ class DocumentStore private constructor(
                         addedAt = now,
                         modifiedAt = now,
                         thumbnailPath = thumbPath,
-                        folderName = "Downloads",
+                        folderName = null,
                         categoryTag = "PDFs",
                         isEncrypted = false,
                     )

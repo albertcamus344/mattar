@@ -326,6 +326,7 @@ internal class ScannerPageCache(
     }
 
     init {
+        activeSessionDirPaths.add(sessionDirKey(sessionDir))
         runCatching {
             diskWriterExecutor.execute { sweepOrphanedScanDirs() }
         }
@@ -1612,8 +1613,19 @@ internal class ScannerPageCache(
             }
             runCatching { sessionDir.deleteRecursively() }
         } finally {
+            activeSessionDirPaths.remove(sessionDirKey(sessionDir))
             clearDoneLatch.countDown()
         }
+    }
+
+    companion object {
+        private val activeSessionDirPaths = ConcurrentHashMap.newKeySet<String>()
+
+        private fun sessionDirKey(dir: File): String =
+            runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+
+        fun isActiveSessionDir(dir: File): Boolean =
+            activeSessionDirPaths.contains(sessionDirKey(dir))
     }
 }
 

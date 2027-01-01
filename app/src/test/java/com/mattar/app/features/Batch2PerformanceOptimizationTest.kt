@@ -285,6 +285,36 @@ class Batch2PerformanceOptimizationTest {
         viewModel.fillAcroFormFieldAwait("nonexistent_unindexed_field", "FallbackVal")
         assertEquals(1, sessionCreations.get())
 
+        // 4. Bulk reset clears all mutable fields in a single undo step and scopes reload to FORMS pages.
+        assertTrue(viewModel.fillAcroFormFieldAwait("single_field", "Alice"))
+        assertTrue(viewModel.fillAcroFormFieldAwait("shared_field", "SharedValue"))
+        scopedFormPages.clear()
+        scopedImagePages.clear()
+        scopedInkPages.clear()
+
+        val resetOk = viewModel.resetAllFormFieldsAwait()
+        assertTrue("Expected resetAllFormFieldsAwait to succeed", resetOk)
+        assertTrue("Non-form domains should not reload on bulk form reset", scopedImagePages.isEmpty())
+        assertTrue("Non-form domains should not reload on bulk form reset", scopedInkPages.isEmpty())
+        assertEquals(listOf(setOf(0, 1, 2)), scopedFormPages.toList())
+        assertTrue(viewModel.editor.value.formFields.all { it.value.isEmpty() })
+
+        // Single undo restores BOTH single_field and shared_field simultaneously.
+        viewModel.undo()
+        awaitCondition {
+            !viewModel.editor.value.isLoading &&
+                viewModel.editor.value.formFields.first { it.fullyQualifiedName == "single_field" }.value == "Alice" &&
+                viewModel.editor.value.formFields
+                    .filter { it.fullyQualifiedName == "shared_field" }
+                    .all { it.value == "SharedValue" }
+        }
+
+        // Calling resetAllFormFieldsAwait on an already-clean form returns false without pushing a no-op undo.
+        assertTrue(viewModel.resetAllFormFieldsAwait())
+        val undoBeforeNoOp = viewModel.editor.value.canUndo
+        assertFalse(viewModel.resetAllFormFieldsAwait())
+        assertEquals(undoBeforeNoOp, viewModel.editor.value.canUndo)
+
         viewModel.closeEditor()
     }
 

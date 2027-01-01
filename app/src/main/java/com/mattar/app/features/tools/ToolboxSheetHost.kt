@@ -57,7 +57,7 @@ data class ViewerToolboxConfig(
     val previewPdfFile: File? = null,
     val activeSession: PdfDocumentSession? = null,
     val showSaveDestinationToggle: Boolean = false,
-    val showFlattenCopyToggle: Boolean = false,
+    val showFlattenCopyToggle: Boolean = true,
     val onCropCompleted: ((PdfDocument) -> Unit)? = null,
     val onProtectCompleted: ((PdfDocument) -> Unit)? = null,
     val onFlattenCompleted: (() -> Unit)? = null,
@@ -537,17 +537,34 @@ fun ToolboxSheetHost(
                 dismissOnSubmit = false,
                 onConvertPages = { formatKey, dpi, saveAsCopy, _, pageIndices ->
                     if (viewerConfig != null && formatKey == "flatten") {
-                        controller.start {
-                            vm.flattenCurrentDocument(
-                                onProgress = controller::updateProgress,
-                                onCancelled = controller::onCancelled,
-                                onComplete = { ok ->
-                                    controller.completeBoolean(ok, resources.getString(R.string.tools_flatten_error)) {
-                                        state.dismiss()
-                                        viewerConfig.onFlattenCompleted?.invoke()
-                                    }
-                                },
-                            )
+                        if (saveAsCopy) {
+                            controller.start {
+                                vm.flattenCurrentDocumentAsCopy(
+                                    onProgress = controller::updateProgress,
+                                    onCancelled = controller::onCancelled,
+                                    onComplete = { createdDoc ->
+                                        controller.completeResult(
+                                            createdDoc,
+                                            resources.getString(R.string.tools_flatten_error),
+                                        ) {
+                                            state.dismiss()
+                                        }
+                                    },
+                                )
+                            }
+                        } else {
+                            controller.start {
+                                vm.flattenCurrentDocument(
+                                    onProgress = controller::updateProgress,
+                                    onCancelled = controller::onCancelled,
+                                    onComplete = { ok ->
+                                        controller.completeBoolean(ok, resources.getString(R.string.tools_flatten_error)) {
+                                            state.dismiss()
+                                            viewerConfig.onFlattenCompleted?.invoke()
+                                        }
+                                    },
+                                )
+                            }
                         }
                     } else {
                         controller.start(initialProgress = 0f) {

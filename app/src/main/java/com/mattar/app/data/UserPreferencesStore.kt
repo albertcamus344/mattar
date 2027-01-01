@@ -52,6 +52,9 @@ class UserPreferencesStore(
     private val _notificationPromptShown = MutableStateFlow(false)
     val notificationPromptShown: StateFlow<Boolean> = _notificationPromptShown.asStateFlow()
 
+    private val _welcomeSampleSeeded = MutableStateFlow(false)
+    val welcomeSampleSeeded: StateFlow<Boolean> = _welcomeSampleSeeded.asStateFlow()
+
     init {
         if (!deferInitialization) {
             initialize()
@@ -75,6 +78,7 @@ class UserPreferencesStore(
         _filesSortField.value = sortField
         _filesSortAscending.value = target.getBoolean(KEY_FILES_SORT_ASCENDING, sortField.defaultAscending)
         _notificationPromptShown.value = target.getBoolean(KEY_NOTIFICATION_PROMPT_SHOWN, false)
+        _welcomeSampleSeeded.value = target.getBoolean(KEY_WELCOME_SAMPLE_SEEDED, false)
         initialized = true
     }
 
@@ -114,6 +118,13 @@ class UserPreferencesStore(
         if (_notificationPromptShown.value) return
         prefs.edit { putBoolean(KEY_NOTIFICATION_PROMPT_SHOWN, true) }
         _notificationPromptShown.value = true
+    }
+
+    fun markWelcomeSampleSeeded() {
+        ensureInitialized()
+        if (_welcomeSampleSeeded.value) return
+        prefs.edit { putBoolean(KEY_WELCOME_SAMPLE_SEEDED, true) }
+        _welcomeSampleSeeded.value = true
     }
 
     private fun loadProfile(): UserProfilePreferences {
@@ -318,6 +329,7 @@ class UserPreferencesStore(
         const val KEY_FILES_SORT_FIELD = "files_sort_field"
         const val KEY_FILES_SORT_ASCENDING = "files_sort_ascending"
         const val KEY_NOTIFICATION_PROMPT_SHOWN = "notification_prompt_shown"
+        const val KEY_WELCOME_SAMPLE_SEEDED = "welcome_sample_seeded"
         const val KEY_AUTO_SAVE_ENABLED_V2 = "auto_save_enabled_v2"
         const val KEY_AUTO_SAVE_ENABLED = "auto_save_enabled_v3"
         const val KEY_SCAN_EXPORT_PAGE_SIZE = "scan_export_page_size"

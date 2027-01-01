@@ -224,6 +224,9 @@ data class AcroFormFieldInfo(
 
     val isEditableInQuickDialog: Boolean
         get() = fieldKind != AcroFormFieldKind.SIGNATURE && fieldKind != AcroFormFieldKind.BUTTON
+
+    val isMutableNonSignature: Boolean
+        get() = !isReadOnly && fieldKind != AcroFormFieldKind.SIGNATURE && fieldKind != AcroFormFieldKind.BUTTON
 }
 
 data class WatermarkConfig(

@@ -2163,8 +2163,10 @@ fun FillAcroFormSheet(
     fields: List<AcroFormFieldInfo>,
     onDismiss: () -> Unit,
     onUpdateField: (String, String) -> Unit,
+    onResetAllFields: (() -> Unit)? = null,
 ) {
     var selectedField by remember { mutableStateOf<AcroFormFieldInfo?>(null) }
+    val hasMutableFields = remember(fields) { fields.any { it.isMutableNonSignature } }
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2180,6 +2182,21 @@ fun FillAcroFormSheet(
                 subtitle = "${fields.size} fields",
                 onDismiss = onDismiss,
                 closeContentDescription = "Close form fields",
+                trailingAction = if (onResetAllFields != null && hasMutableFields) {
+                    {
+                        TextButton(
+                            onClick = onResetAllFields,
+                            modifier = Modifier.testTag("form_sheet_clear_all_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.viewer_menu_clear_form),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
             )
 
             Spacer(Modifier.height(10.dp))

@@ -222,6 +222,8 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var pendingStampPage by mutableStateOf<Int?>(null)
     var pendingStampPosition by mutableStateOf<Pair<Float, Float>?>(null)
     var showFillAcroForm by mutableStateOf(false)
+    var showClearFormConfirm by mutableStateOf(false)
+    var showShareOptions by mutableStateOf(false)
     var activeFormFieldName by mutableStateOf<String?>(null)
     var activeFormDraftText by mutableStateOf("")
     var pendingRedactArea by mutableStateOf<Pair<Int, RectF>?>(null)
@@ -1786,6 +1788,7 @@ internal fun EditorTopBar(
     onCrop: () -> Unit = {},
     onWatermark: () -> Unit,
     onProtect: () -> Unit,
+    onClearForm: (() -> Unit)? = null,
     onMetadata: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1916,6 +1919,13 @@ internal fun EditorTopBar(
                 MenuActionItem("Crop pages", onClick = onCrop)
                 MenuActionItem("Watermark", onClick = onWatermark)
                 MenuActionItem("Protect", onClick = onProtect)
+                if (onClearForm != null) {
+                    MenuActionItem(
+                        label = stringResource(R.string.viewer_menu_clear_form),
+                        destructive = true,
+                        onClick = onClearForm,
+                    )
+                }
                 MattarMenuDivider()
                 MenuActionItem("Convert", onClick = onConvert)
                 if (mode != EditorMode.Read) {

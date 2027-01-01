@@ -829,6 +829,12 @@ fun MattarApp(
                                             },
                                             onLoadSignatureBitmap = vm.sigStore::loadBitmapAsync,
                                             onMessage = ::message,
+                                            onOpenWelcomeGuide = {
+                                                vm.openWelcomeGuide { welcomeDoc ->
+                                                    nav.popBackStack()
+                                                    openDocument(welcomeDoc, userProfile.defaultEditorMode)
+                                                }
+                                            },
                                             onDismiss = { nav.popBackStack() },
                                         )
                                     }

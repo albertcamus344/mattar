@@ -106,7 +106,7 @@ internal object ToolsCatalog {
             ToolItem(
                 key = "convert",
                 title = "Convert",
-                subtitle = "Export Word, spreadsheet, text, or images",
+                subtitle = "Export Word, text, images, or flatten to permanent PDF",
                 icon = MaterialSymbols.SwapHoriz,
                 category = CATEGORY_CONVERT,
             ),

@@ -1215,4 +1215,59 @@
     <string name="home_empty_starred_title">No starred documents</string>
     <string name="home_empty_starred_subtitle">Star a PDF from its menu to keep it pinned here.</string>
     <string name="home_empty_back_to_recent">Back to Recent</string>
+
+    <!-- Batch 20: Flattened share, bulk form reset, offline help, changelog, storage & cache -->
+    <string name="viewer_share_sheet_title">Share PDF</string>
+    <string name="viewer_share_sheet_close_cd">Close share options</string>
+    <string name="viewer_share_original_title">Share original PDF</string>
+    <string name="viewer_share_original_subtitle">Keeps form fields and annotations editable</string>
+    <string name="viewer_share_flattened_title">Share flattened copy</string>
+    <string name="viewer_share_flattened_subtitle">Bakes forms and markups into a permanent copy</string>
+    <string name="viewer_share_pending_edits_failed">Couldn\'t apply pending edits before sharing</string>
+    <string name="viewer_share_prepare_failed">Couldn\'t prepare this PDF for sharing</string>
+    <string name="viewer_share_launch_failed">Couldn\'t share this document</string>
+
+    <string name="viewer_menu_clear_form">Clear form</string>
+    <string name="viewer_form_clear_confirm_title">Clear all form fields?</string>
+    <string name="viewer_form_clear_confirm_message">This resets editable fields to their default values. Signatures and read-only fields stay unchanged. You can undo this in one step.</string>
+    <string name="viewer_form_clear_confirm_action">Clear form</string>
+    <string name="viewer_form_reset_undo_label">Clear form fields</string>
+    <string name="vm_form_fields_reset">Form fields cleared</string>
+
+    <string name="settings_section_storage_cache">Storage &amp; cache</string>
+    <string name="settings_storage_documents_title">Library documents</string>
+    <string name="settings_storage_cache_title">Temporary cache</string>
+    <string name="settings_storage_calculating">Calculating…</string>
+    <string name="settings_clear_cache_title">Clear cache</string>
+    <string name="settings_clear_cache_subtitle">Removes thumbnails and temporary working files without touching your PDFs</string>
+    <string name="settings_clear_cache_clearing">Clearing cache…</string>
+    <!-- %1$s is human-readable freed size -->
+    <string name="settings_clear_cache_done">Cleared %1$s of temporary cache</string>
+    <string name="settings_clear_cache_already_empty">Temporary cache is already empty</string>
+
+    <string name="settings_help_title">Offline help &amp; quick guide</string>
+    <string name="settings_help_dialog_title">Quick guide</string>
+    <string name="settings_help_reopen_welcome">Re-open Welcome Guide</string>
+    <string name="settings_help_topic_scanning_title">Document scanning</string>
+    <string name="settings_help_topic_scanning_body">Use Create → Scan document to capture multi-page PDFs with automatic edge detection, perspective correction, filters, and optional searchable OCR text.</string>
+    <string name="settings_help_topic_annotations_title">Markup &amp; annotations</string>
+    <string name="settings_help_topic_annotations_body">Switch to Annotate or Edit mode in the viewer to highlight text, draw freehand ink, place shapes, sticky notes, stamps, and saved signatures.</string>
+    <string name="settings_help_topic_forms_title">Interactive forms</string>
+    <string name="settings_help_topic_forms_body">Tap any AcroForm field to fill text, checkboxes, radio buttons, and dropdowns directly, use Clear form from the menu to reset editable fields, or flatten a copy before sharing.</string>
+    <string name="settings_help_topic_privacy_title">Offline &amp; private</string>
+    <string name="settings_help_topic_privacy_body">All rendering, OCR, scanning, signing, and redaction run 100% on-device. Your PDFs never leave your phone unless you explicitly export or share them.</string>
+
+    <string name="settings_changelog_title">Changelog</string>
+    <string name="settings_changelog_dialog_title">What\'s new</string>
+    <!-- %1$s is version name -->
+    <string name="settings_changelog_version_header">Version %1$s</string>
+    <string name="settings_changelog_entry_flatten">Flatten to a new copy from the viewer with overwrite confirmation, or share a flattened copy while keeping your original editable.</string>
+    <string name="settings_changelog_entry_forms">Clear all editable AcroForm fields in one confirmed step with single-step undo.</string>
+    <string name="settings_changelog_entry_storage">Inspect library and temporary cache usage in Settings, clear safe cache files, and check available device storage before imports, scans, and merges.</string>
+    <string name="settings_changelog_entry_help">Browse the offline Quick Guide and re-open the Welcome Guide PDF anytime from Settings.</string>
+
+    <string name="vm_welcome_guide_failed">Couldn\'t open the Welcome Guide</string>
+    <string name="error_insufficient_storage">Not enough free storage space to complete this operation. Free up space on your device and try again.</string>
+    <!-- %1$s is required space, %2$s is available space -->
+    <string name="error_insufficient_storage_detail">Not enough free storage space (need about %1$s, %2$s available). Free up space and try again.</string>
 </resources>

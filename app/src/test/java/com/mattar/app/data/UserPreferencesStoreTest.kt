@@ -187,4 +187,19 @@ class UserPreferencesStoreTest {
             recovered.profile.value.resolveScanExportOptions(),
         )
     }
+
+    @Test
+    fun welcomeSampleSeededDefaultsFalseAndPersistsAcrossRestarts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("mattar_user_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val fresh = UserPreferencesStore(context)
+        assertFalse("Fresh install should default welcomeSampleSeeded to false", fresh.welcomeSampleSeeded.value)
+
+        fresh.markWelcomeSampleSeeded()
+        assertTrue(fresh.welcomeSampleSeeded.value)
+
+        val afterRestart = UserPreferencesStore(context)
+        assertTrue("welcomeSampleSeeded must persist across restarts", afterRestart.welcomeSampleSeeded.value)
+    }
 }
