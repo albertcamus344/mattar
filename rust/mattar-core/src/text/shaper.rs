@@ -1002,14 +1002,12 @@ impl PdfTextShaper {
                         line_end = (next_vx + dx, next_vy + dy - item.font_size_pt * 0.82);
                     }
 
-                    let glyph_bounds = if is_combining_mark(item.ch)
-                        && adv_text_space.abs() < 1e-4
-                        && glyphs
-                            .last()
-                            .map(|g| g.line_index == line_index)
-                            .unwrap_or(false)
-                    {
-                        glyphs.last().expect("checked").bounds_pt
+                    let glyph_bounds = if let Some(prev_glyph) = glyphs.last().filter(|g| {
+                        is_combining_mark(item.ch)
+                            && adv_text_space.abs() < 1e-4
+                            && g.line_index == line_index
+                    }) {
+                        prev_glyph.bounds_pt
                     } else {
                         let raw_bounds =
                             rotated_glyph_bounds(trm, trm_next, crop, rot, item.font_size_pt);
@@ -1051,6 +1049,9 @@ impl PdfTextShaper {
                             && cached.linear_q == linear_q
                     });
                     if !style_matches {
+                        active_style = None;
+                    }
+                    let active = active_style.get_or_insert_with(|| {
                         let font_handle = atlas.get_arc(outline_font_key);
                         let fallback_bundled =
                             crate::text::std14::bundled_from_fallback_resource_key(&item.font_key);
@@ -1103,7 +1104,7 @@ impl PdfTextShaper {
                             outline_override_bold,
                             Some(item.is_italic),
                         );
-                        active_style = Some(ActiveGlyphStyle {
+                        ActiveGlyphStyle {
                             item_font_key: item.font_key.as_ref().to_owned(),
                             outline_font_key: outline_font_key.to_owned(),
                             is_bold: item.is_bold,
@@ -1115,9 +1116,8 @@ impl PdfTextShaper {
                             use_synth_bold,
                             synth_stroke_width,
                             outline_scope,
-                        });
-                    }
-                    let active = active_style.as_mut().expect("active_style initialized");
+                        }
+                    });
                     let mut style_flags = active.style_flags_base;
 
                     // Determine effective render mode (keep original `2 Tr` faux bold or synthesize

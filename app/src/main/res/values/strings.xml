@@ -1852,4 +1852,26 @@
     <string name="viewer_text_action_place_text">Place text</string>
     <string name="viewer_text_action_discard_text">Discard text</string>
     <string name="scanner_page_scanned_hint">Page scanned</string>
+    <string name="scanner_hint_position_page">Position page in frame</string>
+    <string name="scanner_hint_center_open_book">Center open book in frame</string>
+    <string name="scanner_hint_frame_book_page">Frame book page clearly</string>
+    <string name="scanner_hint_two_page_spread_aligned">2-page spread aligned · Hold steady</string>
+    <string name="scanner_hint_align_book_spine">Align book spine with center line</string>
+    <string name="scanner_hint_book_page_aligned">Book page aligned · Hold steady</string>
+    <string name="scanner_hint_frame_single_book_page">Frame single book page</string>
+    <string name="scanner_hint_move_closer_document">Move closer to the document</string>
+    <string name="scanner_hint_move_closer_page">Move closer to the page</string>
+    <string name="scanner_hint_move_closer">Move closer</string>
+    <string name="scanner_hint_align_four_corners">Align all four page corners</string>
+    <string name="scanner_hint_page_detected_hold_steady">Page detected · Hold steady</string>
+    <string name="scanner_hint_page_detected">Page detected</string>
+    <string name="scanner_hint_scanning">Scanning…</string>
+    <string name="scanner_hint_scanning_two_pages">Scanning 2 pages…</string>
+    <string name="scanner_hint_page_already_scanned">Page already scanned</string>
+    <string name="scanner_hint_capturing">Capturing…</string>
+    <string name="scanner_hint_page_locked">Page locked · Tap capture</string>
+    <string name="scanner_hint_two_pages_locked">2 pages locked · Tap capture</string>
+    <string name="scanner_hint_focusing">Focusing…</string>
+    <string name="scanner_hint_hold_phone_steady">Hold phone steady</string>
+    <string name="scanner_hint_image_blurry">Image blurry · Hold steady</string>
 </resources>

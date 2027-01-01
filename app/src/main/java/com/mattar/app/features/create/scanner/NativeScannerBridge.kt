@@ -92,25 +92,26 @@ object NativeScannerBridge {
         val secondaryQuad = secondaryQuad?.toDomain()
         val isDouble = isDoublePage && secondaryQuad != null
         val area = quad.area() + (secondaryQuad?.area() ?: 0f)
-        val hint = when {
-            !detected -> "Position page in frame"
-            area < 0.16f -> "Move closer to the page"
-            isDouble -> "Scanning 2 pages…"
-            isBookPage -> "Scanning…"
-            else -> "Scanning…"
+        val hintKind = when {
+            !detected -> ScannerStatusHint.POSITION_PAGE
+            area < 0.16f -> ScannerStatusHint.MOVE_CLOSER_PAGE
+            isDouble -> ScannerStatusHint.SCANNING_TWO_PAGES
+            isBookPage -> ScannerStatusHint.SCANNING
+            else -> ScannerStatusHint.SCANNING
         }
         return PageDetectionResult(
             quad = quad,
             confidence = confidence,
             detected = detected,
             edgeStrength = confidence,
-            statusHint = hint,
+            statusHint = hintKind.fallbackText,
             sharpness = sharpness,
             uprightWidth = uprightWidth,
             uprightHeight = uprightHeight,
             secondaryQuad = secondaryQuad,
             isDoublePage = isDouble,
             isBookPage = isBookPage,
+            statusHintKind = hintKind,
         )
     }
 

@@ -1197,7 +1197,10 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 if consumed[next_idx] {
                     break;
                 }
-                let prev_node = &text_lines[*group_indices.last().unwrap()].1;
+                let Some(&prev_idx) = group_indices.last() else {
+                    break;
+                };
+                let prev_node = &text_lines[prev_idx].1;
                 let first_node = &text_lines[group_indices[0]].1;
                 let next_node = &text_lines[next_idx].1;
                 let precomputed_core = if reuse_core_checks {
@@ -1304,23 +1307,25 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 .filter_map(|&gi| text_slots[gi].1.take().map(|tf| (gi, tf)))
                 .collect();
             if owned_lines.len() == 1 {
-                let (line_idx, mut single) = owned_lines.into_iter().next().unwrap();
-                finalize_single_line_box_metadata(
-                    &mut single,
-                    SingleLineBoxContext {
-                        col_rect: plan.col_rect,
-                        inferred_wrap_right: plan.edit_wrap_right,
-                        has_container: plan.container_idx.is_some(),
-                        line_idx,
-                        enclosing_containers: &enclosing_arena[enclosing_ranges[line_idx].clone()],
-                        obstacles,
-                        obstacle_y_index: &obstacle_y_index,
-                        sibling_y_index: &sibling_y_index,
-                        page_w,
-                    },
-                );
-                populate_text_frame_baselines(&mut single);
-                merged_entries.push((plan.min_orig_idx, single));
+                if let Some((line_idx, mut single)) = owned_lines.into_iter().next() {
+                    finalize_single_line_box_metadata(
+                        &mut single,
+                        SingleLineBoxContext {
+                            col_rect: plan.col_rect,
+                            inferred_wrap_right: plan.edit_wrap_right,
+                            has_container: plan.container_idx.is_some(),
+                            line_idx,
+                            enclosing_containers: &enclosing_arena
+                                [enclosing_ranges[line_idx].clone()],
+                            obstacles,
+                            obstacle_y_index: &obstacle_y_index,
+                            sibling_y_index: &sibling_y_index,
+                            page_w,
+                        },
+                    );
+                    populate_text_frame_baselines(&mut single);
+                    merged_entries.push((plan.min_orig_idx, single));
+                }
             } else if owned_lines.len() > 1 {
                 let owned_nodes: Vec<TextFrameNode> =
                     owned_lines.into_iter().map(|(_, tf)| tf).collect();
@@ -2344,8 +2349,7 @@ fn assign_column_bounds(
                 None
             };
 
-            if let Some(tightened) = merged_gutters {
-                let cur = intervals.last_mut().unwrap();
+            if let (Some(tightened), Some(cur)) = (merged_gutters, intervals.last_mut()) {
                 cur.top = cur.top.min(span.top);
                 cur.bottom = cur.bottom.max(span.bottom);
                 cur.gutters = tightened;
@@ -3108,7 +3112,9 @@ fn detect_local_narrow_wrap_right(
         if consumed[idx] {
             break;
         }
-        let prev = *chain.last().unwrap();
+        let Some(&prev) = chain.last() else {
+            break;
+        };
         let next = &text_lines[idx].1;
         let next_fs = next.runs.first().map(|r| r.font_size_pt).unwrap_or(head_fs);
         if (next_fs - head_fs).abs() > 0.35 {

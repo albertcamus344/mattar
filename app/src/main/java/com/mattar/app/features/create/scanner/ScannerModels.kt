@@ -1,6 +1,8 @@
 package com.mattar.app.features.create.scanner
 
 import android.graphics.Bitmap
+import androidx.annotation.StringRes
+import com.mattar.app.R
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -373,12 +375,40 @@ enum class AutoScanPhase {
     ALREADY_SCANNED,
 }
 
+enum class ScannerStatusHint(
+    @param:StringRes val labelRes: Int,
+    val fallbackText: String,
+) {
+    POSITION_PAGE(R.string.scanner_hint_position_page, "Position page in frame"),
+    CENTER_OPEN_BOOK(R.string.scanner_hint_center_open_book, "Center open book in frame"),
+    FRAME_BOOK_PAGE(R.string.scanner_hint_frame_book_page, "Frame book page clearly"),
+    TWO_PAGE_SPREAD_ALIGNED(R.string.scanner_hint_two_page_spread_aligned, "2-page spread aligned · Hold steady"),
+    ALIGN_BOOK_SPINE(R.string.scanner_hint_align_book_spine, "Align book spine with center line"),
+    BOOK_PAGE_ALIGNED(R.string.scanner_hint_book_page_aligned, "Book page aligned · Hold steady"),
+    FRAME_SINGLE_BOOK_PAGE(R.string.scanner_hint_frame_single_book_page, "Frame single book page"),
+    MOVE_CLOSER_DOCUMENT(R.string.scanner_hint_move_closer_document, "Move closer to the document"),
+    MOVE_CLOSER_PAGE(R.string.scanner_hint_move_closer_page, "Move closer to the page"),
+    MOVE_CLOSER(R.string.scanner_hint_move_closer, "Move closer"),
+    ALIGN_FOUR_CORNERS(R.string.scanner_hint_align_four_corners, "Align all four page corners"),
+    PAGE_DETECTED_HOLD_STEADY(R.string.scanner_hint_page_detected_hold_steady, "Page detected · Hold steady"),
+    PAGE_DETECTED(R.string.scanner_hint_page_detected, "Page detected"),
+    SCANNING(R.string.scanner_hint_scanning, "Scanning…"),
+    SCANNING_TWO_PAGES(R.string.scanner_hint_scanning_two_pages, "Scanning 2 pages…"),
+    PAGE_ALREADY_SCANNED(R.string.scanner_hint_page_already_scanned, "Page already scanned"),
+    CAPTURING(R.string.scanner_hint_capturing, "Capturing…"),
+    PAGE_LOCKED(R.string.scanner_hint_page_locked, "Page locked · Tap capture"),
+    TWO_PAGES_LOCKED(R.string.scanner_hint_two_pages_locked, "2 pages locked · Tap capture"),
+    FOCUSING(R.string.scanner_hint_focusing, "Focusing…"),
+    HOLD_PHONE_STEADY(R.string.scanner_hint_hold_phone_steady, "Hold phone steady"),
+    IMAGE_BLURRY(R.string.scanner_hint_image_blurry, "Image blurry · Hold steady"),
+}
+
 data class PageDetectionResult(
     val quad: DocumentQuad,
     val confidence: Float,
     val detected: Boolean,
     val edgeStrength: Float = 0f,
-    val statusHint: String = "Position page in frame",
+    val statusHint: String = ScannerStatusHint.POSITION_PAGE.fallbackText,
     val sharpness: Float = 100f,
     val uprightWidth: Int = 0,
     val uprightHeight: Int = 0,
@@ -388,6 +418,7 @@ data class PageDetectionResult(
     val isBookPage: Boolean = false,
     val lumaFingerprint: FloatArray? = null,
     val interiorContrast: Float = Float.NaN,
+    val statusHintKind: ScannerStatusHint = ScannerStatusHint.POSITION_PAGE,
 )
 
 data class FingerRemovalReport(

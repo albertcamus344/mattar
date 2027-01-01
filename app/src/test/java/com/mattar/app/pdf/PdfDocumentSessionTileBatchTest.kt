@@ -261,4 +261,43 @@ class PdfDocumentSessionTileBatchTest {
             session.close()
         }
     }
+
+    @Test
+    fun renderTilesSuspendPropagatesCancellationFromOpenPageForRegionRendering() = runBlocking {
+        val doc = object : PdfNativeDocument {
+            override fun getPageCount(): Int = 1
+
+            override fun readPageInfo(index: Int): PdfPageInfo = PdfPageInfo(index, 612f, 792f)
+
+            override fun renderPageBitmap(
+                index: Int,
+                bitmap: Bitmap,
+                renderWidth: Int,
+                renderHeight: Int,
+                renderAnnot: Boolean,
+                backgroundColor: Int,
+            ) = Unit
+
+            override fun openPageForRegionRendering(index: Int): PdfNativePage {
+                throw CancellationException("Simulated cancellation during tile page open")
+            }
+
+            override fun close() = Unit
+        }
+        val session = createSession(doc)
+        val tileCache = TiledPageBitmapCache()
+        val specs = makeTileSpecs(pageIndex = 0, count = 2)
+
+        try {
+            var caughtCancellation = false
+            try {
+                session.renderTilesSuspend(specs, tileCache)
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+            assertTrue("Expected CancellationException from openPageForRegionRendering to propagate", caughtCancellation)
+        } finally {
+            session.close()
+        }
+    }
 }

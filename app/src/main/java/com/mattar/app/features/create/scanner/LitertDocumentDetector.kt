@@ -206,12 +206,13 @@ class LitertDocumentDetector(
                     confidence = decoded.confidence,
                     detected = true,
                     edgeStrength = (decoded.meanPeak * 6f).coerceIn(0f, 1f),
-                    statusHint = "Scanning...",
+                    statusHint = ScannerStatusHint.SCANNING.fallbackText,
                     sharpness = sharpness,
                     uprightWidth = uprightW,
                     uprightHeight = uprightH,
                     lumaFingerprint = fingerprint,
                     interiorContrast = interiorContrast,
+                    statusHintKind = ScannerStatusHint.SCANNING,
                 )
             }
             return nativeFusion.copy(
@@ -254,31 +255,33 @@ class LitertDocumentDetector(
                 confidence = decoded?.confidence ?: 0f,
                 detected = false,
                 edgeStrength = decoded?.meanPeak ?: 0f,
-                statusHint = "Position page in frame",
+                statusHint = ScannerStatusHint.POSITION_PAGE.fallbackText,
                 sharpness = sharpness,
                 uprightWidth = uprightW,
                 uprightHeight = uprightH,
                 interiorContrast = interiorContrast,
+                statusHintKind = ScannerStatusHint.POSITION_PAGE,
             )
         }
 
         val area = decoded.quad.area()
-        val hint = when {
-            area < 0.16f -> "Move closer to the document"
-            decoded.confidence < 0.55f -> "Align all four page corners"
-            else -> "Page detected · Hold steady"
+        val hintKind = when {
+            area < 0.16f -> ScannerStatusHint.MOVE_CLOSER_DOCUMENT
+            decoded.confidence < 0.55f -> ScannerStatusHint.ALIGN_FOUR_CORNERS
+            else -> ScannerStatusHint.PAGE_DETECTED_HOLD_STEADY
         }
         return PageDetectionResult(
             quad = decoded.quad,
             confidence = decoded.confidence,
             detected = true,
             edgeStrength = (decoded.meanPeak * 6f).coerceIn(0f, 1f),
-            statusHint = hint,
+            statusHint = hintKind.fallbackText,
             sharpness = sharpness,
             uprightWidth = uprightW,
             uprightHeight = uprightH,
             lumaFingerprint = fingerprint,
             interiorContrast = interiorContrast,
+            statusHintKind = hintKind,
         )
     }
 
@@ -407,11 +410,12 @@ class LitertDocumentDetector(
                 confidence = decoded.confidence,
                 detected = true,
                 edgeStrength = (decoded.meanPeak * 6f).coerceIn(0f, 1f),
-                statusHint = "Page detected",
+                statusHint = ScannerStatusHint.PAGE_DETECTED.fallbackText,
                 sharpness = sharpness,
                 uprightWidth = srcW,
                 uprightHeight = srcH,
                 interiorContrast = interiorContrast,
+                statusHintKind = ScannerStatusHint.PAGE_DETECTED,
             )
         }
         val docFallback = DocumentEdgeDetector.detectFromBitmap(bitmap)

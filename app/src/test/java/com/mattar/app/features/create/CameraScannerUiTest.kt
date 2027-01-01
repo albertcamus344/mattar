@@ -1,8 +1,10 @@
 package com.mattar.app.features.create
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import androidx.camera.core.ImageCapture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.view.WindowCompat
+import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScanExportStage
@@ -59,11 +62,15 @@ import com.mattar.app.designsystem.theme.MattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.create.scanner.AutoScanModeButton
 import com.mattar.app.features.create.scanner.AutoScanPhase
+import com.mattar.app.features.create.scanner.AutoScanTracker
+import com.mattar.app.features.create.scanner.CameraScannerState
+import com.mattar.app.features.create.scanner.CameraScannerViewfinderScreen
 import com.mattar.app.features.create.scanner.CapturedPageFlyOverlay
 import com.mattar.app.features.create.scanner.CropHandle
 import com.mattar.app.features.create.scanner.DocumentQuad
 import com.mattar.app.features.create.scanner.LiveDocumentOverlayCanvas
 import com.mattar.app.features.create.scanner.NormalizedPoint
+import com.mattar.app.features.create.scanner.ScannerStatusHint
 import com.mattar.app.features.create.scanner.ShutterButton
 import com.mattar.app.features.create.scanner.computeCapturedFlyCardSize
 import com.mattar.app.features.create.scanner.formatCropHandleReadout
@@ -1948,6 +1955,67 @@ class CameraScannerUiTest {
             val bounds = node.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("$label touch target width (${bounds.width}) must be >= 48dp", bounds.width >= 48.dp)
             assertTrue("$label touch target height (${bounds.height}) must be >= 48dp", bounds.height >= 48.dp)
+        }
+    }
+
+    @Test
+    fun scannerStatusHint_allEntriesResolveToLocalizedNonBlankStrings() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(ScannerStatusHint.entries.isNotEmpty())
+        for (hint in ScannerStatusHint.entries) {
+            val resolved = context.getString(hint.labelRes)
+            assertTrue("Expected non-blank string for $hint", resolved.isNotBlank())
+            assertFalse("Expected Unicode ellipsis rather than '...' for $hint", resolved.contains("..."))
+            assertEquals("Expected localized default string to match fallbackText for $hint", hint.fallbackText, resolved)
+        }
+    }
+
+    @Test
+    fun cameraScannerViewfinderScreen_displaysLocalizedStatusHintFromLiveHintKind() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val state = CameraScannerState(
+            initialHasCameraPermission = true,
+            initialExportOptions = ScanExportOptions(),
+            initialOutputTitle = "Scan.pdf",
+        ).apply {
+            liveHint = "RAW_UNLOCALIZED_FALLBACK"
+            liveHintKind = ScannerStatusHint.SCANNING_TWO_PAGES
+        }
+        val pageCache = ScannerPageCache(context.cacheDir)
+        try {
+            composeRule.setContent {
+                MattarTheme(themeMode = "light") {
+                    CameraScannerViewfinderScreen(
+                        state = state,
+                        pageCache = pageCache,
+                        autoScanTracker = AutoScanTracker(),
+                        imageCapture = ImageCapture.Builder().build(),
+                        animatedFlashAlpha = 0f,
+                        onRequestClose = {},
+                        onTriggerCapture = {},
+                        onIngestCapturedBitmap = { _, _ -> },
+                        onLaunchGalleryPicker = {},
+                        onRequestCameraPermission = {},
+                    )
+                }
+            }
+            composeRule.onNodeWithTag("scanner_status_pill").assertIsDisplayed()
+            composeRule.onNodeWithText(
+                context.getString(ScannerStatusHint.SCANNING_TWO_PAGES.labelRes),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            composeRule.onNodeWithText("RAW_UNLOCALIZED_FALLBACK", useUnmergedTree = true).assertDoesNotExist()
+
+            composeRule.runOnUiThread {
+                state.liveHintKind = ScannerStatusHint.HOLD_PHONE_STEADY
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(
+                context.getString(ScannerStatusHint.HOLD_PHONE_STEADY.labelRes),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+        } finally {
+            pageCache.clear()
         }
     }
 }

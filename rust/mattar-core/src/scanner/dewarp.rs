@@ -266,15 +266,9 @@ fn estimate_dewarp_plan_with(
         None
     };
 
-    let use_vertical = match &vert {
-        Some(v) if v.qualified => {
-            !horiz.qualified || v.combined_curvature > horiz.combined_curvature
-        }
-        _ => false,
-    };
-
-    if use_vertical {
-        let v_eval = vert.expect("checked Some above");
+    if let Some(v_eval) = vert.as_ref().filter(|v| {
+        v.qualified && (!horiz.qualified || v.combined_curvature > horiz.combined_curvature)
+    }) {
         let spine_bias = estimate_vertical_spine_bias_from_luma(luma, ww, wh);
         let (grid_dx_t, grid_dy_t) = build_displacement_grid(&v_eval.curves, spine_bias, s as f64);
 

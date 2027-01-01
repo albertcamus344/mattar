@@ -1064,6 +1064,7 @@ fun CameraScannerSheet(
                             scannerState.livePhase = snap.phase
                             scannerState.liveStability = snap.stabilityProgress
                             scannerState.liveHint = snap.statusHint
+                            scannerState.liveHintKind = snap.statusHintKind
                             scannerState.liveIsDuplicate = snap.isDuplicatePage
                             if (snap.shouldAutoCapture) {
                                 if (!latestReviewMode && !latestIsCapturing) {

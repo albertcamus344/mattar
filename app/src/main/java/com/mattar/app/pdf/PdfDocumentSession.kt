@@ -882,6 +882,8 @@ class PdfDocumentSession internal constructor(
                             if (isClosed || documentState !== state) return@synchronized
                             val nativePage = try {
                                 state.document.openPageForRegionRendering(pageIndex)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
                             } catch (t: Throwable) {
                                 android.util.Log.w("PdfDocumentSession", "Tile page open failed on page $pageIndex", t)
                                 null

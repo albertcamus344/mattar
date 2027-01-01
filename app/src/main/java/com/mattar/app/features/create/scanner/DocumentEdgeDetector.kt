@@ -147,7 +147,14 @@ object DocumentEdgeDetector {
      */
     fun detectFromBitmap(bitmap: Bitmap): PageDetectionResult {
         val grid = extractLumaGridFromBitmap(bitmap)
-            ?: return PageDetectionResult(DocumentQuad.DEFAULT_INSET, 0f, false, 0f, "Position page in frame")
+            ?: return PageDetectionResult(
+                quad = DocumentQuad.DEFAULT_INSET,
+                confidence = 0f,
+                detected = false,
+                edgeStrength = 0f,
+                statusHint = ScannerStatusHint.POSITION_PAGE.fallbackText,
+                statusHintKind = ScannerStatusHint.POSITION_PAGE,
+            )
         return enrichDetectionResult(grid, detectFromLumaGrid(grid.luma, grid.width, grid.height))
     }
 
@@ -212,11 +219,13 @@ object DocumentEdgeDetector {
         val paperLuma = sortedCols[(w * 3) / 4]
         val darkLuma = sortedCols[w / 10]
         if (paperLuma < 85f) {
+            val hintKind = if (twoPageSpread) ScannerStatusHint.CENTER_OPEN_BOOK else ScannerStatusHint.FRAME_BOOK_PAGE
             return PageDetectionResult(
                 quad = DocumentQuad.DEFAULT_INSET,
                 confidence = 0f,
                 detected = false,
-                statusHint = if (twoPageSpread) "Center open book in frame" else "Frame book page clearly",
+                statusHint = hintKind.fallbackText,
+                statusHintKind = hintKind,
             )
         }
 
@@ -262,13 +271,19 @@ object DocumentEdgeDetector {
             val edgeSupport = measureEdgeSupport(spreadQuad, sobel, w, h)
             val spineScore = (spineValleyDepth / 36f).coerceIn(0f, 1f)
             val conf = (0.48f + edgeSupport * 0.27f + spineScore * 0.25f).coerceIn(0f, 0.95f)
+            val hintKind = if (hasCentralSpine) {
+                ScannerStatusHint.TWO_PAGE_SPREAD_ALIGNED
+            } else {
+                ScannerStatusHint.ALIGN_BOOK_SPINE
+            }
             return PageDetectionResult(
                 quad = spreadQuad,
                 confidence = conf,
                 detected = conf >= 0.48f,
                 edgeStrength = edgeSupport,
-                statusHint = if (hasCentralSpine) "2-page spread aligned · Hold steady" else "Align book spine with center line",
+                statusHint = hintKind.fallbackText,
                 spineX = if (hasCentralSpine) spineNorm else 0.5f,
+                statusHintKind = hintKind,
             )
         }
 
@@ -314,12 +329,18 @@ object DocumentEdgeDetector {
         }
         val edgeSupport = measureEdgeSupport(bookQuad, sobel, w, h)
         val conf = max(baseDoc.confidence, (0.50f + edgeSupport * 0.35f).coerceIn(0f, 0.92f))
+        val hintKind = if (conf >= 0.55f) {
+            ScannerStatusHint.BOOK_PAGE_ALIGNED
+        } else {
+            ScannerStatusHint.FRAME_SINGLE_BOOK_PAGE
+        }
         return PageDetectionResult(
             quad = bookQuad,
             confidence = conf,
             detected = bookQuad.isPlausiblePage(minArea = 0.14f, maxArea = 0.992f) && conf >= 0.45f,
             edgeStrength = edgeSupport,
-            statusHint = if (conf >= 0.55f) "Book page aligned · Hold steady" else "Frame single book page",
+            statusHint = hintKind.fallbackText,
+            statusHintKind = hintKind,
         )
     }
 
@@ -351,17 +372,18 @@ object DocumentEdgeDetector {
                 confidence = best?.confidence ?: 0f,
                 detected = false,
                 edgeStrength = best?.edgeStrength ?: 0f,
-                statusHint = "Position page in frame",
+                statusHint = ScannerStatusHint.POSITION_PAGE.fallbackText,
+                statusHintKind = ScannerStatusHint.POSITION_PAGE,
             )
         }
 
         val area = best.quad.area()
-        val hint = when {
-            area < 0.16f -> "Move closer to the document"
-            best.confidence < 0.55f -> "Align all four page corners"
-            else -> "Page detected · Hold steady"
+        val hintKind = when {
+            area < 0.16f -> ScannerStatusHint.MOVE_CLOSER_DOCUMENT
+            best.confidence < 0.55f -> ScannerStatusHint.ALIGN_FOUR_CORNERS
+            else -> ScannerStatusHint.PAGE_DETECTED_HOLD_STEADY
         }
-        return best.copy(statusHint = hint)
+        return best.copy(statusHint = hintKind.fallbackText, statusHintKind = hintKind)
     }
 
     private fun detectViaPaperMask(
@@ -768,6 +790,7 @@ class AutoScanTracker(
         val isDoublePage: Boolean = false,
         val isDuplicatePage: Boolean = false,
         val captureToken: Long? = null,
+        val statusHintKind: ScannerStatusHint = ScannerStatusHint.POSITION_PAGE,
     )
 
     private class CommittedFingerprint(
@@ -1013,6 +1036,11 @@ class AutoScanTracker(
             ) {
                 val elapsed = (nowMs - steadyStartMs).coerceAtLeast(0L)
                 val progress = (elapsed.toFloat() / holdDurationMs.toFloat()).coerceIn(0f, 0.95f)
+                val hintKind = if (smoothedSecondaryQuad != null) {
+                    ScannerStatusHint.SCANNING_TWO_PAGES
+                } else {
+                    ScannerStatusHint.SCANNING
+                }
                 return Snapshot(
                     quad = prev,
                     detected = true,
@@ -1020,9 +1048,10 @@ class AutoScanTracker(
                     phase = AutoScanPhase.HOLD_STEADY,
                     stabilityProgress = progress,
                     shouldAutoCapture = false,
-                    statusHint = if (smoothedSecondaryQuad != null) "Scanning 2 pages…" else "Scanning…",
+                    statusHint = hintKind.fallbackText,
                     secondaryQuad = smoothedSecondaryQuad,
                     isDoublePage = smoothedSecondaryQuad != null,
+                    statusHintKind = hintKind,
                 )
             }
             if (missedFrames >= 4) {
@@ -1045,6 +1074,7 @@ class AutoScanTracker(
                 statusHint = detection.statusHint,
                 secondaryQuad = if (missedFrames < 5) smoothedSecondaryQuad else null,
                 isDoublePage = missedFrames < 5 && smoothedSecondaryQuad != null,
+                statusHintKind = detection.statusHintKind,
             )
         }
 
@@ -1110,10 +1140,11 @@ class AutoScanTracker(
                 phase = AutoScanPhase.ALREADY_SCANNED,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = "Page already scanned",
+                statusHint = ScannerStatusHint.PAGE_ALREADY_SCANNED.fallbackText,
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
                 isDuplicatePage = true,
+                statusHintKind = ScannerStatusHint.PAGE_ALREADY_SCANNED,
             )
         }
 
@@ -1126,16 +1157,18 @@ class AutoScanTracker(
                 phase = AutoScanPhase.CAPTURING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = "Capturing…",
+                statusHint = ScannerStatusHint.CAPTURING.fallbackText,
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
                 isDuplicatePage = false,
+                statusHintKind = ScannerStatusHint.CAPTURING,
             )
         }
 
         val inCooldown = (nowMs - lastCaptureMs) < cooldownMs
         if (!autoScanEnabled) {
             steadyStartMs = 0L
+            val hintKind = if (isDouble) ScannerStatusHint.TWO_PAGES_LOCKED else ScannerStatusHint.PAGE_LOCKED
             return Snapshot(
                 quad = nextQuad,
                 detected = true,
@@ -1143,14 +1176,16 @@ class AutoScanTracker(
                 phase = AutoScanPhase.ALIGNING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = if (isDouble) "2 pages locked · Tap capture" else "Page locked · Tap capture",
+                statusHint = hintKind.fallbackText,
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
+                statusHintKind = hintKind,
             )
         }
 
         if (inCooldown) {
             steadyStartMs = 0L
+            val hintKind = if (isDouble) ScannerStatusHint.SCANNING_TWO_PAGES else ScannerStatusHint.SCANNING
             return Snapshot(
                 quad = nextQuad,
                 detected = true,
@@ -1158,10 +1193,11 @@ class AutoScanTracker(
                 phase = AutoScanPhase.ALIGNING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = if (isDouble) "Scanning 2 pages…" else "Scanning…",
+                statusHint = hintKind.fallbackText,
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
                 isDuplicatePage = false,
+                statusHintKind = hintKind,
             )
         }
 
@@ -1181,13 +1217,13 @@ class AutoScanTracker(
             isSharp
         if (!isSteady) {
             steadyStartMs = 0L
-            val hint = when {
-                totalArea < 0.15f -> "Move closer"
-                !isFocusLocked -> "Focusing…"
-                !isGyroSteady -> "Hold phone steady"
-                !isSharp -> "Image blurry · Hold steady"
-                isDouble -> "Scanning 2 pages…"
-                else -> "Scanning…"
+            val hintKind = when {
+                totalArea < 0.15f -> ScannerStatusHint.MOVE_CLOSER
+                !isFocusLocked -> ScannerStatusHint.FOCUSING
+                !isGyroSteady -> ScannerStatusHint.HOLD_PHONE_STEADY
+                !isSharp -> ScannerStatusHint.IMAGE_BLURRY
+                isDouble -> ScannerStatusHint.SCANNING_TWO_PAGES
+                else -> ScannerStatusHint.SCANNING
             }
             return Snapshot(
                 quad = nextQuad,
@@ -1196,9 +1232,10 @@ class AutoScanTracker(
                 phase = AutoScanPhase.ALIGNING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = hint,
+                statusHint = hintKind.fallbackText,
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
+                statusHintKind = hintKind,
             )
         }
 
@@ -1219,6 +1256,13 @@ class AutoScanTracker(
             null
         }
 
+        val steadyHintKind = if (trigger) {
+            ScannerStatusHint.CAPTURING
+        } else if (isDouble) {
+            ScannerStatusHint.SCANNING_TWO_PAGES
+        } else {
+            ScannerStatusHint.SCANNING
+        }
         return Snapshot(
             quad = nextQuad,
             detected = true,
@@ -1226,16 +1270,11 @@ class AutoScanTracker(
             phase = if (trigger) AutoScanPhase.CAPTURING else AutoScanPhase.HOLD_STEADY,
             stabilityProgress = progress,
             shouldAutoCapture = trigger,
-            statusHint = if (trigger) {
-                "Capturing…"
-            } else if (isDouble) {
-                "Scanning 2 pages…"
-            } else {
-                "Scanning…"
-            },
+            statusHint = steadyHintKind.fallbackText,
             secondaryQuad = nextSecondary,
             isDoublePage = isDouble,
             captureToken = issuedToken,
+            statusHintKind = steadyHintKind,
         )
     }
 
