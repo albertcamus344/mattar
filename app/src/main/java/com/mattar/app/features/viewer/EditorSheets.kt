@@ -206,8 +206,13 @@ fun TextEditSheet(
                 },
         ) {
             MattarSheetHeader(
-                title = "Edit text",
-                subtitle = "Page ${block.pageIndex + 1} · ${com.mattar.app.model.formatDisplayFontName(block.fontName)} · ${block.fontSize.toInt()} pt",
+                title = stringResource(R.string.viewer_edit_text_title),
+                subtitle = stringResource(
+                    R.string.viewer_edit_text_subtitle,
+                    block.pageIndex + 1,
+                    com.mattar.app.model.formatDisplayFontName(block.fontName),
+                    block.fontSize.toInt(),
+                ),
                 onDismiss = onDismiss,
                 closeContentDescription = "Close text editor",
                 leadingIcon = {
@@ -225,7 +230,7 @@ fun TextEditSheet(
                     {
                         AccessibleIconAction(
                             icon = MaterialSymbols.FontDownload,
-                            contentDescription = "Change font",
+                            contentDescription = stringResource(R.string.viewer_edit_text_change_font_cd),
                             onClick = onOpenFontSubstitution,
                             contentColor = MaterialTheme.colorScheme.primary,
                         )
@@ -274,7 +279,7 @@ fun TextEditSheet(
                     modifier = Modifier.size(48.dp),
                     colors = styleToggleColors,
                 ) {
-                    Icon(MaterialSymbols.FormatBold, contentDescription = "Bold", modifier = Modifier.size(17.dp))
+                    Icon(MaterialSymbols.FormatBold, contentDescription = stringResource(R.string.viewer_format_bold_cd), modifier = Modifier.size(17.dp))
                 }
                 FilledTonalIconToggleButton(
                     checked = isItalic,
@@ -282,7 +287,7 @@ fun TextEditSheet(
                     modifier = Modifier.size(48.dp),
                     colors = styleToggleColors,
                 ) {
-                    Icon(MaterialSymbols.FormatItalic, contentDescription = "Italic", modifier = Modifier.size(17.dp))
+                    Icon(MaterialSymbols.FormatItalic, contentDescription = stringResource(R.string.viewer_format_italic_cd), modifier = Modifier.size(17.dp))
                 }
                 FilledTonalIconToggleButton(
                     checked = isUnderline,
@@ -290,7 +295,7 @@ fun TextEditSheet(
                     modifier = Modifier.size(48.dp),
                     colors = styleToggleColors,
                 ) {
-                    Icon(MaterialSymbols.FormatUnderlined, contentDescription = "Underline", modifier = Modifier.size(17.dp))
+                    Icon(MaterialSymbols.FormatUnderlined, contentDescription = stringResource(R.string.viewer_format_underline_cd), modifier = Modifier.size(17.dp))
                 }
                 FilledTonalIconToggleButton(
                     checked = isStrikethrough,
@@ -298,7 +303,7 @@ fun TextEditSheet(
                     modifier = Modifier.size(48.dp),
                     colors = styleToggleColors,
                 ) {
-                    Icon(MaterialSymbols.FormatStrikethrough, contentDescription = "Strikethrough", modifier = Modifier.size(17.dp))
+                    Icon(MaterialSymbols.FormatStrikethrough, contentDescription = stringResource(R.string.viewer_format_strikethrough_cd), modifier = Modifier.size(17.dp))
                 }
                 Spacer(Modifier.width(6.dp))
                 ConnectedButtonGroup(
@@ -329,7 +334,7 @@ fun TextEditSheet(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {
-                    Icon(MaterialSymbols.Remove, contentDescription = "Smaller", modifier = Modifier.size(16.dp))
+                    Icon(MaterialSymbols.Remove, contentDescription = stringResource(R.string.viewer_format_smaller_cd), modifier = Modifier.size(16.dp))
                 }
                 Text(
                     stringResource(R.string.common_points_unit, (block.fontSize * scale).toInt()),
@@ -344,7 +349,7 @@ fun TextEditSheet(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {
-                    Icon(MaterialSymbols.Add, contentDescription = "Larger", modifier = Modifier.size(16.dp))
+                    Icon(MaterialSymbols.Add, contentDescription = stringResource(R.string.viewer_format_larger_cd), modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -354,7 +359,7 @@ fun TextEditSheet(
                         AccessibleColorSwatch(
                             color = Color(value or OPAQUE),
                             selected = isSelected,
-                            contentDescription = "$label text color",
+                            contentDescription = stringResource(R.string.viewer_format_text_color_cd, label),
                             onClick = { color = value },
                         )
                     }
@@ -1108,7 +1113,7 @@ fun PagesSheet(
         }
         DocumentPickerDialog(
             documents = candidateDocs,
-            title = "Select source PDF",
+            title = stringResource(R.string.viewer_select_source_pdf_title),
             multiSelect = false,
             onDismiss = { showSourcePdfPicker = false },
             onConfirm = { picked ->
@@ -1326,6 +1331,7 @@ private fun PageThumbCard(
             }
         }
     }
+    val pageThumbCd = stringResource(R.string.viewer_page_number_label, displayNumber)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
@@ -1352,7 +1358,7 @@ private fun PageThumbCard(
                 )
                 .testTag("page_thumb_card_$displayNumber")
                 .semantics {
-                    contentDescription = "Page $displayNumber"
+                    contentDescription = pageThumbCd
                     if (reorderActions.isNotEmpty()) {
                         customActions = reorderActions
                     }
@@ -1443,7 +1449,7 @@ internal fun SearchPageThumbnailPreview(
             if (previewImageBitmap != null) {
                 Image(
                     bitmap = previewImageBitmap,
-                    contentDescription = "Page $pageNumber preview",
+                    contentDescription = stringResource(R.string.tools_page_preview_cd, pageNumber),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 )
@@ -1492,7 +1498,7 @@ fun VectorStyleSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             MattarSheetHeader(
-                title = "Shape style",
+                title = stringResource(R.string.viewer_shape_style_title),
                 onDismiss = onDone,
                 closeContentDescription = "Close shape style",
             )
@@ -1597,11 +1603,12 @@ private fun ColorSwatchRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (hasNone) {
+                val noColorCd = stringResource(R.string.viewer_shape_no_color_cd, label)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .semantics { contentDescription = "No $label color" }
+                        .semantics { contentDescription = noColorCd }
                         .selectable(
                             selected = value == null,
                             role = Role.RadioButton,
@@ -1636,7 +1643,7 @@ private fun ColorSwatchRow(
                 AccessibleColorSwatch(
                     color = Color(colorVal or (0xFF shl 24)),
                     selected = value == colorVal,
-                    contentDescription = "$colorLabel $label color",
+                    contentDescription = stringResource(R.string.viewer_shape_color_cd, colorLabel, label),
                     onClick = { onColor(colorVal) },
                 )
             }
@@ -1792,7 +1799,7 @@ fun OutlineAndBookmarksSheet(
                                 if (hasChildren) {
                                     AccessibleIconAction(
                                         icon = if (isCollapsed) MaterialSymbols.KeyboardArrowRight else MaterialSymbols.KeyboardArrowDown,
-                                        contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                                        contentDescription = stringResource(if (isCollapsed) R.string.viewer_outline_expand_cd else R.string.viewer_outline_collapse_cd),
                                         onClick = {
                                             collapsedIds = if (isCollapsed) collapsedIds - itemKey else collapsedIds + itemKey
                                         },
@@ -1954,7 +1961,7 @@ fun OutlineAndBookmarksSheet(
                                 )
                                 AccessibleIconAction(
                                     icon = MaterialSymbols.Edit,
-                                    contentDescription = "Rename bookmark",
+                                    contentDescription = stringResource(R.string.viewer_bookmark_rename_cd),
                                     onClick = { renamingBookmark = bm },
                                     visualSize = 36.dp,
                                     iconSize = 18.dp,
@@ -1962,7 +1969,7 @@ fun OutlineAndBookmarksSheet(
                                 )
                                 AccessibleIconAction(
                                     icon = MaterialSymbols.Delete,
-                                    contentDescription = "Delete bookmark",
+                                    contentDescription = stringResource(R.string.viewer_bookmark_delete_cd),
                                     onClick = { onDeleteBookmark(bm.id) },
                                     visualSize = 36.dp,
                                     iconSize = 18.dp,
@@ -2046,7 +2053,7 @@ fun ViewSettingsSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MattarSheetHeader(
-                title = "View settings",
+                title = stringResource(R.string.viewer_view_settings_title),
                 onDismiss = onDismiss,
             )
 
@@ -2266,8 +2273,8 @@ fun ViewSettingsSheet(
 
             if (layoutMode != PdfViewLayoutMode.REFLOW) {
                 MattarSwitchRow(
-                    title = "Fit to width lock",
-                    subtitle = "Prevent horizontal panning while reading",
+                    title = stringResource(R.string.viewer_view_fit_width_lock_title),
+                    subtitle = stringResource(R.string.viewer_view_fit_width_lock_subtitle),
                     checked = fitToWidthLocked,
                     onCheckedChange = onFitToWidthLockedChange,
                     modifier = Modifier.testTag("view_fit_width_switch"),
@@ -2278,7 +2285,7 @@ fun ViewSettingsSheet(
             }
             if (onKeepScreenOnWhileReadingChange != null) {
                 MattarSwitchRow(
-                    title = "Keep screen on",
+                    title = stringResource(R.string.viewer_view_keep_screen_on_title),
                     checked = keepScreenOnWhileReading,
                     onCheckedChange = onKeepScreenOnWhileReadingChange,
                     modifier = Modifier.testTag("view_keep_screen_on_switch"),

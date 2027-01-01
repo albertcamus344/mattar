@@ -281,7 +281,7 @@ fun ContentFormatBar(
                         kind = StyleButtonKind.Toggle,
                         mixed = formatState.isBoldMixed,
                     ) {
-                        Icon(MaterialSymbols.FormatBold, contentDescription = "Bold", modifier = Modifier.size(20.dp))
+                        Icon(MaterialSymbols.FormatBold, contentDescription = stringResource(R.string.viewer_format_bold_cd), modifier = Modifier.size(20.dp))
                     }
                     StyleToggleButton(
                         active = formatState.isItalic,
@@ -297,7 +297,7 @@ fun ContentFormatBar(
                         kind = StyleButtonKind.Toggle,
                         mixed = formatState.isItalicMixed,
                     ) {
-                        Icon(MaterialSymbols.FormatItalic, contentDescription = "Italic", modifier = Modifier.size(20.dp))
+                        Icon(MaterialSymbols.FormatItalic, contentDescription = stringResource(R.string.viewer_format_italic_cd), modifier = Modifier.size(20.dp))
                     }
                     StyleToggleButton(
                         active = formatState.isUnderline,
@@ -313,7 +313,7 @@ fun ContentFormatBar(
                         kind = StyleButtonKind.Toggle,
                         mixed = formatState.isUnderlineMixed,
                     ) {
-                        Icon(MaterialSymbols.FormatUnderlined, contentDescription = "Underline", modifier = Modifier.size(20.dp))
+                        Icon(MaterialSymbols.FormatUnderlined, contentDescription = stringResource(R.string.viewer_format_underline_cd), modifier = Modifier.size(20.dp))
                     }
                     StyleToggleButton(
                         active = formatState.isStrikethrough,
@@ -329,12 +329,12 @@ fun ContentFormatBar(
                         kind = StyleButtonKind.Toggle,
                         mixed = formatState.isStrikethroughMixed,
                     ) {
-                        Icon(MaterialSymbols.FormatStrikethrough, contentDescription = "Strikethrough", modifier = Modifier.size(20.dp))
+                        Icon(MaterialSymbols.FormatStrikethrough, contentDescription = stringResource(R.string.viewer_format_strikethrough_cd), modifier = Modifier.size(20.dp))
                     }
                 }
                 CircularTonalToolbarButton(
                     icon = if (showFormatPanel) MaterialSymbols.Keyboard else MaterialSymbols.TextFormatTune,
-                    contentDescription = if (showFormatPanel) "Show keyboard" else "Text formatting options",
+                    contentDescription = stringResource(if (showFormatPanel) R.string.viewer_format_show_keyboard_cd else R.string.viewer_format_options_cd),
                     selected = showFormatPanel,
                     tag = "format_bar_more",
                     role = Role.Button,
@@ -512,6 +512,7 @@ private fun FormatExpandedPanel(
         ) {
             Box {
                 val activeFontDisplay = resolveDisplayFontName(formatState.fontName, fontLabel)
+                val fontFamilyCd = stringResource(R.string.viewer_format_font_family_cd, activeFontDisplay)
                 Row(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -519,7 +520,7 @@ private fun FormatExpandedPanel(
                         .background(scheme.surfaceContainerHighest)
                         .clickable(role = Role.DropdownList) { fontMenuExpanded = true }
                         .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-                        .semantics { contentDescription = "Font family: $activeFontDisplay" },
+                        .semantics { contentDescription = fontFamilyCd },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -584,7 +585,7 @@ private fun FormatExpandedPanel(
 
             CompactStepperPill(
                 valueText = "${formatState.fontSize.roundToInt()} pt",
-                contentDescription = "Font size",
+                contentDescription = stringResource(R.string.viewer_format_font_size_cd),
                 onDecrease = {
                     onFormatChange(formatState.copy(fontSize = (formatState.fontSize - 1f).coerceAtLeast(6f)))
                 },
@@ -603,6 +604,7 @@ private fun FormatExpandedPanel(
         ) {
             Box {
                 val activePresetLabel = resolvePresetLabel(formatState)
+                val textStyleCd = stringResource(R.string.viewer_format_text_style_cd, activePresetLabel)
                 Row(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -610,7 +612,7 @@ private fun FormatExpandedPanel(
                         .background(scheme.surfaceContainerHighest)
                         .clickable(role = Role.DropdownList) { presetMenuExpanded = true }
                         .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-                        .semantics { contentDescription = "Text style: $activePresetLabel" },
+                        .semantics { contentDescription = textStyleCd },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -695,7 +697,7 @@ private fun FormatExpandedPanel(
         ) {
             LabeledSpacingStepper(
                 label = "Letter",
-                contentDescription = "Letter spacing",
+                contentDescription = stringResource(R.string.viewer_format_letter_spacing_cd),
                 valueText = "%+.1f".format(formatState.letterSpacingPt),
                 onDecrease = {
                     val next = (formatState.letterSpacingPt - 0.5f).coerceAtLeast(-1f)
@@ -709,7 +711,7 @@ private fun FormatExpandedPanel(
             )
             LabeledSpacingStepper(
                 label = "Line",
-                contentDescription = "Line spacing",
+                contentDescription = stringResource(R.string.viewer_format_line_spacing_cd),
                 valueText = "%.2f×".format(formatState.lineSpacingScale),
                 onDecrease = {
                     val next = (formatState.lineSpacingScale - 0.15f).coerceAtLeast(0.95f)
@@ -749,17 +751,18 @@ private fun FormatExpandedPanel(
                     AccessibleColorSwatch(
                         color = Color(colorVal or (0xFF shl 24)),
                         selected = isSelectedColor,
-                        contentDescription = "$label text color",
+                        contentDescription = stringResource(R.string.viewer_format_text_color_cd, label),
                         onClick = { onFormatChange(formatState.copy(color = colorVal)) },
                         visualSize = 32.dp,
                     )
                 }
+                val customColorPickerCd = stringResource(R.string.viewer_format_custom_color_picker_cd)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onOpenCustomColor)
-                        .semantics { contentDescription = "Custom Color Picker" },
+                        .semantics { contentDescription = customColorPickerCd },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -810,6 +813,7 @@ private fun FormatExpandedPanel(
             ) {
                 highlightFillSwatches.forEach { (bgArgb, label) ->
                     val isSelectedBg = formatState.highlightColor == bgArgb
+                    val highlightCd = stringResource(R.string.viewer_format_background_highlight_cd, label)
                     if (bgArgb == null) {
                         Box(
                             modifier = Modifier
@@ -822,7 +826,7 @@ private fun FormatExpandedPanel(
                                         onFormatChange(formatState.copy(highlightColor = null))
                                     },
                                 )
-                                .semantics { contentDescription = "$label background highlight" },
+                                .semantics { contentDescription = highlightCd },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -853,7 +857,7 @@ private fun FormatExpandedPanel(
                         AccessibleColorSwatch(
                             color = Color(bgArgb),
                             selected = isSelectedBg,
-                            contentDescription = "$label background highlight",
+                            contentDescription = highlightCd,
                             onClick = { onFormatChange(formatState.copy(highlightColor = bgArgb)) },
                             visualSize = 32.dp,
                         )

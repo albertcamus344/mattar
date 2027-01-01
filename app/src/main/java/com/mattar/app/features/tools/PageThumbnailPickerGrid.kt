@@ -266,6 +266,10 @@ private fun PageThumbnailPickerTile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
+    val thumbnailCd = stringResource(
+        if (isSelected) R.string.tools_thumbnail_page_selected_cd else R.string.tools_thumbnail_page_not_selected_cd,
+        pageIndex + 1,
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -279,7 +283,7 @@ private fun PageThumbnailPickerTile(
             )
             .semantics {
                 selected = isSelected
-                contentDescription = "Page ${pageIndex + 1}, ${if (isSelected) "selected" else "not selected"}. Long press to preview."
+                contentDescription = thumbnailCd
             }
             .combinedClickable(
                 enabled = enabled,
@@ -415,7 +419,7 @@ private fun PageThumbnailPreviewDialog(
                         )
                         AccessibleIconAction(
                             icon = MaterialSymbols.Close,
-                            contentDescription = "Close preview",
+                            contentDescription = stringResource(R.string.tools_thumbnail_close_preview_cd),
                             onClick = onDismiss,
                             contentColor = scheme.onSurfaceVariant,
                             modifier = Modifier.testTag("page_preview_close_button"),
@@ -434,7 +438,7 @@ private fun PageThumbnailPreviewDialog(
                         if (bmp != null && !bmp.isRecycled) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Preview of page ${pageIndex + 1}",
+                                contentDescription = stringResource(R.string.tools_thumbnail_preview_of_page_cd, pageIndex + 1),
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize(),
                             )

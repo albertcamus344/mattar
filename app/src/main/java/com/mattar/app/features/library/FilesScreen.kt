@@ -385,7 +385,7 @@ fun FilesScreen(
                 )
             } else {
                 MattarTopAppBar(
-                    title = "Files",
+                    title = stringResource(R.string.files_screen_title),
                     isScrolled = scrollElevationState.isCurrentPageScrolled,
                     onSearchClick = onSearchClick,
                     onProfileClick = onProfileClick,
@@ -577,7 +577,7 @@ fun FilesScreen(
     if (showFullFilePicker) {
         DocumentPickerDialog(
             documents = documents,
-            title = "Select file",
+            title = stringResource(R.string.tools_picker_select_file),
             multiSelect = false,
             onDismiss = { showFullFilePicker = false },
             onImportExternalUris = if (vm != null) {

@@ -114,6 +114,140 @@ class CheckAndroidStringsTest(unittest.TestCase):
         errors = guardrail.check_kotlin_source("Ignored.kt", src)
         self.assertEqual(errors, [])
 
+    def test_catches_hardcoded_content_description_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Icon
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.semantics.contentDescription
+        import androidx.compose.ui.semantics.semantics
+
+        fun Demo(expanded: Boolean, label: String) {
+            Icon(imageVector = icon, contentDescription = "Close dialog")
+            Icon(
+                imageVector = icon,
+                contentDescription = if (expanded) "Collapse menu" else "Expand menu",
+            )
+            Modifier.semantics { contentDescription = "Font size: $label" }
+        }
+        """
+        errors = guardrail.check_kotlin_source("CdBad.kt", bad_src)
+        self.assertEqual(len(errors), 4, errors)
+        self.assertTrue(any("Close dialog" in e for e in errors))
+        self.assertTrue(any("Collapse menu" in e for e in errors))
+        self.assertTrue(any("Expand menu" in e for e in errors))
+        self.assertTrue(any("Font size: $label" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Icon
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.res.stringResource
+        import androidx.compose.ui.semantics.contentDescription
+        import androidx.compose.ui.semantics.semantics
+
+        fun Demo(expanded: Boolean) {
+            Icon(imageVector = icon, contentDescription = null)
+            Icon(imageVector = icon, contentDescription = stringResource(R.string.common_close))
+            Icon(
+                imageVector = icon,
+                contentDescription = stringResource(
+                    if (expanded) R.string.menu_collapse else R.string.menu_expand,
+                ),
+            )
+            val cd = stringResource(R.string.font_size)
+            Modifier.semantics { contentDescription = cd }
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("CdGood.kt", good_src), [])
+
+    def test_catches_hardcoded_named_ui_params_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+
+        @Composable
+        fun Demo() {
+            SheetHeader(
+                title = "Export PDF",
+                subtitle = "Choose a format",
+            )
+            SearchField(placeholder = "Search documents")
+            EmptyState(actionLabel = "Scan document")
+        }
+        """
+        errors = guardrail.check_kotlin_source("NamedBad.kt", bad_src)
+        self.assertEqual(len(errors), 4, errors)
+        self.assertTrue(any("title" in e and "Export PDF" in e for e in errors))
+        self.assertTrue(any("subtitle" in e and "Choose a format" in e for e in errors))
+        self.assertTrue(any("placeholder" in e and "Search documents" in e for e in errors))
+        self.assertTrue(any("actionLabel" in e and "Scan document" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.stringResource
+
+        @Composable
+        fun Demo() {
+            val title = stringResource(R.string.export_title)
+            SheetHeader(
+                title = title,
+                subtitle = stringResource(R.string.export_subtitle),
+            )
+            SearchField(placeholder = stringResource(R.string.search_placeholder))
+            EmptyState(actionLabel = stringResource(R.string.scan_document))
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("NamedGood.kt", good_src), [])
+
+    def test_catches_hardcoded_show_snackbar_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.SnackbarHostState
+
+        suspend fun Demo(host: SnackbarHostState, page: Int) {
+            host.showSnackbar("Couldn't load the selected images.")
+            host.showSnackbar(
+                message = "Page $page deleted",
+                actionLabel = "Undo",
+            )
+        }
+        """
+        errors = guardrail.check_kotlin_source("SnackBad.kt", bad_src)
+        self.assertEqual(len(errors), 3, errors)
+        self.assertTrue(any("Couldn't load the selected images." in e for e in errors))
+        self.assertTrue(any("Page $page deleted" in e for e in errors))
+        self.assertTrue(any("Undo" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import android.content.Context
+        import androidx.compose.material3.SnackbarHostState
+
+        suspend fun Demo(context: Context, host: SnackbarHostState, page: Int) {
+            host.showSnackbar(context.getString(R.string.scanner_load_failed))
+            host.showSnackbar(
+                message = context.getString(R.string.scanner_page_deleted, page),
+                actionLabel = context.getString(R.string.common_undo),
+            )
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("SnackGood.kt", good_src), [])
+
+    def test_catches_inline_stroke_plural_and_paren_s(self) -> None:
+        src = """
+        package com.mattar.app.example
+
+        fun label(count: Int): Pair<String, String> {
+            val a = if (count == 1) "1 stroke" else "$count strokes"
+            val b = "Removed 2 stroke(s)"
+            return a to b
+        }
+        """
+        errors = guardrail.check_kotlin_source("StrokePlurals.kt", src)
+        self.assertEqual(len(errors), 2, errors)
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"

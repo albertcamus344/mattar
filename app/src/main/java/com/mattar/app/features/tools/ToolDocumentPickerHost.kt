@@ -1,8 +1,10 @@
 package com.mattar.app.features.tools
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.DocumentPickerDialog
@@ -11,69 +13,72 @@ import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 
 internal data class ToolDocumentPickerSpec(
-    val title: String,
+    @param:StringRes val titleRes: Int,
     val multiSelect: Boolean = false,
     val requiresUnlock: Boolean = false,
-    val unlockActionLabel: String = "",
+    @param:StringRes val unlockActionLabelRes: Int? = null,
 )
 
 internal object ToolDocumentPickerCatalog {
-    const val FALLBACK_TITLE = "Select file"
+    @StringRes val FALLBACK_TITLE_RES: Int = R.string.tools_picker_select_file
 
     private val specsByKey: Map<String, ToolDocumentPickerSpec> = mapOf(
-        "organize" to ToolDocumentPickerSpec(title = "Select file to organize"),
+        "organize" to ToolDocumentPickerSpec(titleRes = R.string.tools_picker_organize_title),
         "crop" to ToolDocumentPickerSpec(
-            title = "Select file to crop",
+            titleRes = R.string.tools_picker_crop_title,
             requiresUnlock = true,
-            unlockActionLabel = "crop",
+            unlockActionLabelRes = R.string.tools_unlock_action_crop,
         ),
-        "merge" to ToolDocumentPickerSpec(title = "Select files to merge", multiSelect = true),
+        "merge" to ToolDocumentPickerSpec(
+            titleRes = R.string.tools_picker_merge_title,
+            multiSelect = true,
+        ),
         "split" to ToolDocumentPickerSpec(
-            title = "Select file to split",
+            titleRes = R.string.tools_picker_split_title,
             requiresUnlock = true,
-            unlockActionLabel = "split",
+            unlockActionLabelRes = R.string.tools_unlock_action_split,
         ),
-        "compress" to ToolDocumentPickerSpec(title = "Select file to compress"),
+        "compress" to ToolDocumentPickerSpec(titleRes = R.string.tools_picker_compress_title),
         "convert" to ToolDocumentPickerSpec(
-            title = "Select file to convert",
+            titleRes = R.string.tools_picker_convert_title,
             requiresUnlock = true,
-            unlockActionLabel = "convert",
+            unlockActionLabelRes = R.string.tools_unlock_action_convert,
         ),
         "ocr" to ToolDocumentPickerSpec(
-            title = "Select file to scan text",
+            titleRes = R.string.tools_picker_ocr_title,
             requiresUnlock = true,
-            unlockActionLabel = "scan text",
+            unlockActionLabelRes = R.string.tools_unlock_action_ocr,
         ),
-        "protect" to ToolDocumentPickerSpec(title = "Select file to protect"),
+        "protect" to ToolDocumentPickerSpec(titleRes = R.string.tools_picker_protect_title),
         "unlock" to ToolDocumentPickerSpec(
-            title = "Select file to unlock",
+            titleRes = R.string.tools_picker_unlock_title,
             requiresUnlock = true,
-            unlockActionLabel = "unlock",
+            unlockActionLabelRes = R.string.tools_unlock_action_unlock,
         ),
         "redact" to ToolDocumentPickerSpec(
-            title = "Select file to redact",
+            titleRes = R.string.tools_picker_redact_title,
             requiresUnlock = true,
-            unlockActionLabel = "redact",
+            unlockActionLabelRes = R.string.tools_unlock_action_redact,
         ),
         "watermark" to ToolDocumentPickerSpec(
-            title = "Select file to watermark",
+            titleRes = R.string.tools_picker_watermark_title,
             requiresUnlock = true,
-            unlockActionLabel = "watermark",
+            unlockActionLabelRes = R.string.tools_unlock_action_watermark,
         ),
         "sign" to ToolDocumentPickerSpec(
-            title = "Select file to sign",
+            titleRes = R.string.tools_picker_sign_title,
         ),
         "digital_sign" to ToolDocumentPickerSpec(
-            title = "Select file to certify",
+            titleRes = R.string.tools_picker_digital_sign_title,
             requiresUnlock = true,
-            unlockActionLabel = "certify",
+            unlockActionLabelRes = R.string.tools_unlock_action_certify,
         ),
     )
 
     val documentBackedToolKeys: Set<String> = specsByKey.keys
 
     fun specFor(toolKey: String): ToolDocumentPickerSpec =
-        specsByKey[toolKey] ?: ToolDocumentPickerSpec(title = FALLBACK_TITLE)
+        specsByKey[toolKey] ?: ToolDocumentPickerSpec(titleRes = FALLBACK_TITLE_RES)
 }
 
 @Composable
@@ -93,6 +98,7 @@ internal fun ToolDocumentPickerHost(
     onOpenWatermark: ((PdfDocument) -> Unit)? = null,
 ) {
     val currentToolKey = activeToolKey ?: return
+    val resources = LocalResources.current
     val spec = ToolDocumentPickerCatalog.specFor(currentToolKey)
     val pickerDocuments = remember(documents, currentToolKey) {
         if (currentToolKey == "unlock") {
@@ -108,7 +114,7 @@ internal fun ToolDocumentPickerHost(
     }
     DocumentPickerDialog(
         documents = pickerDocuments,
-        title = spec.title,
+        title = stringResource(spec.titleRes),
         multiSelect = spec.multiSelect,
         onDismiss = onDismiss,
         emptyMessage = emptyMessage,
@@ -186,7 +192,8 @@ internal fun ToolDocumentPickerHost(
             }
 
             if (vm != null && spec.requiresUnlock) {
-                vm.requireUnlockedForTool(listOf(first), spec.unlockActionLabel) {
+                val unlockLabel = spec.unlockActionLabelRes?.let { resources.getString(it) }.orEmpty()
+                vm.requireUnlockedForTool(listOf(first), unlockLabel) {
                     dispatchUnlocked()
                 }
             } else {

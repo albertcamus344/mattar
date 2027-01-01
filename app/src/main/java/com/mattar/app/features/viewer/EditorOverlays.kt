@@ -343,13 +343,14 @@ fun LiveAddTextOverlay(
 
     @Composable
     fun MoveHandle() {
+        val moveTextBoxCd = stringResource(R.string.viewer_overlay_move_text_box_cd)
         // Compact circular move-arrows badge with 48dp hit target and non-gesture customActions
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .focusable()
                 .semantics {
-                    contentDescription = "Move text box"
+                    contentDescription = moveTextBoxCd
                     role = Role.Button
                     customActions = listOf(
                         CustomAccessibilityAction(moveUpLabel) {
@@ -864,6 +865,11 @@ private fun EditableRectBoxOverlay(
         dragPreviewContent(activeRect, activeRotation)
     }
 
+    val overlayCd = if (isSelected) {
+        stringResource(R.string.viewer_overlay_selected_item_cd, accessibilityLabel)
+    } else {
+        accessibilityLabel
+    }
     Box(
         modifier = Modifier
             .zIndex(if (isSelected) 28f else 18f)
@@ -891,7 +897,7 @@ private fun EditableRectBoxOverlay(
                 }
             }
             .semantics {
-                contentDescription = if (isSelected) "Selected $accessibilityLabel" else accessibilityLabel
+                contentDescription = overlayCd
                 role = Role.Button
                 selected = isSelected
                 onClick {
@@ -1689,6 +1695,7 @@ fun InteractiveImageOverlay(
         latestOnCropRectChanged(RectF(nextLeft, nextTop, nextRight, nextBottom))
     }
 
+    val imageCd = stringResource(if (selected) R.string.viewer_overlay_selected_image_cd else R.string.viewer_overlay_image_cd)
     Box(
         modifier = Modifier
             .zIndex(if (selected) 26f else 12f)
@@ -1711,7 +1718,7 @@ fun InteractiveImageOverlay(
                 }
             }
             .semantics {
-                contentDescription = if (selected) "Selected image" else "Image"
+                contentDescription = imageCd
                 role = Role.Button
                 this.selected = selected
                 onClick {
@@ -2766,6 +2773,7 @@ fun AnnotateStylePopover(
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 54.dp),
                 )
+                val strokeSizeCd = stringResource(R.string.viewer_overlay_stroke_size_cd)
                 Slider(
                     value = curWidth,
                     onValueChange = { v ->
@@ -2778,7 +2786,7 @@ fun AnnotateStylePopover(
                     valueRange = widthRange,
                     modifier = Modifier
                         .weight(1f)
-                        .semantics { contentDescription = "Stroke size" }
+                        .semantics { contentDescription = strokeSizeCd }
                         .testTag("annotate_stroke_size_slider"),
                 )
                 Text(
@@ -2805,6 +2813,7 @@ fun AnnotateStylePopover(
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.widthIn(min = 54.dp),
                 )
+                val opacityCd = stringResource(R.string.viewer_overlay_opacity_cd)
                 Slider(
                     value = curOpacity,
                     onValueChange = { v ->
@@ -2813,7 +2822,7 @@ fun AnnotateStylePopover(
                     valueRange = opacityRange,
                     modifier = Modifier
                         .weight(1f)
-                        .semantics { contentDescription = "Opacity" }
+                        .semantics { contentDescription = opacityCd }
                         .testTag("annotate_opacity_slider"),
                 )
                 Text(

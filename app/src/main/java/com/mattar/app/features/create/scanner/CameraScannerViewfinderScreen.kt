@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -249,6 +250,7 @@ internal fun CameraScannerViewfinderScreen(
 
                                 // Live detected quad(s) with theme-accent animated wash & capture checkmarks
                                 val isIdCardMode = state.captureMode == ScanCaptureMode.ID_CARD
+                                val viewfinderCd = stringResource(R.string.scanner_camera_viewfinder_cd)
                                 LiveDocumentOverlayCanvas(
                                     quad = state.liveQuad,
                                     secondaryQuad = if (isIdCardMode) null else state.liveSecondaryQuad,
@@ -262,7 +264,7 @@ internal fun CameraScannerViewfinderScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .semantics {
-                                            contentDescription = "Camera viewfinder"
+                                            contentDescription = viewfinderCd
                                             customActions = listOf(
                                                 CustomAccessibilityAction(label = "Focus camera") {
                                                     focusCameraAtDefault()
@@ -410,13 +412,14 @@ internal fun CameraScannerViewfinderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        val closeScannerCd = stringResource(R.string.scanner_close_cd)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    contentDescription = "Close scanner"
+                                    contentDescription = closeScannerCd
                                 }
                                 .springClick(role = Role.Button, onClick = onRequestClose),
                             contentAlignment = Alignment.Center,
@@ -441,13 +444,14 @@ internal fun CameraScannerViewfinderScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val scanModeCd = stringResource(R.string.scanner_scan_mode_cd)
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Switch
-                                        contentDescription = "Scan mode"
+                                        contentDescription = scanModeCd
                                         stateDescription = if (state.batchMode) "Batch" else "Single page"
                                     }
                                     .springClick(role = Role.Switch) {
@@ -493,13 +497,14 @@ internal fun CameraScannerViewfinderScreen(
                                 ImageCapture.FLASH_MODE_OFF -> "Off"
                                 else -> "Auto"
                             }
+                            val flashModeCd = stringResource(R.string.scanner_flash_mode_cd)
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Flash mode"
+                                        contentDescription = flashModeCd
                                         stateDescription = flashStateLabel
                                     }
                                     .springClick(role = Role.Button) {
@@ -534,6 +539,7 @@ internal fun CameraScannerViewfinderScreen(
 
                             Box {
                                 val hasActiveSecondaryOption = state.torchEnabled || state.showGrid
+                                val moreCameraOptionsCd = stringResource(R.string.scanner_more_camera_options_cd)
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -541,7 +547,7 @@ internal fun CameraScannerViewfinderScreen(
                                         .testTag("scanner_more_options_button")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
-                                            contentDescription = "More camera options"
+                                            contentDescription = moreCameraOptionsCd
                                         }
                                         .springClick(role = Role.Button) { showViewfinderMoreMenu = true },
                                     contentAlignment = Alignment.Center,
@@ -851,12 +857,13 @@ internal fun CameraScannerViewfinderScreen(
             }
 
             val importScanControl: @Composable () -> Unit = {
+                val importPhotosCd = stringResource(R.string.scanner_import_photos_cd)
                 // Document Scan Gallery Import (edge detection + Studio filter pipeline)
                 Column(
                     modifier = Modifier
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Import photos as scanned document pages"
+                            contentDescription = importPhotosCd
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -917,13 +924,18 @@ internal fun CameraScannerViewfinderScreen(
             }
 
             val reviewPagesButton: @Composable () -> Unit = {
+                val reviewPagesCd = pluralStringResource(
+                    R.plurals.scanner_review_pages_cd,
+                    state.pages.size,
+                    state.pages.size,
+                )
                 Surface(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Review ${state.pages.size} scanned pages"
+                            contentDescription = reviewPagesCd
                         }
                         .springClick(role = Role.Button) {
                             state.selectedPageIndex = state.pages.lastIndex
@@ -944,6 +956,7 @@ internal fun CameraScannerViewfinderScreen(
             }
 
             val viewfinderThumbItem: @Composable (Int, ScannedPageItem) -> Unit = { idx, item ->
+                val reviewPageCd = stringResource(R.string.scanner_review_page_cd, idx + 1)
                 Box(
                     modifier = Modifier
                         .size(width = 48.dp, height = 56.dp)
@@ -959,7 +972,7 @@ internal fun CameraScannerViewfinderScreen(
                         )
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Review page ${idx + 1}"
+                            contentDescription = reviewPageCd
                         }
                         .springClick(role = Role.Button) {
                             state.selectedPageIndex = idx

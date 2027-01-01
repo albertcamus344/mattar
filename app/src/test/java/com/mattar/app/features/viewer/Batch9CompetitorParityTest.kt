@@ -385,7 +385,9 @@ class Batch9CompetitorParityTest {
             stampType = StampType.APPROVED,
         )
 
+        val resources = ApplicationProvider.getApplicationContext<Application>().resources
         val md = formatAnnotationsExport(
+            resources = resources,
             documentName = "Contract.pdf",
             notes = listOf(note),
             markups = listOf(markup),
@@ -404,6 +406,7 @@ class Batch9CompetitorParityTest {
         assertTrue(md.contains("- **Stamp:** APPROVED"))
 
         val txt = formatAnnotationsExport(
+            resources = resources,
             documentName = "Contract.pdf",
             notes = listOf(note),
             markups = listOf(markup),

@@ -89,8 +89,9 @@ class WelcomePdfGeneratorTest {
     @Test
     fun toolsCatalogAndRustBridgeMessages_usePlainLanguage() {
         val digitalSign = ToolsCatalog.find("digital_sign")
-        assertEquals("Certify with a certificate file or device key", digitalSign?.subtitle)
-        assertFalse(digitalSign?.subtitle.orEmpty().contains("PKCS#12", ignoreCase = true))
+        val digitalSignSubtitle = digitalSign?.let { context.getString(it.subtitleRes) }
+        assertEquals("Certify with a certificate file or device key", digitalSignSubtitle)
+        assertFalse(digitalSignSubtitle.orEmpty().contains("PKCS#12", ignoreCase = true))
 
         assertFalse(RustPdfEditingBackend.TEXT_BLOCK_UNAVAILABLE_MESSAGE.contains("page stream", ignoreCase = true))
         assertFalse(RustPdfEditingBackend.TEXT_BLOCK_UNAVAILABLE_MESSAGE.contains("Text node", ignoreCase = true))

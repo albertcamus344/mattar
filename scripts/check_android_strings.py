@@ -5,10 +5,14 @@ Checks:
 1. All Compose UI Kotlin files under app/src/main/java/com/mattar/app do not introduce
    hardcoded English Text("...") / Text(text = "...") literals (single-line, multiline,
    or conditional).
-2. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
+2. All Compose UI Kotlin files do not introduce hardcoded English literals in
+   contentDescription or named UI parameters (title, subtitle, placeholder, actionLabel).
+3. All Kotlin files do not introduce hardcoded English literals in showSnackbar(...)
+   calls (message or actionLabel).
+4. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
    English plural branches (e.g. `if (count == 1) "" else "s"`) or `(s)` / `(es)`
-   plural suffixes inside string literals.
-3. app/src/main/res/values/strings.xml is well-formed XML, has no duplicate resource
+   plural suffixes inside string literals (including `stroke`).
+5. app/src/main/res/values/strings.xml is well-formed XML, has no duplicate resource
    names, and multi-argument format strings use explicit positional specifiers
    (%1$s, %2$d, etc.).
 """
@@ -29,8 +33,22 @@ COMPOSE_TEXT_IMPORT_RE = re.compile(
     re.MULTILINE,
 )
 
+COMPOSE_IMPORT_RE = re.compile(
+    r"^\s*import\s+androidx\.compose\.",
+    re.MULTILINE,
+)
+
 # Matches `Text(` not preceded by `.` or an identifier character.
 TEXT_CALL_RE = re.compile(r"(?<![.\w])Text\s*\(")
+
+# Matches `showSnackbar(` calls (e.g. `snackbarHostState.showSnackbar(...)`).
+SNACKBAR_CALL_RE = re.compile(r"\bshowSnackbar\s*\(")
+
+# Matches named UI parameters or semantics assignments:
+#   contentDescription = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ...
+NAMED_UI_PARAM_RE = re.compile(
+    r"(?<![.\w])(contentDescription|title|subtitle|placeholder|actionLabel)\s*=\s*"
+)
 
 # Matches Kotlin string interpolations: ${...} or $identifier
 INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
@@ -40,7 +58,7 @@ INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
 #   if (n == 1) "page" else "pages"
 PLURAL_NOUNS = (
     "page|item|file|image|edit|pdf|document|match|result|folder|"
-    "sheet|scan|note|annotation|signature|bookmark|comment|field|copy|entry"
+    "sheet|scan|note|annotation|signature|bookmark|comment|field|copy|entry|stroke"
 )
 INLINE_PLURAL_BRANCH_RE = re.compile(
     rf'if\s*\([^)]*(?:==|!=)\s*1\s*\)\s*\{{?\s*'
@@ -52,7 +70,7 @@ INLINE_PLURAL_BRANCH_RE = re.compile(
 
 # Matches "(s)" or "(es)" plural hacks inside string literals (e.g. "page(s)", "match(es)", "PDF(s)").
 PAREN_S_PLURAL_RE = re.compile(
-    r'"[^"\n]*\b(?:page|pdf|file|item|document|image|edit|match|result|folder|sheet|scan|note)s?\((?:s|es)\)[^"\n]*"',
+    r'"[^"\n]*\b(?:page|pdf|file|item|document|image|edit|match|result|folder|sheet|scan|note|stroke)s?\((?:s|es)\)[^"\n]*"',
     re.IGNORECASE,
 )
 
@@ -322,6 +340,74 @@ def _literal_has_english_words(literal: str) -> bool:
     return bool(re.search(r"[A-Za-z]{2,}", without_escapes))
 
 
+def _extract_assignment_rhs(text: str, start: int) -> str:
+    """Extract the right-hand side expression of a Kotlin named argument or assignment."""
+    paren = 0
+    brace = 0
+    bracket = 0
+    in_string = False
+    in_triple = False
+    escaped = False
+    i = start
+    n = len(text)
+
+    while i < n:
+        ch = text[i]
+        if in_triple:
+            if text[i : i + 3] == '"""':
+                in_triple = False
+                i += 3
+            else:
+                i += 1
+            continue
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if text[i : i + 3] == '"""':
+            in_triple = True
+            i += 3
+            continue
+        if ch == '"':
+            in_string = True
+            i += 1
+            continue
+
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            if paren == 0 and brace == 0 and bracket == 0:
+                break
+            paren = max(0, paren - 1)
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            if brace == 0 and paren == 0 and bracket == 0:
+                break
+            brace = max(0, brace - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            if bracket == 0 and paren == 0 and brace == 0:
+                break
+            bracket = max(0, bracket - 1)
+        elif ch == "," and paren == 0 and brace == 0 and bracket == 0:
+            break
+        elif ch == "\n" and paren == 0 and brace == 0 and bracket == 0:
+            rest = text[i + 1 :].lstrip(" \t")
+            if text[start:i].strip() and not re.match(r"^(?:else\b|\?:|\+|\.)", rest):
+                break
+        i += 1
+
+    return text[start:i]
+
+
 def check_kotlin_source(rel_path: str, source: str) -> list[str]:
     """Check a single Kotlin source string and return a list of error messages."""
     errors: list[str] = []
@@ -369,7 +455,65 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                         "use stringResource(...) or pluralStringResource(...)"
                     )
 
-    # 2. Inline English plural branches.
+    # 2. Hardcoded showSnackbar(...) literals (message and actionLabel).
+    snackbar_spans: list[tuple[int, int]] = []
+    for match in SNACKBAR_CALL_RE.finditer(cleaned):
+        open_paren = match.end() - 1
+        extracted = _extract_balanced_parens(cleaned, open_paren)
+        if extracted is None:
+            continue
+        args_src, close_paren = extracted
+        snackbar_spans.append((open_paren, close_paren))
+        args_base = open_paren + 1
+        args = _split_top_level_args(args_src)
+        for idx, (arg_text, arg_off) in enumerate(args):
+            stripped_arg = arg_text.lstrip()
+            named_match = re.match(r"^(message|actionLabel)\s*=", stripped_arg)
+            if named_match:
+                param_name = named_match.group(1)
+                eq_idx = arg_text.index("=")
+                expr_text = arg_text[eq_idx + 1 :]
+                expr_base = args_base + arg_off + eq_idx + 1
+            elif idx == 0 and not re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", arg_text):
+                param_name = "message"
+                expr_text = arg_text
+                expr_base = args_base + arg_off
+            else:
+                continue
+
+            for literal, lit_off in _find_top_level_string_literals(expr_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded showSnackbar {param_name} literal "{preview}" — '
+                        "use string resources (context.getString(...) / stringResource(...))"
+                    )
+
+    # 3. Hardcoded contentDescription and named UI parameters (title, subtitle, placeholder, actionLabel)
+    # in Compose files.
+    if COMPOSE_IMPORT_RE.search(cleaned):
+        for match in NAMED_UI_PARAM_RE.finditer(cleaned):
+            # Avoid duplicate reports for showSnackbar(actionLabel = "...").
+            if any(start <= match.start() <= end for start, end in snackbar_spans):
+                continue
+            prefix = cleaned[max(0, match.start() - 20) : match.start()]
+            if re.search(r"\b(?:val|var)\s+$", prefix):
+                continue
+
+            param_name = match.group(1)
+            expr_base = match.end()
+            expr_text = _extract_assignment_rhs(cleaned, expr_base)
+            for literal, lit_off in _find_top_level_string_literals(expr_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded Compose {param_name} literal "{preview}" — '
+                        "use stringResource(...) or @StringRes"
+                    )
+
+    # 4. Inline English plural branches.
     for match in INLINE_PLURAL_BRANCH_RE.finditer(cleaned):
         line_no = lineno_at(match.start())
         errors.append(
@@ -377,7 +521,7 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
             "use Android <plurals> / UiText.PluralResource"
         )
 
-    # 3. "(s)" / "(es)" plural hacks in string literals.
+    # 5. "(s)" / "(es)" plural hacks in string literals.
     for match in PAREN_S_PLURAL_RE.finditer(cleaned):
         line_no = lineno_at(match.start())
         errors.append(

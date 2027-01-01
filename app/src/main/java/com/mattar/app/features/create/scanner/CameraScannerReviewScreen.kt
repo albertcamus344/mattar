@@ -73,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -165,6 +166,7 @@ internal fun CameraScannerReviewScreen(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
     val scope = sheetScope
 
@@ -451,8 +453,8 @@ internal fun CameraScannerReviewScreen(
                     scope.launch {
                         state.snackbarHostState.currentSnackbarData?.dismiss()
                         val result = state.snackbarHostState.showSnackbar(
-                            message = "Page ${removedIndex + 1} deleted",
-                            actionLabel = "Undo",
+                            message = resources.getString(R.string.scanner_page_deleted, removedIndex + 1),
+                            actionLabel = resources.getString(R.string.common_undo),
                             duration = SnackbarDuration.Short,
                         )
                         if (result == SnackbarResult.ActionPerformed && !state.isSavingPdf) {
@@ -516,7 +518,7 @@ internal fun CameraScannerReviewScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     MaterialSymbols.ArrowBack,
-                                    contentDescription = "Back to camera",
+                                    contentDescription = stringResource(R.string.scanner_back_to_camera_cd),
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -544,7 +546,7 @@ internal fun CameraScannerReviewScreen(
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     MaterialSymbols.Edit,
-                                    contentDescription = "Rename scan",
+                                    contentDescription = stringResource(R.string.scanner_rename_scan_cd),
                                     modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -567,13 +569,14 @@ internal fun CameraScannerReviewScreen(
                         }
 
                         val hasCustomExportOptions = state.exportOptions != state.sessionDefaultExportOptions
+                        val exportSettingsCd = stringResource(R.string.scanner_pdf_export_settings)
                         Surface(
                             modifier = Modifier
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(MaterialTheme.shapes.small)
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    contentDescription = "PDF export settings"
+                                    contentDescription = exportSettingsCd
                                     if (hasCustomExportOptions) {
                                         stateDescription = "Custom export settings active"
                                     }
@@ -936,7 +939,7 @@ internal fun CameraScannerReviewScreen(
                                         if (previewImageBitmap != null) {
                                             Image(
                                                 bitmap = previewImageBitmap,
-                                                contentDescription = "Scanned page preview",
+                                                contentDescription = stringResource(R.string.scanner_scanned_page_preview_cd),
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .graphicsLayer {
@@ -1262,8 +1265,8 @@ internal fun CameraScannerReviewScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     MattarSwitchRow(
-                                                        title = "Page cleaning",
-                                                        subtitle = "Balances lighting and whitens paper",
+                                                        title = stringResource(R.string.scanner_page_cleaning_title),
+                                                        subtitle = stringResource(R.string.scanner_page_cleaning_subtitle),
                                                         checked = currentPage.cleanPage,
                                                         onCheckedChange = { enabled ->
                                                             state.compareOriginal = false
@@ -1333,12 +1336,14 @@ internal fun CameraScannerReviewScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     MattarSwitchRow(
-                                                        title = "Page flattening",
-                                                        subtitle = if (currentPage.flattenPage && !dewarpApplied) {
-                                                            "Page is already flat"
-                                                        } else {
-                                                            "Straightens curved pages and text lines"
-                                                        },
+                                                        title = stringResource(R.string.scanner_page_flattening_title),
+                                                        subtitle = stringResource(
+                                                            if (currentPage.flattenPage && !dewarpApplied) {
+                                                                R.string.scanner_page_already_flat_subtitle
+                                                            } else {
+                                                                R.string.scanner_page_flattening_subtitle
+                                                            },
+                                                        ),
                                                         checked = currentPage.flattenPage,
                                                         onCheckedChange = { enabled ->
                                                             state.compareOriginal = false
@@ -1408,10 +1413,10 @@ internal fun CameraScannerReviewScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     MattarSwitchRow(
-                                                        title = "Remove edge fingers",
+                                                        title = stringResource(R.string.scanner_remove_edge_fingers_title),
                                                         subtitle = when {
-                                                            !currentPage.removeFingers -> "Disabled for this page"
-                                                            fingerReport.fingersDetected -> "Edge fingers removed"
+                                                            !currentPage.removeFingers -> stringResource(R.string.scanner_disabled_for_page_subtitle)
+                                                            fingerReport.fingersDetected -> stringResource(R.string.scanner_edge_fingers_removed_subtitle)
                                                             else -> null
                                                         },
                                                         subtitleColor = if (currentPage.removeFingers && fingerReport.fingersDetected) {
@@ -1575,13 +1580,14 @@ internal fun FilmstripActionDock(
             modifier = Modifier.padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val scanAnotherPageCd = stringResource(R.string.scanner_scan_another_page_cd)
             Surface(
                 modifier = Modifier
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(MaterialTheme.shapes.small)
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Scan another page"
+                        contentDescription = scanAnotherPageCd
                     }
                     .springClick(role = Role.Button, onClick = onAddPage),
                 shape = MaterialTheme.shapes.small,
@@ -1613,6 +1619,7 @@ internal fun FilmstripActionDock(
             }
 
             if (hasPages && onRetakePage != null) {
+                val retakePageCd = stringResource(R.string.scanner_retake_page_cd)
                 Surface(
                     modifier = Modifier
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -1620,7 +1627,7 @@ internal fun FilmstripActionDock(
                         .testTag("scan_retake_page_button")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Retake page"
+                            contentDescription = retakePageCd
                         }
                         .springClick(role = Role.Button, onClick = onRetakePage),
                     shape = MaterialTheme.shapes.small,
@@ -1652,13 +1659,14 @@ internal fun FilmstripActionDock(
             }
 
             if (hasPages) {
+                val deletePageCd = stringResource(R.string.scanner_delete_page_cd)
                 Surface(
                     modifier = Modifier
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(MaterialTheme.shapes.small)
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Delete page"
+                            contentDescription = deletePageCd
                         }
                         .springClick(role = Role.Button, onClick = onDeletePage),
                     shape = MaterialTheme.shapes.small,

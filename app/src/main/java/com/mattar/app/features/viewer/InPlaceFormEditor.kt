@@ -285,7 +285,7 @@ fun InPlaceAcroFormFieldOverlay(
                 if (isChecked) {
                     Icon(
                         imageVector = MaterialSymbols.Check,
-                        contentDescription = "Checked",
+                        contentDescription = stringResource(R.string.viewer_form_checked_cd),
                         tint = primaryColor,
                         modifier = Modifier.size(14.dp),
                     )
@@ -435,7 +435,7 @@ fun FormFieldKeyboardAccessoryBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.ChevronLeft,
-                        contentDescription = "Previous field",
+                        contentDescription = stringResource(R.string.viewer_form_previous_field_cd),
                     )
                 }
                 IconButton(
@@ -447,7 +447,7 @@ fun FormFieldKeyboardAccessoryBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.ChevronRight,
-                        contentDescription = "Next field",
+                        contentDescription = stringResource(R.string.viewer_form_next_field_cd),
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -468,7 +468,7 @@ fun FormFieldKeyboardAccessoryBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.DateRange,
-                            contentDescription = "Pick date",
+                            contentDescription = stringResource(R.string.viewer_form_pick_date_cd),
                             tint = scheme.primary,
                         )
                     }

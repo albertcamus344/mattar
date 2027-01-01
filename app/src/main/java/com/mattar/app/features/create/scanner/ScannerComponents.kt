@@ -67,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.springClick
@@ -720,12 +722,13 @@ fun AutoScanModeButton(
         else -> "Manual mode"
     }
 
+    val autoScanModeCd = stringResource(R.string.scanner_auto_scan_mode_cd)
     Box(
         modifier = modifier
             .size(52.dp)
             .clip(CircleShape)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Auto-scan mode"
+                contentDescription = autoScanModeCd
                 role = Role.Switch
                 stateDescription = autoScanStateDesc
             }
@@ -830,13 +833,14 @@ fun ShutterButton(
         else -> "Ready"
     }
 
+    val capturePageCd = stringResource(R.string.scanner_capture_page_cd)
     Box(
         modifier = modifier
             .size(76.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Capture page"
+                contentDescription = capturePageCd
                 role = Role.Button
                 stateDescription = shutterStateDesc
             }
@@ -1423,7 +1427,7 @@ fun InteractiveQuadCropCanvas(
         if (imageBitmap != null && !displayBitmap.isRecycled) {
             Image(
                 bitmap = imageBitmap,
-                contentDescription = "Crop edges",
+                contentDescription = stringResource(R.string.scanner_crop_edges_cd),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )

@@ -45,11 +45,12 @@ class FormattersTest {
     @Test
     fun testRelativeTime() {
         val now = System.currentTimeMillis()
-        assertEquals("Just now", relativeTime(now - 1000L))
-        assertEquals("5 min ago", relativeTime(now - 5 * 60_000L))
-        assertEquals("2h ago", relativeTime(now - 2 * 3600_000L))
-        assertEquals("Yesterday", relativeTime(now - 30 * 3600_000L))
-        assertEquals("3 days ago", relativeTime(now - 3 * 24 * 3600_000L))
+        assertEquals("Just now", relativeTime(context, now - 1000L, nowMs = now))
+        assertEquals("5 min ago", relativeTime(context, now - 5 * 60_000L, nowMs = now))
+        assertEquals("2h ago", relativeTime(context, now - 2 * 3600_000L, nowMs = now))
+        assertEquals("Yesterday", relativeTime(context, now - 30 * 3600_000L, nowMs = now))
+        assertEquals("3 days ago", relativeTime(context, now - 3 * 24 * 3600_000L, nowMs = now))
+        assertEquals("Just now", relativeTimeText(now - 1000L, nowMs = now).asString(context.resources))
     }
 
     @Test
@@ -134,15 +135,26 @@ class FormattersTest {
     fun formatBackupTimestamp_handlesSameDayPriorDayAndDynamicLocale() {
         val sameDayNow = Instant.parse("2026-04-07T18:00:00Z")
         val sameDay = formatBackupTimestamp(
+            context = context,
             timestampMs = sampleInstant.toEpochMilli(),
             now = sameDayNow,
             zoneId = utc,
             locale = Locale.US,
         )
         assertEquals("Today, 3:30 PM", sameDay)
+        assertEquals(
+            "Today, 3:30 PM",
+            formatBackupTimestampText(
+                timestampMs = sampleInstant.toEpochMilli(),
+                now = sameDayNow,
+                zoneId = utc,
+                locale = Locale.US,
+            ).asString(context.resources),
+        )
 
         val nextDayNow = Instant.parse("2026-04-08T09:00:00Z")
         val priorDayUs = formatBackupTimestamp(
+            context = context,
             timestampMs = sampleInstant.toEpochMilli(),
             now = nextDayNow,
             zoneId = utc,
@@ -151,6 +163,7 @@ class FormattersTest {
         assertEquals("Apr 7, 3:30 PM", priorDayUs)
 
         val priorDayFr = formatBackupTimestamp(
+            context = context,
             timestampMs = sampleInstant.toEpochMilli(),
             now = nextDayNow,
             zoneId = utc,

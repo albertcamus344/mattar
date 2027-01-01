@@ -245,7 +245,7 @@ internal fun SaveDestinationSection(
     val activeSubtitle = if (saveAsCopy) copySubtitle else overwriteSubtitle
     Column(modifier = containerModifier) {
         MattarSwitchRow(
-            title = "Save as new copy",
+            title = stringResource(R.string.tools_save_as_new_copy_title),
             subtitle = activeSubtitle,
             checked = saveAsCopy,
             onCheckedChange = onSaveAsCopyChange,
@@ -356,7 +356,7 @@ internal fun MergeOrderToolboxSheetContent(
     val totalPages = ordered.sumOf { it.doc.pageCount }
 
     MattarActionSheetContent(
-        title = "Merge",
+        title = stringResource(R.string.tools_catalog_merge_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -523,7 +523,7 @@ internal fun MergeOrderToolboxSheetContent(
                             enabled = !isSubmitting,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(MaterialSymbols.Delete, contentDescription = "Remove ${doc.name}", tint = if (!isSubmitting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
+                            Icon(MaterialSymbols.Delete, contentDescription = stringResource(R.string.tools_merge_remove_doc_cd, doc.name), tint = if (!isSubmitting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
                         }
                     }
                 }
@@ -534,7 +534,7 @@ internal fun MergeOrderToolboxSheetContent(
     if (showFilePicker) {
         DocumentPickerDialog(
             documents = allLibraryDocs,
-            title = "Add files to merge",
+            title = stringResource(R.string.tools_merge_add_files_title),
             multiSelect = true,
             onDismiss = { showFilePicker = false },
             onConfirm = { picked ->
@@ -760,7 +760,7 @@ fun SplitExtractToolboxSheet(
                 )
                 Spacer(Modifier.height(8.dp))
                 MattarCheckboxRow(
-                    title = "Merge all ranges into a single extracted PDF",
+                    title = stringResource(R.string.tools_split_merge_ranges_title),
                     checked = combineCustomRanges,
                     onCheckedChange = { combineCustomRanges = it },
                     enabled = !isSubmitting,
@@ -797,7 +797,7 @@ fun SplitExtractToolboxSheet(
                 )
                 Spacer(Modifier.height(8.dp))
                 MattarCheckboxRow(
-                    title = "Combine selected pages into 1 PDF",
+                    title = stringResource(R.string.tools_split_combine_selected_title),
                     checked = combineSelectedPages,
                     onCheckedChange = { combineSelectedPages = it },
                     enabled = !isSubmitting,
@@ -931,7 +931,7 @@ internal fun CompressToolboxSheetContent(
     }
 
     MattarActionSheetContent(
-        title = "Compress",
+        title = stringResource(R.string.tools_catalog_compress_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -1058,7 +1058,7 @@ internal fun CompressToolboxSheetContent(
                 .background(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             MattarCheckboxRow(
-                title = "Remove hidden document details",
+                title = stringResource(R.string.tools_compress_remove_metadata_title),
                 checked = removeMetadata,
                 onCheckedChange = { removeMetadata = it },
                 enabled = !isSubmitting,
@@ -1214,7 +1214,7 @@ internal fun OcrToolboxSheetContent(
     val readyResult = if (!scanning) ocrResult else null
 
     MattarActionSheetContent(
-        title = "Scan text",
+        title = stringResource(R.string.tools_catalog_ocr_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isAnySubmitting,
         leadingIcon = {
@@ -1548,7 +1548,7 @@ internal fun OcrToolboxSheetContent(
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) {
-                        Icon(MaterialSymbols.ContentCopy, contentDescription = "Copy text", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(MaterialSymbols.ContentCopy, contentDescription = stringResource(R.string.tools_ocr_copy_text_cd), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -1676,7 +1676,7 @@ internal fun ConvertToolboxSheetContent(
     val isFlatten = selectedFormat == "flatten"
 
     MattarActionSheetContent(
-        title = "Convert",
+        title = stringResource(R.string.tools_catalog_convert_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -2016,7 +2016,7 @@ internal fun ImagePdfToolboxSheetContent(
     )
 
     MattarActionSheetContent(
-        title = "Images",
+        title = stringResource(R.string.tools_images_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -2136,7 +2136,7 @@ internal fun ImagePdfToolboxSheetContent(
                     ) {
                         AsyncImage(
                             model = thumbRequest,
-                            contentDescription = "Selected image ${index + 1}",
+                            contentDescription = stringResource(R.string.tools_images_selected_cd, index + 1),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit,
                         )
@@ -2184,7 +2184,7 @@ internal fun ImagePdfToolboxSheetContent(
                             ) {
                                 Icon(
                                     MaterialSymbols.Close,
-                                    contentDescription = "Remove image ${index + 1}",
+                                    contentDescription = stringResource(R.string.tools_images_remove_cd, index + 1),
                                     tint = if (!isSubmitting) {
                                         MaterialTheme.colorScheme.onErrorContainer
                                     } else {
@@ -2412,7 +2412,7 @@ internal fun RedactToolboxSheetContent(
     )
 
     MattarActionSheetContent(
-        title = "Redact",
+        title = stringResource(R.string.tools_catalog_redact_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -2594,7 +2594,7 @@ internal fun RedactToolboxSheetContent(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Close,
-                            contentDescription = "Clear keyword",
+                            contentDescription = stringResource(R.string.tools_redact_clear_keyword_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -2624,7 +2624,7 @@ internal fun RedactToolboxSheetContent(
                 .background(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             RedactPatternRow(
-                title = "Email addresses",
+                title = stringResource(R.string.tools_redact_email_addresses_title),
                 checked = redactEmails,
                 onCheckedChange = onRedactEmailsChange,
                 enabled = !isSubmitting,
@@ -2634,7 +2634,7 @@ internal fun RedactToolboxSheetContent(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
             )
             RedactPatternRow(
-                title = "Phone numbers",
+                title = stringResource(R.string.tools_redact_phone_numbers_title),
                 checked = redactPhones,
                 onCheckedChange = onRedactPhonesChange,
                 enabled = !isSubmitting,
@@ -2644,7 +2644,7 @@ internal fun RedactToolboxSheetContent(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
             )
             RedactPatternRow(
-                title = "Tax IDs",
+                title = stringResource(R.string.tools_redact_tax_ids_title),
                 checked = redactSsn,
                 onCheckedChange = onRedactSsnChange,
                 enabled = !isSubmitting,
@@ -2654,7 +2654,7 @@ internal fun RedactToolboxSheetContent(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
             )
             RedactPatternRow(
-                title = "Credit card and account numbers",
+                title = stringResource(R.string.tools_redact_cards_title),
                 checked = redactCards,
                 onCheckedChange = onRedactCardsChange,
                 enabled = !isSubmitting,
@@ -2836,7 +2836,7 @@ internal fun WatermarkBatesToolboxSheetContent(
     }
 
     MattarActionSheetContent(
-        title = "Watermark",
+        title = stringResource(R.string.tools_catalog_watermark_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -2956,7 +2956,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                     if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "First page preview",
+                            contentDescription = stringResource(R.string.tools_watermark_first_page_preview_cd),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds,
                         )
@@ -3063,7 +3063,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                 }
                 Spacer(Modifier.height(10.dp))
                 MattarSwitchRow(
-                    title = "Diagonal 45° stamp",
+                    title = stringResource(R.string.tools_watermark_diagonal_stamp_title),
                     checked = wmDiagonal,
                     onCheckedChange = { wmDiagonal = it },
                     enabled = !isSubmitting,
@@ -3486,7 +3486,7 @@ internal fun DigitalSignSheetContent(
     }
 
     MattarActionSheetContent(
-        title = "Digital certificate",
+        title = stringResource(R.string.tools_catalog_digital_sign_title),
         onDismissRequest = onDismiss,
         closeEnabled = !isSubmitting,
         leadingIcon = {
@@ -3649,7 +3649,7 @@ internal fun DigitalSignSheetContent(
                     ) {
                         Icon(
                             imageVector = if (passwordVisible) MaterialSymbols.Visibility else MaterialSymbols.VisibilityOff,
-                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            contentDescription = stringResource(if (passwordVisible) R.string.common_hide_password_cd else R.string.common_show_password_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -3746,7 +3746,7 @@ internal fun DigitalSignSheetContent(
 
         // Visible signature stamp checkbox card
         MattarCheckboxRow(
-            title = "Embed visible signature stamp on page 1",
+            title = stringResource(R.string.tools_cert_embed_visible_stamp_title),
             checked = includeVisualStamp,
             onCheckedChange = { includeVisualStamp = it },
             enabled = !isSubmitting,

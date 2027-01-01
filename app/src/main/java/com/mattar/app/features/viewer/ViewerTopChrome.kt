@@ -450,7 +450,7 @@ internal fun BoxScope.ViewerTopChrome(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Close,
-                            contentDescription = "Dismiss read-only notice",
+                            contentDescription = stringResource(R.string.viewer_dismiss_read_only_notice_cd),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -502,7 +502,7 @@ internal fun BoxScope.ViewerTopChrome(
                             .size(48.dp)
                             .testTag("viewer_jump_back_dismiss"),
                     ) {
-                        Icon(MaterialSymbols.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                        Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.common_dismiss_cd), modifier = Modifier.size(16.dp))
                     }
                 }
             }

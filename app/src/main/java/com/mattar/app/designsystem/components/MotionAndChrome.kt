@@ -581,7 +581,7 @@ fun ContextualTopBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.Close,
-                        contentDescription = "Clear selection",
+                        contentDescription = stringResource(R.string.chrome_clear_selection_cd),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
@@ -636,7 +636,13 @@ fun ContextualTopBar(
             ) {
                 Icon(
                     imageVector = MaterialSymbols.SelectAll,
-                    contentDescription = if (selectedCount == totalCount) "Deselect all documents" else "Select all documents",
+                    contentDescription = stringResource(
+                        if (selectedCount == totalCount) {
+                            R.string.chrome_deselect_all_documents_cd
+                        } else {
+                            R.string.chrome_select_all_documents_cd
+                        },
+                    ),
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
@@ -647,7 +653,7 @@ fun ContextualTopBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.MergeType,
-                        contentDescription = "Merge selected PDFs",
+                        contentDescription = stringResource(R.string.chrome_merge_selected_pdfs_cd),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
@@ -659,7 +665,7 @@ fun ContextualTopBar(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.DriveFileMove,
-                        contentDescription = "Move selected files to folder",
+                        contentDescription = stringResource(R.string.chrome_move_selected_files_cd),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
@@ -687,7 +693,7 @@ fun ContextualTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.MoreVert,
-                            contentDescription = "More actions for selected documents",
+                            contentDescription = stringResource(R.string.chrome_more_selected_actions_cd),
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
@@ -863,7 +869,7 @@ fun DocumentOpenFab(
     ) {
         Icon(
             imageVector = MaterialSymbols.FolderOpen,
-            contentDescription = "Open PDF from device",
+            contentDescription = stringResource(R.string.chrome_open_pdf_device_cd),
             modifier = Modifier.size(24.dp),
         )
     }

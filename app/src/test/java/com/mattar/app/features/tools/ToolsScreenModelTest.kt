@@ -1,18 +1,26 @@
 package com.mattar.app.features.tools
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class ToolsScreenModelTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
     private fun filterTools(query: String): List<ToolItem> {
         val trimmed = query.trim().lowercase()
         if (trimmed.isEmpty()) return ToolsCatalog.items
         return ToolsCatalog.items.filter {
-            it.title.lowercase().contains(trimmed) ||
-                it.subtitle.lowercase().contains(trimmed) ||
-                it.category.lowercase().contains(trimmed)
+            context.getString(it.titleRes).lowercase().contains(trimmed) ||
+                context.getString(it.subtitleRes).lowercase().contains(trimmed) ||
+                context.getString(it.categoryRes).lowercase().contains(trimmed)
         }
     }
 
@@ -27,7 +35,7 @@ class ToolsScreenModelTest {
 
     @Test
     fun categories_matchExactFourSingleConceptSections() {
-        val categories = ToolsCatalog.categories
+        val categories = ToolsCatalog.categories.map { context.getString(it) }
         assertEquals(
             listOf("Pages", "Convert", "Security", "Sign"),
             categories,
@@ -38,7 +46,7 @@ class ToolsScreenModelTest {
             assertFalse("Category '$cat' must not combine concepts with 'and'", combinedWordRegex.containsMatchIn(cat))
         }
         val compressTool = ToolsCatalog.items.first { it.key == "compress" }
-        assertEquals("Pages", compressTool.category)
+        assertEquals("Pages", context.getString(compressTool.categoryRes))
     }
 
     @Test
@@ -47,24 +55,27 @@ class ToolsScreenModelTest {
         assertFalse("Rotate tool must be removed from Tools catalog", keys.contains("rotate"))
         assertTrue("Crop tool must be present in Tools catalog", keys.contains("crop"))
         val cropTool = ToolsCatalog.items.first { it.key == "crop" }
-        assertEquals("Crop", cropTool.title)
-        assertEquals("Pages", cropTool.category)
+        assertEquals("Crop", context.getString(cropTool.titleRes))
+        assertEquals("Pages", context.getString(cropTool.categoryRes))
     }
 
     @Test
     fun aestheticPurity_zeroAmpersandsOrNonAsciiInTools() {
         val nonAsciiRegex = Regex("[^\\x00-\\x7F]")
         for (tool in ToolsCatalog.items) {
-            assertFalse("Tool title '${tool.title}' must not contain '&'", tool.title.contains('&'))
-            assertFalse("Tool subtitle '${tool.subtitle}' must not contain '&'", tool.subtitle.contains('&'))
-            assertFalse("Tool category '${tool.category}' must not contain '&'", tool.category.contains('&'))
+            val title = context.getString(tool.titleRes)
+            val subtitle = context.getString(tool.subtitleRes)
+            val category = context.getString(tool.categoryRes)
+            assertFalse("Tool title '$title' must not contain '&'", title.contains('&'))
+            assertFalse("Tool subtitle '$subtitle' must not contain '&'", subtitle.contains('&'))
+            assertFalse("Tool category '$category' must not contain '&'", category.contains('&'))
             assertTrue(
-                "Tool '${tool.title}' contains non-ASCII characters",
-                !nonAsciiRegex.containsMatchIn(tool.title),
+                "Tool '$title' contains non-ASCII characters",
+                !nonAsciiRegex.containsMatchIn(title),
             )
             assertTrue(
-                "Tool subtitle '${tool.subtitle}' contains non-ASCII characters",
-                !nonAsciiRegex.containsMatchIn(tool.subtitle),
+                "Tool subtitle '$subtitle' contains non-ASCII characters",
+                !nonAsciiRegex.containsMatchIn(subtitle),
             )
         }
     }
@@ -87,7 +98,7 @@ class ToolsScreenModelTest {
     fun searchFiltering_byCategory() {
         val result = filterTools("Security")
         assertEquals(4, result.size)
-        assertTrue(result.all { it.category == "Security" })
+        assertTrue(result.all { context.getString(it.categoryRes) == "Security" })
         assertTrue(result.any { it.key == "unlock" })
     }
 

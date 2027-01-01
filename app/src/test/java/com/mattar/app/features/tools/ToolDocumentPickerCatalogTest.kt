@@ -1,11 +1,19 @@
 package com.mattar.app.features.tools
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class ToolDocumentPickerCatalogTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
     @Test
     fun documentBackedToolKeys_coverAllThirteenDocumentBackedCatalogTools() {
         val expectedKeys = ToolsCatalog.items
@@ -36,7 +44,7 @@ class ToolDocumentPickerCatalogTest {
 
         expectedTitles.forEach { (key, expectedTitle) ->
             val spec = ToolDocumentPickerCatalog.specFor(key)
-            assertEquals("Unexpected picker title for '$key'", expectedTitle, spec.title)
+            assertEquals("Unexpected picker title for '$key'", expectedTitle, context.getString(spec.titleRes))
             if (key == "merge") {
                 assertTrue("Expected multiSelect=true for 'merge'", spec.multiSelect)
             } else {
@@ -50,8 +58,8 @@ class ToolDocumentPickerCatalogTest {
     @Test
     fun specFor_unknownKey_returnsFallbackTitleAndSingleSelect() {
         val spec = ToolDocumentPickerCatalog.specFor("unknown_tool")
-        assertEquals(ToolDocumentPickerCatalog.FALLBACK_TITLE, spec.title)
-        assertEquals("Select file", spec.title)
+        assertEquals(ToolDocumentPickerCatalog.FALLBACK_TITLE_RES, spec.titleRes)
+        assertEquals("Select file", context.getString(spec.titleRes))
         assertFalse(spec.multiSelect)
     }
 }

@@ -678,7 +678,7 @@ internal fun CropToolFullScreenContent(
                                         ) {
                                             Image(
                                                 bitmap = bmp.asImageBitmap(),
-                                                contentDescription = "Page ${currentPageIndex + 1} preview",
+                                                contentDescription = stringResource(R.string.tools_page_preview_cd, currentPageIndex + 1),
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentScale = ContentScale.FillBounds,
                                             )
@@ -899,7 +899,7 @@ internal fun CropToolFullScreenContent(
                             ) {
                                 Icon(
                                     imageVector = MaterialSymbols.ChevronLeft,
-                                    contentDescription = "Previous page",
+                                    contentDescription = stringResource(R.string.tools_crop_previous_page_cd),
                                     tint = if (canGoPrev) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                                 )
                             }
@@ -916,7 +916,7 @@ internal fun CropToolFullScreenContent(
                             ) {
                                 Icon(
                                     imageVector = MaterialSymbols.ChevronRight,
-                                    contentDescription = "Next page",
+                                    contentDescription = stringResource(R.string.tools_crop_next_page_cd),
                                     tint = if (canGoNext) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                                 )
                             }
@@ -1070,7 +1070,7 @@ internal fun CropToolFullScreenContent(
                         IconButton(onClick = ::requestDismiss, enabled = !isApplying) {
                             Icon(
                                 imageVector = MaterialSymbols.Close,
-                                contentDescription = "Cancel crop",
+                                contentDescription = stringResource(R.string.tools_crop_cancel_cd),
                                 tint = LocalContentColor.current,
                             )
                         }

@@ -1,5 +1,6 @@
 package com.mattar.app.features.tools
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,8 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.ActionTile
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarSegmentedCard
@@ -45,23 +48,26 @@ private val ToolsContentMaxWidth = 760.dp
 
 internal data class ToolItem(
     val key: String,
-    val title: String,
-    val subtitle: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int,
     val icon: ImageVector,
-    val category: String,
+    @param:StringRes val categoryRes: Int,
 )
 
 internal object ToolsCatalog {
-    const val CATEGORY_PAGES = "Pages"
-    const val CATEGORY_CONVERT = "Convert"
-    const val CATEGORY_SECURITY = "Security"
-    const val CATEGORY_SIGN = "Sign"
+    @StringRes val CATEGORY_PAGES_RES: Int = R.string.tools_category_pages
 
-    val categories: List<String> = listOf(
-        CATEGORY_PAGES,
-        CATEGORY_CONVERT,
-        CATEGORY_SECURITY,
-        CATEGORY_SIGN,
+    @StringRes val CATEGORY_CONVERT_RES: Int = R.string.tools_category_convert
+
+    @StringRes val CATEGORY_SECURITY_RES: Int = R.string.tools_category_security
+
+    @StringRes val CATEGORY_SIGN_RES: Int = R.string.tools_category_sign
+
+    val categories: List<Int> = listOf(
+        CATEGORY_PAGES_RES,
+        CATEGORY_CONVERT_RES,
+        CATEGORY_SECURITY_RES,
+        CATEGORY_SIGN_RES,
     )
 
     val items: List<ToolItem>
@@ -69,97 +75,97 @@ internal object ToolsCatalog {
             // Category: Pages
             ToolItem(
                 key = "organize",
-                title = "Organize",
-                subtitle = "Reorder, rotate, or delete pages",
+                titleRes = R.string.tools_catalog_organize_title,
+                subtitleRes = R.string.tools_catalog_organize_subtitle,
                 icon = MaterialSymbols.PageOrganizer,
-                category = CATEGORY_PAGES,
+                categoryRes = CATEGORY_PAGES_RES,
             ),
             ToolItem(
                 key = "crop",
-                title = "Crop",
-                subtitle = "Trim page margins",
+                titleRes = R.string.tools_catalog_crop_title,
+                subtitleRes = R.string.tools_catalog_crop_subtitle,
                 icon = MaterialSymbols.Crop,
-                category = CATEGORY_PAGES,
+                categoryRes = CATEGORY_PAGES_RES,
             ),
             ToolItem(
                 key = "merge",
-                title = "Merge",
-                subtitle = "Combine multiple PDFs",
+                titleRes = R.string.tools_catalog_merge_title,
+                subtitleRes = R.string.tools_catalog_merge_subtitle,
                 icon = MaterialSymbols.CallMerge,
-                category = CATEGORY_PAGES,
+                categoryRes = CATEGORY_PAGES_RES,
             ),
             ToolItem(
                 key = "split",
-                title = "Split",
-                subtitle = "Split by range or extract pages",
+                titleRes = R.string.tools_catalog_split_title,
+                subtitleRes = R.string.tools_catalog_split_subtitle,
                 icon = MaterialSymbols.CallSplit,
-                category = CATEGORY_PAGES,
+                categoryRes = CATEGORY_PAGES_RES,
             ),
             ToolItem(
                 key = "compress",
-                title = "Compress",
-                subtitle = "Reduce file size",
+                titleRes = R.string.tools_catalog_compress_title,
+                subtitleRes = R.string.tools_catalog_compress_subtitle,
                 icon = MaterialSymbols.Compress,
-                category = CATEGORY_PAGES,
+                categoryRes = CATEGORY_PAGES_RES,
             ),
             // Category: Convert
             ToolItem(
                 key = "convert",
-                title = "Convert",
-                subtitle = "Export Word, text, images, or flatten to permanent PDF",
+                titleRes = R.string.tools_catalog_convert_title,
+                subtitleRes = R.string.tools_catalog_convert_subtitle,
                 icon = MaterialSymbols.SwapHoriz,
-                category = CATEGORY_CONVERT,
+                categoryRes = CATEGORY_CONVERT_RES,
             ),
             ToolItem(
                 key = "ocr",
-                title = "Scan text",
-                subtitle = "Extract text or make searchable",
+                titleRes = R.string.tools_catalog_ocr_title,
+                subtitleRes = R.string.tools_catalog_ocr_subtitle,
                 icon = MaterialSymbols.DocumentScanner,
-                category = CATEGORY_CONVERT,
+                categoryRes = CATEGORY_CONVERT_RES,
             ),
             // Category: Security
             ToolItem(
                 key = "protect",
-                title = "Protect",
-                subtitle = "Lock with a password",
+                titleRes = R.string.tools_catalog_protect_title,
+                subtitleRes = R.string.tools_catalog_protect_subtitle,
                 icon = MaterialSymbols.Lock,
-                category = CATEGORY_SECURITY,
+                categoryRes = CATEGORY_SECURITY_RES,
             ),
             ToolItem(
                 key = "unlock",
-                title = "Unlock",
-                subtitle = "Remove password protection",
+                titleRes = R.string.tools_catalog_unlock_title,
+                subtitleRes = R.string.tools_catalog_unlock_subtitle,
                 icon = MaterialSymbols.LockOpen,
-                category = CATEGORY_SECURITY,
+                categoryRes = CATEGORY_SECURITY_RES,
             ),
             ToolItem(
                 key = "redact",
-                title = "Redact",
-                subtitle = "Permanently remove private text",
+                titleRes = R.string.tools_catalog_redact_title,
+                subtitleRes = R.string.tools_catalog_redact_subtitle,
                 icon = MaterialSymbols.InkEraser,
-                category = CATEGORY_SECURITY,
+                categoryRes = CATEGORY_SECURITY_RES,
             ),
             ToolItem(
                 key = "watermark",
-                title = "Watermark",
-                subtitle = "Add stamps and page numbers",
+                titleRes = R.string.tools_catalog_watermark_title,
+                subtitleRes = R.string.tools_catalog_watermark_subtitle,
                 icon = MaterialSymbols.BrandingWatermark,
-                category = CATEGORY_SECURITY,
+                categoryRes = CATEGORY_SECURITY_RES,
             ),
             // Category: Sign
             ToolItem(
                 key = "sign",
-                title = "Sign",
-                subtitle = "Fill forms and place signatures",
+                titleRes = R.string.tools_catalog_sign_title,
+                subtitleRes = R.string.tools_catalog_sign_subtitle,
                 icon = MaterialSymbols.InkPen,
-                category = CATEGORY_SIGN,
+                categoryRes = CATEGORY_SIGN_RES,
             ),
             ToolItem(
                 key = "digital_sign",
-                title = "Digital certificate",
-                subtitle = "Certify with a certificate file or device key",
+                titleRes = R.string.tools_catalog_digital_sign_title,
+                subtitleRes = R.string.tools_catalog_digital_sign_subtitle,
                 icon = MaterialSymbols.VerifiedUser,
-                category = CATEGORY_SIGN,
+                categoryRes = CATEGORY_SIGN_RES,
             ),
         )
 
@@ -236,7 +242,7 @@ fun ToolsScreen(
             .statusBarsPadding(),
     ) {
         MattarTopAppBar(
-            title = "Tools",
+            title = stringResource(R.string.tools_screen_title),
             isScrolled = isScrolled,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
@@ -281,7 +287,7 @@ fun ToolsScreen(
                                 ),
                         ) {
                             SectionHeader(
-                                title = "Recently used",
+                                title = stringResource(R.string.tools_recently_used),
                                 grouped = true,
                                 topPadding = 8.dp,
                                 bottomPadding = 12.dp,
@@ -298,7 +304,7 @@ fun ToolsScreen(
                                         rowTools.forEach { tool ->
                                             ActionTile(
                                                 icon = tool.icon,
-                                                label = tool.title,
+                                                label = stringResource(tool.titleRes),
                                                 modifier = Modifier.weight(1f),
                                                 onClick = { handleToolClick(tool.key) },
                                             )
@@ -315,10 +321,10 @@ fun ToolsScreen(
                 }
 
                 // Categorized tools in unified segmented cards
-                ToolsCatalog.categories.forEach { cat ->
-                    val toolsInCat = allTools.filter { it.category == cat }
+                ToolsCatalog.categories.forEach { catRes ->
+                    val toolsInCat = allTools.filter { it.categoryRes == catRes }
                     if (toolsInCat.isNotEmpty()) {
-                        item(key = "section_$cat") {
+                        item(key = "section_$catRes") {
                             Column(
                                 modifier = contentWidthModifier
                                     .animateItem(
@@ -327,7 +333,7 @@ fun ToolsScreen(
                                         fadeOutSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                                     ),
                             ) {
-                                MattarSegmentedSection(title = cat) {
+                                MattarSegmentedSection(title = stringResource(catRes)) {
                                     toolsInCat.forEachIndexed { idx, tool ->
                                         val itemShape = segmentedGroupItemShape(
                                             index = idx,
@@ -340,8 +346,8 @@ fun ToolsScreen(
                                         ) {
                                             ToolRow(
                                                 icon = tool.icon,
-                                                title = tool.title,
-                                                subtitle = tool.subtitle,
+                                                title = stringResource(tool.titleRes),
+                                                subtitle = stringResource(tool.subtitleRes),
                                                 grouped = true,
                                                 showChevron = false,
                                                 shape = itemShape,

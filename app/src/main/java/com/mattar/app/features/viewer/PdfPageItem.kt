@@ -446,7 +446,7 @@ fun PdfPageItem(
         if (displayImageBitmap != null) {
             Image(
                 bitmap = displayImageBitmap,
-                contentDescription = "Page ${pageIndex + 1}",
+                contentDescription = stringResource(R.string.viewer_page_number_label, pageIndex + 1),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.FillBounds,
                 colorFilter = pageColorFilter,
@@ -1664,7 +1664,7 @@ internal fun BoxScope.PdfPageStickyNotesOverlay(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = MaterialSymbols.StickyNote2,
-                        contentDescription = "New sticky note position",
+                        contentDescription = stringResource(R.string.viewer_new_sticky_note_position_cd),
                         tint = scheme.onPrimaryContainer,
                         modifier = Modifier.size(16.dp),
                     )
@@ -2759,6 +2759,7 @@ private fun SelectedTextBox(
     val visualHeightDp = hostScope.toScreenDp(block.height + pad * 2).coerceAtLeast(16.dp)
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val selectedTextBoxCd = stringResource(R.string.viewer_selected_text_box_cd, block.text.take(60))
 
     Box(
         modifier = Modifier
@@ -2768,7 +2769,7 @@ private fun SelectedTextBox(
                 hostScope.toScreenDp(block.y - pad) - touchPadTop,
             )
             .size(visualWidthDp + touchPadX * 2, visualHeightDp + touchPadTop + touchPadBottom)
-            .semantics { contentDescription = "Selected text: ${block.text.take(60)}. Tap to edit, drag to move, drag left or right handle to resize." }
+            .semantics { contentDescription = selectedTextBoxCd }
             .drawWithContent {
                 val touchPadXPx = touchPadX.toPx()
                 val touchPadTopPx = touchPadTop.toPx()
@@ -3640,6 +3641,9 @@ private fun VectorBlockOverlay(
     val width = hostScope.toScreenDp(vector.width).coerceAtLeast(10.dp)
     val height = hostScope.toScreenDp(vector.height).coerceAtLeast(10.dp)
     val primaryColor = MaterialTheme.colorScheme.primary
+    val shapeCd = stringResource(
+        if (selected) R.string.viewer_selected_shape_cd else R.string.viewer_shape_tap_to_select_cd,
+    )
 
     Box(
         modifier = Modifier
@@ -3663,11 +3667,7 @@ private fun VectorBlockOverlay(
                 }
             }
             .semantics {
-                contentDescription = if (selected) {
-                    "Selected shape. Drag to move, or use the Style and Delete actions."
-                } else {
-                    "Shape. Tap to select."
-                }
+                contentDescription = shapeCd
             }
             .pointerInput(vector.id) {
                 detectTapGestures { offset ->
@@ -4443,6 +4443,7 @@ private fun StickyNotePin(
         Offset((target.x - note.x) * scale, (target.y - note.y) * scale)
     } ?: Offset.Zero
     val visualShiftPx = if (isDraggingNote) pendingShiftPx + dragDeltaPx else pendingShiftPx
+    val stickyNoteCd = stringResource(R.string.viewer_sticky_note_preview_cd, note.contents.take(40))
     Box(
         modifier = Modifier
             .zIndex(if (isDraggingNote) 24f else 18f)
@@ -4518,7 +4519,7 @@ private fun StickyNotePin(
                 },
             )
             .semantics {
-                contentDescription = "Sticky note: ${note.contents.take(40)}"
+                contentDescription = stickyNoteCd
                 role = Role.Button
                 onClick(label = "Open sticky note") {
                     latestOnTap(latestNote)

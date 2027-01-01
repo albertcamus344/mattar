@@ -136,7 +136,7 @@ internal fun BoxScope.ViewerModeChrome(
                                     .size(48.dp)
                                     .testTag("viewer_fill_form_dismiss"),
                             ) {
-                                Icon(MaterialSymbols.Close, contentDescription = "Dismiss fill form hint", modifier = Modifier.size(16.dp))
+                                Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.viewer_dismiss_fill_form_hint_cd), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -450,14 +450,14 @@ internal fun BoxScope.ViewerModeChrome(
                                             EditorMode.Edit -> {
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.TouchApp,
-                                                    contentDescription = "Select",
+                                                    contentDescription = stringResource(R.string.viewer_tool_select_cd),
                                                     selected = editor.editTool == EditTool.Select,
                                                     tag = "tool_edit_select",
                                                     onClick = { vm.setEditTool(EditTool.Select) },
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.TextFields,
-                                                    contentDescription = "Add text",
+                                                    contentDescription = stringResource(R.string.viewer_tool_add_text_cd),
                                                     selected = editor.editTool == EditTool.Text,
                                                     tag = "tool_edit_text",
                                                     onClick = {
@@ -478,7 +478,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.Image,
-                                                    contentDescription = "Add image",
+                                                    contentDescription = stringResource(R.string.viewer_tool_add_image_cd),
                                                     selected = false,
                                                     tag = "tool_edit_image",
                                                     onClick = {
@@ -490,7 +490,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.Security,
-                                                    contentDescription = "Redact",
+                                                    contentDescription = stringResource(R.string.viewer_tool_redact_cd),
                                                     selected = editor.editTool == EditTool.Redact,
                                                     tag = "tool_edit_redact",
                                                     onClick = {
@@ -513,7 +513,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.InkPen,
-                                                    contentDescription = "Signature",
+                                                    contentDescription = stringResource(R.string.viewer_signatures_item_signature_cd),
                                                     selected = uiState.activePlacedSignature != null ||
                                                         editor.signTool == SignTool.Signature ||
                                                         editor.signTool == SignTool.Initials,
@@ -528,7 +528,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.TextFields,
-                                                    contentDescription = "Fill text",
+                                                    contentDescription = stringResource(R.string.viewer_tool_fill_text_cd),
                                                     selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Text,
                                                     tag = "tool_sign_text",
                                                     onClick = {
@@ -539,7 +539,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.CheckBox,
-                                                    contentDescription = "Form marks",
+                                                    contentDescription = stringResource(R.string.viewer_tool_form_marks_cd),
                                                     selected = uiState.activePlacedSignature == null && isMarkActive,
                                                     colorDotArgb = editor.signMarkColor,
                                                     tag = "tool_sign_marks",
@@ -555,7 +555,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                 )
                                                 FloatingToolbarIconButton(
                                                     icon = MaterialSymbols.DateRange,
-                                                    contentDescription = "Date stamp",
+                                                    contentDescription = stringResource(R.string.viewer_tool_date_stamp_cd),
                                                     selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Date,
                                                     tag = "tool_sign_date",
                                                     onClick = {
@@ -599,7 +599,7 @@ internal fun BoxScope.ViewerModeChrome(
                                     )
                                     CircularTonalToolbarButton(
                                         icon = MaterialSymbols.Tune,
-                                        contentDescription = "Customize tool style",
+                                        contentDescription = stringResource(R.string.viewer_tool_customize_style_cd),
                                         selected = uiState.showStylePopover,
                                         tag = "editor_style_orb",
                                         role = Role.Button,
@@ -634,7 +634,7 @@ internal fun BoxScope.ViewerModeChrome(
                                     )
                                     CircularTonalToolbarButton(
                                         icon = MaterialSymbols.ListAlt,
-                                        contentDescription = "Fill form fields",
+                                        contentDescription = stringResource(R.string.viewer_tool_fill_form_fields_cd),
                                         selected = uiState.showFillAcroForm,
                                         tag = "editor_forms_orb",
                                         role = Role.Button,

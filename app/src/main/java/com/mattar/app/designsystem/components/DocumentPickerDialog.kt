@@ -48,8 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.model.DocumentSortField
@@ -248,7 +250,9 @@ fun DocumentPickerDialog(
                                     ) {
                                         Icon(
                                             imageVector = MaterialSymbols.SelectAll,
-                                            contentDescription = if (allCurrentTabSelected) "Deselect all" else "Select all",
+                                            contentDescription = stringResource(
+                                                if (allCurrentTabSelected) R.string.picker_deselect_all_cd else R.string.picker_select_all_cd,
+                                            ),
                                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         )
                                     }
@@ -265,7 +269,7 @@ fun DocumentPickerDialog(
                                 ) {
                                     Icon(
                                         imageVector = MaterialSymbols.Check,
-                                        contentDescription = "Confirm selection",
+                                        contentDescription = stringResource(R.string.picker_confirm_selection_cd),
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     )
                                 }
@@ -287,7 +291,7 @@ fun DocumentPickerDialog(
                                             isSearchActive = false
                                             searchQuery = ""
                                         },
-                                        placeholder = "Search files or folders…",
+                                        placeholder = stringResource(R.string.picker_search_placeholder),
                                         focusRequester = searchFocusRequester,
                                         backContentDescription = "Exit search",
                                         clearContentDescription = "Clear search",
@@ -311,7 +315,7 @@ fun DocumentPickerDialog(
                                                 ) {
                                                     Icon(
                                                         imageVector = MaterialSymbols.Search,
-                                                        contentDescription = "Search files",
+                                                        contentDescription = stringResource(R.string.picker_search_files_cd),
                                                         tint = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(24.dp),
                                                     )
@@ -324,7 +328,7 @@ fun DocumentPickerDialog(
                                                 ) {
                                                     Icon(
                                                         imageVector = MaterialSymbols.Close,
-                                                        contentDescription = "Close file picker",
+                                                        contentDescription = stringResource(R.string.picker_close_cd),
                                                         tint = MaterialTheme.colorScheme.onSurface,
                                                     )
                                                 }
@@ -421,11 +425,11 @@ fun DocumentPickerDialog(
                                             item(span = { GridItemSpan(maxLineSpan) }) {
                                                 EmptyDocuments(
                                                     title = if (trimmedQuery.isNotEmpty()) {
-                                                        "No files matching \"$trimmedQuery\""
+                                                        stringResource(R.string.picker_empty_matching_title, trimmedQuery)
                                                     } else if (pageTabKey != "All") {
-                                                        "No PDFs in this folder"
+                                                        stringResource(R.string.picker_empty_folder_title)
                                                     } else {
-                                                        emptyMessage ?: "No PDFs in library"
+                                                        emptyMessage ?: stringResource(R.string.files_empty_all_title)
                                                     },
                                                     onOpenPdf = if (trimmedQuery.isEmpty()) openExternalPdf else null,
                                                 )

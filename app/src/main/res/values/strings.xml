@@ -1311,4 +1311,383 @@
     <string name="editor_layout_two_page_spread">Two-Page</string>
     <string name="editor_two_page_cover_separate_title">Show cover page separately</string>
     <string name="editor_two_page_cover_separate_subtitle">Display page 1 alone before facing spreads</string>
+
+    <!-- Batch 23: Complete Android i18n extraction -->
+    <!-- Relative time and backup timestamp formatters -->
+    <string name="time_just_now">Just now</string>
+    <plurals name="time_minutes_ago">
+        <item quantity="one">%1$d min ago</item>
+        <item quantity="other">%1$d min ago</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="one">%1$dh ago</item>
+        <item quantity="other">%1$dh ago</item>
+    </plurals>
+    <string name="time_yesterday">Yesterday</string>
+    <plurals name="time_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <!-- %1$s is formatted time of day such as 3:30 PM -->
+    <string name="time_today_at">Today, %1$s</string>
+
+    <!-- DocumentCards content descriptions -->
+    <string name="components_password_protected_cd">Password protected</string>
+    <string name="components_starred_cd">Starred</string>
+    <!-- %1$s is document name -->
+    <string name="components_deselect_document_cd">Deselect %1$s</string>
+    <!-- %1$s is document name -->
+    <string name="components_select_document_cd">Select %1$s</string>
+    <string name="components_remove_document_cd">Remove document</string>
+    <!-- %1$s is document name -->
+    <string name="components_more_actions_for_cd">More actions for %1$s</string>
+
+    <!-- ToolsScreen & ToolsCatalog -->
+    <string name="tools_screen_title">Tools</string>
+    <string name="tools_recently_used">Recently used</string>
+    <string name="tools_category_pages">Pages</string>
+    <string name="tools_category_convert">Convert</string>
+    <string name="tools_category_security">Security</string>
+    <string name="tools_category_sign">Sign</string>
+    <string name="tools_catalog_organize_title">Organize</string>
+    <string name="tools_catalog_organize_subtitle">Reorder, rotate, or delete pages</string>
+    <string name="tools_catalog_crop_title">Crop</string>
+    <string name="tools_catalog_crop_subtitle">Trim page margins</string>
+    <string name="tools_catalog_merge_title">Merge</string>
+    <string name="tools_catalog_merge_subtitle">Combine multiple PDFs</string>
+    <string name="tools_catalog_split_title">Split</string>
+    <string name="tools_catalog_split_subtitle">Split by range or extract pages</string>
+    <string name="tools_catalog_compress_title">Compress</string>
+    <string name="tools_catalog_compress_subtitle">Reduce file size</string>
+    <string name="tools_catalog_convert_title">Convert</string>
+    <string name="tools_catalog_convert_subtitle">Export Word, text, images, or flatten to permanent PDF</string>
+    <string name="tools_catalog_ocr_title">Scan text</string>
+    <string name="tools_catalog_ocr_subtitle">Extract text or make searchable</string>
+    <string name="tools_catalog_protect_title">Protect</string>
+    <string name="tools_catalog_protect_subtitle">Lock with a password</string>
+    <string name="tools_catalog_unlock_title">Unlock</string>
+    <string name="tools_catalog_unlock_subtitle">Remove password protection</string>
+    <string name="tools_catalog_redact_title">Redact</string>
+    <string name="tools_catalog_redact_subtitle">Permanently remove private text</string>
+    <string name="tools_catalog_watermark_title">Watermark</string>
+    <string name="tools_catalog_watermark_subtitle">Add stamps and page numbers</string>
+    <string name="tools_catalog_sign_title">Sign</string>
+    <string name="tools_catalog_sign_subtitle">Fill forms and place signatures</string>
+    <string name="tools_catalog_digital_sign_title">Digital certificate</string>
+    <string name="tools_catalog_digital_sign_subtitle">Certify with a certificate file or device key</string>
+
+    <!-- ToolDocumentPickerCatalog -->
+    <string name="tools_picker_select_file">Select file</string>
+    <string name="tools_picker_organize_title">Select file to organize</string>
+    <string name="tools_picker_crop_title">Select file to crop</string>
+    <string name="tools_picker_merge_title">Select files to merge</string>
+    <string name="tools_picker_split_title">Select file to split</string>
+    <string name="tools_picker_compress_title">Select file to compress</string>
+    <string name="tools_picker_convert_title">Select file to convert</string>
+    <string name="tools_picker_ocr_title">Select file to scan text</string>
+    <string name="tools_picker_protect_title">Select file to protect</string>
+    <string name="tools_picker_unlock_title">Select file to unlock</string>
+    <string name="tools_picker_redact_title">Select file to redact</string>
+    <string name="tools_picker_watermark_title">Select file to watermark</string>
+    <string name="tools_picker_sign_title">Select file to sign</string>
+    <string name="tools_picker_digital_sign_title">Select file to certify</string>
+    <string name="tools_unlock_action_crop">crop</string>
+    <string name="tools_unlock_action_split">split</string>
+    <string name="tools_unlock_action_convert">convert</string>
+    <string name="tools_unlock_action_ocr">scan text</string>
+    <string name="tools_unlock_action_unlock">unlock</string>
+    <string name="tools_unlock_action_redact">redact</string>
+    <string name="tools_unlock_action_watermark">watermark</string>
+    <string name="tools_unlock_action_certify">certify</string>
+
+    <!-- DocumentPickerDialog -->
+    <string name="picker_deselect_all_cd">Deselect all</string>
+    <string name="picker_select_all_cd">Select all</string>
+    <string name="picker_confirm_selection_cd">Confirm selection</string>
+    <string name="picker_search_placeholder">Search files or folders…</string>
+    <string name="picker_search_files_cd">Search files</string>
+    <string name="picker_close_cd">Close file picker</string>
+    <!-- %1$s is search query -->
+    <string name="picker_empty_matching_title">No files matching \"%1$s\"</string>
+    <string name="picker_empty_folder_title">No PDFs in this folder</string>
+
+    <!-- FeedbackComponents -->
+    <!-- %1$d is progress percentage 0-100 -->
+    <string name="feedback_progress_percent_cd" tools:ignore="PluralsCandidate">Progress %1$d percent</string>
+    <string name="feedback_operation_in_progress_cd">Operation in progress</string>
+
+    <!-- MotionAndChrome -->
+    <string name="chrome_clear_selection_cd">Clear selection</string>
+    <string name="chrome_deselect_all_documents_cd">Deselect all documents</string>
+    <string name="chrome_select_all_documents_cd">Select all documents</string>
+    <string name="chrome_merge_selected_pdfs_cd">Merge selected PDFs</string>
+    <string name="chrome_move_selected_files_cd">Move selected files to folder</string>
+    <string name="chrome_more_selected_actions_cd">More actions for selected documents</string>
+    <string name="chrome_open_pdf_device_cd">Open PDF from device</string>
+
+    <!-- CreateScreen -->
+    <string name="create_screen_title">Create</string>
+    <string name="create_quick_actions">Quick actions</string>
+    <string name="create_page_templates">Page templates</string>
+    <!-- %1$s is page template name -->
+    <string name="create_new_template_title">New %1$s</string>
+    <string name="create_decrease_pages_cd">Decrease pages</string>
+    <string name="create_increase_pages_cd">Increase pages</string>
+
+    <!-- FilesScreen -->
+    <string name="files_screen_title">Files</string>
+
+    <!-- GlobalSearchSheet -->
+    <string name="search_global_placeholder">Search PDFs, page text, and tools…</string>
+    <string name="search_recent_documents">Recent documents</string>
+    <!-- %1$d is number of matching documents -->
+    <string name="search_documents_count">Documents (%1$d)</string>
+    <!-- %1$d is number of matching page hits -->
+    <string name="search_page_matches_count">Matches inside PDF pages (%1$d)</string>
+    <string name="search_pdf_tools">PDF tools</string>
+    <!-- %1$d is number of matching tools -->
+    <string name="search_matching_tools_count">Matching tools (%1$d)</string>
+
+    <!-- Camera scanner sheets & components -->
+    <string name="scanner_load_selected_images_failed">Couldn\'t load the selected images.</string>
+    <string name="scanner_dismiss_error_cd">Dismiss error</string>
+    <string name="scanner_rotate_left_90_cd">Rotate left 90 degrees</string>
+    <string name="scanner_rotate_right_90_cd">Rotate right 90 degrees</string>
+    <string name="scanner_compare_original_cd">Compare original</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="scanner_page_cd">Page %1$d</string>
+    <!-- %1$s is crop handle label -->
+    <string name="scanner_nudge_left_cd">Nudge %1$s left</string>
+    <!-- %1$s is crop handle label -->
+    <string name="scanner_nudge_up_cd">Nudge %1$s up</string>
+    <!-- %1$s is crop handle label -->
+    <string name="scanner_nudge_down_cd">Nudge %1$s down</string>
+    <!-- %1$s is crop handle label -->
+    <string name="scanner_nudge_right_cd">Nudge %1$s right</string>
+    <!-- %1$d is 1-based deleted page number -->
+    <string name="scanner_page_deleted" tools:ignore="PluralsCandidate">Page %1$d deleted</string>
+    <string name="scanner_back_to_camera_cd">Back to camera</string>
+    <string name="scanner_rename_scan_cd">Rename scan</string>
+    <string name="scanner_scanned_page_preview_cd">Scanned page preview</string>
+    <string name="scanner_page_cleaning_title">Page cleaning</string>
+    <string name="scanner_page_cleaning_subtitle">Balances lighting and whitens paper</string>
+    <string name="scanner_page_flattening_title">Page flattening</string>
+    <string name="scanner_page_already_flat_subtitle">Page is already flat</string>
+    <string name="scanner_page_flattening_subtitle">Straightens curved pages and text lines</string>
+    <string name="scanner_remove_edge_fingers_title">Remove edge fingers</string>
+    <string name="scanner_disabled_for_page_subtitle">Disabled for this page</string>
+    <string name="scanner_edge_fingers_removed_subtitle">Edge fingers removed</string>
+    <string name="scanner_scan_another_page_cd">Scan another page</string>
+    <string name="scanner_retake_page_cd">Retake page</string>
+    <string name="scanner_delete_page_cd">Delete page</string>
+    <string name="scanner_camera_viewfinder_cd">Camera viewfinder</string>
+    <string name="scanner_close_cd">Close scanner</string>
+    <string name="scanner_scan_mode_cd">Scan mode</string>
+    <string name="scanner_flash_mode_cd">Flash mode</string>
+    <string name="scanner_more_camera_options_cd">More camera options</string>
+    <string name="scanner_import_photos_cd">Import photos as scanned document pages</string>
+    <plurals name="scanner_review_pages_cd">
+        <item quantity="one">Review %1$d scanned page</item>
+        <item quantity="other">Review %1$d scanned pages</item>
+    </plurals>
+    <!-- %1$d is 1-based page number -->
+    <string name="scanner_review_page_cd">Review page %1$d</string>
+    <string name="scanner_auto_scan_mode_cd">Auto-scan mode</string>
+    <string name="scanner_capture_page_cd">Capture page</string>
+    <string name="scanner_crop_edges_cd">Crop edges</string>
+
+    <!-- Shared password & navigation accessibility descriptions -->
+    <string name="common_hide_password_cd">Hide password</string>
+    <string name="common_show_password_cd">Show password</string>
+    <string name="common_dismiss_cd">Dismiss</string>
+
+    <!-- Tools sheets, crop tool & page thumbnail picker -->
+    <!-- %1$d is 1-based page number -->
+    <string name="tools_page_preview_cd" tools:ignore="PluralsCandidate">Page %1$d preview</string>
+    <string name="tools_crop_previous_page_cd">Previous page</string>
+    <string name="tools_crop_next_page_cd">Next page</string>
+    <string name="tools_crop_cancel_cd">Cancel crop</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="tools_thumbnail_page_selected_cd">Page %1$d, selected. Long press to preview.</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="tools_thumbnail_page_not_selected_cd">Page %1$d, not selected. Long press to preview.</string>
+    <string name="tools_thumbnail_close_preview_cd">Close preview</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="tools_thumbnail_preview_of_page_cd">Preview of page %1$d</string>
+    <string name="tools_save_as_new_copy_title">Save as new copy</string>
+    <!-- %1$s is document name -->
+    <string name="tools_merge_remove_doc_cd">Remove %1$s</string>
+    <string name="tools_merge_add_files_title">Add files to merge</string>
+    <string name="tools_split_merge_ranges_title">Merge all ranges into a single extracted PDF</string>
+    <string name="tools_split_combine_selected_title">Combine selected pages into 1 PDF</string>
+    <string name="tools_compress_remove_metadata_title">Remove hidden document details</string>
+    <string name="tools_ocr_copy_text_cd">Copy text</string>
+    <string name="tools_images_title">Images</string>
+    <!-- %1$d is 1-based image number -->
+    <string name="tools_images_selected_cd">Selected image %1$d</string>
+    <!-- %1$d is 1-based image number -->
+    <string name="tools_images_remove_cd">Remove image %1$d</string>
+    <string name="tools_redact_clear_keyword_cd">Clear keyword</string>
+    <string name="tools_redact_email_addresses_title">Email addresses</string>
+    <string name="tools_redact_phone_numbers_title">Phone numbers</string>
+    <string name="tools_redact_tax_ids_title">Tax IDs</string>
+    <string name="tools_redact_cards_title">Credit card and account numbers</string>
+    <string name="tools_watermark_first_page_preview_cd">First page preview</string>
+    <string name="tools_watermark_diagonal_stamp_title">Diagonal 45° stamp</string>
+    <string name="tools_cert_embed_visible_stamp_title">Embed visible signature stamp on page 1</string>
+
+    <!-- Viewer action sheets & comment export -->
+    <string name="viewer_create_initials_title">Create Initials</string>
+    <string name="viewer_create_signature_title">Create Signature</string>
+    <string name="viewer_create_signature_type_subtitle">Type and choose a signature style</string>
+    <string name="viewer_signature_undo_stroke_cd">Undo last stroke</string>
+    <string name="viewer_signature_clear_cd">Clear</string>
+    <string name="viewer_signature_typed_preview_cd">Typed signature preview</string>
+    <!-- %1$s is ink color name -->
+    <string name="viewer_signature_ink_color_cd">%1$s ink</string>
+    <string name="viewer_signature_save_initials_title">Save initials to library</string>
+    <string name="viewer_signature_save_signature_title">Save signature to library</string>
+    <string name="viewer_signatures_title">Signatures</string>
+    <string name="viewer_signatures_item_signature_cd">Signature</string>
+    <string name="viewer_signatures_item_initials_cd">Initials</string>
+    <string name="viewer_signatures_delete_signature_cd">Delete saved signature</string>
+    <string name="viewer_signatures_delete_initials_cd">Delete saved initials</string>
+    <string name="viewer_rubber_stamps_title">Rubber Stamps</string>
+    <!-- %1$s is stamp color label -->
+    <string name="viewer_stamp_color_cd">%1$s stamp color</string>
+    <string name="viewer_sticky_note_edit_title">Edit Sticky Note</string>
+    <string name="viewer_sticky_note_title">Sticky Note</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="viewer_page_number_label">Page %1$d</string>
+    <!-- %1$s is note color label -->
+    <string name="viewer_note_color_cd">%1$s note color</string>
+    <string name="viewer_comments_title">Comments</string>
+    <!-- %1$s is hex color code -->
+    <string name="viewer_comments_filter_color_cd">Filter by color %1$s</string>
+    <string name="viewer_comments_delete_annotation_cd">Delete annotation</string>
+    <string name="viewer_comments_export_default_doc">Document</string>
+    <!-- %1$s is document title -->
+    <string name="viewer_comments_export_markdown_heading"># Annotations — %1$s</string>
+    <string name="viewer_comments_export_markdown_empty">_No annotations._</string>
+    <!-- %1$d is 1-based page number -->
+    <string name="viewer_comments_export_markdown_page">## Page %1$d</string>
+    <!-- %1$s is document title -->
+    <string name="viewer_comments_export_plain_heading">Annotations - %1$s</string>
+    <string name="viewer_comments_export_plain_empty">No annotations.</string>
+    <string name="viewer_comments_export_label_sticky_note">Sticky note</string>
+    <string name="viewer_comments_export_label_highlight">Highlight</string>
+    <string name="viewer_comments_export_label_underline">Underline</string>
+    <string name="viewer_comments_export_label_strikethrough">Strikethrough</string>
+    <string name="viewer_comments_export_label_drawing">Drawing</string>
+    <string name="viewer_comments_export_label_shape">Shape</string>
+    <string name="viewer_comments_export_label_stamp">Stamp</string>
+    <plurals name="viewer_comment_stroke_count">
+        <item quantity="one">%1$d stroke</item>
+        <item quantity="other">%1$d strokes</item>
+    </plurals>
+    <string name="viewer_protect_pdf_title">Protect PDF</string>
+    <string name="viewer_protect_allow_printing_title">Allow printing</string>
+    <string name="viewer_protect_allow_copying_title">Allow copying content</string>
+    <string name="viewer_protect_allow_editing_title">Allow editing</string>
+    <string name="viewer_document_properties_title">Document Properties</string>
+    <string name="viewer_form_fields_title">Form fields</string>
+    <plurals name="viewer_form_fields_count">
+        <item quantity="one">%1$d field</item>
+        <item quantity="other">%1$d fields</item>
+    </plurals>
+    <string name="viewer_form_previous_field_cd">Previous field</string>
+    <string name="viewer_form_next_field_cd">Next field</string>
+    <string name="viewer_form_pick_date_cd">Pick date</string>
+
+    <!-- Viewer overlays, sheets, chrome, and formatting bar -->
+    <string name="viewer_overlay_move_text_box_cd">Move text box</string>
+    <!-- %1$s is item accessibility label -->
+    <string name="viewer_overlay_selected_item_cd">Selected %1$s</string>
+    <string name="viewer_overlay_selected_image_cd">Selected image</string>
+    <string name="viewer_overlay_image_cd">Image</string>
+    <string name="viewer_overlay_stroke_size_cd">Stroke size</string>
+    <string name="viewer_overlay_opacity_cd">Opacity</string>
+    <string name="viewer_edit_text_title">Edit text</string>
+    <!-- %1$d is 1-based page number, %2$s is font display name, %3$d is font size in pt -->
+    <string name="viewer_edit_text_subtitle">Page %1$d · %2$s · %3$d pt</string>
+    <string name="viewer_edit_text_change_font_cd">Change font</string>
+    <string name="viewer_format_bold_cd">Bold</string>
+    <string name="viewer_format_italic_cd">Italic</string>
+    <string name="viewer_format_underline_cd">Underline</string>
+    <string name="viewer_format_strikethrough_cd">Strikethrough</string>
+    <string name="viewer_format_smaller_cd">Smaller</string>
+    <string name="viewer_format_larger_cd">Larger</string>
+    <!-- %1$s is color label -->
+    <string name="viewer_format_text_color_cd">%1$s text color</string>
+    <string name="viewer_select_source_pdf_title">Select source PDF</string>
+    <string name="viewer_shape_style_title">Shape style</string>
+    <!-- %1$s is style attribute label (e.g. stroke/fill) -->
+    <string name="viewer_shape_no_color_cd">No %1$s color</string>
+    <!-- %1$s is color label, %2$s is style attribute label -->
+    <string name="viewer_shape_color_cd">%1$s %2$s color</string>
+    <string name="viewer_outline_expand_cd">Expand</string>
+    <string name="viewer_outline_collapse_cd">Collapse</string>
+    <string name="viewer_bookmark_rename_cd">Rename bookmark</string>
+    <string name="viewer_bookmark_delete_cd">Delete bookmark</string>
+    <string name="viewer_view_settings_title">View settings</string>
+    <string name="viewer_view_fit_width_lock_title">Fit to width lock</string>
+    <string name="viewer_view_fit_width_lock_subtitle">Prevent horizontal panning while reading</string>
+    <string name="viewer_view_keep_screen_on_title">Keep screen on</string>
+    <string name="viewer_form_checked_cd">Checked</string>
+    <string name="viewer_new_sticky_note_position_cd">New sticky note position</string>
+    <!-- %1$s is preview of selected text -->
+    <string name="viewer_selected_text_box_cd">Selected text: %1$s. Tap to edit, drag to move, drag left or right handle to resize.</string>
+    <string name="viewer_selected_shape_cd">Selected shape. Drag to move, or use the Style and Delete actions.</string>
+    <string name="viewer_shape_tap_to_select_cd">Shape. Tap to select.</string>
+    <!-- %1$s is preview of sticky note text -->
+    <string name="viewer_sticky_note_preview_cd">Sticky note: %1$s</string>
+    <string name="viewer_dismiss_fill_form_hint_cd">Dismiss fill form hint</string>
+    <string name="viewer_tool_select_cd">Select</string>
+    <string name="viewer_tool_add_text_cd">Add text</string>
+    <string name="viewer_tool_add_image_cd">Add image</string>
+    <string name="viewer_tool_redact_cd">Redact</string>
+    <string name="viewer_tool_fill_text_cd">Fill text</string>
+    <string name="viewer_tool_form_marks_cd">Form marks</string>
+    <string name="viewer_tool_date_stamp_cd">Date stamp</string>
+    <string name="viewer_tool_customize_style_cd">Customize tool style</string>
+    <string name="viewer_tool_fill_form_fields_cd">Fill form fields</string>
+    <string name="viewer_tool_select_or_move_cd">Select or move</string>
+    <string name="viewer_tool_highlight_cd">Highlight</string>
+    <string name="viewer_tool_pen_cd">Pen</string>
+    <string name="viewer_tool_shapes_cd">Shapes</string>
+    <string name="viewer_tool_sticky_note_cd">Sticky note</string>
+    <string name="viewer_tool_stamp_cd">Stamp</string>
+    <string name="viewer_more_save_options_cd">More save options</string>
+    <string name="viewer_more_document_actions_cd">More document actions</string>
+    <string name="viewer_navigate_back_cd">Navigate back</string>
+    <string name="viewer_share_pdf_cd">Share PDF</string>
+    <string name="viewer_find_in_document_cd">Find in document</string>
+    <string name="viewer_exit_mode_cd">Exit mode</string>
+    <string name="viewer_undo_last_change_cd">Undo last change</string>
+    <string name="viewer_redo_change_cd">Redo change</string>
+    <string name="viewer_close_mode_menu_cd">Close mode menu</string>
+    <string name="viewer_choose_editing_mode_cd">Choose editing mode</string>
+    <!-- %1$s is editing mode label -->
+    <string name="viewer_mode_menu_item_cd">%1$s mode</string>
+    <string name="viewer_go_back_cd">Go back</string>
+    <string name="viewer_close_search_cd">Close search</string>
+    <string name="viewer_hide_results_cd">Hide results</string>
+    <string name="viewer_show_results_cd">Show results</string>
+    <string name="viewer_clear_search_text_cd">Clear search text</string>
+    <string name="viewer_find_and_replace_cd">Find and replace</string>
+    <string name="viewer_previous_match_cd">Previous match</string>
+    <string name="viewer_next_match_cd">Next match</string>
+    <string name="viewer_dismiss_read_only_notice_cd">Dismiss read-only notice</string>
+    <string name="viewer_format_show_keyboard_cd">Show keyboard</string>
+    <string name="viewer_format_options_cd">Text formatting options</string>
+    <!-- %1$s is font family name -->
+    <string name="viewer_format_font_family_cd">Font family: %1$s</string>
+    <string name="viewer_format_font_size_cd">Font size</string>
+    <!-- %1$s is text style preset label -->
+    <string name="viewer_format_text_style_cd">Text style: %1$s</string>
+    <string name="viewer_format_letter_spacing_cd">Letter spacing</string>
+    <string name="viewer_format_line_spacing_cd">Line spacing</string>
+    <string name="viewer_format_custom_color_picker_cd">Custom Color Picker</string>
+    <!-- %1$s is highlight color label -->
+    <string name="viewer_format_background_highlight_cd">%1$s background highlight</string>
 </resources>

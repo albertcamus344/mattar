@@ -105,7 +105,7 @@ fun CreateScreen(
             .statusBarsPadding(),
     ) {
         MattarTopAppBar(
-            title = "Create",
+            title = stringResource(R.string.create_screen_title),
             isScrolled = isScrolled,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
@@ -155,7 +155,7 @@ fun CreateScreen(
                     Column(modifier = contentWidthModifier) {
                         Spacer(Modifier.height(6.dp))
                         SectionHeader(
-                            title = "Quick actions",
+                            title = stringResource(R.string.create_quick_actions),
                             grouped = true,
                             topPadding = 12.dp,
                             bottomPadding = 14.dp,
@@ -194,7 +194,7 @@ fun CreateScreen(
                 item {
                     Column(modifier = contentWidthModifier) {
                         SectionHeader(
-                            title = "Page templates",
+                            title = stringResource(R.string.create_page_templates),
                             grouped = true,
                             topPadding = 22.dp,
                             bottomPadding = 14.dp,
@@ -475,7 +475,7 @@ internal fun TemplateCreationSetupSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             com.mattar.app.designsystem.components.MattarSheetHeader(
-                title = "New ${template.label}",
+                title = stringResource(R.string.create_new_template_title, template.label),
                 onDismiss = onDismiss,
             )
 
@@ -530,7 +530,7 @@ internal fun TemplateCreationSetupSheet(
                     ) {
                         Icon(
                             imageVector = com.mattar.app.designsystem.components.MaterialSymbols.Remove,
-                            contentDescription = "Decrease pages",
+                            contentDescription = stringResource(R.string.create_decrease_pages_cd),
                         )
                     }
                     com.mattar.app.designsystem.components.MattarOutlinedTextField(
@@ -557,7 +557,7 @@ internal fun TemplateCreationSetupSheet(
                     ) {
                         Icon(
                             imageVector = com.mattar.app.designsystem.components.MaterialSymbols.Add,
-                            contentDescription = "Increase pages",
+                            contentDescription = stringResource(R.string.create_increase_pages_cd),
                         )
                     }
                 }

@@ -1,5 +1,6 @@
 package com.mattar.app.features.viewer
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -179,8 +181,8 @@ fun SignaturePadSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = if (isInitials) "Create Initials" else "Create Signature",
-                subtitle = if (inputMode == 0) null else "Type and choose a signature style",
+                title = stringResource(if (isInitials) R.string.viewer_create_initials_title else R.string.viewer_create_signature_title),
+                subtitle = if (inputMode == 0) null else stringResource(R.string.viewer_create_signature_type_subtitle),
                 onDismiss = onDismiss,
                 closeContentDescription = if (isInitials) "Close initials creator" else "Close signature creator",
             )
@@ -278,7 +280,7 @@ fun SignaturePadSheet(
                         ) {
                             Icon(
                                 MaterialSymbols.Undo,
-                                contentDescription = "Undo last stroke",
+                                contentDescription = stringResource(R.string.viewer_signature_undo_stroke_cd),
                                 tint = if (strokes.isNotEmpty()) {
                                     extended.onDocumentPaperVariant
                                 } else {
@@ -295,7 +297,7 @@ fun SignaturePadSheet(
                         ) {
                             Icon(
                                 MaterialSymbols.Delete,
-                                contentDescription = "Clear",
+                                contentDescription = stringResource(R.string.viewer_signature_clear_cd),
                                 tint = if (strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke) {
                                     extended.onDocumentPaperVariant
                                 } else {
@@ -352,7 +354,7 @@ fun SignaturePadSheet(
                     if (previewBmp != null) {
                         Image(
                             bitmap = previewBmp.asImageBitmap(),
-                            contentDescription = "Typed signature preview",
+                            contentDescription = stringResource(R.string.viewer_signature_typed_preview_cd),
                             modifier = Modifier.fillMaxSize().padding(10.dp),
                             contentScale = ContentScale.Fit,
                         )
@@ -387,7 +389,7 @@ fun SignaturePadSheet(
                     AccessibleColorSwatch(
                         color = color,
                         selected = strokeColor == color,
-                        contentDescription = "$colorName ink",
+                        contentDescription = stringResource(R.string.viewer_signature_ink_color_cd, colorName),
                         onClick = { strokeColor = color },
                         visualSize = 28.dp,
                         unselectedVisualSize = 28.dp,
@@ -408,7 +410,7 @@ fun SignaturePadSheet(
             Spacer(Modifier.height(10.dp))
 
             MattarCheckboxRow(
-                title = if (isInitials) "Save initials to library" else "Save signature to library",
+                title = stringResource(if (isInitials) R.string.viewer_signature_save_initials_title else R.string.viewer_signature_save_signature_title),
                 checked = saveToLibrary,
                 onCheckedChange = { saveToLibrary = it },
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
@@ -574,7 +576,7 @@ fun FillAndSignPickerSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = "Signatures",
+                title = stringResource(R.string.viewer_signatures_title),
                 onDismiss = dismissSheet,
                 closeContentDescription = "Close signatures",
             )
@@ -636,7 +638,7 @@ fun FillAndSignPickerSheet(
                             if (imageBitmap != null) {
                                 Image(
                                     bitmap = imageBitmap,
-                                    contentDescription = if (selectedTab == 0) "Signature" else "Initials",
+                                    contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_item_signature_cd else R.string.viewer_signatures_item_initials_cd),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(10.dp),
@@ -665,7 +667,7 @@ fun FillAndSignPickerSheet(
                             ) {
                                 Icon(
                                     MaterialSymbols.Close,
-                                    contentDescription = if (selectedTab == 0) "Delete saved signature" else "Delete saved initials",
+                                    contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_delete_signature_cd else R.string.viewer_signatures_delete_initials_cd),
                                     tint = com.mattar.app.designsystem.theme.LocalMattarExtendedColors.current.onDocumentPaperVariant,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -750,7 +752,7 @@ fun StampPickerSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = "Rubber Stamps",
+                title = stringResource(R.string.viewer_rubber_stamps_title),
                 onDismiss = onDismiss,
                 closeContentDescription = "Close rubber stamps",
             )
@@ -846,7 +848,7 @@ fun StampPickerSheet(
                                     AccessibleColorSwatch(
                                         color = Color(style.colorArgb),
                                         selected = selectedCustomStampType == style,
-                                        contentDescription = "${style.label} stamp color",
+                                        contentDescription = stringResource(R.string.viewer_stamp_color_cd, style.label),
                                         onClick = { selectedCustomStampType = style },
                                         modifier = Modifier.testTag("custom_stamp_color_${style.name}"),
                                     )
@@ -921,8 +923,8 @@ fun StickyNoteSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = if (existingNote != null) "Edit Sticky Note" else "Sticky Note",
-                subtitle = existingNote?.let { "Page ${it.pageIndex + 1}" },
+                title = stringResource(if (existingNote != null) R.string.viewer_sticky_note_edit_title else R.string.viewer_sticky_note_title),
+                subtitle = existingNote?.let { stringResource(R.string.viewer_page_number_label, it.pageIndex + 1) },
                 onDismiss = onDismiss,
                 closeContentDescription = "Close sticky note",
             )
@@ -958,7 +960,7 @@ fun StickyNoteSheet(
                     AccessibleColorSwatch(
                         color = Color(swatch.argb),
                         selected = selectedColorArgb == swatch.argb,
-                        contentDescription = "${swatch.label} note color",
+                        contentDescription = stringResource(R.string.viewer_note_color_cd, swatch.label),
                         onClick = { selectedColorArgb = swatch.argb },
                         visualSize = 32.dp,
                         unselectedVisualSize = 32.dp,
@@ -1045,6 +1047,7 @@ internal sealed class CommentEntry(
 }
 
 internal fun formatAnnotationsExport(
+    resources: Resources,
     documentName: String,
     notes: List<PdfNoteAnnotation> = emptyList(),
     markups: List<PdfTextMarkupAnnotation> = emptyList(),
@@ -1061,20 +1064,20 @@ internal fun formatAnnotationsExport(
         stamps.forEach { add(CommentEntry.Stamp(it)) }
     }.sortedBy { it.pageIndex }
 
-    val title = documentName.ifBlank { "Document" }
+    val title = documentName.ifBlank { resources.getString(R.string.viewer_comments_export_default_doc) }
     val sb = StringBuilder()
     when (format) {
         AnnotationExportFormat.MARKDOWN -> {
-            sb.appendLine("# Annotations — $title")
+            sb.appendLine(resources.getString(R.string.viewer_comments_export_markdown_heading, title))
             sb.appendLine()
             if (entries.isEmpty()) {
-                sb.appendLine("_No annotations._")
+                sb.appendLine(resources.getString(R.string.viewer_comments_export_markdown_empty))
             } else {
                 entries.groupBy { it.pageIndex }.toSortedMap().forEach { (pageIdx, pageEntries) ->
-                    sb.appendLine("## Page ${pageIdx + 1}")
+                    sb.appendLine(resources.getString(R.string.viewer_comments_export_markdown_page, pageIdx + 1))
                     sb.appendLine()
                     pageEntries.forEach { entry ->
-                        val (label, body) = exportEntryLabelAndBody(entry)
+                        val (label, body) = exportEntryLabelAndBody(resources, entry)
                         if (body.isNotBlank()) {
                             sb.appendLine("- **$label:** $body")
                         } else {
@@ -1086,16 +1089,17 @@ internal fun formatAnnotationsExport(
             }
         }
         AnnotationExportFormat.PLAIN_TEXT -> {
-            sb.appendLine("Annotations - $title")
-            sb.appendLine("=".repeat(("Annotations - $title").length))
+            val heading = resources.getString(R.string.viewer_comments_export_plain_heading, title)
+            sb.appendLine(heading)
+            sb.appendLine("=".repeat(heading.length))
             sb.appendLine()
             if (entries.isEmpty()) {
-                sb.appendLine("No annotations.")
+                sb.appendLine(resources.getString(R.string.viewer_comments_export_plain_empty))
             } else {
                 entries.groupBy { it.pageIndex }.toSortedMap().forEach { (pageIdx, pageEntries) ->
-                    sb.appendLine("Page ${pageIdx + 1}")
+                    sb.appendLine(resources.getString(R.string.viewer_page_number_label, pageIdx + 1))
                     pageEntries.forEach { entry ->
-                        val (label, body) = exportEntryLabelAndBody(entry)
+                        val (label, body) = exportEntryLabelAndBody(resources, entry)
                         if (body.isNotBlank()) {
                             sb.appendLine("  [$label] $body")
                         } else {
@@ -1110,22 +1114,23 @@ internal fun formatAnnotationsExport(
     return sb.toString().trimEnd() + "\n"
 }
 
-private fun exportEntryLabelAndBody(entry: CommentEntry): Pair<String, String> = when (entry) {
-    is CommentEntry.Note -> "Sticky note" to entry.note.contents.trim()
+private fun exportEntryLabelAndBody(resources: Resources, entry: CommentEntry): Pair<String, String> = when (entry) {
+    is CommentEntry.Note -> resources.getString(R.string.viewer_comments_export_label_sticky_note) to entry.note.contents.trim()
     is CommentEntry.Markup -> {
         val label = when (entry.markup.type) {
-            TextMarkupType.HIGHLIGHT -> "Highlight"
-            TextMarkupType.UNDERLINE -> "Underline"
-            TextMarkupType.STRIKEOUT -> "Strikethrough"
+            TextMarkupType.HIGHLIGHT -> resources.getString(R.string.viewer_comments_export_label_highlight)
+            TextMarkupType.UNDERLINE -> resources.getString(R.string.viewer_comments_export_label_underline)
+            TextMarkupType.STRIKEOUT -> resources.getString(R.string.viewer_comments_export_label_strikethrough)
         }
         label to entry.markup.contents.trim()
     }
     is CommentEntry.Ink -> {
         val count = entry.ink.paths.size
-        "Drawing" to if (count == 1) "1 stroke" else "$count strokes"
+        resources.getString(R.string.viewer_comments_export_label_drawing) to
+            resources.getQuantityString(R.plurals.viewer_comment_stroke_count, count, count)
     }
-    is CommentEntry.Shape -> "Shape" to entry.shape.type.name
-    is CommentEntry.Stamp -> "Stamp" to (entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label)
+    is CommentEntry.Shape -> resources.getString(R.string.viewer_comments_export_label_shape) to entry.shape.type.name
+    is CommentEntry.Stamp -> resources.getString(R.string.viewer_comments_export_label_stamp) to (entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label)
 }
 
 internal fun commentEntryMatchesQuery(entry: CommentEntry, query: String): Boolean {
@@ -1225,7 +1230,7 @@ fun CommentsSheet(
         val commentsListState = rememberLazyListState()
         Column(modifier = Modifier.fillMaxWidth()) {
             MattarSheetHeader(
-                title = "Comments",
+                title = stringResource(R.string.viewer_comments_title),
                 subtitle = if (isLoading && allEntries.isEmpty()) {
                     stringResource(R.string.viewer_comments_loading)
                 } else {
@@ -1337,7 +1342,7 @@ fun CommentsSheet(
                                 AccessibleColorSwatch(
                                     color = Color(argb),
                                     selected = selected,
-                                    contentDescription = "Filter by color $colorHex",
+                                    contentDescription = stringResource(R.string.viewer_comments_filter_color_cd, colorHex),
                                     onClick = { colorFilter = if (selected) null else argb },
                                 )
                             }
@@ -1500,7 +1505,7 @@ fun CommentsSheet(
                             }
                             AccessibleIconAction(
                                 icon = MaterialSymbols.Delete,
-                                contentDescription = "Delete annotation",
+                                contentDescription = stringResource(R.string.viewer_comments_delete_annotation_cd),
                                 onClick = {
                                     when (entry) {
                                         is CommentEntry.Note -> onDeleteNote(entry.note)
@@ -1528,6 +1533,7 @@ fun CommentsSheet(
         val exportedInks = filteredEntries.filterIsInstance<CommentEntry.Ink>().map { it.ink }
         val exportedShapes = filteredEntries.filterIsInstance<CommentEntry.Shape>().map { it.shape }
         val exportedStamps = filteredEntries.filterIsInstance<CommentEntry.Stamp>().map { it.stamp }
+        val resources = LocalResources.current
         MattarModalBottomSheet(
             onDismissRequest = { showExportDialog = false },
             paneTitle = exportTitle,
@@ -1542,6 +1548,7 @@ fun CommentsSheet(
                     onClick = {
                         showExportDialog = false
                         val formatted = formatAnnotationsExport(
+                            resources = resources,
                             documentName = documentName,
                             notes = exportedNotes,
                             markups = exportedMarkups,
@@ -1562,6 +1569,7 @@ fun CommentsSheet(
                     onClick = {
                         showExportDialog = false
                         val formatted = formatAnnotationsExport(
+                            resources = resources,
                             documentName = documentName,
                             notes = exportedNotes,
                             markups = exportedMarkups,
@@ -1768,7 +1776,7 @@ internal fun ProtectDocumentSheetContent(
     }
 
     MattarActionSheetContent(
-        title = "Protect PDF",
+        title = stringResource(R.string.viewer_protect_pdf_title),
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         closeEnabled = !isSubmitting,
         closeContentDescription = "Close protect PDF",
@@ -1857,7 +1865,7 @@ internal fun ProtectDocumentSheetContent(
                 ) {
                     Icon(
                         imageVector = if (showPassword) MaterialSymbols.VisibilityOff else MaterialSymbols.Visibility,
-                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                        contentDescription = stringResource(if (showPassword) R.string.common_hide_password_cd else R.string.common_show_password_cd),
                         tint = scheme.onSurfaceVariant,
                     )
                 }
@@ -1940,7 +1948,7 @@ internal fun ProtectDocumentSheetContent(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     ProtectPermissionToggleRow(
-                        title = "Allow printing",
+                        title = stringResource(R.string.viewer_protect_allow_printing_title),
                         checked = canPrint,
                         onCheckedChange = { canPrint = it },
                         enabled = !isSubmitting,
@@ -1950,7 +1958,7 @@ internal fun ProtectDocumentSheetContent(
                         color = scheme.surfaceContainer,
                     )
                     ProtectPermissionToggleRow(
-                        title = "Allow copying content",
+                        title = stringResource(R.string.viewer_protect_allow_copying_title),
                         checked = canExtract,
                         onCheckedChange = { canExtract = it },
                         enabled = !isSubmitting,
@@ -1960,7 +1968,7 @@ internal fun ProtectDocumentSheetContent(
                         color = scheme.surfaceContainer,
                     )
                     ProtectPermissionToggleRow(
-                        title = "Allow editing",
+                        title = stringResource(R.string.viewer_protect_allow_editing_title),
                         checked = canModify,
                         onCheckedChange = { canModify = it },
                         enabled = !isSubmitting,
@@ -2050,7 +2058,7 @@ fun DocumentMetadataSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = "Document Properties",
+                title = stringResource(R.string.viewer_document_properties_title),
                 onDismiss = onDismiss,
                 closeContentDescription = "Close document properties",
             )
@@ -2178,8 +2186,8 @@ fun FillAcroFormSheet(
             modifier = Modifier.fillMaxWidth(),
         ) {
             MattarSheetHeader(
-                title = "Form fields",
-                subtitle = "${fields.size} fields",
+                title = stringResource(R.string.viewer_form_fields_title),
+                subtitle = pluralStringResource(R.plurals.viewer_form_fields_count, fields.size, fields.size),
                 onDismiss = onDismiss,
                 closeContentDescription = "Close form fields",
                 trailingAction = if (onResetAllFields != null && hasMutableFields) {
@@ -2402,14 +2410,14 @@ fun QuickEditFormFieldDialog(
                             enabled = onPrevField != null && fieldIndex > 0,
                             modifier = Modifier.testTag("form_field_prev"),
                         ) {
-                            Icon(MaterialSymbols.ChevronLeft, contentDescription = "Previous field")
+                            Icon(MaterialSymbols.ChevronLeft, contentDescription = stringResource(R.string.viewer_form_previous_field_cd))
                         }
                         IconButton(
                             onClick = { onNextField?.invoke(currentOutputValue()) },
                             enabled = onNextField != null && fieldIndex < totalFields - 1,
                             modifier = Modifier.testTag("form_field_next"),
                         ) {
-                            Icon(MaterialSymbols.ChevronRight, contentDescription = "Next field")
+                            Icon(MaterialSymbols.ChevronRight, contentDescription = stringResource(R.string.viewer_form_next_field_cd))
                         }
                     }
                 }
@@ -2557,7 +2565,7 @@ fun QuickEditFormFieldDialog(
                             trailingIcon = if (field.isDateField) {
                                 {
                                     IconButton(onClick = { showDatePicker = true }) {
-                                        Icon(MaterialSymbols.DateRange, contentDescription = "Pick date", tint = scheme.primary)
+                                        Icon(MaterialSymbols.DateRange, contentDescription = stringResource(R.string.viewer_form_pick_date_cd), tint = scheme.primary)
                                     }
                                 }
                             } else {

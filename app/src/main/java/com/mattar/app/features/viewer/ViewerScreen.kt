@@ -1505,14 +1505,14 @@ internal fun AnnotateToolStrip(
     ) {
         FloatingToolbarIconButton(
             icon = MaterialSymbols.TouchApp,
-            contentDescription = "Select or move",
+            contentDescription = stringResource(R.string.viewer_tool_select_or_move_cd),
             selected = activeTool == AnnotateTool.Select,
             tag = "tool_annotate_select",
             onClick = { onSelectTool(AnnotateTool.Select, false) },
         )
         FloatingToolbarIconButton(
             icon = if (activeTool == AnnotateTool.Highlighter) MaterialSymbols.Highlight else MaterialSymbols.TextHighlight,
-            contentDescription = "Highlight",
+            contentDescription = stringResource(R.string.viewer_tool_highlight_cd),
             selected = isHighlightGroup,
             colorDotArgb = highlighterColor,
             tag = "tool_annotate_text_highlight",
@@ -1520,7 +1520,7 @@ internal fun AnnotateToolStrip(
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.Draw,
-            contentDescription = "Pen",
+            contentDescription = stringResource(R.string.viewer_tool_pen_cd),
             selected = activeTool == AnnotateTool.Pen,
             colorDotArgb = penColor,
             tag = "tool_annotate_pen",
@@ -1528,7 +1528,7 @@ internal fun AnnotateToolStrip(
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.FormatUnderlined,
-            contentDescription = "Underline",
+            contentDescription = stringResource(R.string.viewer_format_underline_cd),
             selected = activeTool == AnnotateTool.Underline,
             colorDotArgb = underlineColor,
             tag = "tool_annotate_underline",
@@ -1536,7 +1536,7 @@ internal fun AnnotateToolStrip(
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.FormatStrikethrough,
-            contentDescription = "Strikethrough",
+            contentDescription = stringResource(R.string.viewer_format_strikethrough_cd),
             selected = activeTool == AnnotateTool.Strikeout,
             colorDotArgb = strikeoutColor,
             tag = "tool_annotate_strike",
@@ -1551,7 +1551,7 @@ internal fun AnnotateToolStrip(
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.Category,
-            contentDescription = "Shapes",
+            contentDescription = stringResource(R.string.viewer_tool_shapes_cd),
             selected = isShape,
             colorDotArgb = shapeColor,
             tag = "tool_annotate_shapes",
@@ -1559,14 +1559,14 @@ internal fun AnnotateToolStrip(
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.StickyNote2,
-            contentDescription = "Sticky note",
+            contentDescription = stringResource(R.string.viewer_tool_sticky_note_cd),
             selected = activeTool == AnnotateTool.Note,
             tag = "tool_annotate_note",
             onClick = { onSelectTool(AnnotateTool.Note, false) },
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.Approval,
-            contentDescription = "Stamp",
+            contentDescription = stringResource(R.string.viewer_tool_stamp_cd),
             selected = activeTool == AnnotateTool.Stamp,
             tag = "tool_annotate_stamp",
             onClick = { onSelectTool(AnnotateTool.Stamp, false) },
@@ -1652,7 +1652,7 @@ internal fun SaveSplitButton(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.KeyboardArrowDown,
-                        contentDescription = "More save options",
+                        contentDescription = stringResource(R.string.viewer_more_save_options_cd),
                         modifier = Modifier
                             .size(20.dp)
                             .rotate(chevronRotation),
@@ -1917,7 +1917,7 @@ internal fun EditorTopBar(
             ) {
                 Icon(
                     imageVector = MaterialSymbols.MoreVert,
-                    contentDescription = "More document actions",
+                    contentDescription = stringResource(R.string.viewer_more_document_actions_cd),
                     tint = scheme.onSurfaceVariant,
                 )
             }
@@ -2076,7 +2076,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.ArrowBack,
-                            contentDescription = "Navigate back",
+                            contentDescription = stringResource(R.string.viewer_navigate_back_cd),
                             tint = scheme.onSurface,
                         )
                     }
@@ -2107,7 +2107,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Share,
-                            contentDescription = "Share PDF",
+                            contentDescription = stringResource(R.string.viewer_share_pdf_cd),
                             tint = scheme.onSurfaceVariant,
                         )
                     }
@@ -2120,7 +2120,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Search,
-                            contentDescription = "Find in document",
+                            contentDescription = stringResource(R.string.viewer_find_in_document_cd),
                             tint = scheme.onSurfaceVariant,
                         )
                     }
@@ -2145,7 +2145,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.ArrowBack,
-                            contentDescription = "Exit mode",
+                            contentDescription = stringResource(R.string.viewer_exit_mode_cd),
                             tint = scheme.onSurface,
                         )
                     }
@@ -2218,7 +2218,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Undo,
-                            contentDescription = "Undo last change",
+                            contentDescription = stringResource(R.string.viewer_undo_last_change_cd),
                             tint = if (canUndo && !isSaving) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
                             modifier = Modifier.size(22.dp),
                         )
@@ -2233,7 +2233,7 @@ internal fun EditorTopBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.Redo,
-                            contentDescription = "Redo change",
+                            contentDescription = stringResource(R.string.viewer_redo_change_cd),
                             tint = if (canRedo && !isSaving) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
                             modifier = Modifier.size(22.dp),
                         )
@@ -2362,7 +2362,7 @@ internal fun EditorViewSplitButton(
                 ) {
                     Icon(
                         imageVector = MaterialSymbols.KeyboardArrowDown,
-                        contentDescription = if (expanded) "Close mode menu" else "Choose editing mode",
+                        contentDescription = stringResource(if (expanded) R.string.viewer_close_mode_menu_cd else R.string.viewer_choose_editing_mode_cd),
                         modifier = Modifier
                             .size(22.dp)
                             .rotate(chevronRotation),
@@ -2499,7 +2499,7 @@ internal fun EditorModeMenuButton(
                 ) { mode ->
                     Icon(
                         imageVector = editorModeIcon(mode),
-                        contentDescription = "${editorModeMenuLabel(mode)} mode",
+                        contentDescription = stringResource(R.string.viewer_mode_menu_item_cd, editorModeMenuLabel(mode)),
                         tint = fgColor,
                         modifier = Modifier.size(21.dp),
                     )
@@ -2719,7 +2719,7 @@ internal fun PasswordUnlockScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = MaterialSymbols.ArrowBack,
-                        contentDescription = "Go back",
+                        contentDescription = stringResource(R.string.viewer_go_back_cd),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -2823,7 +2823,7 @@ internal fun PasswordUnlockScreen(
                             ) {
                                 Icon(
                                     imageVector = if (showPassword) MaterialSymbols.VisibilityOff else MaterialSymbols.Visibility,
-                                    contentDescription = if (showPassword) "Hide password" else "Show password",
+                                    contentDescription = stringResource(if (showPassword) R.string.common_hide_password_cd else R.string.common_show_password_cd),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -2964,7 +2964,7 @@ internal fun InlineViewerSearchBar(
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.ArrowBack,
-                            contentDescription = "Close search",
+                            contentDescription = stringResource(R.string.viewer_close_search_cd),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
@@ -3050,7 +3050,7 @@ internal fun InlineViewerSearchBar(
                                         } else {
                                             MaterialSymbols.KeyboardArrowDown
                                         },
-                                        contentDescription = if (showResultsList) "Hide results" else "Show results",
+                                        contentDescription = stringResource(if (showResultsList) R.string.viewer_hide_results_cd else R.string.viewer_show_results_cd),
                                         tint = if (showResultsList) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -3068,7 +3068,7 @@ internal fun InlineViewerSearchBar(
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.Close,
-                                contentDescription = "Clear search text",
+                                contentDescription = stringResource(R.string.viewer_clear_search_text_cd),
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -3152,6 +3152,7 @@ internal fun InlineViewerSearchBar(
                     }
 
                     if (onReplaceAll != null || onOpenReplace != null) {
+                        val findAndReplaceCd = stringResource(R.string.viewer_find_and_replace_cd)
                         Surface(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -3164,7 +3165,7 @@ internal fun InlineViewerSearchBar(
                                     }
                                 }
                                 .semantics {
-                                    contentDescription = "Find and replace"
+                                    contentDescription = findAndReplaceCd
                                     selected = showReplaceRow
                                 }
                                 .testTag("viewer_inline_search_replace"),
@@ -3210,7 +3211,7 @@ internal fun InlineViewerSearchBar(
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.KeyboardArrowUp,
-                                contentDescription = "Previous match",
+                                contentDescription = stringResource(R.string.viewer_previous_match_cd),
                                 tint = if (canGoBack) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.38f),
                                 modifier = Modifier.size(22.dp),
                             )
@@ -3230,7 +3231,7 @@ internal fun InlineViewerSearchBar(
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.KeyboardArrowDown,
-                                contentDescription = "Next match",
+                                contentDescription = stringResource(R.string.viewer_next_match_cd),
                                 tint = if (hasHits) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.38f),
                                 modifier = Modifier.size(22.dp),
                             )

@@ -102,7 +102,7 @@ import com.mattar.app.model.EditorMode
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ThemeMode
 import com.mattar.app.model.UserProfilePreferences
-import com.mattar.app.model.formatBackupTimestamp
+import com.mattar.app.model.formatBackupTimestampText
 import com.mattar.app.model.formatBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1030,7 +1030,7 @@ fun ProfileSettingsSheet(
                                             color = scheme.onSurface,
                                         )
                                         Text(
-                                            text = formatBackupTimestamp(sig.createdAt),
+                                            text = formatBackupTimestampText(sig.createdAt).asString(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                         )

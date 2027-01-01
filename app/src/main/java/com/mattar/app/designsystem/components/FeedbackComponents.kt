@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.groupSurface
 import kotlin.math.PI
@@ -72,14 +74,15 @@ fun MattarProgressBar(
     trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val progressCd = if (progress != null) {
+        stringResource(R.string.feedback_progress_percent_cd, (progress * 100).toInt())
+    } else {
+        stringResource(R.string.feedback_operation_in_progress_cd)
+    }
     val barModifier = modifier
         .fillMaxWidth()
         .semantics {
-            contentDescription = if (progress != null) {
-                "Progress ${(progress * 100).toInt()} percent"
-            } else {
-                "Operation in progress"
-            }
+            contentDescription = progressCd
         }
     if (reducedMotion) {
         Canvas(

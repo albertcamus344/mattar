@@ -51,20 +51,44 @@ fun formatBytes(bytes: Long): String {
     return if (digitGroups == 0) "$bytes B" else String.format(Locale.US, "%.1f %s", value, units[digitGroups])
 }
 
-fun relativeTime(timestamp: Long): String {
-    val delta = System.currentTimeMillis() - timestamp
+fun relativeTimeText(
+    timestamp: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): UiText {
+    val delta = nowMs - timestamp
     val minute = 60_000L
     val hour = 60 * minute
     val day = 24 * hour
     return when {
-        delta < minute -> "Just now"
-        delta < hour -> "${delta / minute} min ago"
-        delta < day -> "${delta / hour}h ago"
-        delta < 2 * day -> "Yesterday"
-        delta < 7 * day -> "${delta / day} days ago"
-        else -> formatShortMonthDay(timestamp)
+        delta < minute -> UiText.StringResource(R.string.time_just_now)
+        delta < hour -> {
+            val minutes = (delta / minute).toInt()
+            UiText.PluralResource(R.plurals.time_minutes_ago, minutes, minutes)
+        }
+        delta < day -> {
+            val hours = (delta / hour).toInt()
+            UiText.PluralResource(R.plurals.time_hours_ago, hours, hours)
+        }
+        delta < 2 * day -> UiText.StringResource(R.string.time_yesterday)
+        delta < 7 * day -> {
+            val days = (delta / day).toInt()
+            UiText.PluralResource(R.plurals.time_days_ago, days, days)
+        }
+        else -> UiText.DynamicString(formatShortMonthDay(timestamp))
     }
 }
+
+fun relativeTime(
+    resources: Resources,
+    timestamp: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): String = relativeTimeText(timestamp, nowMs).asString(resources)
+
+fun relativeTime(
+    context: Context,
+    timestamp: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): String = relativeTimeText(timestamp, nowMs).asString(context)
 
 fun formatShortMonthDay(
     timestampMs: Long,
@@ -121,20 +145,49 @@ fun formatCertificateExpiry(
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): String = instant.atZone(zoneId).format(CERTIFICATE_EXPIRY_FORMATTER)
 
-fun formatBackupTimestamp(
+fun formatBackupTimestampText(
     timestampMs: Long,
     now: Instant = Instant.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
-): String {
+): UiText {
     val nowZdt = now.atZone(zoneId)
     val targetZdt = Instant.ofEpochMilli(timestampMs).atZone(zoneId)
     return if (nowZdt.toLocalDate() == targetZdt.toLocalDate()) {
-        "Today, ${targetZdt.format(BACKUP_TIME_FORMATTER.withLocale(locale))}"
+        UiText.StringResource(
+            R.string.time_today_at,
+            targetZdt.format(BACKUP_TIME_FORMATTER.withLocale(locale)),
+        )
     } else {
-        targetZdt.format(BACKUP_DATE_TIME_FORMATTER.withLocale(locale))
+        UiText.DynamicString(targetZdt.format(BACKUP_DATE_TIME_FORMATTER.withLocale(locale)))
     }
 }
+
+fun formatBackupTimestamp(
+    resources: Resources,
+    timestampMs: Long,
+    now: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = formatBackupTimestampText(
+    timestampMs = timestampMs,
+    now = now,
+    zoneId = zoneId,
+    locale = locale,
+).asString(resources)
+
+fun formatBackupTimestamp(
+    context: Context,
+    timestampMs: Long,
+    now: Instant = Instant.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = formatBackupTimestampText(
+    timestampMs = timestampMs,
+    now = now,
+    zoneId = zoneId,
+    locale = locale,
+).asString(context)
 
 fun pageLabelText(count: Int): UiText = UiText.PluralResource(R.plurals.page_count, count, count)
 

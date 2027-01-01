@@ -84,7 +84,7 @@ import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.designsystem.theme.groupSurface
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.formatBytes
-import com.mattar.app.model.relativeTime
+import com.mattar.app.model.relativeTimeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -212,7 +212,7 @@ fun DocumentRow(
                         if (doc.isEncrypted) {
                             Icon(
                                 imageVector = MaterialSymbols.Lock,
-                                contentDescription = "Password protected",
+                                contentDescription = stringResource(R.string.components_password_protected_cd),
                                 tint = subtitleColor,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -220,7 +220,7 @@ fun DocumentRow(
                         if (doc.isFavorite) {
                             Icon(
                                 imageVector = MaterialSymbols.StarFilled,
-                                contentDescription = "Starred",
+                                contentDescription = stringResource(R.string.components_starred_cd),
                                 tint = subtitleColor,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -229,7 +229,7 @@ fun DocumentRow(
                             text = stringResource(
                                 R.string.components_doc_meta_edited,
                                 formatBytes(doc.sizeBytes),
-                                relativeTime(doc.modifiedAt),
+                                relativeTimeText(doc.modifiedAt).asString(),
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = subtitleColor,
@@ -240,6 +240,14 @@ fun DocumentRow(
                 }
             }
             if (isSelected || isSelectMode) {
+                val selectDocCd = stringResource(
+                    if (isSelected) {
+                        R.string.components_deselect_document_cd
+                    } else {
+                        R.string.components_select_document_cd
+                    },
+                    doc.name,
+                )
                 Box(
                     modifier = Modifier.size(48.dp),
                     contentAlignment = Alignment.Center,
@@ -255,7 +263,7 @@ fun DocumentRow(
                                 onValueChange = { onToggleSelect?.invoke() },
                             )
                             .semantics {
-                                contentDescription = if (isSelected) "Deselect ${doc.name}" else "Select ${doc.name}"
+                                contentDescription = selectDocCd
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -373,7 +381,9 @@ fun DocumentRow(
                             ) {
                                 Icon(
                                     imageVector = if (doc.isFavorite) MaterialSymbols.Star else MaterialSymbols.StarFilled,
-                                    contentDescription = if (doc.isFavorite) "Remove star" else "Add star",
+                                    contentDescription = stringResource(
+                                        if (doc.isFavorite) R.string.components_remove_star else R.string.components_add_star,
+                                    ),
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
@@ -399,7 +409,7 @@ fun DocumentRow(
                                 )
                                 Icon(
                                     imageVector = MaterialSymbols.Delete,
-                                    contentDescription = "Remove document",
+                                    contentDescription = stringResource(R.string.components_remove_document_cd),
                                     tint = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
@@ -810,7 +820,7 @@ fun DocumentGridCard(
                     if (doc.isEncrypted) {
                         Icon(
                             imageVector = MaterialSymbols.Lock,
-                            contentDescription = "Password protected",
+                            contentDescription = stringResource(R.string.components_password_protected_cd),
                             tint = subtitleColor,
                             modifier = Modifier.size(13.dp),
                         )
@@ -818,7 +828,7 @@ fun DocumentGridCard(
                     if (doc.isFavorite) {
                         Icon(
                             imageVector = MaterialSymbols.StarFilled,
-                            contentDescription = "Starred",
+                            contentDescription = stringResource(R.string.components_starred_cd),
                             tint = subtitleColor,
                             modifier = Modifier.size(13.dp),
                         )
@@ -827,7 +837,7 @@ fun DocumentGridCard(
                         text = stringResource(
                             R.string.components_doc_meta_edited,
                             formatBytes(doc.sizeBytes),
-                            relativeTime(doc.modifiedAt),
+                            relativeTimeText(doc.modifiedAt).asString(),
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = subtitleColor,
@@ -837,6 +847,14 @@ fun DocumentGridCard(
                 }
             }
             if (isSelected || isSelectMode) {
+                val gridSelectDocCd = stringResource(
+                    if (isSelected) {
+                        R.string.components_deselect_document_cd
+                    } else {
+                        R.string.components_select_document_cd
+                    },
+                    doc.name,
+                )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -847,7 +865,7 @@ fun DocumentGridCard(
                             onValueChange = { (onToggleSelect ?: onOpen).invoke() },
                         )
                         .semantics {
-                            contentDescription = if (isSelected) "Deselect ${doc.name}" else "Select ${doc.name}"
+                            contentDescription = gridSelectDocCd
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1008,7 +1026,7 @@ private fun DocumentOverflowMenu(
         ) {
             Icon(
                 imageVector = MaterialSymbols.MoreVert,
-                contentDescription = "More actions for ${doc.name}",
+                contentDescription = stringResource(R.string.components_more_actions_for_cd, doc.name),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )

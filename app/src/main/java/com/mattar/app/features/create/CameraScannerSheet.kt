@@ -106,6 +106,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -218,6 +219,7 @@ fun CameraScannerSheet(
     onSaveExportDefaults: ((ScanExportOptions) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -1299,7 +1301,9 @@ fun CameraScannerSheet(
                         withContext(Dispatchers.Main) {
                             if (isActive) {
                                 scannerState.snackbarHostState.currentSnackbarData?.dismiss()
-                                scannerState.snackbarHostState.showSnackbar("Couldn't load the selected images.")
+                                scannerState.snackbarHostState.showSnackbar(
+                                    resources.getString(R.string.scanner_load_selected_images_failed),
+                                )
                             }
                         }
                     }
@@ -1759,7 +1763,7 @@ internal fun ScannerCaptureErrorBanner(
             ) {
                 Icon(
                     imageVector = MaterialSymbols.Close,
-                    contentDescription = "Dismiss error",
+                    contentDescription = stringResource(R.string.scanner_dismiss_error_cd),
                     tint = scheme.onErrorContainer,
                     modifier = Modifier.size(18.dp),
                 )
@@ -1974,7 +1978,7 @@ internal fun ScanPreviewTopHud(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = MaterialSymbols.RotateLeft,
-                            contentDescription = "Rotate left 90 degrees",
+                            contentDescription = stringResource(R.string.scanner_rotate_left_90_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
@@ -1993,7 +1997,7 @@ internal fun ScanPreviewTopHud(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = MaterialSymbols.RotateRight,
-                            contentDescription = "Rotate right 90 degrees",
+                            contentDescription = stringResource(R.string.scanner_rotate_right_90_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
@@ -2002,13 +2006,14 @@ internal fun ScanPreviewTopHud(
             }
         }
 
+        val compareOriginalCd = stringResource(R.string.scanner_compare_original_cd)
         Box(
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clip(CircleShape)
                 .semantics(mergeDescendants = true) {
                     role = Role.Switch
-                    contentDescription = "Compare original"
+                    contentDescription = compareOriginalCd
                     stateDescription = if (compareOriginal) "Showing original" else "Showing enhanced"
                 }
                 .springClick(role = Role.Switch, onClick = onToggleCompare),
@@ -2093,6 +2098,7 @@ internal fun ScanFilmstrip(
             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "filmstripDragScale",
         )
+        val thumbPageCd = stringResource(R.string.scanner_page_cd, idx + 1)
         Box(
             modifier = Modifier
                 .size(width = 48.dp, height = 62.dp)
@@ -2121,7 +2127,7 @@ internal fun ScanFilmstrip(
                     },
                 )
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "Page ${idx + 1}"
+                    contentDescription = thumbPageCd
                 }
                 .selectable(
                     selected = isSel,
@@ -2369,7 +2375,7 @@ internal fun ScanCropRotateControls(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = MaterialSymbols.RotateLeft,
-                        contentDescription = "Rotate left 90 degrees",
+                        contentDescription = stringResource(R.string.scanner_rotate_left_90_cd),
                         tint = LocalMattarExtendedColors.current.onMediaOverlay,
                         modifier = Modifier.size(20.dp),
                     )
@@ -2388,7 +2394,7 @@ internal fun ScanCropRotateControls(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = MaterialSymbols.RotateRight,
-                        contentDescription = "Rotate right 90 degrees",
+                        contentDescription = stringResource(R.string.scanner_rotate_right_90_cd),
                         tint = LocalMattarExtendedColors.current.onMediaOverlay,
                         modifier = Modifier.size(20.dp),
                     )
@@ -2472,7 +2478,7 @@ internal fun ScanCropNudgePopover(
                 ) {
                     Icon(
                         MaterialSymbols.ChevronLeft,
-                        contentDescription = "Nudge ${selectedHandle.label} left",
+                        contentDescription = stringResource(R.string.scanner_nudge_left_cd, selectedHandle.label),
                     )
                 }
                 IconButton(
@@ -2484,7 +2490,7 @@ internal fun ScanCropNudgePopover(
                 ) {
                     Icon(
                         MaterialSymbols.KeyboardArrowUp,
-                        contentDescription = "Nudge ${selectedHandle.label} up",
+                        contentDescription = stringResource(R.string.scanner_nudge_up_cd, selectedHandle.label),
                     )
                 }
                 IconButton(
@@ -2496,7 +2502,7 @@ internal fun ScanCropNudgePopover(
                 ) {
                     Icon(
                         MaterialSymbols.KeyboardArrowDown,
-                        contentDescription = "Nudge ${selectedHandle.label} down",
+                        contentDescription = stringResource(R.string.scanner_nudge_down_cd, selectedHandle.label),
                     )
                 }
                 IconButton(
@@ -2508,7 +2514,7 @@ internal fun ScanCropNudgePopover(
                 ) {
                     Icon(
                         MaterialSymbols.ChevronRight,
-                        contentDescription = "Nudge ${selectedHandle.label} right",
+                        contentDescription = stringResource(R.string.scanner_nudge_right_cd, selectedHandle.label),
                     )
                 }
                 Spacer(Modifier.weight(1f))

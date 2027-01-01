@@ -219,12 +219,12 @@ fun GlobalSearchSheet(
         runCatching { focusRequester.requestFocus() }
     }
 
-    val tools = remember {
+    val tools = remember(resources) {
         ToolsCatalog.items.map { item ->
             SearchableToolEntry(
                 key = item.key,
-                title = item.title,
-                subtitle = item.subtitle,
+                title = resources.getString(item.titleRes),
+                subtitle = resources.getString(item.subtitleRes),
                 icon = item.icon,
             )
         }
@@ -348,7 +348,7 @@ fun GlobalSearchSheet(
                 query = query,
                 onQueryChange = ::updateQuery,
                 onBackClick = onDismiss,
-                placeholder = "Search PDFs, page text, and tools…",
+                placeholder = stringResource(R.string.search_global_placeholder),
                 focusRequester = focusRequester,
                 backContentDescription = "Back",
                 clearContentDescription = "Clear search query",
@@ -386,7 +386,11 @@ fun GlobalSearchSheet(
                 if (matchingDocs.isNotEmpty()) {
                     item(key = "search_docs_header") {
                         com.mattar.app.designsystem.components.SectionHeader(
-                            title = if (trimmed.isEmpty()) "Recent documents" else "Documents (${matchingDocs.size})",
+                            title = if (trimmed.isEmpty()) {
+                                stringResource(R.string.search_recent_documents)
+                            } else {
+                                stringResource(R.string.search_documents_count, matchingDocs.size)
+                            },
                             grouped = true,
                             topPadding = 6.dp,
                             bottomPadding = 6.dp,
@@ -533,7 +537,7 @@ fun GlobalSearchSheet(
                 } else if (deepHits.isNotEmpty()) {
                     item(key = "search_hits_header") {
                         com.mattar.app.designsystem.components.SectionHeader(
-                            title = "Matches inside PDF pages (${deepHits.size})",
+                            title = stringResource(R.string.search_page_matches_count, deepHits.size),
                             grouped = true,
                             topPadding = 14.dp,
                             bottomPadding = 6.dp,
@@ -661,7 +665,11 @@ fun GlobalSearchSheet(
                 if (matchingTools.isNotEmpty()) {
                     item(key = "search_tools_header") {
                         com.mattar.app.designsystem.components.SectionHeader(
-                            title = if (trimmed.isEmpty()) "PDF tools" else "Matching tools (${matchingTools.size})",
+                            title = if (trimmed.isEmpty()) {
+                                stringResource(R.string.search_pdf_tools)
+                            } else {
+                                stringResource(R.string.search_matching_tools_count, matchingTools.size)
+                            },
                             grouped = true,
                             topPadding = 14.dp,
                             bottomPadding = 6.dp,
