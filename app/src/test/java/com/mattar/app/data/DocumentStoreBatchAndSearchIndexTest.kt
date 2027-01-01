@@ -165,4 +165,15 @@ class DocumentStoreBatchAndSearchIndexTest {
         assertFalse(File(d2.filePath).exists())
         assertEquals(listOf(d1.id), reloaded.listDocuments().map { it.id })
     }
+
+    @Test
+    fun documentStore_searchIndexSyncState_startsIdleAndResetsAfterSync() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = DocumentStore(context, textBackend = null)
+        assertEquals(SearchIndexSyncState(), store.searchIndexSyncState.value)
+
+        store.scheduleLibraryIndexSync().join()
+        assertEquals(SearchIndexSyncState(), store.searchIndexSyncState.value)
+        store.searchIndex.close()
+    }
 }

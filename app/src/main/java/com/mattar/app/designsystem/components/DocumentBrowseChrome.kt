@@ -1,5 +1,7 @@
 package com.mattar.app.designsystem.components
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -44,7 +46,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.model.PdfDocument
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -146,6 +150,37 @@ fun TrackDocumentGridScrollElevation(
     }
     LaunchedEffect(pageIndex, scrolled, scrollElevationState) {
         scrollElevationState.setPageScrolled(pageIndex, scrolled)
+    }
+}
+
+@Composable
+fun DocumentPagerBackHandler(
+    pagerState: PagerState,
+    isSelectMode: Boolean,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
+    val pagerBackEnabled = pagerState.currentPage > 0 && !isSelectMode
+    val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    if (reducedMotion) {
+        BackHandler(enabled = pagerBackEnabled) {
+            coroutineScope.launch {
+                pagerState.scrollToPage(0)
+            }
+        }
+    } else {
+        PredictiveBackHandler(enabled = pagerBackEnabled) { progressFlow ->
+            val startPage = pagerState.currentPage
+            try {
+                progressFlow.collect { event ->
+                    val targetOffset = -(event.progress.coerceIn(0f, 1f) * 0.5f)
+                    pagerState.scrollToPage(startPage, targetOffset)
+                }
+                pagerState.animateScrollToPage(0, animationSpec = pagerScrollSpec)
+            } catch (_: CancellationException) {
+                pagerState.animateScrollToPage(startPage, animationSpec = pagerScrollSpec)
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.mattar.app.designsystem.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,8 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -19,6 +22,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,19 +34,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.model.PdfDocument
+import kotlinx.coroutines.launch
 
 /**
  * Shared modal bottom sheet for moving one or more documents into a folder (or back to Unfiled).
@@ -292,8 +306,13 @@ fun ManageFoldersSheet(
     onRenameFolder: (String, String) -> Boolean,
     onDeleteFolder: (String) -> Unit,
     onDismiss: () -> Unit,
+    onUndoDeleteFolder: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val resources = LocalResources.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
     val sheetTitle = stringResource(R.string.folders_manage_title)
     val mergedFolders = remember(customFolders, allDocuments) {
         val seen = LinkedHashSet<String>()
@@ -334,131 +353,171 @@ fun ManageFoldersSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrollable = true,
+        scrollable = false,
         bottomPadding = 20.dp,
         paneTitle = sheetTitle,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("manage_folders_sheet"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MattarSheetHeader(
-                title = sheetTitle,
-                onDismiss = onDismiss,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
+                        scrollState.canScrollForward || scrollState.canScrollBackward
+                    }
+                    .verticalScroll(scrollState)
+                    .testTag("manage_folders_sheet"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                MattarOutlinedTextField(
-                    value = newFolderName,
-                    onValueChange = {
-                        newFolderName = it
-                        newFolderError = null
-                    },
-                    label = { Text(stringResource(R.string.folders_new_folder)) },
-                    singleLine = true,
-                    errorText = newFolderError,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitCreate() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("manage_folders_new_input"),
+                MattarSheetHeader(
+                    title = sheetTitle,
+                    onDismiss = onDismiss,
                 )
-                Button(
-                    onClick = ::submitCreate,
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .testTag("manage_folders_add_button"),
-                ) {
-                    Text(stringResource(R.string.folders_create_action), fontWeight = FontWeight.SemiBold)
-                }
-            }
 
-            if (mergedFolders.isEmpty()) {
-                Surface(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = scheme.surfaceContainerHigh,
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.folders_manage_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-            } else {
-                mergedFolders.forEach { folder ->
-                    val count = allDocuments.count { it.folderName.equals(folder, ignoreCase = true) }
-                    Surface(
+                    MattarOutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = {
+                            newFolderName = it
+                            newFolderError = null
+                        },
+                        label = { Text(stringResource(R.string.folders_new_folder)) },
+                        singleLine = true,
+                        errorText = newFolderError,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitCreate() }),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("manage_folder_row_${folder.lowercase()}"),
-                        shape = MaterialTheme.shapes.medium,
-                        color = scheme.surfaceContainerLow,
+                            .weight(1f)
+                            .testTag("manage_folders_new_input"),
+                    )
+                    Button(
+                        onClick = ::submitCreate,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .testTag("manage_folders_add_button"),
                     ) {
-                        Row(
+                        Text(stringResource(R.string.folders_create_action), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (mergedFolders.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = scheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.folders_manage_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                } else {
+                    mergedFolders.forEach { folder ->
+                        val count = allDocuments.count { it.folderName.equals(folder, ignoreCase = true) }
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                .testTag("manage_folder_row_${folder.lowercase()}"),
+                            shape = MaterialTheme.shapes.medium,
+                            color = scheme.surfaceContainerLow,
                         ) {
-                            Icon(
-                                imageVector = MaterialSymbols.Folder,
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = folder,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = pluralStringResource(R.plurals.folders_file_count, count, count),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    renameTarget = folder
-                                    renameDraft = folder
-                                    renameError = null
-                                },
-                                modifier = Modifier.testTag("rename_folder_${folder.lowercase()}"),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = MaterialSymbols.Edit,
-                                    contentDescription = stringResource(R.string.folders_rename_title),
+                                    imageVector = MaterialSymbols.Folder,
+                                    contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                            }
-                            IconButton(
-                                onClick = { onDeleteFolder(folder) },
-                                modifier = Modifier.testTag("delete_folder_${folder.lowercase()}"),
-                            ) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Delete,
-                                    contentDescription = stringResource(R.string.folders_delete_title),
-                                    tint = scheme.error,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = pluralStringResource(R.plurals.folders_file_count, count, count),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        renameTarget = folder
+                                        renameDraft = folder
+                                        renameError = null
+                                    },
+                                    modifier = Modifier.testTag("rename_folder_${folder.lowercase()}"),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Edit,
+                                        contentDescription = stringResource(R.string.folders_rename_title),
+                                        tint = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onDeleteFolder(folder)
+                                        if (onUndoDeleteFolder != null) {
+                                            val deletedMessage = resources.getString(R.string.vm_deleted_folder, folder)
+                                            val undoLabel = resources.getString(R.string.common_undo)
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = deletedMessage,
+                                                    actionLabel = undoLabel,
+                                                    duration = SnackbarDuration.Long,
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    onUndoDeleteFolder()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("delete_folder_${folder.lowercase()}"),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Delete,
+                                        contentDescription = stringResource(R.string.folders_delete_title),
+                                        tint = scheme.error,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(top = 8.dp),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = scheme.inverseSurface,
+                    contentColor = scheme.inverseOnSurface,
+                    actionColor = scheme.inversePrimary,
+                    dismissActionContentColor = scheme.inverseOnSurface.copy(alpha = 0.72f),
+                )
+            }
         }
     }
 

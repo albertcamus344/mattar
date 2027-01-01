@@ -3,6 +3,7 @@ package com.mattar.app
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.Role
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.input.ImeAction
+import com.mattar.app.data.SearchIndexSyncState
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.theme.MattarTheme
@@ -181,6 +183,117 @@ class SearchPickerAndShareSheetUiTest {
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             runCatching {
                 composeRule.onNodeWithText("Fallback submatch hit").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        assertEquals(1, submitCallCount)
+    }
+
+    @Test
+    fun globalSearchSheet_showsErrorCardWithRetryAndSuppressesEmptyState() {
+        val doc = sampleDoc(id = "doc-1", name = "Budget.pdf")
+        var shouldFail = true
+        var retryIndexCalls = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                GlobalSearchSheet(
+                    documents = listOf(doc),
+                    onSearchDeepContent = { query ->
+                        if (shouldFail) {
+                            throw android.database.sqlite.SQLiteException("Simulated index read error")
+                        }
+                        if (query == "revenue") {
+                            listOf(DeepSearchHit(doc, pageIndex = 0, snippet = "Recovered revenue match"))
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    onRetrySearchIndex = { retryIndexCalls++ },
+                    onOpenDocumentAtPage = { _, _ -> },
+                    onLaunchTool = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("global_search_input").performTextInput("revenue")
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("global_search_error_card").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("global_search_empty_state").assertDoesNotExist()
+
+        shouldFail = false
+        composeRule.onNodeWithTag("global_search_retry_button").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithText("Recovered revenue match").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        assertEquals(1, retryIndexCalls)
+        composeRule.onNodeWithTag("global_search_error_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun globalSearchSheet_showsIndexingCardDuringBackgroundSyncAndPartialWordCueAfterZeroHitLiveSearch() {
+        val doc = sampleDoc(id = "doc-1", name = "Budget.pdf")
+        var syncState by mutableStateOf(
+            SearchIndexSyncState(isIndexing = true, indexedCount = 1, totalCount = 3),
+        )
+        var submitCallCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                GlobalSearchSheet(
+                    documents = listOf(doc),
+                    searchIndexSyncState = syncState,
+                    onSearchDeepContent = { emptyList() },
+                    onSubmitDeepContentSearch = { query ->
+                        submitCallCount++
+                        if (query == "needle") {
+                            listOf(DeepSearchHit(doc, pageIndex = 1, snippet = "Partial word needle hit"))
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    onOpenDocumentAtPage = { _, _ -> },
+                    onLaunchTool = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("global_search_input").performTextInput("needle")
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("global_search_indexing_card").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithText("Indexing PDF pages (1 of 3)…").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_search_empty_state").assertDoesNotExist()
+
+        // Once background indexing finishes, zero-hit live search shows the partial-word cue
+        Snapshot.withMutableSnapshot {
+            syncState = SearchIndexSyncState(isIndexing = false, indexedCount = 0, totalCount = 0)
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("global_search_partial_word_button").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        composeRule.onNodeWithTag("global_search_partial_word_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithText("Partial word needle hit").assertIsDisplayed()
                 true
             }.getOrDefault(false)
         }

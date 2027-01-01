@@ -98,6 +98,37 @@ class Batch14AiSlopCleanupTest {
     }
 
     @Test
+    fun manageFoldersSheet_showsLocalUndoSnackbarAndTriggersRestoreCallback() {
+        var deletedFolder: String? = null
+        var undoTriggeredCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                ManageFoldersSheet(
+                    allDocuments = listOf(sampleDoc),
+                    customFolders = listOf("Legal"),
+                    onAddFolder = { true },
+                    onRenameFolder = { _, _ -> true },
+                    onDeleteFolder = { deletedFolder = it },
+                    onUndoDeleteFolder = { undoTriggeredCount++ },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("delete_folder_legal").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Legal", deletedFolder)
+        composeRule.onNodeWithText("Deleted folder Legal").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, undoTriggeredCount)
+    }
+
+    @Test
     fun redactSheet_skipsModalWhenSavingAsCopyAndConfirmsWhenOverwritingInPlace() {
         val copyCalls = mutableListOf<Boolean>()
 

@@ -78,6 +78,12 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+data class SearchIndexSyncState(
+    val isIndexing: Boolean = false,
+    val indexedCount: Int = 0,
+    val totalCount: Int = 0,
+)
+
 enum class ScannedPageEncoding {
     COLOR_JPEG,
     GRAYSCALE_JPEG,
@@ -247,6 +253,7 @@ class DocumentStore private constructor(
         DocumentSearchIndex(
             context = context.applicationContext,
             onIndexMutated = { _searchIndexRevision.update { it + 1L } },
+            onCorruptionReset = { scheduleLibraryIndexSync() },
         )
     }
     internal val readingPositionStore: ReadingPositionStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -266,6 +273,9 @@ class DocumentStore private constructor(
 
     private val _searchIndexRevision = MutableStateFlow(0L)
     val searchIndexRevision: StateFlow<Long> = _searchIndexRevision.asStateFlow()
+
+    private val _searchIndexSyncState = MutableStateFlow(SearchIndexSyncState())
+    val searchIndexSyncState: StateFlow<SearchIndexSyncState> = _searchIndexSyncState.asStateFlow()
 
     private val metadataKey: String by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         runCatching { metadataFile.canonicalPath }.getOrElse { metadataFile.absolutePath }
@@ -1913,7 +1923,14 @@ class DocumentStore private constructor(
             }
             val job = indexScope.launch {
                 val ctx = coroutineContext
-                syncLibrarySearchIndex(checkCancelled = { ctx.ensureActive() })
+                try {
+                    syncLibrarySearchIndex(
+                        checkCancelled = { ctx.ensureActive() },
+                        reportProgress = true,
+                    )
+                } finally {
+                    _searchIndexSyncState.value = SearchIndexSyncState()
+                }
             }
             librarySyncJob = job
             return job
@@ -1923,43 +1940,66 @@ class DocumentStore private constructor(
     private fun syncLibrarySearchIndex(
         activeDocs: List<PdfDocument> = listDocuments(),
         checkCancelled: () -> Unit,
+        reportProgress: Boolean = false,
     ) {
         val backend = textBackendProvider() ?: return
         checkCancelled()
         if (activeDocs.isEmpty()) return
 
         val indexedFingerprints = searchIndex.getIndexedFingerprints()
+        val docsToIndex = activeDocs.filter { doc ->
+            !doc.isEncrypted &&
+                doc.file.exists() &&
+                indexedFingerprints[doc.id] != DocumentFingerprint.from(doc.id, doc.file)
+        }
+        if (docsToIndex.isEmpty()) return
+
+        if (reportProgress) {
+            _searchIndexSyncState.value = SearchIndexSyncState(
+                isIndexing = true,
+                indexedCount = 0,
+                totalCount = docsToIndex.size,
+            )
+        }
+        var processedCount = 0
         var pendingNotifications = 0
         var lastNotifyNanos = System.nanoTime()
         try {
-            for (doc in activeDocs) {
+            for (doc in docsToIndex) {
                 checkCancelled()
-                if (doc.isEncrypted || !doc.file.exists()) continue
-                val currentFp = DocumentFingerprint.from(doc.id, doc.file)
-                if (indexedFingerprints[doc.id] != currentFp) {
-                    val indexed = indexDocumentWithBackend(
-                        backend = backend,
-                        doc = doc,
-                        checkCancelled = checkCancelled,
-                        notifyMutated = false,
+                val indexed = indexDocumentWithBackend(
+                    backend = backend,
+                    doc = doc,
+                    checkCancelled = checkCancelled,
+                    notifyMutated = false,
+                )
+                processedCount++
+                if (reportProgress) {
+                    _searchIndexSyncState.value = SearchIndexSyncState(
+                        isIndexing = true,
+                        indexedCount = processedCount,
+                        totalCount = docsToIndex.size,
                     )
-                    if (indexed) {
-                        pendingNotifications++
-                        val nowNanos = System.nanoTime()
-                        val elapsedMs = (nowNanos - lastNotifyNanos) / 1_000_000L
-                        if (pendingNotifications >= SEARCH_SYNC_NOTIFY_BATCH_DOCS ||
-                            elapsedMs >= SEARCH_SYNC_NOTIFY_INTERVAL_MS
-                        ) {
-                            _searchIndexRevision.update { it + 1L }
-                            pendingNotifications = 0
-                            lastNotifyNanos = nowNanos
-                        }
+                }
+                if (indexed) {
+                    pendingNotifications++
+                    val nowNanos = System.nanoTime()
+                    val elapsedMs = (nowNanos - lastNotifyNanos) / 1_000_000L
+                    if (pendingNotifications >= SEARCH_SYNC_NOTIFY_BATCH_DOCS ||
+                        elapsedMs >= SEARCH_SYNC_NOTIFY_INTERVAL_MS
+                    ) {
+                        _searchIndexRevision.update { it + 1L }
+                        pendingNotifications = 0
+                        lastNotifyNanos = nowNanos
                     }
                 }
             }
         } finally {
             if (pendingNotifications > 0) {
                 _searchIndexRevision.update { it + 1L }
+            }
+            if (reportProgress) {
+                _searchIndexSyncState.value = SearchIndexSyncState()
             }
         }
     }

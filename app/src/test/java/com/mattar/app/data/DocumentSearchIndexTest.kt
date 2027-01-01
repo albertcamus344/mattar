@@ -1020,4 +1020,122 @@ class DocumentSearchIndexTest {
             context.deleteDatabase(dbName)
         }
     }
+
+    @Test
+    fun persistentSqliteReadFailurePropagatesAfterOneResetRetryAndInvokesCallback() {
+        val dbName = "test_persistent_read_failure_${System.nanoTime()}.db"
+        val resetCallbacks = AtomicInteger(0)
+        val index = DocumentSearchIndex(
+            context = context,
+            dbName = dbName,
+            onCorruptionReset = { resetCallbacks.incrementAndGet() },
+        )
+        val dbFile = index.databaseFile()
+        try {
+            val file = File(docsDir, "fail.pdf").apply { writeText("fixture:fail") }
+            val doc = PdfDocument(
+                id = "fail",
+                name = "Fail.pdf",
+                filePath = file.absolutePath,
+                sizeBytes = file.length(),
+                pageCount = 1,
+                addedAt = 1_700_000_000_000L,
+                modifiedAt = 1_700_000_000_000L,
+            )
+            // Replace the database file path with a non-empty directory so both the initial
+            // open and the post-reset retry fail to open a SQLite database.
+            dbFile.delete()
+            assertTrue(dbFile.mkdirs())
+            File(dbFile, "blocker").writeText("prevent-delete")
+
+            var thrown: Throwable? = null
+            try {
+                index.search(
+                    query = "Quarterly",
+                    orderedActiveDocs = listOf(doc),
+                    allowSubstringFallback = false,
+                )
+            } catch (e: android.database.sqlite.SQLiteException) {
+                thrown = e
+            } catch (e: IllegalStateException) {
+                thrown = e
+            }
+
+            assertNotNull("Persistent SQLite failure must propagate instead of returning empty", thrown)
+            assertEquals("Corruption reset callback must fire once on retry", 1, resetCallbacks.get())
+        } finally {
+            index.close()
+            dbFile.deleteRecursively()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun backgroundLibrarySyncReportsIndexingProgressAndResetsToIdle() = runBlocking {
+        val pagesByContentKey = linkedMapOf(
+            "sync1" to listOf("Page with SyncStateNeedle one"),
+            "sync2" to listOf("Page with SyncStateNeedle two"),
+            "sync3" to listOf("Page with SyncStateNeedle three"),
+        )
+        val entries = JSONArray()
+        pagesByContentKey.keys.forEachIndexed { idx, id ->
+            val file = File(docsDir, "$id.pdf").apply {
+                writeText("fixture:$id")
+                setLastModified(1_700_000_000_000L - idx * 1000L)
+            }
+            entries.put(
+                JSONObject()
+                    .put("id", id)
+                    .put("name", "$id.pdf")
+                    .put("filePath", file.absolutePath)
+                    .put("sizeBytes", file.length())
+                    .put("pageCount", 1)
+                    .put("modifiedAt", file.lastModified()),
+            )
+        }
+        File(context.filesDir, "documents.json").writeText(entries.toString())
+
+        val firstOpenEntered = CountDownLatch(1)
+        val releaseFirstOpen = CountDownLatch(1)
+        val openCalls = AtomicInteger(0)
+        val factory = NativePdfSessionFactory { bytes ->
+            if (openCalls.incrementAndGet() == 1) {
+                firstOpenEntered.countDown()
+                releaseFirstOpen.await(5, TimeUnit.SECONDS)
+            }
+            val key = String(bytes).removePrefix("fixture:")
+            val pages = pagesByContentKey[key] ?: emptyList()
+            Proxy.newProxyInstance(
+                NativePdfSession::class.java.classLoader,
+                arrayOf(NativePdfSession::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "pageCount" -> pages.size
+                    "extractPageText" -> pages[args!![0] as Int]
+                    "close" -> null
+                    else -> error("Unexpected native call ${method.name}")
+                }
+            } as NativePdfSession
+        }
+
+        val store = DocumentStore(context, RustPdfEditingBackend(factory))
+        try {
+            assertEquals(SearchIndexSyncState(), store.searchIndexSyncState.value)
+
+            val syncJob = store.scheduleLibraryIndexSync()
+            assertTrue("Background sync should start", firstOpenEntered.await(5, TimeUnit.SECONDS))
+
+            val activeState = store.searchIndexSyncState.value
+            assertTrue("Expected isIndexing = true while background sync runs", activeState.isIndexing)
+            assertEquals(3, activeState.totalCount)
+
+            releaseFirstOpen.countDown()
+            syncJob.join()
+
+            assertEquals(SearchIndexSyncState(), store.searchIndexSyncState.value)
+        } finally {
+            releaseFirstOpen.countDown()
+            store.searchIndex.close()
+        }
+    }
 }

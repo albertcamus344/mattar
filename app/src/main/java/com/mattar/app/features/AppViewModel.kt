@@ -75,6 +75,7 @@ import com.mattar.app.pipelines.OcrDocumentResult
 import com.mattar.app.pipelines.OcrPipeline
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2033,32 +2034,67 @@ class AppViewModel internal constructor(
         return true
     }
 
-    fun deleteFolder(folderName: String) {
+    private class PendingFolderRestore(
+        val folderName: String,
+        val deleteJob: Job,
+        val affectedDocumentIds: CompletableDeferred<List<String>>,
+    )
+
+    private val folderRestoreLock = Any()
+    private var pendingFolderRestore: PendingFolderRestore? = null
+
+    fun deleteFolder(folderName: String, emitRootSnackbar: Boolean = true) {
         val clean = folderName.trim()
         if (clean.isEmpty()) return
         prefsStore.deleteFolder(clean)
+        val affectedIdsDeferred = CompletableDeferred<List<String>>()
+        val deleteJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val affectedIds = store.listDocuments()
+                    .filter { it.folderName.equals(clean, ignoreCase = true) }
+                    .map { it.id }
+                affectedIdsDeferred.complete(affectedIds)
+                if (affectedIds.isNotEmpty()) {
+                    store.setDocumentsFolder(affectedIds, null)
+                }
+                refresh()
+                if (emitRootSnackbar) {
+                    notify(
+                        message = UiText.StringResource(R.string.vm_deleted_folder, clean),
+                        actionLabel = UiText.StringResource(R.string.common_undo),
+                        onAction = { undoLastFolderDelete() },
+                    )
+                }
+            } catch (ce: CancellationException) {
+                affectedIdsDeferred.complete(emptyList())
+                throw ce
+            } catch (t: Throwable) {
+                affectedIdsDeferred.complete(emptyList())
+                throw t
+            }
+        }
+        synchronized(folderRestoreLock) {
+            pendingFolderRestore = PendingFolderRestore(
+                folderName = clean,
+                deleteJob = deleteJob,
+                affectedDocumentIds = affectedIdsDeferred,
+            )
+        }
+    }
+
+    fun undoLastFolderDelete() {
+        val snapshot = synchronized(folderRestoreLock) {
+            pendingFolderRestore.also { pendingFolderRestore = null }
+        } ?: return
+        prefsStore.addFolder(snapshot.folderName)
         viewModelScope.launch(Dispatchers.IO) {
-            val affectedIds = store.listDocuments()
-                .filter { it.folderName.equals(clean, ignoreCase = true) }
-                .map { it.id }
+            snapshot.deleteJob.join()
+            val affectedIds = snapshot.affectedDocumentIds.await()
             if (affectedIds.isNotEmpty()) {
-                store.setDocumentsFolder(affectedIds, null)
+                store.setDocumentsFolder(affectedIds, snapshot.folderName)
             }
             refresh()
-            notify(
-                message = UiText.StringResource(R.string.vm_deleted_folder, clean),
-                actionLabel = UiText.StringResource(R.string.common_undo),
-                onAction = {
-                    prefsStore.addFolder(clean)
-                    viewModelScope.launch(Dispatchers.IO) {
-                        if (affectedIds.isNotEmpty()) {
-                            store.setDocumentsFolder(affectedIds, clean)
-                        }
-                        refresh()
-                        notify(UiText.StringResource(R.string.vm_restored_folder, clean))
-                    }
-                },
-            )
+            notify(UiText.StringResource(R.string.vm_restored_folder, snapshot.folderName))
         }
     }
 

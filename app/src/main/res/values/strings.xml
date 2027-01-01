@@ -192,7 +192,7 @@
     <string name="settings_dynamic_color_title">Dynamic color</string>
     <string name="settings_dynamic_color_subtitle">Match wallpaper colors</string>
     <string name="settings_accent_color_title">Accent color</string>
-    <string name="settings_accent_using_system_colors">Using system colors</string>
+    <string name="settings_accent_using_system_colors">Turn off Dynamic color to choose an accent</string>
     <string name="settings_reduce_motion_title">Reduce motion</string>
     <string name="settings_reduce_motion_subtitle">Simplify animations and transitions</string>
     <string name="settings_default_page_size_title">Default page size</string>
@@ -930,6 +930,13 @@
 
     <!-- Global search (Phase 4) -->
     <string name="search_scanning_pdf_pages">Scanning inside PDF pages…</string>
+    <string name="search_deep_content_error">Couldn\'t search inside PDF pages right now. Try again.</string>
+    <string name="search_indexing_library">Indexing PDF pages…</string>
+    <!-- %1$d is indexed document count; %2$d is total documents to index -->
+    <string name="search_indexing_library_progress" tools:ignore="PluralsCandidate">Indexing PDF pages (%1$d of %2$d)…</string>
+    <string name="search_indexing_library_subtitle">Results will appear automatically as indexing finishes.</string>
+    <string name="search_partial_word_hint">No exact word matches inside PDF pages.</string>
+    <string name="search_partial_word_action">Search partial words</string>
     <!-- %1$s is the user search query -->
     <string name="search_no_matches_for">No matches for \"%1$s\"</string>
     <string name="search_clear">Clear search</string>
@@ -1193,4 +1200,14 @@
     <string name="action_crop_shrink_top">Shrink crop top</string>
     <string name="action_crop_expand_bottom">Expand crop bottom</string>
     <string name="action_crop_shrink_bottom">Shrink crop bottom</string>
+    <!-- Home & Files tab empty states -->
+    <string name="files_empty_all_title">No PDFs in library</string>
+    <!-- %1$s is custom folder name -->
+    <string name="files_empty_folder_title">No PDFs in %1$s</string>
+    <string name="files_empty_folder_subtitle">Move PDFs into this folder from any document menu.</string>
+    <string name="files_empty_back_to_all">Back to All</string>
+    <string name="home_empty_recent_title">No documents yet</string>
+    <string name="home_empty_starred_title">No starred documents</string>
+    <string name="home_empty_starred_subtitle">Star a PDF from its menu to keep it pinned here.</string>
+    <string name="home_empty_back_to_recent">Back to Recent</string>
 </resources>

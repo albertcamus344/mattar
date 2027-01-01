@@ -37,6 +37,7 @@ internal class DocumentSearchIndex(
     context: Context,
     private val dbName: String = DEFAULT_DB_NAME,
     private val onIndexMutated: () -> Unit = {},
+    private val onCorruptionReset: () -> Unit = {},
 ) {
     private val appContext: Context = context.applicationContext
     private val dbLock = Any()
@@ -276,22 +277,87 @@ internal class DocumentSearchIndex(
         docById: Map<String, PdfDocument>,
         maxHits: Int,
         checkCancelled: () -> Unit,
-    ): List<DeepSearchHit> = withDatabase(defaultValue = emptyList()) { db ->
+    ): List<DeepSearchHit> = withDatabaseOrThrow { db ->
         val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
         orderedActiveDocs.forEachIndexed { index, doc ->
             docRankById[doc.id] = index
         }
         val candidates = ArrayList<SearchCandidate>()
-        try {
+        checkCancelled()
+        db.rawQuery(
+            """
+            SELECT p.id, p.doc_id, p.page_index
+            FROM $TABLE_PAGES_FTS f
+            JOIN $TABLE_PAGES p ON p.id = f.docid
+            WHERE $TABLE_PAGES_FTS MATCH ?
+            """.trimIndent(),
+            arrayOf(ftsQuery),
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                checkCancelled()
+                val docId = cursor.getString(1)
+                val docRank = docRankById[docId] ?: continue
+                candidates.add(
+                    SearchCandidate(
+                        rowId = cursor.getLong(0),
+                        docId = docId,
+                        docRank = docRank,
+                        pageIndex = cursor.getInt(2),
+                    ),
+                )
+            }
+        }
+
+        if (candidates.isEmpty()) return@withDatabaseOrThrow emptyList()
+
+        candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
+
+        val isMultiToken = ftsQuery.contains(' ')
+        val batchMultiplier = if (isMultiToken) FTS_MULTI_TOKEN_BATCH_MULTIPLIER else FTS_SINGLE_TOKEN_BATCH_MULTIPLIER
+        hydrateCandidates(
+            db = db,
+            candidates = candidates,
+            docById = docById,
+            trimmedQuery = trimmedQuery,
+            maxHits = maxHits,
+            batchMultiplier = batchMultiplier,
+            checkCancelled = checkCancelled,
+        )
+    }
+
+    private fun queryViaTextFallback(
+        trimmedQuery: String,
+        orderedActiveDocs: List<PdfDocument>,
+        docById: Map<String, PdfDocument>,
+        maxHits: Int,
+        checkCancelled: () -> Unit,
+    ): List<DeepSearchHit> = withDatabaseOrThrow { db ->
+        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
+        orderedActiveDocs.forEachIndexed { index, doc ->
+            docRankById[doc.id] = index
+        }
+        val escapedLower = trimmedQuery
+            .lowercase(Locale.ROOT)
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        val likePattern = "%$escapedLower%"
+
+        val candidates = ArrayList<SearchCandidate>()
+        for (chunk in orderedActiveDocs.chunked(SQLITE_BIND_CHUNK_SIZE)) {
             checkCancelled()
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = Array(chunk.size + 1) { i ->
+                if (i < chunk.size) chunk[i].id else likePattern
+            }
             db.rawQuery(
                 """
-                SELECT p.id, p.doc_id, p.page_index
-                FROM $TABLE_PAGES_FTS f
-                JOIN $TABLE_PAGES p ON p.id = f.docid
-                WHERE $TABLE_PAGES_FTS MATCH ?
+                SELECT id, doc_id, page_index
+                FROM $TABLE_PAGES
+                WHERE doc_id IN ($placeholders)
+                  AND page_text_lower LIKE ? ESCAPE '\'
                 """.trimIndent(),
-                arrayOf(ftsQuery),
+                args,
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     checkCancelled()
@@ -307,98 +373,21 @@ internal class DocumentSearchIndex(
                     )
                 }
             }
-
-            if (candidates.isEmpty()) return@withDatabase emptyList()
-
-            candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
-
-            val isMultiToken = ftsQuery.contains(' ')
-            val batchMultiplier = if (isMultiToken) FTS_MULTI_TOKEN_BATCH_MULTIPLIER else FTS_SINGLE_TOKEN_BATCH_MULTIPLIER
-            hydrateCandidates(
-                db = db,
-                candidates = candidates,
-                docById = docById,
-                trimmedQuery = trimmedQuery,
-                maxHits = maxHits,
-                batchMultiplier = batchMultiplier,
-                checkCancelled = checkCancelled,
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: SQLiteException) {
-            emptyList()
         }
-    }
 
-    private fun queryViaTextFallback(
-        trimmedQuery: String,
-        orderedActiveDocs: List<PdfDocument>,
-        docById: Map<String, PdfDocument>,
-        maxHits: Int,
-        checkCancelled: () -> Unit,
-    ): List<DeepSearchHit> = withDatabase(defaultValue = emptyList()) { db ->
-        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
-        orderedActiveDocs.forEachIndexed { index, doc ->
-            docRankById[doc.id] = index
-        }
-        val escapedLower = trimmedQuery
-            .lowercase(Locale.ROOT)
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-        val likePattern = "%$escapedLower%"
+        if (candidates.isEmpty()) return@withDatabaseOrThrow emptyList()
 
-        val candidates = ArrayList<SearchCandidate>()
-        try {
-            for (chunk in orderedActiveDocs.chunked(SQLITE_BIND_CHUNK_SIZE)) {
-                checkCancelled()
-                val placeholders = chunk.joinToString(",") { "?" }
-                val args = Array(chunk.size + 1) { i ->
-                    if (i < chunk.size) chunk[i].id else likePattern
-                }
-                db.rawQuery(
-                    """
-                    SELECT id, doc_id, page_index
-                    FROM $TABLE_PAGES
-                    WHERE doc_id IN ($placeholders)
-                      AND page_text_lower LIKE ? ESCAPE '\'
-                    """.trimIndent(),
-                    args,
-                ).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        checkCancelled()
-                        val docId = cursor.getString(1)
-                        val docRank = docRankById[docId] ?: continue
-                        candidates.add(
-                            SearchCandidate(
-                                rowId = cursor.getLong(0),
-                                docId = docId,
-                                docRank = docRank,
-                                pageIndex = cursor.getInt(2),
-                            ),
-                        )
-                    }
-                }
-            }
+        candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
 
-            if (candidates.isEmpty()) return@withDatabase emptyList()
-
-            candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
-
-            hydrateCandidates(
-                db = db,
-                candidates = candidates,
-                docById = docById,
-                trimmedQuery = trimmedQuery,
-                maxHits = maxHits,
-                batchMultiplier = FALLBACK_BATCH_MULTIPLIER,
-                checkCancelled = checkCancelled,
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: SQLiteException) {
-            emptyList()
-        }
+        hydrateCandidates(
+            db = db,
+            candidates = candidates,
+            docById = docById,
+            trimmedQuery = trimmedQuery,
+            maxHits = maxHits,
+            batchMultiplier = FALLBACK_BATCH_MULTIPLIER,
+            checkCancelled = checkCancelled,
+        )
     }
 
     private fun hydrateCandidates(
@@ -455,6 +444,28 @@ internal class DocumentSearchIndex(
         )
         db.delete(TABLE_PAGES, "doc_id = ?", args)
         db.delete(TABLE_DOCUMENTS, "doc_id = ?", args)
+    }
+
+    private fun <T> withDatabaseOrThrow(block: (SQLiteDatabase) -> T): T {
+        return try {
+            val db = openWritableDatabase()
+            if (!db.isOpen) throw SQLiteException("Database was closed after corruption recovery")
+            block(db)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: SQLiteException) {
+            retryWithFreshDatabaseOrThrow(block)
+        } catch (_: IllegalStateException) {
+            retryWithFreshDatabaseOrThrow(block)
+        }
+    }
+
+    private fun <T> retryWithFreshDatabaseOrThrow(block: (SQLiteDatabase) -> T): T {
+        resetDatabase()
+        onCorruptionReset()
+        val db = openWritableDatabase()
+        if (!db.isOpen) throw SQLiteException("Database remained closed after corruption recovery")
+        return block(db)
     }
 
     private fun <T> withDatabase(defaultValue: T, block: (SQLiteDatabase) -> T): T {

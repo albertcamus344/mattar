@@ -1,7 +1,5 @@
 package com.mattar.app.features.home
 
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +61,7 @@ import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCard
 import com.mattar.app.designsystem.components.DocumentGridCardSkeleton
 import com.mattar.app.designsystem.components.DocumentGridDefaults
+import com.mattar.app.designsystem.components.DocumentPagerBackHandler
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentRow
 import com.mattar.app.designsystem.components.DocumentRowActions
@@ -77,7 +76,6 @@ import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.ViewModeButtonGroup
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.rememberDocumentSelectionState
-import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
@@ -87,7 +85,6 @@ import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -278,29 +275,10 @@ fun HomeScreen(
     }
     val visible = if (filter == "Starred") starredSorted else allSorted
 
-    val reducedMotion = LocalReducedMotion.current
-    val pagerBackEnabled = pagerState.currentPage > 0 && !isSelectMode
-    val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    if (reducedMotion) {
-        BackHandler(enabled = pagerBackEnabled) {
-            coroutineScope.launch {
-                pagerState.scrollToPage(0)
-            }
-        }
-    } else {
-        PredictiveBackHandler(enabled = pagerBackEnabled) { progressFlow ->
-            val startPage = pagerState.currentPage
-            try {
-                progressFlow.collect { event ->
-                    val targetOffset = -(event.progress.coerceIn(0f, 1f) * 0.5f)
-                    pagerState.scrollToPage(startPage, targetOffset)
-                }
-                pagerState.animateScrollToPage(0, animationSpec = pagerScrollSpec)
-            } catch (_: CancellationException) {
-                pagerState.animateScrollToPage(startPage, animationSpec = pagerScrollSpec)
-            }
-        }
-    }
+    DocumentPagerBackHandler(
+        pagerState = pagerState,
+        isSelectMode = isSelectMode,
+    )
 
     Column(
         modifier = modifier
@@ -443,11 +421,26 @@ fun HomeScreen(
                             }
                         } else if (tabDocs.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                EmptyDocuments(
-                                    title = if (currentFilter == "Starred") "No starred documents" else "No documents yet",
-                                    onOpenPdf = if (currentFilter == "Starred") null else onOpenPdf,
-                                    onScanDocument = if (currentFilter == "Starred") null else onScanDocument,
-                                )
+                                if (currentFilter == "Starred") {
+                                    EmptyDocuments(
+                                        title = stringResource(R.string.home_empty_starred_title),
+                                        subtitle = stringResource(R.string.home_empty_starred_subtitle),
+                                        icon = MaterialSymbols.Star,
+                                        actionLabel = stringResource(R.string.home_empty_back_to_recent),
+                                        onAction = {
+                                            filter = "Recent"
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(0)
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    EmptyDocuments(
+                                        title = stringResource(R.string.home_empty_recent_title),
+                                        onOpenPdf = onOpenPdf,
+                                        onScanDocument = onScanDocument,
+                                    )
+                                }
                             }
                         } else if (gridMode) {
                             itemsIndexed(tabDocs, key = { _, doc -> doc.id }) { _, doc ->

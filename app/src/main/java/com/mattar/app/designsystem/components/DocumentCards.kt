@@ -1310,6 +1310,8 @@ fun EmptyDocuments(
     icon: ImageVector = MaterialSymbols.Files,
     onOpenPdf: (() -> Unit)? = null,
     onScanDocument: (() -> Unit)? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -1337,6 +1339,7 @@ fun EmptyDocuments(
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
         )
         if (subtitle.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -1348,13 +1351,22 @@ fun EmptyDocuments(
                 textAlign = TextAlign.Center,
             )
         }
-        if (onOpenPdf != null || onScanDocument != null) {
+        val hasCustomAction = !actionLabel.isNullOrBlank() && onAction != null
+        if (onOpenPdf != null || onScanDocument != null || hasCustomAction) {
             Spacer(Modifier.height(20.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (hasCustomAction) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onAction!!,
+                        modifier = Modifier.testTag("empty_state_action_button"),
+                    ) {
+                        Text(actionLabel!!)
+                    }
+                }
                 if (onOpenPdf != null) {
                     androidx.compose.material3.FilledTonalButton(
                         onClick = onOpenPdf,

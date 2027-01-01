@@ -26,11 +26,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
+import com.mattar.app.data.SearchIndexSyncState
 import com.mattar.app.designsystem.components.*
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.theme.groupSurface
@@ -151,13 +155,19 @@ fun GlobalSearchSheet(
     searchIndexRevision: Long = 0L,
     onOpenSearch: () -> Unit = {},
     onSubmitDeepContentSearch: (suspend (String) -> List<DeepSearchHit>)? = null,
+    searchIndexSyncState: SearchIndexSyncState = SearchIndexSyncState(),
+    onRetrySearchIndex: () -> Unit = onOpenSearch,
 ) {
+    val isIndexingLibrary = searchIndexSyncState.isIndexing
+    val resources = LocalResources.current
     var query by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var submittedQuery by remember { mutableStateOf<String?>(null) }
     var submitGeneration by remember { mutableIntStateOf(0) }
+    var retryGeneration by remember { mutableIntStateOf(0) }
     var lastExecutedQuery by remember { mutableStateOf<String?>(null) }
     var lastExecutedSubmitGeneration by remember { mutableIntStateOf(-1) }
+    var lastExecutedRetryGeneration by remember { mutableIntStateOf(-1) }
     var deepHits by remember { mutableStateOf<List<DeepSearchHit>>(emptyList()) }
     var isPendingScan by remember { mutableStateOf(false) }
     var isScanningContent by remember { mutableStateOf(false) }
@@ -276,7 +286,7 @@ fun GlobalSearchSheet(
         }
     }
 
-    LaunchedEffect(debouncedQuery, searchIndexRevision, submitGeneration) {
+    LaunchedEffect(debouncedQuery, searchIndexRevision, submitGeneration, retryGeneration) {
         val activeQuery = if (submittedQuery == trimmed && trimmed.length >= 2) {
             trimmed
         } else {
@@ -285,7 +295,8 @@ fun GlobalSearchSheet(
         if (activeQuery.length < 2) return@LaunchedEffect
         val isRevisionOnlyRefresh =
             lastExecutedQuery == activeQuery &&
-                lastExecutedSubmitGeneration == submitGeneration
+                lastExecutedSubmitGeneration == submitGeneration &&
+                lastExecutedRetryGeneration == retryGeneration
         if (isRevisionOnlyRefresh) {
             delay(REVISION_REFRESH_COALESCE_MS)
         }
@@ -305,11 +316,12 @@ fun GlobalSearchSheet(
             deepHits = withContext(Dispatchers.IO) { executor(activeQuery) }
             lastExecutedQuery = activeQuery
             lastExecutedSubmitGeneration = submitGeneration
+            lastExecutedRetryGeneration = retryGeneration
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (_: Throwable) {
             deepHits = emptyList()
-            searchError = "Couldn't search inside PDF pages right now. Try again."
+            searchError = resources.getString(R.string.search_deep_content_error)
         } finally {
             isScanningContent = false
         }
@@ -435,16 +447,87 @@ fun GlobalSearchSheet(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("global_search_error_card")
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.errorContainer,
                         ) {
-                            Text(
-                                text = searchError.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = searchError.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        searchError = null
+                                        onRetrySearchIndex()
+                                        retryGeneration += 1
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                    modifier = Modifier.testTag("global_search_retry_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.common_retry),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (trimmed.length >= 2 && isIndexingLibrary && deepHits.isEmpty()) {
+                    item(key = "search_hits_indexing") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("global_search_indexing_card")
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = scheme.groupSurface,
+                            shape = MaterialTheme.shapes.extraLarge,
+                            tonalElevation = 0.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                MiniLoader(size = 24.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = if (searchIndexSyncState.totalCount > 0) {
+                                            stringResource(
+                                                R.string.search_indexing_library_progress,
+                                                searchIndexSyncState.indexedCount,
+                                                searchIndexSyncState.totalCount,
+                                            )
+                                        } else {
+                                            stringResource(R.string.search_indexing_library)
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = scheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.search_indexing_library_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 } else if (deepHits.isNotEmpty()) {
@@ -528,6 +611,50 @@ fun GlobalSearchSheet(
                             }
                         }
                     }
+                } else if (trimmed.length >= 2 &&
+                    !isPendingScan &&
+                    onSubmitDeepContentSearch != null &&
+                    submittedQuery != trimmed &&
+                    lastExecutedQuery == trimmed
+                ) {
+                    item(key = "search_partial_word_cue") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("global_search_partial_word_card"),
+                            shape = MaterialTheme.shapes.large,
+                            color = scheme.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.search_partial_word_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        keyboardController?.hide()
+                                        submittedQuery = trimmed
+                                        submitGeneration += 1
+                                    },
+                                    modifier = Modifier.testTag("global_search_partial_word_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.search_partial_word_action),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // 3. Matching Tools (rendered identically to Tools tab with segmented cards)
@@ -572,6 +699,8 @@ fun GlobalSearchSheet(
                 if (trimmed.isNotEmpty() &&
                     !isPendingScan &&
                     !isScanningContent &&
+                    searchError == null &&
+                    !isIndexingLibrary &&
                     matchingDocs.isEmpty() &&
                     deepHits.isEmpty() &&
                     matchingTools.isEmpty()

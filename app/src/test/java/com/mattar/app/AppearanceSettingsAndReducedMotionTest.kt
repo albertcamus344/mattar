@@ -13,11 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.MorphingLoader
@@ -138,5 +144,65 @@ class AppearanceSettingsAndReducedMotionTest {
         }
         composeRule.waitForIdle()
         assertEquals(1, backCount)
+    }
+
+    @Test
+    fun accentColorRow_disabledWhenDynamicColorOn_enablesWhenOff_andAboutVersionStaysEnabled() {
+        var profile by mutableStateOf(
+            UserProfilePreferences(
+                themeMode = ThemeMode.DARK.key,
+                useDynamicColor = true,
+                accentPalette = AccentPalette.OCEAN_BLUE.key,
+                reduceMotion = false,
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme(
+                themeMode = profile.themeMode,
+                useDynamicColor = profile.useDynamicColor,
+                accentPalette = profile.accentPalette,
+                reduceMotion = profile.reduceMotion,
+            ) {
+                ProfileSettingsSheet(
+                    profile = profile,
+                    savedSignatures = emptyList(),
+                    onUpdateProfile = { transform -> profile = transform(profile) },
+                    onDeleteSignature = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_accent_color_row")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithText("Turn off Dynamic color to choose an accent")
+            .assertIsDisplayed()
+
+        // Tapping disabled row must not open Accent color picker dialog
+        composeRule.onNodeWithTag("settings_accent_color_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("accent_palette_${AccentPalette.OCEAN_BLUE.key.lowercase()}").assertDoesNotExist()
+
+        // Turning off Dynamic color re-enables the Accent color row
+        composeRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_accent_color_row")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        composeRule.onNodeWithTag("settings_accent_color_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("accent_palette_${AccentPalette.OCEAN_BLUE.key.lowercase()}").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_radio_dialog_dismiss").performClick()
+        composeRule.waitForIdle()
+
+        // Static informational About version row remains enabled
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText("v${BuildConfig.VERSION_NAME}", substring = true))
+        composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}", substring = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
     }
 }

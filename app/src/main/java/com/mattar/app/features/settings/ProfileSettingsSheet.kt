@@ -62,6 +62,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -251,6 +252,7 @@ fun ProfileSettingsSheet(
                             subtitle = if (dynamicOverridesAccent) stringResource(R.string.settings_accent_using_system_colors) else null,
                             trailingText = if (dynamicOverridesAccent) null else accentPaletteDisplayName(activeAccent),
                             shape = itemShape,
+                            enabled = !dynamicOverridesAccent,
                             testTag = "settings_accent_color_row",
                             onClick = if (dynamicOverridesAccent) {
                                 null
@@ -1031,7 +1033,9 @@ private fun SettingsRowCard(
         }
     } else {
         Box(
-            modifier = cardModifier.semantics(mergeDescendants = true) {},
+            modifier = cardModifier.semantics(mergeDescendants = true) {
+                if (!enabled) disabled()
+            },
             contentAlignment = Alignment.CenterStart,
         ) {
             content()

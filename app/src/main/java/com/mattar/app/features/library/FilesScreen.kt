@@ -59,6 +59,7 @@ import com.mattar.app.designsystem.components.DocumentGridCard
 import com.mattar.app.designsystem.components.DocumentGridCardSkeleton
 import com.mattar.app.designsystem.components.DocumentGridDefaults
 import com.mattar.app.designsystem.components.DocumentOpenFab
+import com.mattar.app.designsystem.components.DocumentPagerBackHandler
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentRow
@@ -217,6 +218,11 @@ fun FilesScreen(
     // Multi-select batch mode
     val selectionState = rememberDocumentSelectionState()
     val isSelectMode = selectionState.isSelectMode
+
+    DocumentPagerBackHandler(
+        pagerState = pagerState,
+        isSelectMode = isSelectMode,
+    )
 
     // Sync filter when user swipes HorizontalPager, and clear selection on tab switch
     LaunchedEffect(pagerState.currentPage, tabItems) {
@@ -494,15 +500,23 @@ fun FilesScreen(
                                 }
                             } else if (pageDocs.isEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
-                                    EmptyDocuments(
-                                        title = if (pageTabKey != "All") {
-                                            "No matching PDFs"
-                                        } else {
-                                            "No PDFs in library"
-                                        },
-                                        onOpenPdf = if (pageTabKey == "All") onOpenPdf else null,
-                                        onScanDocument = if (pageTabKey == "All") onScanDocument else null,
-                                    )
+                                    if (pageTabKey == "All") {
+                                        EmptyDocuments(
+                                            title = stringResource(R.string.files_empty_all_title),
+                                            onOpenPdf = onOpenPdf,
+                                            onScanDocument = onScanDocument,
+                                        )
+                                    } else {
+                                        val folderLabel = tabItems.getOrNull(pageIndex)?.second
+                                            ?: pageTabKey.removePrefix("Folder: ")
+                                        EmptyDocuments(
+                                            title = stringResource(R.string.files_empty_folder_title, folderLabel),
+                                            subtitle = stringResource(R.string.files_empty_folder_subtitle),
+                                            icon = MaterialSymbols.Folder,
+                                            actionLabel = stringResource(R.string.files_empty_back_to_all),
+                                            onAction = { filter = "All" },
+                                        )
+                                    }
                                 }
                             } else if (isGrid) {
                                 items(pageDocs, key = { it.id }) { doc ->
@@ -645,11 +659,12 @@ fun FilesScreen(
                 ok
             },
             onDeleteFolder = { name ->
-                vm.deleteFolder(name)
+                vm.deleteFolder(name, emitRootSnackbar = false)
                 if (filter == "Folder: $name") {
                     filter = "All"
                 }
             },
+            onUndoDeleteFolder = { vm.undoLastFolderDelete() },
             onDismiss = { showManageFolders = false },
         )
     }

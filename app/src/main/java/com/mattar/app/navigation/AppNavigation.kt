@@ -753,6 +753,7 @@ fun MattarApp(
                                 composable("search") {
                                     RouteSurface {
                                         val searchIndexRevision by vm.store.searchIndexRevision.collectAsStateWithLifecycle()
+                                        val searchIndexSyncState by vm.store.searchIndexSyncState.collectAsStateWithLifecycle()
                                         val customFolders by vm.customFolders.collectAsStateWithLifecycle()
                                         var moveToFolderTarget by remember { mutableStateOf<PdfDocument?>(null) }
                                         GlobalSearchSheet(
@@ -772,7 +773,9 @@ fun MattarApp(
                                                 )
                                             },
                                             searchIndexRevision = searchIndexRevision,
+                                            searchIndexSyncState = searchIndexSyncState,
                                             onOpenSearch = { vm.store.scheduleLibraryIndexSync() },
+                                            onRetrySearchIndex = { vm.store.scheduleLibraryIndexSync() },
                                             onOpenDocumentAtPage = { doc, pageIndex ->
                                                 openDocument(doc, initialPage = pageIndex)
                                             },
