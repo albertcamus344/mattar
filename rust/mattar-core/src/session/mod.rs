@@ -4,7 +4,8 @@ use thiserror::Error;
 
 use crate::display_list::encode_display_list;
 use crate::pdf::compiler::{
-    CompiledSaveOutput, LayerPreviewPdfs, PreviewPageTemplate, SceneToPdfCompiler,
+    CompiledSaveOutput, LayerPreviewPdfs, PreviewPageTemplate, SaveCompileOptions,
+    SceneToPdfCompiler,
 };
 use crate::pdf::cos::{CosValue, PdfDocumentReader};
 use crate::pdf::parser::PageSceneParser;
@@ -1721,8 +1722,10 @@ impl PdfSession {
             self.source.as_slice(),
             &self.scenes,
             &self.layouts,
-            mode,
-            false,
+            SaveCompileOptions {
+                mode,
+                force_splice_promoted: false,
+            },
             &mut self.page_content_cache,
             &mut self.subset_font_cache,
         )
@@ -1743,8 +1746,10 @@ impl PdfSession {
             self.source.as_slice(),
             &self.scenes,
             &self.layouts,
-            mode,
-            false,
+            SaveCompileOptions {
+                mode,
+                force_splice_promoted: false,
+            },
             &mut self.page_content_cache,
             &mut self.subset_font_cache,
         )
@@ -1759,8 +1764,10 @@ impl PdfSession {
             self.source.as_slice(),
             &self.scenes,
             &self.layouts,
-            mode,
-            true,
+            SaveCompileOptions {
+                mode,
+                force_splice_promoted: true,
+            },
             &mut self.page_content_cache,
             &mut self.subset_font_cache,
         )

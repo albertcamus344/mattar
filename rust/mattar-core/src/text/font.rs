@@ -275,15 +275,40 @@ struct HydratedEmbeddedFont {
     sfnt_gid_to_other_pua: HashMap<u16, char>,
 }
 
-struct LazyEmbeddedFontSource {
-    reader: Arc<PdfDocumentReader>,
-    source: Arc<dyn ByteSource>,
-    descriptor: BTreeMap<String, CosValue>,
+struct EmbeddedFontMetrics {
     widths_1000: HashMap<u32, f32>,
     cid_width_ranges: Vec<(u32, u32, f32)>,
     fallback_width: f32,
     encoding_code_to_glyph_name: HashMap<u8, String>,
     encoding_char_to_code: HashMap<char, u8>,
+}
+
+impl EmbeddedFontMetrics {
+    fn as_ref(&self) -> EmbeddedFontMetricsRef<'_> {
+        EmbeddedFontMetricsRef {
+            widths_1000: &self.widths_1000,
+            cid_width_ranges: &self.cid_width_ranges,
+            fallback_width: self.fallback_width,
+            encoding_code_to_glyph_name: &self.encoding_code_to_glyph_name,
+            encoding_char_to_code: &self.encoding_char_to_code,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EmbeddedFontMetricsRef<'a> {
+    widths_1000: &'a HashMap<u32, f32>,
+    cid_width_ranges: &'a [(u32, u32, f32)],
+    fallback_width: f32,
+    encoding_code_to_glyph_name: &'a HashMap<u8, String>,
+    encoding_char_to_code: &'a HashMap<char, u8>,
+}
+
+struct LazyEmbeddedFontSource {
+    reader: Arc<PdfDocumentReader>,
+    source: Arc<dyn ByteSource>,
+    descriptor: BTreeMap<String, CosValue>,
+    metrics: EmbeddedFontMetrics,
     hydrated: OnceLock<HydratedEmbeddedFont>,
 }
 
@@ -301,27 +326,18 @@ impl std::fmt::Debug for LazyEmbeddedFontStore {
 }
 
 impl LazyEmbeddedFontStore {
-    #[allow(clippy::too_many_arguments)]
     fn new(
         reader: Arc<PdfDocumentReader>,
         source: Arc<dyn ByteSource>,
         descriptor: BTreeMap<String, CosValue>,
-        widths_1000: HashMap<u32, f32>,
-        cid_width_ranges: Vec<(u32, u32, f32)>,
-        fallback_width: f32,
-        encoding_code_to_glyph_name: HashMap<u8, String>,
-        encoding_char_to_code: HashMap<char, u8>,
+        metrics: EmbeddedFontMetrics,
     ) -> Self {
         Self {
             inner: Arc::new(LazyEmbeddedFontSource {
                 reader,
                 source,
                 descriptor,
-                widths_1000,
-                cid_width_ranges,
-                fallback_width,
-                encoding_code_to_glyph_name,
-                encoding_char_to_code,
+                metrics,
                 hydrated: OnceLock::new(),
             }),
         }
@@ -334,11 +350,7 @@ impl LazyEmbeddedFontStore {
                 &self.inner.descriptor,
                 &self.inner.reader,
                 pdf,
-                &self.inner.widths_1000,
-                &self.inner.cid_width_ranges,
-                self.inner.fallback_width,
-                &self.inner.encoding_code_to_glyph_name,
-                &self.inner.encoding_char_to_code,
+                self.inner.metrics.as_ref(),
             )
         })
     }
@@ -359,16 +371,11 @@ struct ExtractedSfntTables {
     post_glyph_name_to_gid: HashMap<String, u16>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn wrap_bare_cff_and_extract_tables(
     embedded_ttf: &mut Option<Arc<[u8]>>,
     sfnt_cache: &mut Option<Arc<CachedSfntFace>>,
     is_bare_cff: bool,
-    widths_1000: &HashMap<u32, f32>,
-    cid_width_ranges: &[(u32, u32, f32)],
-    fallback_width: f32,
-    encoding_code_to_glyph_name: &HashMap<u8, String>,
-    encoding_char_to_code: &HashMap<char, u8>,
+    metrics: EmbeddedFontMetricsRef<'_>,
 ) -> ExtractedSfntTables {
     let mut cff_cid_to_gid = HashMap::new();
     let mut cff_char_to_gid = HashMap::new();
@@ -376,11 +383,11 @@ fn wrap_bare_cff_and_extract_tables(
         let wrapped_opt = embedded_ttf.as_deref().and_then(|raw_program| {
             wrap_bare_cff_as_sfnt(
                 raw_program,
-                widths_1000,
-                cid_width_ranges,
-                fallback_width,
-                encoding_code_to_glyph_name,
-                encoding_char_to_code,
+                metrics.widths_1000,
+                metrics.cid_width_ranges,
+                metrics.fallback_width,
+                metrics.encoding_code_to_glyph_name,
+                metrics.encoding_char_to_code,
             )
         });
         if let Some(wrapped) = wrapped_opt {
@@ -423,16 +430,11 @@ fn wrap_bare_cff_and_extract_tables(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn hydrate_embedded_font_program(
     descriptor: &BTreeMap<String, CosValue>,
     reader: &PdfDocumentReader,
     pdf: &[u8],
-    widths_1000: &HashMap<u32, f32>,
-    cid_width_ranges: &[(u32, u32, f32)],
-    fallback_width: f32,
-    encoding_code_to_glyph_name: &HashMap<u8, String>,
-    encoding_char_to_code: &HashMap<char, u8>,
+    metrics: EmbeddedFontMetricsRef<'_>,
 ) -> HydratedEmbeddedFont {
     let has_font_file1 = descriptor.contains_key("FontFile");
     let has_font_file2 = descriptor.contains_key("FontFile2");
@@ -451,16 +453,8 @@ fn hydrate_embedded_font_program(
         && embedded_ttf
             .as_deref()
             .is_some_and(|raw| rustybuzz::ttf_parser::cff::Table::parse(raw).is_some());
-    let extracted = wrap_bare_cff_and_extract_tables(
-        &mut embedded_ttf,
-        &mut sfnt_cache,
-        is_bare_cff,
-        widths_1000,
-        cid_width_ranges,
-        fallback_width,
-        encoding_code_to_glyph_name,
-        encoding_char_to_code,
-    );
+    let extracted =
+        wrap_bare_cff_and_extract_tables(&mut embedded_ttf, &mut sfnt_cache, is_bare_cff, metrics);
     HydratedEmbeddedFont {
         embedded_ttf,
         sfnt_cache,
@@ -1158,10 +1152,12 @@ impl PdfFontHandle {
         ) = if !is_type0 {
             parse_simple_encoding(
                 resolved_encoding.as_deref(),
-                std14,
-                is_type3,
-                is_symbolic,
-                use_builtin_encoding,
+                SimpleEncodingOptions {
+                    std14,
+                    is_type3,
+                    is_symbolic,
+                    use_builtin_encoding,
+                },
                 &to_unicode,
                 reader,
                 pdf,
@@ -1194,11 +1190,13 @@ impl PdfFontHandle {
                     Arc::clone(shared_reader),
                     Arc::clone(shared_source),
                     desc_dict,
-                    widths_1000.clone(),
-                    cid_width_ranges.clone(),
-                    fallback_width,
-                    encoding_code_to_glyph_name.clone(),
-                    encoding_char_to_code.clone(),
+                    EmbeddedFontMetrics {
+                        widths_1000: widths_1000.clone(),
+                        cid_width_ranges: cid_width_ranges.clone(),
+                        fallback_width,
+                        encoding_code_to_glyph_name: encoding_code_to_glyph_name.clone(),
+                        encoding_char_to_code: encoding_char_to_code.clone(),
+                    },
                 ));
                 embedded_ttf = Some(lazy_embedded_sentinel());
             }
@@ -1215,11 +1213,13 @@ impl PdfFontHandle {
                 &mut embedded_ttf,
                 &mut embedded_sfnt_cache,
                 is_bare_cff,
-                &widths_1000,
-                &cid_width_ranges,
-                fallback_width,
-                &encoding_code_to_glyph_name,
-                &encoding_char_to_code,
+                EmbeddedFontMetricsRef {
+                    widths_1000: &widths_1000,
+                    cid_width_ranges: &cid_width_ranges,
+                    fallback_width,
+                    encoding_code_to_glyph_name: &encoding_code_to_glyph_name,
+                    encoding_char_to_code: &encoding_char_to_code,
+                },
             );
             cff_cid_to_gid = extracted.cff_cid_to_gid;
             cff_char_to_gid = extracted.cff_char_to_gid;
@@ -3079,6 +3079,11 @@ impl PdfFontHandle {
             self.font_weight
         };
 
+        let transform = OutlineTransform {
+            trm,
+            crop_box,
+            rotate_deg,
+        };
         if !use_override_bundle && let Some(cache) = self.cached_sfnt() {
             let font = cache.skrifa_font();
             let gid = self.resolve_gid(font, raw_code, ch)?;
@@ -3086,9 +3091,7 @@ impl PdfFontHandle {
                 font,
                 cache.skrifa_outlines(),
                 gid,
-                trm,
-                crop_box,
-                rotate_deg,
+                transform,
                 Some(target_weight),
                 Some(target_italic),
             );
@@ -3122,13 +3125,18 @@ impl PdfFontHandle {
         draw_glyph_with_trm(
             &font,
             gid,
-            trm,
-            crop_box,
-            rotate_deg,
+            transform,
             Some(target_weight),
             Some(target_italic),
         )
     }
+}
+
+#[derive(Clone, Copy)]
+struct OutlineTransform {
+    trm: PdfMatrix,
+    crop_box: [f32; 4],
+    rotate_deg: i32,
 }
 
 /// Draws `gid` from `font` at 1000-em unhinted precision and applies `T_rm` + `/CropBox` + `/Rotate`.
@@ -3137,9 +3145,7 @@ impl PdfFontHandle {
 fn draw_glyph_with_trm(
     font: &FontRef<'_>,
     gid: GlyphId,
-    trm: PdfMatrix,
-    crop_box: [f32; 4],
-    rotate_deg: i32,
+    transform: OutlineTransform,
     target_weight: Option<f32>,
     target_italic: Option<bool>,
 ) -> Option<Vec<OutlineOp>> {
@@ -3148,22 +3154,17 @@ fn draw_glyph_with_trm(
         font,
         &outlines,
         gid,
-        trm,
-        crop_box,
-        rotate_deg,
+        transform,
         target_weight,
         target_italic,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_glyph_with_trm_outlines(
     font: &FontRef<'_>,
     outlines: &skrifa::outline::OutlineGlyphCollection<'_>,
     gid: GlyphId,
-    trm: PdfMatrix,
-    crop_box: [f32; 4],
-    rotate_deg: i32,
+    transform: OutlineTransform,
     target_weight: Option<f32>,
     target_italic: Option<bool>,
 ) -> Option<Vec<OutlineOp>> {
@@ -3171,15 +3172,18 @@ fn draw_glyph_with_trm_outlines(
 
     struct TrmPen {
         ops: Vec<OutlineOp>,
-        trm: PdfMatrix,
-        crop_box: [f32; 4],
-        rotate_deg: i32,
+        transform: OutlineTransform,
     }
     impl TrmPen {
         #[inline]
         fn map(&self, gx: f32, gy: f32) -> (f32, f32) {
-            let (x_pdf, y_pdf) = self.trm.transform_point(gx * 0.001, gy * 0.001);
-            pdf_point_to_visual(x_pdf, y_pdf, self.crop_box, self.rotate_deg)
+            let (x_pdf, y_pdf) = self.transform.trm.transform_point(gx * 0.001, gy * 0.001);
+            pdf_point_to_visual(
+                x_pdf,
+                y_pdf,
+                self.transform.crop_box,
+                self.transform.rotate_deg,
+            )
         }
     }
     impl OutlinePen for TrmPen {
@@ -3210,9 +3214,7 @@ fn draw_glyph_with_trm_outlines(
 
     let mut pen = TrmPen {
         ops: Vec::with_capacity(32),
-        trm,
-        crop_box,
-        rotate_deg,
+        transform,
     };
     let axes = font.axes();
     if !axes.is_empty() && (target_weight.is_some() || target_italic == Some(true)) {
@@ -3957,9 +3959,11 @@ impl FontAtlas {
                     draw_glyph_with_trm(
                         &font,
                         gid,
-                        zero_trm,
-                        ZERO_CROP,
-                        norm_rotate_deg,
+                        OutlineTransform {
+                            trm: zero_trm,
+                            crop_box: ZERO_CROP,
+                            rotate_deg: norm_rotate_deg,
+                        },
                         Some(if is_bold { 700.0 } else { 400.0 }),
                         Some(is_italic),
                     )
@@ -3990,9 +3994,11 @@ impl FontAtlas {
                 draw_glyph_with_trm(
                     &font,
                     gid,
-                    zero_trm,
-                    ZERO_CROP,
-                    norm_rotate_deg,
+                    OutlineTransform {
+                        trm: zero_trm,
+                        crop_box: ZERO_CROP,
+                        rotate_deg: norm_rotate_deg,
+                    },
                     Some(if req_bold { 700.0 } else { 400.0 }),
                     Some(req_italic),
                 )
@@ -4257,17 +4263,27 @@ type SimpleEncodingTables = (
     SimpleEncodingBase,
 );
 
-#[allow(clippy::too_many_arguments)]
-fn parse_simple_encoding(
-    enc_val: Option<&CosValue>,
+#[derive(Clone, Copy)]
+struct SimpleEncodingOptions {
     std14: Option<Std14Font>,
     is_type3: bool,
     is_symbolic: bool,
     use_builtin_encoding: bool,
+}
+
+fn parse_simple_encoding(
+    enc_val: Option<&CosValue>,
+    options: SimpleEncodingOptions,
     to_unicode: &HashMap<Vec<u8>, String>,
     reader: &PdfDocumentReader,
     pdf: &[u8],
 ) -> SimpleEncodingTables {
+    let SimpleEncodingOptions {
+        std14,
+        is_type3,
+        is_symbolic,
+        use_builtin_encoding,
+    } = options;
     let mut c2u = HashMap::with_capacity(256);
     let mut c2unicode = HashMap::with_capacity(256);
     let mut u2c = HashMap::with_capacity(256);
@@ -6050,10 +6066,12 @@ mod tests {
             .and_then(|v| reader.resolve_cow(&pdf, v));
         let (_, _, _, _, _, builtin_base) = parse_simple_encoding(
             resolved_encoding.as_deref(),
-            Some(Std14Font::Helvetica),
-            false,
-            false,
-            true,
+            SimpleEncodingOptions {
+                std14: Some(Std14Font::Helvetica),
+                is_type3: false,
+                is_symbolic: false,
+                use_builtin_encoding: true,
+            },
             &HashMap::new(),
             &reader,
             &pdf,

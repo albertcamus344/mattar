@@ -79,6 +79,73 @@ impl StreamCompression {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct SaveCompileOptions {
+    pub(crate) mode: SaveMode,
+    pub(crate) force_splice_promoted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PdfSource<'a> {
+    reader: &'a PdfDocumentReader,
+    pdf: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+struct PageGeometry {
+    crop_box: [f32; 4],
+    rotate_deg: i32,
+}
+
+#[derive(Clone, Copy)]
+struct HighlightQuadStyle {
+    inv_ctm: Option<PdfMatrix>,
+    enclosing_override: bool,
+    enclosing_force_bm: bool,
+}
+
+#[derive(Clone, Copy)]
+struct VisualAffineTransform {
+    orig_left: f32,
+    orig_top: f32,
+    scale_x: f32,
+    scale_y: f32,
+    dx_vis: f32,
+    dy_vis: f32,
+}
+
+struct PdfWriterState<'a> {
+    next_obj_num: &'a mut u32,
+    xref_offsets: &'a mut HashMap<u32, usize>,
+    out: &'a mut Vec<u8>,
+}
+
+struct ObjectRemapContext<'a> {
+    reader: &'a PdfDocumentReader,
+    pdf_slice: &'a [u8],
+    obj_remap: &'a mut HashMap<u32, u32>,
+    next_obj_num: &'a mut u32,
+    xref_offsets: &'a mut HashMap<u32, usize>,
+    out: &'a mut Vec<u8>,
+}
+
+struct SinglePageFormsRewrite<'a> {
+    scene: &'a PageScene,
+    raw_content: &'a [u8],
+    layouts: &'a HashMap<String, Arc<ShapedTextLayout>>,
+    underlay: bool,
+    compression: StreamCompression,
+    top_level_resources_pre_remapped: bool,
+    original_top_level_resources: Option<&'a BTreeMap<String, CosValue>>,
+}
+
+struct PixelGridMut<'a> {
+    pixels: &'a mut [u8],
+    width: usize,
+    height: usize,
+    comps: usize,
+}
+
 enum RawContentSource<'a> {
     #[cfg(test)]
     None,
@@ -347,8 +414,10 @@ impl SceneToPdfCompiler {
             preview_template_cache,
         );
         build_single_page_pdf(
-            reader,
-            pdf_slice,
+            PdfSource {
+                reader,
+                pdf: pdf_slice,
+            },
             resolved,
             cached_template.as_deref(),
             SinglePageContent::RewriteForms {
@@ -388,6 +457,10 @@ impl SceneToPdfCompiler {
             preview_template_cache,
         );
 
+        let source = PdfSource {
+            reader,
+            pdf: pdf_slice,
+        };
         let underlay_pdf = if has_forms(scene) {
             let empty_layouts = HashMap::new();
             let content = SinglePageContent::RewriteForms {
@@ -397,8 +470,7 @@ impl SceneToPdfCompiler {
                 underlay: true,
             };
             build_single_page_pdf(
-                reader,
-                pdf_slice,
+                source,
                 resolved,
                 cached_template.as_deref(),
                 content,
@@ -416,8 +488,7 @@ impl SceneToPdfCompiler {
             );
             let content = SinglePageContent::RawStream(&underlay_stream);
             build_single_page_pdf(
-                reader,
-                pdf_slice,
+                source,
                 resolved,
                 cached_template.as_deref(),
                 content,
@@ -431,8 +502,7 @@ impl SceneToPdfCompiler {
             None
         } else {
             Some(build_single_page_pdf(
-                reader,
-                pdf_slice,
+                source,
                 resolved,
                 None,
                 SinglePageContent::RawStream(b""),
@@ -548,21 +618,21 @@ impl SceneToPdfCompiler {
             original_bytes,
             scenes,
             layouts,
-            mode,
-            force_splice_promoted,
+            SaveCompileOptions {
+                mode,
+                force_splice_promoted,
+            },
             &mut raw_source,
             None,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_with_options_and_caches(
         reader: &PdfDocumentReader,
         original_bytes: &[u8],
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
-        mode: SaveMode,
-        force_splice_promoted: bool,
+        options: SaveCompileOptions,
         page_content_cache: &mut HashMap<usize, Arc<[u8]>>,
         subset_font_cache: &mut SubsetFontCache,
     ) -> PdfResult<Vec<u8>> {
@@ -572,21 +642,18 @@ impl SceneToPdfCompiler {
             original_bytes,
             scenes,
             layouts,
-            mode,
-            force_splice_promoted,
+            options,
             &mut raw_source,
             Some(subset_font_cache),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_save_output_with_options_and_caches(
         reader: &PdfDocumentReader,
         original_bytes: &[u8],
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
-        mode: SaveMode,
-        force_splice_promoted: bool,
+        options: SaveCompileOptions,
         page_content_cache: &mut HashMap<usize, Arc<[u8]>>,
         subset_font_cache: &mut SubsetFontCache,
     ) -> PdfResult<CompiledSaveOutput> {
@@ -596,21 +663,18 @@ impl SceneToPdfCompiler {
             original_bytes,
             scenes,
             layouts,
-            mode,
-            force_splice_promoted,
+            options,
             &mut raw_source,
             Some(subset_font_cache),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn compile_with_options_and_source(
         reader: &PdfDocumentReader,
         original_bytes: &[u8],
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
-        mode: SaveMode,
-        force_splice_promoted: bool,
+        options: SaveCompileOptions,
         raw_source: &mut RawContentSource<'_>,
         subset_font_cache: Option<&mut SubsetFontCache>,
     ) -> PdfResult<Vec<u8>> {
@@ -619,8 +683,7 @@ impl SceneToPdfCompiler {
             original_bytes,
             scenes,
             layouts,
-            mode,
-            force_splice_promoted,
+            options,
             raw_source,
             subset_font_cache,
         )? {
@@ -635,17 +698,19 @@ impl SceneToPdfCompiler {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn compile_save_output_with_options_and_source(
         reader: &PdfDocumentReader,
         original_bytes: &[u8],
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
-        mode: SaveMode,
-        force_splice_promoted: bool,
+        options: SaveCompileOptions,
         raw_source: &mut RawContentSource<'_>,
         subset_font_cache: Option<&mut SubsetFontCache>,
     ) -> PdfResult<CompiledSaveOutput> {
+        let SaveCompileOptions {
+            mode,
+            force_splice_promoted,
+        } = options;
         let dirty_pages: Vec<(&usize, &Arc<PageScene>)> = scenes
             .iter()
             .filter(|(_, s)| {
@@ -698,8 +763,10 @@ impl SceneToPdfCompiler {
             }
             SaveMode::FullOptimize => {
                 let bytes = Self::compile_full_optimize(
-                    reader,
-                    original_bytes,
+                    PdfSource {
+                        reader,
+                        pdf: original_bytes,
+                    },
                     scenes,
                     layouts,
                     &redaction_rects,
@@ -719,10 +786,8 @@ impl SceneToPdfCompiler {
 
     /// Rewrites a compacted PDF containing only live pages and recursively cloned referenced
     /// font/XObject/ExtGState/ColorSpace resources, stripping redacted streams and old revisions.
-    #[allow(clippy::too_many_arguments)]
     fn compile_full_optimize(
-        reader: &PdfDocumentReader,
-        original_bytes: &[u8],
+        source: PdfSource<'_>,
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         redaction_rects: &HashMap<usize, Vec<PdfRect>>,
@@ -730,6 +795,10 @@ impl SceneToPdfCompiler {
         raw_source: &mut RawContentSource<'_>,
         mut subset_font_cache: Option<&mut SubsetFontCache>,
     ) -> PdfResult<Vec<u8>> {
+        let PdfSource {
+            reader,
+            pdf: original_bytes,
+        } = source;
         let CompileOptions {
             force_splice_promoted,
             compression,
@@ -884,12 +953,14 @@ impl SceneToPdfCompiler {
                 } else {
                     remap_and_copy_value_with_exclusions(
                         value,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        &mut next_obj_num,
-                        &mut xref_offsets,
-                        &mut out,
+                        &mut ObjectRemapContext {
+                            reader,
+                            pdf_slice,
+                            obj_remap: &mut obj_remap,
+                            next_obj_num: &mut next_obj_num,
+                            xref_offsets: &mut xref_offsets,
+                            out: &mut out,
+                        },
                         &excluded_objects,
                         is_redacting,
                     )
@@ -997,27 +1068,25 @@ impl SceneToPdfCompiler {
                     CosValue::Dict(resources),
                 )
             } else {
+                let mut remap = ObjectRemapContext {
+                    reader,
+                    pdf_slice,
+                    obj_remap: &mut obj_remap,
+                    next_obj_num: &mut next_obj_num,
+                    xref_offsets: &mut xref_offsets,
+                    out: &mut out,
+                };
                 let remapped_contents = orig_dict.and_then(|d| d.get("Contents")).map(|contents| {
                     remap_and_copy_value_with_exclusions(
                         contents,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        &mut next_obj_num,
-                        &mut xref_offsets,
-                        &mut out,
+                        &mut remap,
                         &excluded_objects,
                         is_redacting,
                     )
                 });
                 let remapped_res = remap_and_copy_value_with_exclusions(
                     &CosValue::Dict(resolved.resources.clone()),
-                    reader,
-                    pdf_slice,
-                    &mut obj_remap,
-                    &mut next_obj_num,
-                    &mut xref_offsets,
-                    &mut out,
+                    &mut remap,
                     &excluded_objects,
                     is_redacting,
                 );
@@ -1031,16 +1100,19 @@ impl SceneToPdfCompiler {
             }
             let redacted_page = redaction_rects.contains_key(&page_index);
             if let Some(orig_dict) = orig_dict {
+                let mut remap = ObjectRemapContext {
+                    reader,
+                    pdf_slice,
+                    obj_remap: &mut obj_remap,
+                    next_obj_num: &mut next_obj_num,
+                    xref_offsets: &mut xref_offsets,
+                    out: &mut out,
+                };
                 if let Some(kept_annots) = annot_overrides.get(&page_index) {
                     if !kept_annots.is_empty() {
                         let remapped = remap_and_copy_value_with_exclusions(
                             &CosValue::Array(kept_annots.clone()),
-                            reader,
-                            pdf_slice,
-                            &mut obj_remap,
-                            &mut next_obj_num,
-                            &mut xref_offsets,
-                            &mut out,
+                            &mut remap,
                             &excluded_objects,
                             is_redacting,
                         );
@@ -1049,12 +1121,7 @@ impl SceneToPdfCompiler {
                 } else if let Some(annots) = orig_dict.get("Annots") {
                     let remapped = remap_and_copy_value_with_exclusions(
                         annots,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        &mut next_obj_num,
-                        &mut xref_offsets,
-                        &mut out,
+                        &mut remap,
                         &excluded_objects,
                         is_redacting,
                     );
@@ -1087,12 +1154,7 @@ impl SceneToPdfCompiler {
                     }
                     let remapped = remap_and_copy_value_with_exclusions(
                         val,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        &mut next_obj_num,
-                        &mut xref_offsets,
-                        &mut out,
+                        &mut remap,
                         &excluded_objects,
                         is_redacting,
                     );
@@ -1117,12 +1179,14 @@ impl SceneToPdfCompiler {
                 _ => {
                     let remapped = remap_and_copy_value_with_exclusions(
                         value,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        &mut next_obj_num,
-                        &mut xref_offsets,
-                        &mut out,
+                        &mut ObjectRemapContext {
+                            reader,
+                            pdf_slice,
+                            obj_remap: &mut obj_remap,
+                            next_obj_num: &mut next_obj_num,
+                            xref_offsets: &mut xref_offsets,
+                            out: &mut out,
+                        },
                         &excluded_objects,
                         is_redacting,
                     );
@@ -1425,17 +1489,19 @@ impl SceneToPdfCompiler {
     /// - For mutated `TextFrameNode`s inside shared `BT..ET` blocks, closes `ET`, emits the isolated
     ///   replacement inside `q ... Q` (cancelling enclosing non-identity CTM), reopens `BT`, restores
     ///   exact `text_state_after`, and emits an explicit absolute `Tm` to lock all untouched siblings.
-    #[allow(clippy::too_many_arguments)]
     fn splice_stream(
         scene: &PageScene,
-        crop_box: [f32; 4],
-        rotate_deg: i32,
+        geometry: PageGeometry,
         raw_content: &[u8],
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         force_splice_promoted: bool,
         calls: &[((usize, usize), String)],
         ext_gstates: &mut ExtGStateRegistry,
     ) -> Vec<u8> {
+        let PageGeometry {
+            crop_box,
+            rotate_deg,
+        } = geometry;
         if calls.is_empty()
             && !scene.has_effective_mutations()
             && !(force_splice_promoted && !scene.promoted_node_ids.is_empty())
@@ -1666,14 +1732,18 @@ impl SceneToPdfCompiler {
                         // translation + scale into Tm per TextOpSpan inside BT..ET, restore
                         // per-span PdfPaint color operators, and compensate quote leading.
                         let m_page = visual_affine_to_pdf_matrix(
-                            node.original_bounds_pt.left,
-                            node.original_bounds_pt.top,
-                            node.transform.a,
-                            node.transform.d,
-                            node.transform.e,
-                            node.transform.f + node.flow_dy_pt,
-                            crop_box,
-                            node.page_rotate_deg,
+                            VisualAffineTransform {
+                                orig_left: node.original_bounds_pt.left,
+                                orig_top: node.original_bounds_pt.top,
+                                scale_x: node.transform.a,
+                                scale_y: node.transform.d,
+                                dx_vis: node.transform.e,
+                                dy_vis: node.transform.f + node.flow_dy_pt,
+                            },
+                            PageGeometry {
+                                crop_box,
+                                rotate_deg: node.page_rotate_deg,
+                            },
                         );
                         let inv_enclosing = invert_matrix(node.ctm_before);
 
@@ -1940,14 +2010,18 @@ impl SceneToPdfCompiler {
                     emit_transform_graphic_op(
                         node.ctm_for_graphic_span(*span),
                         &raw_content[s..e],
-                        crop_box,
-                        node.page_rotate_deg,
-                        node.original_bounds_pt.left,
-                        node.original_bounds_pt.top,
-                        node.transform.a,
-                        node.transform.d,
-                        node.transform.e,
-                        node.transform.f + node.flow_dy_pt,
+                        PageGeometry {
+                            crop_box,
+                            rotate_deg: node.page_rotate_deg,
+                        },
+                        VisualAffineTransform {
+                            orig_left: node.original_bounds_pt.left,
+                            orig_top: node.original_bounds_pt.top,
+                            scale_x: node.transform.a,
+                            scale_y: node.transform.d,
+                            dx_vis: node.transform.e,
+                            dy_vis: node.transform.f + node.flow_dy_pt,
+                        },
                         &mut out,
                     );
                 }
@@ -2023,14 +2097,18 @@ impl SceneToPdfCompiler {
                         emit_transform_graphic_op(
                             node.ctm_before,
                             &op_bytes,
-                            crop_box,
-                            rotate_deg,
-                            node.original_bounds_pt.left,
-                            node.original_bounds_pt.top,
-                            node.transform.a,
-                            node.transform.d,
-                            node.transform.e,
-                            node.transform.f,
+                            PageGeometry {
+                                crop_box,
+                                rotate_deg,
+                            },
+                            VisualAffineTransform {
+                                orig_left: node.original_bounds_pt.left,
+                                orig_top: node.original_bounds_pt.top,
+                                scale_x: node.transform.a,
+                                scale_y: node.transform.d,
+                                dx_vis: node.transform.e,
+                                dy_vis: node.transform.f,
+                            },
                             &mut out,
                         );
                     }
@@ -2106,18 +2184,23 @@ impl SceneToPdfCompiler {
         out
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn emit_highlight_quads(
         out: &mut Vec<u8>,
         hl: u32,
         rects: impl IntoIterator<Item = (f32, f32, f32, f32)>,
-        crop_box: [f32; 4],
-        page_rotate_deg: i32,
-        inv_ctm: Option<PdfMatrix>,
-        enclosing_override: bool,
-        enclosing_force_bm: bool,
+        geometry: PageGeometry,
+        style: HighlightQuadStyle,
         ext_gstates: &mut ExtGStateRegistry,
     ) {
+        let PageGeometry {
+            crop_box,
+            rotate_deg: page_rotate_deg,
+        } = geometry;
+        let HighlightQuadStyle {
+            inv_ctm,
+            enclosing_override,
+            enclosing_force_bm,
+        } = style;
         let fill_alpha = ((hl >> 24) & 0xFF) as u8;
         let r = ((hl >> 16) & 0xFF) as f32 / 255.0;
         let g = ((hl >> 8) & 0xFF) as f32 / 255.0;
@@ -2161,6 +2244,15 @@ impl SceneToPdfCompiler {
         let enclosing_override =
             enclosing_gs.is_some_and(|(ca, _, bm)| ca < 255 || bm != BlendMode::Normal);
         let enclosing_force_bm = enclosing_gs.is_some_and(|(_, _, bm)| bm != BlendMode::Normal);
+        let geometry = PageGeometry {
+            crop_box,
+            rotate_deg: layout.page_rotate_deg,
+        };
+        let style = HighlightQuadStyle {
+            inv_ctm,
+            enclosing_override,
+            enclosing_force_bm,
+        };
         if !layout.highlight_rects.is_empty() {
             let mut color_groups: Vec<(u32, Vec<&crate::text::shaper::HighlightRect>)> = Vec::new();
             for band in layout.highlight_rects.iter() {
@@ -2179,11 +2271,8 @@ impl SceneToPdfCompiler {
                     bands
                         .into_iter()
                         .map(|band| (band.left, band.top, band.right, band.bottom)),
-                    crop_box,
-                    layout.page_rotate_deg,
-                    inv_ctm,
-                    enclosing_override,
-                    enclosing_force_bm,
+                    geometry,
+                    style,
                     ext_gstates,
                 );
             }
@@ -2213,11 +2302,8 @@ impl SceneToPdfCompiler {
                         band.bottom + 1.0,
                     )
                 }),
-                crop_box,
-                layout.page_rotate_deg,
-                inv_ctm,
-                enclosing_override,
-                enclosing_force_bm,
+                geometry,
+                style,
                 ext_gstates,
             );
         }
@@ -3481,12 +3567,14 @@ impl FormCompiler<'_> {
         };
         Some(remap_and_copy_value_with_exclusions(
             val,
-            self.reader,
-            self.pdf,
-            obj_remap,
-            self.next,
-            xref_offsets,
-            self.out,
+            &mut ObjectRemapContext {
+                reader: self.reader,
+                pdf_slice: self.pdf,
+                obj_remap,
+                next_obj_num: self.next,
+                xref_offsets,
+                out: self.out,
+            },
             self.excluded_objects,
             self.strip_redaction_keys,
         ))
@@ -3593,8 +3681,10 @@ impl FormCompiler<'_> {
                         self.pdf,
                         &orig_val,
                         img,
-                        crop,
-                        rotate,
+                        PageGeometry {
+                            crop_box: crop,
+                            rotate_deg: rotate,
+                        },
                         self.compression,
                         self.strip_redaction_keys,
                     )?;
@@ -3837,8 +3927,10 @@ impl FormCompiler<'_> {
             let mut ext_gstates = ExtGStateRegistry::default();
             let spliced = SceneToPdfCompiler::splice_stream(
                 &local,
-                crop,
-                rotate,
+                PageGeometry {
+                    crop_box: crop,
+                    rotate_deg: rotate,
+                },
                 raw,
                 self.layouts,
                 self.force_splice_promoted,
@@ -3949,12 +4041,14 @@ impl FormCompiler<'_> {
                         props_val,
                         live_props,
                         !xobjects.is_empty(),
-                        self.reader,
-                        self.pdf,
-                        obj_remap,
-                        self.next,
-                        xref_offsets,
-                        self.out,
+                        &mut ObjectRemapContext {
+                            reader: self.reader,
+                            pdf_slice: self.pdf,
+                            obj_remap,
+                            next_obj_num: self.next,
+                            xref_offsets,
+                            out: self.out,
+                        },
                         self.excluded_objects,
                         self.strip_redaction_keys,
                     ) {
@@ -4268,17 +4362,19 @@ fn quote_compensated_matrix(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn visual_affine_to_pdf_matrix(
-    orig_left: f32,
-    orig_top: f32,
-    scale_x: f32,
-    scale_y: f32,
-    dx_vis: f32,
-    dy_vis: f32,
-    crop_box: [f32; 4],
-    rotate_deg: i32,
-) -> PdfMatrix {
+fn visual_affine_to_pdf_matrix(xform: VisualAffineTransform, geometry: PageGeometry) -> PdfMatrix {
+    let VisualAffineTransform {
+        orig_left,
+        orig_top,
+        scale_x,
+        scale_y,
+        dx_vis,
+        dy_vis,
+    } = xform;
+    let PageGeometry {
+        crop_box,
+        rotate_deg,
+    } = geometry;
     let map_pt = |px: f32, py: f32| -> (f32, f32) {
         let (vx, vy) = pdf_point_to_visual(px, py, crop_box, rotate_deg);
         let vx2 = orig_left + dx_vis + (vx - orig_left) * scale_x;
@@ -4360,31 +4456,22 @@ fn approx_eq_f32(a: f32, b: f32, tol: f32) -> bool {
     (a - b).abs() <= tol
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_transform_graphic_op(
     ctm_before: PdfMatrix,
     raw_op_bytes: &[u8],
-    crop_box: [f32; 4],
-    rotate_deg: i32,
-    orig_left: f32,
-    orig_top: f32,
-    scale_x: f32,
-    scale_y: f32,
-    dx_vis: f32,
-    dy_vis: f32,
+    geometry: PageGeometry,
+    xform: VisualAffineTransform,
     out: &mut Vec<u8>,
 ) {
-    if dx_vis.abs() <= 1e-4
-        && dy_vis.abs() <= 1e-4
-        && (scale_x - 1.0).abs() <= 1e-4
-        && (scale_y - 1.0).abs() <= 1e-4
+    if xform.dx_vis.abs() <= 1e-4
+        && xform.dy_vis.abs() <= 1e-4
+        && (xform.scale_x - 1.0).abs() <= 1e-4
+        && (xform.scale_y - 1.0).abs() <= 1e-4
     {
         out.extend_from_slice(raw_op_bytes);
         return;
     }
-    let m_page = visual_affine_to_pdf_matrix(
-        orig_left, orig_top, scale_x, scale_y, dx_vis, dy_vis, crop_box, rotate_deg,
-    );
+    let m_page = visual_affine_to_pdf_matrix(xform, geometry);
     let local_xform = if let Some(inv) = invert_matrix(ctm_before) {
         ctm_before.concat(m_page).concat(inv)
     } else {
@@ -4722,25 +4809,22 @@ fn build_preview_page_template(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn rewrite_single_page_forms(
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
     resolved: &ResolvedPage,
-    scene: &PageScene,
-    raw_content: &[u8],
-    layouts: &HashMap<String, Arc<ShapedTextLayout>>,
-    underlay: bool,
-    compression: StreamCompression,
-    next_obj_num: &mut u32,
-    out: &mut Vec<u8>,
-    obj_remap: &mut HashMap<u32, u32>,
-    xref_offsets: &mut HashMap<u32, usize>,
+    rewrite: SinglePageFormsRewrite<'_>,
+    remap: &mut ObjectRemapContext<'_>,
     subset_font_cache: Option<&mut SubsetFontCache>,
-    top_level_resources_pre_remapped: bool,
-    original_top_level_resources: Option<&BTreeMap<String, CosValue>>,
     resources: &mut BTreeMap<String, CosValue>,
 ) -> PdfResult<Vec<u8>> {
+    let SinglePageFormsRewrite {
+        scene,
+        raw_content,
+        layouts,
+        underlay,
+        compression,
+        top_level_resources_pre_remapped,
+        original_top_level_resources,
+    } = rewrite;
     let mut compiler_offsets: Vec<(u32, usize)> = Vec::new();
     let empty_exclusions = HashSet::new();
     let mut subset_font_cache = subset_font_cache;
@@ -4749,17 +4833,17 @@ fn rewrite_single_page_forms(
         shared_subset_fonts.collect_scene(scene, false, layouts);
         shared_subset_fonts.emit_all(
             compression,
-            next_obj_num,
-            out,
+            remap.next_obj_num,
+            remap.out,
             |num, off| {
-                xref_offsets.insert(num, off);
+                remap.xref_offsets.insert(num, off);
             },
             subset_font_cache.as_deref_mut(),
         )?;
     }
     let (rewritten_stream, _) = FormCompiler {
-        reader,
-        pdf: pdf_slice,
+        reader: remap.reader,
+        pdf: remap.pdf_slice,
         scene,
         layouts,
         force_splice_promoted: false,
@@ -4768,13 +4852,13 @@ fn rewrite_single_page_forms(
         strip_redaction_keys: false,
         scrub_marked_content_text: false,
         compression,
-        next: next_obj_num,
+        next: remap.next_obj_num,
         offsets: &mut compiler_offsets,
         base_offset: 0,
         header_offset: 0,
-        out,
-        obj_remap: Some(obj_remap),
-        xref_offsets: Some(xref_offsets),
+        out: remap.out,
+        obj_remap: Some(remap.obj_remap),
+        xref_offsets: Some(remap.xref_offsets),
         excluded_objects: &empty_exclusions,
         subset_font_cache,
         shared_subset_fonts: (!underlay).then_some(&shared_subset_fonts),
@@ -4790,7 +4874,7 @@ fn rewrite_single_page_forms(
         false,
     )?;
     for (obj_num, offset) in compiler_offsets {
-        xref_offsets.insert(obj_num, offset);
+        remap.xref_offsets.insert(obj_num, offset);
     }
     Ok(rewritten_stream)
 }
@@ -4844,81 +4928,69 @@ fn get_or_build_preview_template(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn insert_remapped_annots_override(
     page_dict: &mut BTreeMap<String, CosValue>,
     custom_annots: &[CosValue],
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
+    remap: &mut ObjectRemapContext<'_>,
 ) {
     if !custom_annots.is_empty() {
         let remapped = remap_and_copy_value(
             &CosValue::Array(custom_annots.to_vec()),
-            reader,
-            pdf_slice,
-            obj_remap,
-            next_obj_num,
-            xref_offsets,
-            out,
+            remap.reader,
+            remap.pdf_slice,
+            remap.obj_remap,
+            remap.next_obj_num,
+            remap.xref_offsets,
+            remap.out,
         );
         page_dict.insert("Annots".to_string(), remapped);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn finalize_single_page_pdf(
     resolved: &ResolvedPage,
     stream: &[u8],
     resources_value: CosValue,
     compression: StreamCompression,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
-    append_extra_page_attrs: impl FnOnce(
-        &mut BTreeMap<String, CosValue>,
-        &mut u32,
-        &mut HashMap<u32, usize>,
-        &mut Vec<u8>,
-    ),
+    writer: PdfWriterState<'_>,
+    append_extra_page_attrs: impl FnOnce(&mut BTreeMap<String, CosValue>, &mut PdfWriterState<'_>),
 ) -> PdfResult<()> {
-    xref_offsets.insert(4, out.len());
-    write_stream_object(out, 4, stream, "", compression)?;
+    let mut writer = writer;
+    writer.xref_offsets.insert(4, writer.out.len());
+    write_stream_object(writer.out, 4, stream, "", compression)?;
 
     let mut page_dict = build_base_page_dict(resolved);
     page_dict.insert("Resources".to_string(), resources_value);
     page_dict.insert("Contents".to_string(), CosValue::Ref(4, 0));
-    append_extra_page_attrs(&mut page_dict, next_obj_num, xref_offsets, out);
+    append_extra_page_attrs(&mut page_dict, &mut writer);
 
-    xref_offsets.insert(3, out.len());
-    out.extend_from_slice(b"3 0 obj\n");
-    write_cos_value(&CosValue::Dict(page_dict), out);
-    out.extend_from_slice(b"\nendobj\n");
+    writer.xref_offsets.insert(3, writer.out.len());
+    writer.out.extend_from_slice(b"3 0 obj\n");
+    write_cos_value(&CosValue::Dict(page_dict), writer.out);
+    writer.out.extend_from_slice(b"\nendobj\n");
 
-    let xref_offset = out.len();
-    let final_next_obj_num = *next_obj_num;
-    let _ = write!(out, "xref\n0 {final_next_obj_num}\n0000000000 65535 f \n");
+    let xref_offset = writer.out.len();
+    let final_next_obj_num = *writer.next_obj_num;
+    let _ = write!(
+        writer.out,
+        "xref\n0 {final_next_obj_num}\n0000000000 65535 f \n"
+    );
     for obj_num in 1..final_next_obj_num {
-        if let Some(&off) = xref_offsets.get(&obj_num) {
-            let _ = writeln!(out, "{off:010} 00000 n ");
+        if let Some(&off) = writer.xref_offsets.get(&obj_num) {
+            let _ = writeln!(writer.out, "{off:010} 00000 n ");
         } else {
-            out.extend_from_slice(b"0000000000 65535 f \n");
+            writer.out.extend_from_slice(b"0000000000 65535 f \n");
         }
     }
     let _ = write!(
-        out,
+        writer.out,
         "trailer\n<< /Size {final_next_obj_num} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
     );
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_single_page_pdf(
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
+    source: PdfSource<'_>,
     resolved: &ResolvedPage,
     template: Option<&PreviewPageTemplate>,
     content: SinglePageContent<'_>,
@@ -4926,6 +4998,10 @@ fn build_single_page_pdf(
     compression: StreamCompression,
     subset_font_cache: Option<&mut SubsetFontCache>,
 ) -> PdfResult<Vec<u8>> {
+    let PdfSource {
+        reader,
+        pdf: pdf_slice,
+    } = source;
     let (mut out, mut next_obj_num, mut xref_offsets, mut obj_remap) =
         if let Some(template) = template {
             let extra_capacity = match &content {
@@ -4987,21 +5063,25 @@ fn build_single_page_pdf(
                     (resolved.resources.clone(), false, None)
                 };
             let rewritten_stream = rewrite_single_page_forms(
-                reader,
-                pdf_slice,
                 resolved,
-                scene,
-                raw_content,
-                layouts,
-                underlay,
-                compression,
-                &mut next_obj_num,
-                &mut out,
-                &mut obj_remap,
-                &mut xref_offsets,
+                SinglePageFormsRewrite {
+                    scene,
+                    raw_content,
+                    layouts,
+                    underlay,
+                    compression,
+                    top_level_resources_pre_remapped: top_level_pre_remapped,
+                    original_top_level_resources,
+                },
+                &mut ObjectRemapContext {
+                    reader,
+                    pdf_slice,
+                    obj_remap: &mut obj_remap,
+                    next_obj_num: &mut next_obj_num,
+                    xref_offsets: &mut xref_offsets,
+                    out: &mut out,
+                },
                 subset_font_cache,
-                top_level_pre_remapped,
-                original_top_level_resources,
                 &mut resources,
             )?;
             (
@@ -5034,10 +5114,20 @@ fn build_single_page_pdf(
         &stream,
         resources_value,
         compression,
-        &mut next_obj_num,
-        &mut xref_offsets,
-        &mut out,
-        |page_dict, next_obj_num, xref_offsets, out| {
+        PdfWriterState {
+            next_obj_num: &mut next_obj_num,
+            xref_offsets: &mut xref_offsets,
+            out: &mut out,
+        },
+        |page_dict, writer| {
+            let mut remap = ObjectRemapContext {
+                reader,
+                pdf_slice,
+                obj_remap: &mut obj_remap,
+                next_obj_num: writer.next_obj_num,
+                xref_offsets: writer.xref_offsets,
+                out: writer.out,
+            };
             if let Some(template) = template {
                 for (k, v) in &template.remapped_page_attrs {
                     if k == "Annots" && annots_override.is_some() {
@@ -5046,16 +5136,7 @@ fn build_single_page_pdf(
                     page_dict.insert(k.clone(), v.clone());
                 }
                 if let Some(ref custom_annots) = annots_override {
-                    insert_remapped_annots_override(
-                        page_dict,
-                        custom_annots,
-                        reader,
-                        pdf_slice,
-                        &mut obj_remap,
-                        next_obj_num,
-                        xref_offsets,
-                        out,
-                    );
+                    insert_remapped_annots_override(page_dict, custom_annots, &mut remap);
                 }
             } else if resolved.obj_num > 0
                 && let Some(orig_page) = reader.read_object(pdf_slice, resolved.obj_num)
@@ -5067,27 +5148,18 @@ fn build_single_page_pdf(
                     if key == "Annots"
                         && let Some(ref custom_annots) = annots_override
                     {
-                        insert_remapped_annots_override(
-                            page_dict,
-                            custom_annots,
-                            reader,
-                            pdf_slice,
-                            &mut obj_remap,
-                            next_obj_num,
-                            xref_offsets,
-                            out,
-                        );
+                        insert_remapped_annots_override(page_dict, custom_annots, &mut remap);
                         continue;
                     }
                     if let Some(val) = orig_dict.get(key) {
                         let remapped = remap_and_copy_value(
                             val,
-                            reader,
-                            pdf_slice,
-                            &mut obj_remap,
-                            next_obj_num,
-                            xref_offsets,
-                            out,
+                            remap.reader,
+                            remap.pdf_slice,
+                            remap.obj_remap,
+                            remap.next_obj_num,
+                            remap.xref_offsets,
+                            remap.out,
                         );
                         page_dict.insert(key.to_string(), remapped);
                     }
@@ -6011,18 +6083,23 @@ pub(crate) fn image_xobject_supports_partial_redaction(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn mask_image_pixel_grid(
-    pixels: &mut [u8],
-    width: usize,
-    height: usize,
-    comps: usize,
+    grid: PixelGridMut<'_>,
     img: &ImageNode,
     inv_ctm: PdfMatrix,
-    crop_box: [f32; 4],
-    rotate_deg: i32,
+    geometry: PageGeometry,
     fill_for_redaction: impl Fn(u32, &mut [u8]),
 ) {
+    let PixelGridMut {
+        pixels,
+        width,
+        height,
+        comps,
+    } = grid;
+    let PageGeometry {
+        crop_box,
+        rotate_deg,
+    } = geometry;
     let has_transform = (img.transform.a - 1.0).abs() > 1e-4
         || (img.transform.d - 1.0).abs() > 1e-4
         || img.transform.e.abs() > 1e-4
@@ -6172,14 +6249,12 @@ fn finalize_rewritten_image_dict(
     Ok(payload)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn rewrite_redacted_image_xobject(
     reader: &PdfDocumentReader,
     pdf: &[u8],
     xobj_val: &CosValue,
     img: &ImageNode,
-    crop_box: [f32; 4],
-    rotate_deg: i32,
+    geometry: PageGeometry,
     compression: StreamCompression,
     strip_redaction_keys: bool,
 ) -> PdfResult<RewrittenImageXObject> {
@@ -6201,14 +6276,15 @@ fn rewrite_redacted_image_xobject(
 
     let out_format = meta.base.color_space.output_format();
     mask_image_pixel_grid(
-        &mut pixels,
-        meta.base.width,
-        meta.base.height,
-        out_format.components(),
+        PixelGridMut {
+            pixels: &mut pixels,
+            width: meta.base.width,
+            height: meta.base.height,
+            comps: out_format.components(),
+        },
         img,
         inv_ctm,
-        crop_box,
-        rotate_deg,
+        geometry,
         |argb, dst| out_format.fill_bytes(argb, dst),
     );
 
@@ -6216,14 +6292,15 @@ fn rewrite_redacted_image_xobject(
         let mut smask_pixels =
             decode_image_stream_pixels(reader, pdf, &smask_resolved, &smask_meta)?;
         mask_image_pixel_grid(
-            &mut smask_pixels,
-            smask_meta.width,
-            smask_meta.height,
-            1,
+            PixelGridMut {
+                pixels: &mut smask_pixels,
+                width: smask_meta.width,
+                height: smask_meta.height,
+                comps: 1,
+            },
             img,
             inv_ctm,
-            crop_box,
-            rotate_deg,
+            geometry,
             |argb, dst| {
                 dst[0] = ((argb >> 24) & 0xFF) as u8;
             },
@@ -6568,15 +6645,9 @@ fn dict_contains_marked_content_text_keys(
     false
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sanitize_property_value(
     val: &CosValue,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
+    remap: &mut ObjectRemapContext<'_>,
     excluded_objects: &HashSet<u32>,
     strip_redaction_keys: bool,
     depth: usize,
@@ -6584,7 +6655,7 @@ fn sanitize_property_value(
     if depth > MAX_ACROFORM_DEPTH {
         return CosValue::Null;
     }
-    let Some(resolved) = reader.resolve(pdf_slice, val) else {
+    let Some(resolved) = remap.reader.resolve(remap.pdf_slice, val) else {
         return CosValue::Null;
     };
     match resolved {
@@ -6597,20 +6668,15 @@ fn sanitize_property_value(
                 && is_oc_object
                 && !dict_contains_marked_content_text_keys(
                     &dict,
-                    reader,
-                    pdf_slice,
+                    remap.reader,
+                    remap.pdf_slice,
                     depth,
                     &mut HashSet::new(),
                 )
             {
                 return remap_and_copy_value_with_exclusions(
                     val,
-                    reader,
-                    pdf_slice,
-                    obj_remap,
-                    next_obj_num,
-                    xref_offsets,
-                    out,
+                    remap,
                     excluded_objects,
                     strip_redaction_keys,
                 );
@@ -6626,24 +6692,14 @@ fn sanitize_property_value(
                 let next_val = if k == "OC" {
                     remap_and_copy_value_with_exclusions(
                         v,
-                        reader,
-                        pdf_slice,
-                        obj_remap,
-                        next_obj_num,
-                        xref_offsets,
-                        out,
+                        remap,
                         excluded_objects,
                         strip_redaction_keys,
                     )
                 } else {
                     sanitize_property_value(
                         v,
-                        reader,
-                        pdf_slice,
-                        obj_remap,
-                        next_obj_num,
-                        xref_offsets,
-                        out,
+                        remap,
                         excluded_objects,
                         strip_redaction_keys,
                         depth + 1,
@@ -6659,12 +6715,7 @@ fn sanitize_property_value(
                 .map(|item| {
                     sanitize_property_value(
                         item,
-                        reader,
-                        pdf_slice,
-                        obj_remap,
-                        next_obj_num,
-                        xref_offsets,
-                        out,
+                        remap,
                         excluded_objects,
                         strip_redaction_keys,
                         depth + 1,
@@ -6672,46 +6723,33 @@ fn sanitize_property_value(
                 })
                 .collect(),
         ),
-        _ => remap_and_copy_value_with_exclusions(
-            val,
-            reader,
-            pdf_slice,
-            obj_remap,
-            next_obj_num,
-            xref_offsets,
-            out,
-            excluded_objects,
-            strip_redaction_keys,
-        ),
+        _ => {
+            remap_and_copy_value_with_exclusions(val, remap, excluded_objects, strip_redaction_keys)
+        }
     }
 }
 
 /// Sanitizes `/Resources /Properties` on redacted pages and Form XObjects by pruning unreferenced
 /// entries and deep-cloning live entries without `/ActualText`, `/Alt`, or `/E` while preserving
 /// `/OC` optional content group/membership references.
-#[allow(clippy::too_many_arguments)]
 fn sanitize_properties_resource(
     props_val: &CosValue,
     live_properties: &HashSet<String>,
     has_live_xobjects: bool,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
+    remap: &mut ObjectRemapContext<'_>,
     excluded_objects: &HashSet<u32>,
     strip_redaction_keys: bool,
 ) -> Option<CosValue> {
-    let resolved = reader.resolve(pdf_slice, props_val)?;
+    let resolved = remap.reader.resolve(remap.pdf_slice, props_val)?;
     let props_dict = resolved.as_dict()?;
     let mut sanitized = BTreeMap::new();
     for (name, entry) in props_dict {
         let is_live = live_properties.contains(name);
         if !is_live {
             let preserve_inherited_oc = has_live_xobjects
-                && reader
-                    .resolve(pdf_slice, entry)
+                && remap
+                    .reader
+                    .resolve(remap.pdf_slice, entry)
                     .and_then(|v| v.into_dict())
                     .is_some_and(|d| {
                         matches!(
@@ -6723,18 +6761,8 @@ fn sanitize_properties_resource(
                 continue;
             }
         }
-        let cleaned = sanitize_property_value(
-            entry,
-            reader,
-            pdf_slice,
-            obj_remap,
-            next_obj_num,
-            xref_offsets,
-            out,
-            excluded_objects,
-            strip_redaction_keys,
-            0,
-        );
+        let cleaned =
+            sanitize_property_value(entry, remap, excluded_objects, strip_redaction_keys, 0);
         sanitized.insert(name.clone(), cleaned);
     }
     if sanitized.is_empty() {
@@ -6792,21 +6820,20 @@ fn filter_acroform(
             })?;
             let mut kept = Vec::with_capacity(fields.len());
             let mut active_ancestors = HashSet::new();
+            let mut filter_ctx = FieldFilterContext {
+                reader,
+                pdf_slice,
+                page_obj_to_index,
+                redaction_rects,
+                excluded_objects,
+                obj_remap,
+                next_obj_num,
+                xref_offsets,
+                out,
+                active_ancestors: &mut active_ancestors,
+            };
             for field in fields {
-                if let Some(filtered) = filter_field_item(
-                    field,
-                    reader,
-                    pdf_slice,
-                    page_obj_to_index,
-                    redaction_rects,
-                    excluded_objects,
-                    obj_remap,
-                    next_obj_num,
-                    xref_offsets,
-                    out,
-                    &mut active_ancestors,
-                    0,
-                )? {
+                if let Some(filtered) = filter_field_item(field, &mut filter_ctx, 0)? {
                     kept.push(filtered);
                 }
             }
@@ -6816,12 +6843,14 @@ fn filter_acroform(
                 key.clone(),
                 remap_and_copy_value_with_exclusions(
                     entry,
-                    reader,
-                    pdf_slice,
-                    obj_remap,
-                    next_obj_num,
-                    xref_offsets,
-                    out,
+                    &mut ObjectRemapContext {
+                        reader,
+                        pdf_slice,
+                        obj_remap,
+                        next_obj_num,
+                        xref_offsets,
+                        out,
+                    },
                     excluded_objects,
                     true,
                 ),
@@ -6862,19 +6891,22 @@ fn collect_xfa_excluded_objects(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+struct FieldFilterContext<'a> {
+    reader: &'a PdfDocumentReader,
+    pdf_slice: &'a [u8],
+    page_obj_to_index: &'a HashMap<u32, usize>,
+    redaction_rects: &'a HashMap<usize, Vec<PdfRect>>,
+    excluded_objects: &'a mut HashSet<u32>,
+    obj_remap: &'a mut HashMap<u32, u32>,
+    next_obj_num: &'a mut u32,
+    xref_offsets: &'a mut HashMap<u32, usize>,
+    out: &'a mut Vec<u8>,
+    active_ancestors: &'a mut HashSet<u32>,
+}
+
 fn filter_field_item(
     item: &CosValue,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    page_obj_to_index: &HashMap<u32, usize>,
-    redaction_rects: &HashMap<usize, Vec<PdfRect>>,
-    excluded_objects: &mut HashSet<u32>,
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
-    active_ancestors: &mut HashSet<u32>,
+    ctx: &mut FieldFilterContext<'_>,
     depth: usize,
 ) -> PdfResult<Option<CosValue>> {
     if depth > MAX_ACROFORM_DEPTH {
@@ -6885,61 +6917,43 @@ fn filter_field_item(
     }
     let old_num = item.as_ref().map(|(num, _)| num);
     if let Some(num) = old_num
-        && !active_ancestors.insert(num)
+        && !ctx.active_ancestors.insert(num)
     {
         return Err(PdfError::InvalidPdf(format!(
             "Redaction cannot verify /AcroForm: cyclic field reference to object {num}"
         )));
     }
-    let result = filter_field_item_inner(
-        item,
-        old_num,
-        reader,
-        pdf_slice,
-        page_obj_to_index,
-        redaction_rects,
-        excluded_objects,
-        obj_remap,
-        next_obj_num,
-        xref_offsets,
-        out,
-        active_ancestors,
-        depth,
-    );
+    let result = filter_field_item_inner(item, old_num, ctx, depth);
     if let Some(num) = old_num {
-        active_ancestors.remove(&num);
+        ctx.active_ancestors.remove(&num);
     }
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 fn filter_field_item_inner(
     item: &CosValue,
     old_num: Option<u32>,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    page_obj_to_index: &HashMap<u32, usize>,
-    redaction_rects: &HashMap<usize, Vec<PdfRect>>,
-    excluded_objects: &mut HashSet<u32>,
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
-    active_ancestors: &mut HashSet<u32>,
+    ctx: &mut FieldFilterContext<'_>,
     depth: usize,
 ) -> PdfResult<Option<CosValue>> {
-    if old_num.is_some_and(|num| excluded_objects.contains(&num)) {
+    if old_num.is_some_and(|num| ctx.excluded_objects.contains(&num)) {
         return Ok(None);
     }
-    let Some(resolved) = reader.resolve(pdf_slice, item) else {
+    let Some(resolved) = ctx.reader.resolve(ctx.pdf_slice, item) else {
         return Ok(Some(item.clone()));
     };
     let Some(dict) = resolved.as_dict() else {
         return Ok(Some(item.clone()));
     };
-    if field_intersects_redaction(reader, pdf_slice, dict, page_obj_to_index, redaction_rects)? {
+    if field_intersects_redaction(
+        ctx.reader,
+        ctx.pdf_slice,
+        dict,
+        ctx.page_obj_to_index,
+        ctx.redaction_rects,
+    )? {
         if let Some(num) = old_num {
-            excluded_objects.insert(num);
+            ctx.excluded_objects.insert(num);
         }
         return Ok(None);
     }
@@ -6947,19 +6961,24 @@ fn filter_field_item_inner(
         // Leaf field/widget: clone it (including /AP and /V payloads) only when it survives.
         return Ok(Some(remap_and_copy_value_with_exclusions(
             item,
-            reader,
-            pdf_slice,
-            obj_remap,
-            next_obj_num,
-            xref_offsets,
-            out,
-            excluded_objects,
+            &mut ObjectRemapContext {
+                reader: ctx.reader,
+                pdf_slice: ctx.pdf_slice,
+                obj_remap: ctx.obj_remap,
+                next_obj_num: ctx.next_obj_num,
+                xref_offsets: ctx.xref_offsets,
+                out: ctx.out,
+            },
+            ctx.excluded_objects,
             true,
         )));
     };
-    let resolved_kids = reader.resolve(pdf_slice, kids_value).ok_or_else(|| {
-        PdfError::InvalidPdf("Redaction cannot verify /AcroForm field /Kids".into())
-    })?;
+    let resolved_kids = ctx
+        .reader
+        .resolve(ctx.pdf_slice, kids_value)
+        .ok_or_else(|| {
+            PdfError::InvalidPdf("Redaction cannot verify /AcroForm field /Kids".into())
+        })?;
     let kids = resolved_kids.as_array().ok_or_else(|| {
         PdfError::InvalidPdf("Redaction cannot verify /AcroForm field /Kids: not an array".into())
     })?;
@@ -6967,37 +6986,24 @@ fn filter_field_item_inner(
     // Reserve the rebuilt parent object before recursing so `/Parent` back-references from the
     // surviving kids cannot clone the original field (and its removed kids) by accident.
     let reserved_num = old_num.map(|_| {
-        let num = *next_obj_num;
-        *next_obj_num += 1;
+        let num = *ctx.next_obj_num;
+        *ctx.next_obj_num += 1;
         if let Some(old) = old_num {
-            obj_remap.insert(old, num);
+            ctx.obj_remap.insert(old, num);
         }
         num
     });
 
     let mut filtered_kids = Vec::with_capacity(kids.len());
     for kid in kids {
-        if let Some(next) = filter_field_item(
-            kid,
-            reader,
-            pdf_slice,
-            page_obj_to_index,
-            redaction_rects,
-            excluded_objects,
-            obj_remap,
-            next_obj_num,
-            xref_offsets,
-            out,
-            active_ancestors,
-            depth + 1,
-        )? {
+        if let Some(next) = filter_field_item(kid, ctx, depth + 1)? {
             filtered_kids.push(next);
         }
     }
     if filtered_kids.is_empty() {
         if let Some(num) = old_num {
-            obj_remap.remove(&num);
-            excluded_objects.insert(num);
+            ctx.obj_remap.remove(&num);
+            ctx.excluded_objects.insert(num);
         }
         return Ok(None);
     }
@@ -7011,13 +7017,15 @@ fn filter_field_item_inner(
             key.clone(),
             remap_and_copy_value_with_exclusions(
                 entry,
-                reader,
-                pdf_slice,
-                obj_remap,
-                next_obj_num,
-                xref_offsets,
-                out,
-                excluded_objects,
+                &mut ObjectRemapContext {
+                    reader: ctx.reader,
+                    pdf_slice: ctx.pdf_slice,
+                    obj_remap: ctx.obj_remap,
+                    next_obj_num: ctx.next_obj_num,
+                    xref_offsets: ctx.xref_offsets,
+                    out: ctx.out,
+                },
+                ctx.excluded_objects,
                 true,
             ),
         );
@@ -7025,10 +7033,10 @@ fn filter_field_item_inner(
     rebuilt.insert("Kids".into(), CosValue::Array(filtered_kids));
     let rebuilt = CosValue::Dict(rebuilt);
     if let Some(new_num) = reserved_num {
-        xref_offsets.insert(new_num, out.len());
-        let _ = writeln!(out, "{new_num} 0 obj");
-        write_cos_value(&rebuilt, out);
-        out.extend_from_slice(b"\nendobj\n");
+        ctx.xref_offsets.insert(new_num, ctx.out.len());
+        let _ = writeln!(ctx.out, "{new_num} 0 obj");
+        write_cos_value(&rebuilt, ctx.out);
+        ctx.out.extend_from_slice(b"\nendobj\n");
         Ok(Some(CosValue::Ref(new_num, 0)))
     } else {
         Ok(Some(rebuilt))
@@ -7046,12 +7054,14 @@ fn remap_and_copy_value(
 ) -> CosValue {
     remap_and_copy_value_with_exclusions(
         val,
-        reader,
-        pdf_slice,
-        obj_remap,
-        next_obj_num,
-        xref_offsets,
-        out,
+        &mut ObjectRemapContext {
+            reader,
+            pdf_slice,
+            obj_remap,
+            next_obj_num,
+            xref_offsets,
+            out,
+        },
         &HashSet::new(),
         false,
     )
@@ -7078,40 +7088,40 @@ fn should_strip_af_aa_from_dict(dict: &BTreeMap<String, CosValue>) -> bool {
     dict.contains_key("FT") || matches!(dict.get("T"), Some(CosValue::Str(_)))
 }
 
+struct InlineRemapContext<'a> {
+    reader: &'a PdfDocumentReader,
+    pdf_slice: &'a [u8],
+    obj_remap: &'a mut HashMap<u32, u32>,
+    next_obj_num: &'a mut u32,
+    excluded_objects: &'a HashSet<u32>,
+    worklist: &'a mut VecDeque<(u32, Option<CosValue>)>,
+    strip_redaction_keys: bool,
+}
+
 // Inline containers are already depth-limited by the COS reader. Walk them in
 // document order without imposing a second limit that could discard valid data.
-#[allow(clippy::too_many_arguments)]
-fn remap_inline_value(
-    mut val: CosValue,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    excluded_objects: &HashSet<u32>,
-    worklist: &mut VecDeque<(u32, Option<CosValue>)>,
-    strip_redaction_keys: bool,
-) -> CosValue {
+fn remap_inline_value(mut val: CosValue, ctx: &mut InlineRemapContext<'_>) -> CosValue {
     let mut pending = vec![&mut val];
     while let Some(item) = pending.pop() {
         match item {
             CosValue::Array(items) => pending.extend(items.iter_mut().rev()),
             CosValue::Dict(map) => {
-                if strip_redaction_keys && should_strip_af_aa_from_dict(map) {
+                if ctx.strip_redaction_keys && should_strip_af_aa_from_dict(map) {
                     map.remove("AF");
                     map.remove("AA");
                 }
                 pending.extend(map.values_mut().rev());
             }
             CosValue::Ref(old_num, _) => {
-                if excluded_objects.contains(old_num) {
+                if ctx.excluded_objects.contains(old_num) {
                     *item = CosValue::Null;
                     continue;
                 }
-                if let Some(&new_num) = obj_remap.get(old_num) {
+                if let Some(&new_num) = ctx.obj_remap.get(old_num) {
                     *item = CosValue::Ref(new_num, 0);
                     continue;
                 }
-                let resolved = reader.read_object(pdf_slice, *old_num);
+                let resolved = ctx.reader.read_object(ctx.pdf_slice, *old_num);
                 // Keep cross-page links from pulling unrelated document trees into a rewrite.
                 let object_type = resolved
                     .as_ref()
@@ -7122,10 +7132,10 @@ fn remap_inline_value(
                     *item = CosValue::Null;
                     continue;
                 }
-                let new_num = *next_obj_num;
-                *next_obj_num += 1;
-                obj_remap.insert(*old_num, new_num);
-                worklist.push_back((new_num, resolved));
+                let new_num = *ctx.next_obj_num;
+                *ctx.next_obj_num += 1;
+                ctx.obj_remap.insert(*old_num, new_num);
+                ctx.worklist.push_back((new_num, resolved));
                 *item = CosValue::Ref(new_num, 0);
             }
             _ => {}
@@ -7134,28 +7144,24 @@ fn remap_inline_value(
     val
 }
 
-#[allow(clippy::too_many_arguments)]
 fn remap_and_copy_value_with_exclusions(
     val: &CosValue,
-    reader: &PdfDocumentReader,
-    pdf_slice: &[u8],
-    obj_remap: &mut HashMap<u32, u32>,
-    next_obj_num: &mut u32,
-    xref_offsets: &mut HashMap<u32, usize>,
-    out: &mut Vec<u8>,
+    remap: &mut ObjectRemapContext<'_>,
     excluded_objects: &HashSet<u32>,
     strip_redaction_keys: bool,
 ) -> CosValue {
     let mut worklist = VecDeque::new();
     let root_remapped = remap_inline_value(
         val.clone(),
-        reader,
-        pdf_slice,
-        obj_remap,
-        next_obj_num,
-        excluded_objects,
-        &mut worklist,
-        strip_redaction_keys,
+        &mut InlineRemapContext {
+            reader: remap.reader,
+            pdf_slice: remap.pdf_slice,
+            obj_remap: remap.obj_remap,
+            next_obj_num: remap.next_obj_num,
+            excluded_objects,
+            worklist: &mut worklist,
+            strip_redaction_keys,
+        },
     );
 
     while let Some((new_num, resolved_opt)) = worklist.pop_front() {
@@ -7166,8 +7172,8 @@ fn remap_and_copy_value_with_exclusions(
                     data_range,
                 } => {
                     let raw_data =
-                        if data_range.0 <= data_range.1 && data_range.1 <= pdf_slice.len() {
-                            &pdf_slice[data_range.0..data_range.1]
+                        if data_range.0 <= data_range.1 && data_range.1 <= remap.pdf_slice.len() {
+                            &remap.pdf_slice[data_range.0..data_range.1]
                         } else {
                             &[]
                         };
@@ -7179,13 +7185,15 @@ fn remap_and_copy_value_with_exclusions(
                     }
                     let remapped_dict = match remap_inline_value(
                         CosValue::Dict(dict),
-                        reader,
-                        pdf_slice,
-                        obj_remap,
-                        next_obj_num,
-                        excluded_objects,
-                        &mut worklist,
-                        strip_redaction_keys,
+                        &mut InlineRemapContext {
+                            reader: remap.reader,
+                            pdf_slice: remap.pdf_slice,
+                            obj_remap: remap.obj_remap,
+                            next_obj_num: remap.next_obj_num,
+                            excluded_objects,
+                            worklist: &mut worklist,
+                            strip_redaction_keys,
+                        },
                     ) {
                         CosValue::Dict(mut d) => {
                             d.insert("Length".to_string(), CosValue::Int(raw_data.len() as i64));
@@ -7193,34 +7201,36 @@ fn remap_and_copy_value_with_exclusions(
                         }
                         _ => BTreeMap::new(),
                     };
-                    xref_offsets.insert(new_num, out.len());
-                    let _ = writeln!(out, "{new_num} 0 obj");
-                    write_cos_value(&CosValue::Dict(remapped_dict), out);
-                    out.extend_from_slice(b"\nstream\n");
-                    out.extend_from_slice(raw_data);
-                    out.extend_from_slice(b"\nendstream\nendobj\n");
+                    remap.xref_offsets.insert(new_num, remap.out.len());
+                    let _ = writeln!(remap.out, "{new_num} 0 obj");
+                    write_cos_value(&CosValue::Dict(remapped_dict), remap.out);
+                    remap.out.extend_from_slice(b"\nstream\n");
+                    remap.out.extend_from_slice(raw_data);
+                    remap.out.extend_from_slice(b"\nendstream\nendobj\n");
                 }
                 other => {
                     let remapped = remap_inline_value(
                         other,
-                        reader,
-                        pdf_slice,
-                        obj_remap,
-                        next_obj_num,
-                        excluded_objects,
-                        &mut worklist,
-                        strip_redaction_keys,
+                        &mut InlineRemapContext {
+                            reader: remap.reader,
+                            pdf_slice: remap.pdf_slice,
+                            obj_remap: remap.obj_remap,
+                            next_obj_num: remap.next_obj_num,
+                            excluded_objects,
+                            worklist: &mut worklist,
+                            strip_redaction_keys,
+                        },
                     );
-                    xref_offsets.insert(new_num, out.len());
-                    let _ = writeln!(out, "{new_num} 0 obj");
-                    write_cos_value(&remapped, out);
-                    out.extend_from_slice(b"\nendobj\n");
+                    remap.xref_offsets.insert(new_num, remap.out.len());
+                    let _ = writeln!(remap.out, "{new_num} 0 obj");
+                    write_cos_value(&remapped, remap.out);
+                    remap.out.extend_from_slice(b"\nendobj\n");
                 }
             }
         } else {
             // Unresolvable reference: emit null object so xref remains strictly valid
-            xref_offsets.insert(new_num, out.len());
-            let _ = write!(out, "{new_num} 0 obj\nnull\nendobj\n");
+            remap.xref_offsets.insert(new_num, remap.out.len());
+            let _ = write!(remap.out, "{new_num} 0 obj\nnull\nendobj\n");
         }
     }
 
@@ -8028,8 +8038,10 @@ mod tests {
         let mut ext_gstates_et = ExtGStateRegistry::default();
         let spliced_et = SceneToPdfCompiler::splice_stream(
             &scene_et,
-            [0.0, 0.0, 612.0, 792.0],
-            0,
+            PageGeometry {
+                crop_box: [0.0, 0.0, 612.0, 792.0],
+                rotate_deg: 0,
+            },
             stream_et,
             &HashMap::new(),
             false,
@@ -8053,8 +8065,10 @@ mod tests {
         let mut ext_gstates_sib = ExtGStateRegistry::default();
         let spliced_sib = SceneToPdfCompiler::splice_stream(
             &scene_sib,
-            [0.0, 0.0, 612.0, 792.0],
-            0,
+            PageGeometry {
+                crop_box: [0.0, 0.0, 612.0, 792.0],
+                rotate_deg: 0,
+            },
             stream_sib,
             &HashMap::new(),
             false,
@@ -9422,8 +9436,10 @@ mod tests {
         let mut ext_gstates = ExtGStateRegistry::default();
         let spliced_noop = SceneToPdfCompiler::splice_stream(
             &noop_scene,
-            [0.0, 0.0, 612.0, 792.0],
-            0,
+            PageGeometry {
+                crop_box: [0.0, 0.0, 612.0, 792.0],
+                rotate_deg: 0,
+            },
             raw,
             &HashMap::new(),
             false,
@@ -9452,8 +9468,10 @@ mod tests {
         });
         let spliced_inplace = SceneToPdfCompiler::splice_stream(
             &edited_scene,
-            [0.0, 0.0, 612.0, 792.0],
-            0,
+            PageGeometry {
+                crop_box: [0.0, 0.0, 612.0, 792.0],
+                rotate_deg: 0,
+            },
             raw,
             &HashMap::new(),
             false,
@@ -10838,9 +10856,12 @@ mod tests {
         let layouts: HashMap<String, Arc<ShapedTextLayout>> = HashMap::new();
 
         let template = build_preview_page_template(&reader, &pdf_bytes, resolved);
+        let source = PdfSource {
+            reader: &reader,
+            pdf: &pdf_bytes,
+        };
         let from_template = build_single_page_pdf(
-            &reader,
-            &pdf_bytes,
+            source,
             resolved,
             Some(&template),
             SinglePageContent::RewriteForms {
@@ -10855,8 +10876,7 @@ mod tests {
         )
         .expect("from_template");
         let direct = build_single_page_pdf(
-            &reader,
-            &pdf_bytes,
+            source,
             resolved,
             None,
             SinglePageContent::RewriteForms {
