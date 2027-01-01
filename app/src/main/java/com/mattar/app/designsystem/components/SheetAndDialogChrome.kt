@@ -613,7 +613,13 @@ fun DeleteSavedSignatureDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val title = if (isInitials) "Delete initials?" else "Delete signature?"
+    val title = stringResource(
+        if (isInitials) {
+            R.string.components_delete_saved_initials_title
+        } else {
+            R.string.components_delete_saved_signature_title
+        },
+    )
     MattarAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,

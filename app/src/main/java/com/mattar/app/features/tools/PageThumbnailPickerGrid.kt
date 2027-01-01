@@ -211,7 +211,11 @@ fun PageThumbnailPickerGrid(
                         }
                     } catch (ce: kotlinx.coroutines.CancellationException) {
                         throw ce
-                    } catch (_: Throwable) {
+                    } catch (oom: OutOfMemoryError) {
+                        runCatching { android.util.Log.w("PageThumbnailPickerGrid", "OutOfMemoryError rendering thumbnail $idx", oom) }
+                        null
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("PageThumbnailPickerGrid", "Failed to render thumbnail $idx", e) }
                         null
                     }
                 }

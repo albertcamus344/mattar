@@ -193,7 +193,7 @@ class CameraScannerUiTest {
             )
             val flatLabel = buildScanStatusBadgeLabel(
                 page = flatPage,
-                dewarpApplied = false,
+                dewarpStatus = DewarpStatus.ALREADY_FLAT,
                 fingersDetected = false,
             )
             assertEquals("Auto-cropped", flatLabel)
@@ -203,7 +203,7 @@ class CameraScannerUiTest {
             val enhancedPage = flatPage.copy(cleanPage = true)
             val enhancedLabel = buildScanStatusBadgeLabel(
                 page = enhancedPage,
-                dewarpApplied = false,
+                dewarpStatus = DewarpStatus.NOT_REQUESTED,
                 fingersDetected = false,
             )
             assertEquals("Enhanced", enhancedLabel)
@@ -218,7 +218,7 @@ class CameraScannerUiTest {
             assertNull(
                 buildScanStatusBadgeLabel(
                     page = plainPage,
-                    dewarpApplied = false,
+                    dewarpStatus = DewarpStatus.NOT_REQUESTED,
                     fingersDetected = false,
                 ),
             )

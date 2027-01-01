@@ -109,7 +109,8 @@ internal class AndroidTextToSpeechEngine(
                         if (cont.isActive) cont.resume(false)
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                runCatching { android.util.Log.w("ReadAloudController", "TextToSpeech initialization failed", e) }
                 initFailed = true
                 if (cont.isActive) cont.resume(false)
                 null

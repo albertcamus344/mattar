@@ -89,6 +89,24 @@ class DocumentStoreReconciliationAndReadingPositionTest {
     }
 
     @Test
+    fun readingPositionStoreUpsertReturnsFalseAndDoesNotCacheWhenSqliteFails() {
+        val dbName = "test_reading_pos_fail_${System.nanoTime()}.db"
+        val failingContext = object : android.content.ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun getDatabasePath(name: String?): File =
+                File(File(context.cacheDir, "nonexistent_parent_${System.nanoTime()}"), name ?: dbName)
+        }
+        val store = ReadingPositionStore(failingContext, dbName = dbName)
+        try {
+            assertFalse(store.upsert("doc-fail", 2, 80))
+            assertNull(store.get("doc-fail"))
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun documentStoreReadingPositionSkipsMetadataRewriteOverlaysOnLoadAndDeletes() {
         val store = DocumentStore(context, textBackend = null)
         try {

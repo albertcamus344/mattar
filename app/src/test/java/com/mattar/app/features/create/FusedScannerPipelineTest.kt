@@ -7,7 +7,6 @@ import com.mattar.app.features.create.scanner.DocumentQuad
 import com.mattar.app.features.create.scanner.LitertUvdocDewarper
 import com.mattar.app.features.create.scanner.NativeScannerBridge
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -196,7 +195,7 @@ class FusedScannerPipelineTest {
         assertTrue("Preview long edge should be <= 720, got $previewMaxEdge", previewMaxEdge <= 720)
         assertEquals(raw.width, missOutcome.bitmap.width)
         assertEquals(raw.height, missOutcome.bitmap.height)
-        assertTrue("Curved neural grid should apply dewarping", missOutcome.dewarpApplied)
+        assertEquals("Curved neural grid should apply dewarping", DewarpStatus.APPLIED, missOutcome.dewarpStatus)
 
         // 2. Cache hit: provider MUST NOT be invoked, UniFFI runs ONCE, full-frame flat grid preserves exact dims
         var cacheHitProviderCalls = 0
@@ -220,7 +219,7 @@ class FusedScannerPipelineTest {
         )
         assertEquals(0, cacheHitProviderCalls)
         assertEquals(1, NativeScannerBridge.nativeProcessPageCallCountForTest)
-        assertFalse("Identity neural grid should trigger flat-page bypass", hitOutcome.dewarpApplied)
+        assertEquals("Identity neural grid should trigger flat-page bypass", DewarpStatus.ALREADY_FLAT, hitOutcome.dewarpStatus)
         assertEquals(raw.width, hitOutcome.bitmap.width)
         assertEquals(raw.height, hitOutcome.bitmap.height)
 
@@ -245,7 +244,7 @@ class FusedScannerPipelineTest {
         assertEquals(1, NativeScannerBridge.nativeProcessPageCallCountForTest)
         assertEquals(landRaw.width, landOutcome.bitmap.width)
         assertEquals(landRaw.height, landOutcome.bitmap.height)
-        assertTrue(landOutcome.dewarpApplied)
+        assertEquals(DewarpStatus.APPLIED, landOutcome.dewarpStatus)
 
         raw.recycle()
         landRaw.recycle()

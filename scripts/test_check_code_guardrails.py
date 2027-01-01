@@ -101,6 +101,31 @@ fun incomplete() {
         self.assertIn("[kotlin-thread-sleep]", violations[0])
         self.assertIn("[todo-marker]", violations[1])
 
+    def test_detects_silent_throwable_catch_and_allows_narrow_or_commented(self) -> None:
+        source = '''\
+package com.mattar.app
+
+// catch (_: Throwable) in comment should be ignored
+fun bad() {
+    val msg = "catch (_: Throwable) in string should be ignored"
+    try {
+        println(msg)
+    } catch (_: Throwable) {
+    }
+}
+
+fun good() {
+    try {
+        println("ok")
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}
+'''
+        violations = checker.check_kotlin_source("CatchCheck.kt", source)
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn("CatchCheck.kt:8: [kotlin-silent-throwable-catch]", violations[0])
+
     def test_scans_kotlin_directory_recursively(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp) / "com/mattar"

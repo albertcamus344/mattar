@@ -13,7 +13,8 @@ import java.util.UUID
 
 /**
  * An atomic editing command applied to a working copy PDF file.
- * Supports forward execution and localized inverse undo operations without monolithic full-file duplication.
+ * Implementations support forward execution and inverse undo via incremental revision slices
+ * ([IncrementalPdfEditCommand]) or whole-file snapshots ([SnapshotEditCommand]).
  */
 interface EditCommand {
     val id: String

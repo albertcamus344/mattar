@@ -1,5 +1,6 @@
 package com.mattar.app
 
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.buildDocumentBrowseTabs
@@ -110,11 +111,11 @@ class DocumentBrowsingTest {
 
         assertEquals(
             listOf(
-                "All" to "All",
-                "Folder: Taxes" to "Taxes",
-                "Folder: Clients" to "Clients",
-                "Folder: Work" to "Work",
-                "Folder: Contracts" to "Contracts",
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Folder("Taxes") to "Taxes",
+                DocumentBrowseTabKey.Folder("Clients") to "Clients",
+                DocumentBrowseTabKey.Folder("Work") to "Work",
+                DocumentBrowseTabKey.Folder("Contracts") to "Contracts",
             ),
             tabs,
         )
@@ -125,10 +126,10 @@ class DocumentBrowsingTest {
         )
         assertEquals(
             listOf(
-                "All" to "All",
-                "Recent" to "Recent",
-                "Starred" to "Starred",
-                "Folder: Taxes" to "Taxes",
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Recent to "Recent",
+                DocumentBrowseTabKey.Starred to "Starred",
+                DocumentBrowseTabKey.Folder("Taxes") to "Taxes",
             ),
             tabsWithRecentAndStarred,
         )
@@ -145,38 +146,40 @@ class DocumentBrowsingTest {
 
     @Test
     fun filterAndSortDocuments_filtersByTabKeys() {
-        val all = filterAndSortDocuments(docs, "All", DocumentSortField.DATE, false)
+        val all = filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.DATE, false)
         assertEquals(listOf("1", "4", "3", "2"), all.map { it.id })
 
-        val recent = filterAndSortDocuments(docs, "Recent", DocumentSortField.DATE, false)
+        val recent = filterAndSortDocuments(docs, DocumentBrowseTabKey.Recent, DocumentSortField.DATE, false)
         assertEquals(listOf("1", "4", "3", "2"), recent.map { it.id })
 
         val reopenedOldDoc = docs.map { if (it.id == "2") it.copy(lastOpenedAt = now) else it }
-        val recentAfterReopen = filterAndSortDocuments(reopenedOldDoc, "Recent", DocumentSortField.DATE, false)
+        val recentAfterReopen = filterAndSortDocuments(reopenedOldDoc, DocumentBrowseTabKey.Recent, DocumentSortField.DATE, false)
         assertEquals(listOf("2", "1", "4", "3"), recentAfterReopen.map { it.id })
 
-        val starred = filterAndSortDocuments(docs, "Starred", DocumentSortField.DATE, false)
+        val starred = filterAndSortDocuments(docs, DocumentBrowseTabKey.Starred, DocumentSortField.DATE, false)
         assertEquals(listOf("1", "3"), starred.map { it.id })
 
-        val folder = filterAndSortDocuments(docs, "Folder: taxes", DocumentSortField.DATE, false)
+        val folder = filterAndSortDocuments(docs, DocumentBrowseTabKey.Folder("taxes"), DocumentSortField.DATE, false)
         assertEquals(listOf("1"), folder.map { it.id })
 
-        val fallback = filterAndSortDocuments(docs, "UnknownTab", DocumentSortField.DATE, false)
+        val fromUnknownStorageKey = DocumentBrowseTabKey.fromStorageKey("UnknownTab")
+        assertEquals(DocumentBrowseTabKey.All, fromUnknownStorageKey)
+        val fallback = filterAndSortDocuments(docs, fromUnknownStorageKey, DocumentSortField.DATE, false)
         assertEquals(4, fallback.size)
     }
 
     @Test
     fun filterAndSortDocuments_filtersBySearchQueryAcrossNameFolderAndCategory() {
-        val byName = filterAndSortDocuments(docs, "All", DocumentSortField.NAME, true, "  alpha ")
+        val byName = filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.NAME, true, "  alpha ")
         assertEquals(listOf("2"), byName.map { it.id })
 
-        val byFolder = filterAndSortDocuments(docs, "All", DocumentSortField.NAME, true, "TAX")
+        val byFolder = filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.NAME, true, "TAX")
         assertEquals(listOf("1"), byFolder.map { it.id })
 
-        val byCategory = filterAndSortDocuments(docs, "All", DocumentSortField.NAME, true, "billing")
+        val byCategory = filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.NAME, true, "billing")
         assertEquals(listOf("3"), byCategory.map { it.id })
 
-        val combined = filterAndSortDocuments(docs, "Starred", DocumentSortField.NAME, true, "engineering")
+        val combined = filterAndSortDocuments(docs, DocumentBrowseTabKey.Starred, DocumentSortField.NAME, true, "engineering")
         assertTrue(combined.isEmpty())
     }
 
@@ -184,38 +187,38 @@ class DocumentBrowsingTest {
     fun filterAndSortDocuments_sortsAllFieldsAscendingAndDescending() {
         assertEquals(
             listOf("2", "4", "3", "1"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.NAME, true).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.NAME, true).map { it.id },
         )
         assertEquals(
             listOf("1", "3", "4", "2"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.NAME, false).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.NAME, false).map { it.id },
         )
 
         assertEquals(
             listOf("2", "3", "4", "1"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.DATE, true).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.DATE, true).map { it.id },
         )
         assertEquals(
             listOf("1", "4", "3", "2"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.DATE, false).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.DATE, false).map { it.id },
         )
 
         assertEquals(
             listOf("3", "1", "4", "2"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.SIZE, true).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.SIZE, true).map { it.id },
         )
         assertEquals(
             listOf("2", "4", "1", "3"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.SIZE, false).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.SIZE, false).map { it.id },
         )
 
         assertEquals(
             listOf("2", "4", "1", "3"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.PAGES, true).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.PAGES, true).map { it.id },
         )
         assertEquals(
             listOf("3", "1", "4", "2"),
-            filterAndSortDocuments(docs, "All", DocumentSortField.PAGES, false).map { it.id },
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.PAGES, false).map { it.id },
         )
     }
 }

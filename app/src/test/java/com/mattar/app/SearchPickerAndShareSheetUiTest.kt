@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.ImeAction
 import com.mattar.app.data.SearchIndexSyncState
 import com.mattar.app.data.SharedPdfPreview
@@ -357,6 +359,42 @@ class SearchPickerAndShareSheetUiTest {
         composeRule.onNodeWithTag("picker_confirm_selection_button").performClick()
         composeRule.waitForIdle()
         assertEquals(setOf("work-1"), confirmedIds)
+    }
+
+    @Test
+    fun documentPickerDialog_singleSelectEnforcesSingleSelectionOnLongPressAndTap() {
+        val doc1 = sampleDoc(id = "doc-1", name = "AlphaReport.pdf")
+        val doc2 = sampleDoc(id = "doc-2", name = "BetaReport.pdf")
+        val confirmedBatches = mutableListOf<List<String>>()
+
+        composeRule.setContent {
+            MattarTheme {
+                DocumentPickerDialog(
+                    documents = listOf(doc1, doc2),
+                    title = "Select PDF",
+                    multiSelect = false,
+                    onDismiss = {},
+                    onConfirm = { docs -> confirmedBatches += docs.map { it.id } },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Long-pressing in single-select mode selects only that single document
+        composeRule.onNodeWithText("AlphaReport").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+
+        // Tapping another document replaces the selection instead of appending a second ID
+        composeRule.onNodeWithText("BetaReport").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithText("2 selected").assertDoesNotExist()
+
+        // Confirming selection returns only the single selected document
+        composeRule.onNodeWithTag("picker_confirm_selection_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(listOf("doc-2")), confirmedBatches)
     }
 
     @Test

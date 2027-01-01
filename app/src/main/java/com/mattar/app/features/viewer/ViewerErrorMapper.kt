@@ -170,12 +170,19 @@ object ViewerErrorMapper {
         fallbackCode: ViewerErrorCode = ViewerErrorCode.DOCUMENT_OPEN_FAILED,
     ): ViewerErrorPresentation {
         val raw = error?.message?.lowercase().orEmpty()
+        val hasEncryptionSignal = raw.contains("password") ||
+            raw.contains("encrypted") ||
+            raw.contains("decrypt")
+        val hasCorruptionSignal = raw.contains("invalid pdf") ||
+            raw.contains("corrupt") ||
+            raw.contains("xref") ||
+            raw.contains("trailer") ||
+            raw.contains("eof")
         val message = when {
-            error is SecurityException ||
-                raw.contains("password") ||
-                raw.contains("encrypted") ||
-                raw.contains("decrypt") ->
+            hasEncryptionSignal ->
                 UiText.StringResource(R.string.viewer_error_password_protected)
+            error is SecurityException ->
+                UiText.StringResource(R.string.viewer_error_permission_denied)
             error is FileNotFoundException ||
                 error is NoSuchFileException ||
                 raw.contains("no such file") ||
@@ -184,13 +191,12 @@ object ViewerErrorMapper {
                 UiText.StringResource(R.string.viewer_error_file_not_found)
             error is OutOfMemoryError ->
                 UiText.StringResource(R.string.viewer_error_document_too_large)
-            error is IOException ||
-                raw.contains("invalid pdf") ||
-                raw.contains("corrupt") ||
-                raw.contains("xref") ||
-                raw.contains("trailer") ||
-                raw.contains("eof") ->
+            raw.contains("enospc") || raw.contains("no space") ->
+                UiText.StringResource(R.string.viewer_error_storage_full)
+            hasCorruptionSignal ->
                 UiText.StringResource(R.string.viewer_error_document_damaged)
+            error is IOException ->
+                UiText.StringResource(R.string.viewer_error_storage_io)
             else -> map(fallbackCode).message
         }
         return ViewerErrorPresentation(
@@ -209,16 +215,12 @@ object ViewerErrorMapper {
         if (trimmed.isEmpty()) return map(ViewerErrorCode.LIVE_EDIT_COMPILE_FAILED).message
         val lower = trimmed.lowercase()
         return when {
-            lower.contains("native rust") || lower.contains("live preview compiler") ->
+            lower.contains("native rust") ->
                 map(ViewerErrorCode.LIVE_PREVIEW_BLOCK_UNAVAILABLE).message
             lower.contains("downward expansion") ->
                 map(ViewerErrorCode.LIVE_LAYOUT_COLLISION).message
             lower.contains("complex-script") ->
-                UiText.DynamicString(
-                    trimmed.replace(Regex("complex-script", RegexOption.IGNORE_CASE), "This"),
-                )
-            lower.contains("working copy") ->
-                map(ViewerErrorCode.DOCUMENT_UNAVAILABLE).message
+                map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT).message
             else -> UiText.DynamicString(trimmed)
         }
     }

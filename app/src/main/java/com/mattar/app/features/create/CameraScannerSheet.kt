@@ -869,7 +869,11 @@ fun CameraScannerSheet(
                         srcWidth = image.width
                         srcHeight = image.height
                         jpegBytes = runCatching { extractJpegBytes(image) }.getOrNull()
-                    } catch (_: Throwable) {
+                    } catch (oom: OutOfMemoryError) {
+                        runCatching { android.util.Log.w("CameraScannerSheet", "OutOfMemoryError extracting captured JPEG", oom) }
+                        jpegBytes = null
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("CameraScannerSheet", "Failed to extract captured JPEG", e) }
                         jpegBytes = null
                     } finally {
                         image.close()
@@ -1660,13 +1664,18 @@ internal fun openScannerAppSettings(context: Context) {
     runCatching { context.startActivity(intent) }
 }
 
+internal fun shouldShowAlreadyFlatSubtitle(
+    flattenPage: Boolean,
+    dewarpStatus: DewarpStatus,
+): Boolean = flattenPage && dewarpStatus == DewarpStatus.ALREADY_FLAT
+
 internal fun buildScanStatusBadgeLabel(
     page: ScannedPageItem,
-    dewarpApplied: Boolean,
+    dewarpStatus: DewarpStatus,
     fingersDetected: Boolean,
 ): String? {
     return when {
-        page.cleanPage || (page.flattenPage && dewarpApplied) || (page.removeFingers && fingersDetected) -> "Enhanced"
+        page.cleanPage || (page.flattenPage && dewarpStatus == DewarpStatus.APPLIED) || (page.removeFingers && fingersDetected) -> "Enhanced"
         page.autoCropConfidence >= 0.40f -> "Auto-cropped"
         else -> null
     }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.data.DocumentStore
@@ -82,12 +86,14 @@ import com.mattar.app.features.shareMultiplePdfs
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
-import com.mattar.app.model.TAB_KEY_TRASH
 import com.mattar.app.model.buildDocumentBrowseTabs
 import com.mattar.app.model.filterAndSortDocuments
 import com.mattar.app.model.formatBytes
+import kotlinx.coroutines.delay
+import java.util.Calendar
 import kotlin.math.ceil
 import androidx.compose.foundation.lazy.items as lazyColumnItems
 
@@ -104,7 +110,7 @@ fun FilesScreen(
     onPermanentlyDeleteBatch: (List<PdfDocument>) -> Unit = { docs ->
         if (vm != null) vm.permanentlyDeleteBatch(docs) else docs.forEach(onDelete)
     },
-    initialTabKey: String? = null,
+    initialTabKey: DocumentBrowseTabKey? = null,
     onConsumedInitialTab: () -> Unit = {},
     onSearchClick: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
@@ -115,7 +121,14 @@ fun FilesScreen(
     toolboxHostState: ToolboxSheetHostState? = null,
 ) {
     val context = LocalContext.current
-    var filter by rememberSaveable(initialTabKey) { mutableStateOf(initialTabKey ?: "All") }
+    var filterStorageKey by rememberSaveable(initialTabKey?.toStorageKey()) {
+        mutableStateOf((initialTabKey ?: DocumentBrowseTabKey.All).toStorageKey())
+    }
+    val filter = DocumentBrowseTabKey.fromStorageKey(filterStorageKey)
+
+    fun setFilter(tabKey: DocumentBrowseTabKey) {
+        filterStorageKey = tabKey.toStorageKey()
+    }
     var localGrid by remember { mutableStateOf(false) }
     val grid = if (vm != null) {
         val state by vm.prefsStore.filesGridView.collectAsStateWithLifecycle()
@@ -202,7 +215,7 @@ fun FilesScreen(
 
     LaunchedEffect(initialTabKey, tabItems) {
         if (initialTabKey != null) {
-            filter = initialTabKey
+            setFilter(initialTabKey)
             val targetIdx = tabItems.indexOfFirst { it.first == initialTabKey }
             if (targetIdx >= 0 && pagerState.currentPage != targetIdx) {
                 pagerState.scrollToPage(targetIdx)
@@ -223,9 +236,9 @@ fun FilesScreen(
 
     // Sync filter when user swipes HorizontalPager, and clear selection on tab switch
     LaunchedEffect(pagerState.currentPage, tabItems) {
-        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: "All"
+        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: DocumentBrowseTabKey.All
         if (filter != currentKey) {
-            filter = currentKey
+            setFilter(currentKey)
             selectionState.clear()
         }
     }
@@ -255,7 +268,6 @@ fun FilesScreen(
     var showFullFilePicker by remember { mutableStateOf(false) }
     val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
     var showManageFolders by remember { mutableStateOf(false) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
@@ -264,6 +276,7 @@ fun FilesScreen(
         onOpenDocument,
         onToggleFavorite,
         onDuplicate,
+        onDelete,
         context,
         vm,
         resolvedToolboxHostState,
@@ -276,7 +289,7 @@ fun FilesScreen(
                 if (vm != null) {
                     vm.moveToTrash(doc)
                 } else {
-                    pendingRemoveDocs = listOf(doc)
+                    onDelete(doc)
                 }
             },
             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
@@ -304,7 +317,7 @@ fun FilesScreen(
         )
     }
 
-    val isTrashTab = filter == TAB_KEY_TRASH
+    val isTrashTab = filter == DocumentBrowseTabKey.Trash
     val shouldShowFab = !isSelectMode && !isTrashTab
     val launchImport = remember(deviceFilePickerLauncher) {
         {
@@ -372,15 +385,15 @@ fun FilesScreen(
                     },
                     onDeleteSelected = {
                         if (selectedDocs.isNotEmpty()) {
+                            selectionState.clear()
                             if (vm != null) {
-                                selectionState.clear()
                                 if (selectedDocs.size == 1) {
                                     vm.moveToTrash(selectedDocs.first())
                                 } else {
                                     vm.moveToTrashBatch(selectedDocs)
                                 }
                             } else {
-                                pendingRemoveDocs = selectedDocs
+                                selectedDocs.forEach(onDelete)
                             }
                         }
                     },
@@ -401,7 +414,7 @@ fun FilesScreen(
                     selectedTabKey = filter,
                     pagerState = pagerState,
                     tabTestTagPrefix = "files_tab",
-                    onSelectTab = { filter = it },
+                    onSelectTab = ::setFilter,
                     trailingAction = if (vm != null) {
                         {
                             AccessibleIconAction(
@@ -443,10 +456,10 @@ fun FilesScreen(
                         .fillMaxWidth()
                         .weight(1f),
                     verticalAlignment = Alignment.Top,
-                    key = { page -> tabItems[page].first },
+                    key = { page -> tabItems[page].first.toStorageKey() },
                 ) { pageIndex ->
                     val pageTabKey = tabItems[pageIndex].first
-                    if (pageTabKey == TAB_KEY_TRASH) {
+                    if (pageTabKey == DocumentBrowseTabKey.Trash) {
                         FilesTrashTabContent(
                             trashedDocuments = trashedDocuments,
                             onRestore = { doc -> vm?.restoreFromTrash(doc) },
@@ -501,7 +514,7 @@ fun FilesScreen(
                                 }
                             } else if (pageDocs.isEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
-                                    if (pageTabKey == "All") {
+                                    if (pageTabKey == DocumentBrowseTabKey.All) {
                                         EmptyDocuments(
                                             title = stringResource(R.string.files_empty_all_title),
                                             onOpenPdf = onOpenPdf,
@@ -509,13 +522,14 @@ fun FilesScreen(
                                         )
                                     } else {
                                         val folderLabel = tabItems.getOrNull(pageIndex)?.second
-                                            ?: pageTabKey.removePrefix("Folder: ")
+                                            ?: (pageTabKey as? DocumentBrowseTabKey.Folder)?.name
+                                            ?: ""
                                         EmptyDocuments(
                                             title = stringResource(R.string.files_empty_folder_title, folderLabel),
                                             subtitle = stringResource(R.string.files_empty_folder_subtitle),
                                             icon = MaterialSymbols.Folder,
                                             actionLabel = stringResource(R.string.files_empty_back_to_all),
-                                            onAction = { filter = "All" },
+                                            onAction = { setFilter(DocumentBrowseTabKey.All) },
                                         )
                                     }
                                 }
@@ -600,22 +614,6 @@ fun FilesScreen(
         renameTarget = renameTarget,
         onDismissRename = { renameTarget = null },
         onRenameDocument = vm?.let { viewModel -> { doc, newName -> viewModel.renameDocument(doc, newName) } },
-        pendingRemoveDocs = pendingRemoveDocs,
-        onDismissRemove = { pendingRemoveDocs = null },
-        onRemoveDocuments = { targets ->
-            if (vm != null) {
-                if (targets.size == 1) {
-                    vm.moveToTrash(targets.first())
-                } else {
-                    vm.moveToTrashBatch(targets)
-                }
-            } else if (targets.size == 1) {
-                onPermanentlyDelete(targets.first())
-            } else {
-                onPermanentlyDeleteBatch(targets)
-            }
-        },
-        removeConfirmButtonTestTag = "confirm_remove_documents_button",
         moveToFolderTargets = moveToFolderTargets,
         onDismissMoveToFolder = { moveToFolderTargets = null },
         onMoveDocumentsToFolder = vm?.let { viewModel ->
@@ -637,15 +635,15 @@ fun FilesScreen(
             onAddFolder = { name -> vm.addFolder(name) },
             onRenameFolder = { oldName, newName ->
                 val ok = vm.renameFolder(oldName, newName)
-                if (ok && filter == "Folder: $oldName") {
-                    filter = "Folder: ${newName.trim()}"
+                if (ok && filter == DocumentBrowseTabKey.Folder(oldName)) {
+                    setFilter(DocumentBrowseTabKey.Folder(newName.trim()))
                 }
                 ok
             },
             onDeleteFolder = { name ->
                 vm.deleteFolder(name, emitRootSnackbar = false)
-                if (filter == "Folder: $name") {
-                    filter = "All"
+                if (filter == DocumentBrowseTabKey.Folder(name)) {
+                    setFilter(DocumentBrowseTabKey.All)
                 }
             },
             onUndoDeleteFolder = { vm.undoLastFolderDelete() },
@@ -747,7 +745,29 @@ private fun FilesTrashTabContent(
     onEmptyTrash: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val nowMs = remember(trashedDocuments) { System.currentTimeMillis() }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                nowMs = System.currentTimeMillis()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(nowMs) {
+        val nextMidnightMs = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        delay((nextMidnightMs - nowMs).coerceAtLeast(60_000L))
+        nowMs = System.currentTimeMillis()
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         if (trashedDocuments.isNotEmpty()) {
             Surface(

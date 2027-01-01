@@ -133,9 +133,15 @@
     <!-- %1$s is the PDF document name -->
     <string name="error_redaction_locked">Unlock %1$s before redacting. No changes were saved.</string>
     <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_permission">Permission to access %1$s was denied. Re-select the file and try again. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
     <string name="error_redaction_not_found">Couldn\'t find %1$s. No changes were saved.</string>
     <!-- %1$s is the PDF document name -->
     <string name="error_redaction_too_large">%1$s is too large to redact right now. Close other apps and try again. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_storage_full">Not enough storage space to redact %1$s. Free up space and try again. No changes were saved.</string>
+    <!-- %1$s is the PDF document name -->
+    <string name="error_redaction_storage_io">Couldn\'t read or write %1$s in storage. Try again. No changes were saved.</string>
     <!-- %1$s is the PDF document name -->
     <string name="error_redaction_damaged">Couldn\'t read %1$s for redaction because the file appears damaged. No changes were saved.</string>
     <!-- %1$s is the PDF document name -->
@@ -179,8 +185,11 @@
     <string name="viewer_error_page_render_failed">Couldn\'t display this page.</string>
     <string name="viewer_error_editing_unavailable">Text editing isn\'t available for this document right now.</string>
     <string name="viewer_error_password_protected">This PDF is password-protected or can\'t be opened right now.</string>
+    <string name="viewer_error_permission_denied">Permission to open this PDF was denied. Re-select the file and try again.</string>
     <string name="viewer_error_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
     <string name="viewer_error_document_too_large">This PDF is too large to open right now. Close other apps and try again.</string>
+    <string name="viewer_error_storage_full">Your device is out of storage space. Free up space and try again.</string>
+    <string name="viewer_error_storage_io">Couldn\'t read this file from storage right now. Try again.</string>
     <string name="viewer_error_document_damaged">This PDF appears to be damaged or unreadable.</string>
 
     <!-- Settings screen -->
@@ -954,8 +963,10 @@
         <item quantity="one">Remove document?</item>
         <item quantity="other">Remove %1$d documents?</item>
     </plurals>
-    <string name="components_delete_saved_initials_body">This removes the saved initials from your device. Documents already signed are not affected.</string>
-    <string name="components_delete_saved_signature_body">This removes the saved signature from your device. Documents already signed are not affected.</string>
+    <string name="components_delete_saved_initials_title">Delete initials?</string>
+    <string name="components_delete_saved_signature_title">Delete signature?</string>
+    <string name="components_delete_saved_initials_body">This removes the saved initials from your device.</string>
+    <string name="components_delete_saved_signature_body">This removes the saved signature from your device.</string>
 
     <!-- Create screen & templates (Phase 4) -->
     <string name="create_paper_size">Paper size</string>
@@ -1117,7 +1128,7 @@
 
     <!-- Custom folders & Move to folder UI -->
     <string name="folders_move_to_folder">Move to folder</string>
-    <string name="folders_unfiled_all">Unfiled (All)</string>
+    <string name="folders_unfiled_all">Unfiled</string>
     <string name="folders_new_folder">New folder</string>
     <string name="folders_folder_name_label">Folder name</string>
     <string name="folders_create_action">Create</string>
@@ -1797,6 +1808,15 @@
     <string name="crop_apply_all_pages">Apply to all pages</string>
     <string name="crop_apply_odd_pages">Apply to odd pages</string>
     <string name="crop_apply_even_pages">Apply to even pages</string>
+    <!-- %1$d is 1-based page number, %2$d is total page count -->
+    <plurals name="crop_batch_applied_all">
+        <item quantity="one">Applied page %1$d crop to %2$d page</item>
+        <item quantity="other">Applied page %1$d crop to all %2$d pages</item>
+    </plurals>
+    <!-- %1$d is 1-based page number (ordinal index, not a quantity) -->
+    <string name="crop_batch_applied_odd" tools:ignore="PluralsCandidate">Applied page %1$d crop to odd pages</string>
+    <!-- %1$d is 1-based page number (ordinal index, not a quantity) -->
+    <string name="crop_batch_applied_even" tools:ignore="PluralsCandidate">Applied page %1$d crop to even pages</string>
     <string name="tools_pages_odd">Odd</string>
     <string name="tools_pages_even">Even</string>
     <string name="tools_pages_all">All pages</string>

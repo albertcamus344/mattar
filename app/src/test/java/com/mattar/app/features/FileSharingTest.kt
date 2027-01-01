@@ -9,6 +9,7 @@ import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,7 +61,8 @@ class FileSharingTest {
     fun shareFile_launchesChooserWithDefaultPdfMimeTypeAndReadGrant() {
         val file = createDocumentFile("report.pdf")
 
-        shareFile(activity, file, "Share report.pdf")
+        val shared = shareFile(activity, file, "Share report.pdf")
+        assertTrue(shared)
 
         val chooserIntent = shadowOf(activity).nextStartedActivity
         assertNotNull(chooserIntent)
@@ -97,13 +99,14 @@ class FileSharingTest {
     }
 
     @Test
-    fun shareFile_outsideFileProviderPaths_failsSilentlyWithoutThrowing() {
+    fun shareFile_outsideFileProviderPaths_returnsFalseWithoutLaunchingChooser() {
         val unsharedFile = File(activity.filesDir, "outside_provider.pdf").apply {
             writeText("not-in-documents-dir")
         }
 
-        shareFile(activity, unsharedFile, "Share outside_provider.pdf")
+        val shared = shareFile(activity, unsharedFile, "Share outside_provider.pdf")
 
+        assertFalse(shared)
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 
@@ -230,5 +233,23 @@ class FileSharingTest {
         } catch (expected: CancellationException) {
             assertEquals("cancelled during text export", expected.message)
         }
+    }
+
+    @Test
+    fun shareFile_returnsFalseWhenActivityStartFails() {
+        val file = createDocumentFile("report.pdf")
+        val failingContext = object : ContextWrapper(activity) {
+            override fun startActivity(intent: Intent?) {
+                throw android.content.ActivityNotFoundException("No share target")
+            }
+        }
+
+        val shared = shareFile(
+            context = failingContext,
+            file = file,
+            chooserTitle = "Share report.pdf",
+        )
+
+        assertFalse(shared)
     }
 }

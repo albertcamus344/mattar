@@ -181,7 +181,7 @@ class AsyncCapturePipelineTest {
                 },
             )
             assertEquals("Flat single sheet must NOT invoke UVDoc predictGrid", 0, flatProviderCalls)
-            assertFalse("Flat single sheet should not report dewarpApplied", flatOutcome.dewarpApplied)
+            assertEquals("Flat single sheet should report NOT_REQUESTED dewarpStatus", DewarpStatus.NOT_REQUESTED, flatOutcome.dewarpStatus)
 
             // Manual Studio Flatten toggle (flattenPage = true) must invoke neuralGridProvider
             var manualProviderCalls = 0

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -188,11 +189,11 @@ fun DocumentPagerBackHandler(
 
 @Composable
 fun DocumentBrowseTabBar(
-    tabItems: List<Pair<String, String>>,
-    selectedTabKey: String,
+    tabItems: List<Pair<DocumentBrowseTabKey, String>>,
+    selectedTabKey: DocumentBrowseTabKey,
     pagerState: PagerState,
     tabTestTagPrefix: String,
-    onSelectTab: (String) -> Unit,
+    onSelectTab: (DocumentBrowseTabKey) -> Unit,
     modifier: Modifier = Modifier,
     animationLabelPrefix: String = tabTestTagPrefix,
     trailingAction: (@Composable () -> Unit)? = null,
@@ -272,8 +273,12 @@ fun DocumentBrowseTabBar(
                                     selected = isSelected,
                                     role = Role.Tab,
                                     onClick = {
-                                        val nextKey = if (isSelected && key.startsWith("Folder: ")) "All" else key
-                                        val nextIdx = if (nextKey == "All") 0 else index
+                                        val nextKey = if (isSelected && key is DocumentBrowseTabKey.Folder) {
+                                            DocumentBrowseTabKey.All
+                                        } else {
+                                            key
+                                        }
+                                        val nextIdx = if (nextKey == DocumentBrowseTabKey.All) 0 else index
                                         onSelectTab(nextKey)
                                         coroutineScope.launch {
                                             if (reducedMotion) {
@@ -335,10 +340,6 @@ fun BrowseDocumentActionDialogs(
     renameTarget: PdfDocument?,
     onDismissRename: () -> Unit,
     onRenameDocument: ((PdfDocument, String) -> Unit)?,
-    pendingRemoveDocs: List<PdfDocument>?,
-    onDismissRemove: () -> Unit,
-    onRemoveDocuments: (List<PdfDocument>) -> Unit,
-    removeConfirmButtonTestTag: String,
     moveToFolderTargets: List<PdfDocument>?,
     onDismissMoveToFolder: () -> Unit,
     onMoveDocumentsToFolder: ((List<PdfDocument>, String?) -> Unit)?,
@@ -349,20 +350,6 @@ fun BrowseDocumentActionDialogs(
             document = renameTarget,
             onConfirm = { newName -> onRenameDocument(renameTarget, newName) },
             onDismiss = onDismissRename,
-        )
-    }
-
-    if (!pendingRemoveDocs.isNullOrEmpty()) {
-        RemoveDocumentsDialog(
-            documents = pendingRemoveDocs,
-            onConfirm = {
-                val targets = pendingRemoveDocs
-                onDismissRemove()
-                selectionState.clear()
-                onRemoveDocuments(targets)
-            },
-            onDismiss = onDismissRemove,
-            confirmButtonTestTag = removeConfirmButtonTestTag,
         )
     }
 

@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import com.mattar.app.features.create.DewarpStatus
 import com.mattar.app.features.create.ScanFilterPreset
 import uniffi.mattar_ffi.FfiNeuralDewarpGrid
 import uniffi.mattar_ffi.FfiPageDetectResult
@@ -39,7 +40,7 @@ object NativeScannerBridge {
     data class NativeProcessOutcome(
         val bitmap: Bitmap,
         val fingerReport: FingerRemovalReport,
-        val dewarpApplied: Boolean,
+        val dewarpStatus: DewarpStatus,
     )
 
     data class ToneFilterOutcome(
@@ -318,7 +319,7 @@ object NativeScannerBridge {
         return NativeProcessOutcome(
             bitmap = fallback.bitmap,
             fingerReport = fallback.fingerReport,
-            dewarpApplied = flattenPage,
+            dewarpStatus = if (flattenPage) DewarpStatus.UNAVAILABLE else DewarpStatus.NOT_REQUESTED,
         )
     }
 
@@ -406,13 +407,18 @@ object NativeScannerBridge {
         outBmp.copyPixelsFromBuffer(ByteBuffer.wrap(res.rgba))
         outBmp.setHasAlpha(false)
 
+        val dewarpStatus = when {
+            !flattenPage || flattenStrength <= 0.02f -> DewarpStatus.NOT_REQUESTED
+            res.dewarpStats.applied -> DewarpStatus.APPLIED
+            else -> DewarpStatus.ALREADY_FLAT
+        }
         return NativeProcessOutcome(
             bitmap = outBmp,
             fingerReport = FingerRemovalReport(
                 fingersDetected = res.fingerStats.fingersDetected,
                 removedAreaPct = res.fingerStats.removedAreaPct,
             ),
-            dewarpApplied = res.dewarpStats.applied,
+            dewarpStatus = dewarpStatus,
         )
     }
 

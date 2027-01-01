@@ -6,7 +6,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.util.Log
 import java.io.File
+import java.io.IOException
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 /**
@@ -14,6 +17,8 @@ import java.nio.file.Path
  * to prevent arbitrary private-file read via exported intents (CWE-926 / CWE-552).
  */
 object ImportUriValidator {
+    private const val TAG = "ImportUriValidator"
+
     fun isAllowedExternalUri(context: Context, uri: Uri?): Boolean {
         if (uri == null) return false
         val scheme = uri.scheme?.lowercase() ?: return false
@@ -66,7 +71,8 @@ object ImportUriValidator {
                 }
             }
             true
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to validate content URI", e) }
             false
         }
     }
@@ -95,8 +101,15 @@ object ImportUriValidator {
             val canonicalTarget = File(rawPath).canonicalFile.toPath()
             val privateRoots = buildPrivateRootPaths(context)
             privateRoots.none { privateRoot -> canonicalTarget.startsWith(privateRoot) }
-        } catch (_: Throwable) {
-            // Fail closed on IOException / SecurityException
+        } catch (e: IOException) {
+            // Fail closed on IOException / SecurityException / InvalidPathException
+            runCatching { Log.w(TAG, "Failed to canonicalize file URI", e) }
+            false
+        } catch (e: SecurityException) {
+            runCatching { Log.w(TAG, "SecurityException validating file URI", e) }
+            false
+        } catch (e: InvalidPathException) {
+            runCatching { Log.w(TAG, "Invalid file URI path", e) }
             false
         }
     }

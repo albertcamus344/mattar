@@ -73,7 +73,7 @@ data class ScannedPageItem(
     val thumbnailBitmap: Bitmap? = null,
     val processedSignature: Int = 0,
     val cachedFingerReport: FingerRemovalReport = FingerRemovalReport(),
-    val cachedDewarpApplied: Boolean = false,
+    val cachedDewarpStatus: DewarpStatus = DewarpStatus.NOT_REQUESTED,
     val isPendingProcessing: Boolean = false,
     val isPendingSplitRender: Boolean = false,
     val pendingSpreadHint: Pair<DocumentQuad, DocumentQuad>? = null,
@@ -150,9 +150,17 @@ internal fun computeScannerPendingWriteBudgetBytes(maxMemoryCacheKb: Int): Long 
     return halfMemCacheBytes.coerceIn(SCANNER_PENDING_WRITE_MIN_BYTES, SCANNER_PENDING_WRITE_MAX_BYTES)
 }
 
+enum class DewarpStatus {
+    NOT_REQUESTED,
+    PENDING,
+    APPLIED,
+    ALREADY_FLAT,
+    UNAVAILABLE,
+}
+
 internal data class GeometryStageMetadata(
     val fingerReport: FingerRemovalReport = FingerRemovalReport(),
-    val dewarpApplied: Boolean = false,
+    val dewarpStatus: DewarpStatus = DewarpStatus.NOT_REQUESTED,
 )
 
 internal data class PendingCaptureUserOverrides(
@@ -1873,7 +1881,7 @@ internal fun processPageWithStageCache(
             thumbnailBitmap = thumb,
             processedSignature = fullSig,
             cachedFingerReport = outcome.fingerReport,
-            cachedDewarpApplied = outcome.dewarpApplied,
+            cachedDewarpStatus = outcome.dewarpStatus,
         )
         return updated to outcome.bitmap
     }
@@ -1888,7 +1896,7 @@ internal fun processPageWithStageCache(
         val meta = pageCache.getCleanedIntermediateMetadata(item.id, cleanSig, maxLongEdge = maxLongEdge)
             ?: GeometryStageMetadata(
                 fingerReport = item.cachedFingerReport,
-                dewarpApplied = item.cachedDewarpApplied,
+                dewarpStatus = item.cachedDewarpStatus,
             )
         val bmp = if (!needsFilter) {
             cachedClean.copy(Bitmap.Config.ARGB_8888, false)
@@ -1933,7 +1941,7 @@ internal fun processPageWithStageCache(
             }
             val meta = GeometryStageMetadata(
                 fingerReport = geomOutcome.fingerReport,
-                dewarpApplied = geomOutcome.dewarpApplied,
+                dewarpStatus = geomOutcome.dewarpStatus,
             )
             pageCache.saveGeometryIntermediate(
                 pageId = item.id,
@@ -2055,7 +2063,7 @@ internal fun processPageWithStageCache(
         thumbnailBitmap = thumb,
         processedSignature = fullSig,
         cachedFingerReport = geomMeta.fingerReport,
-        cachedDewarpApplied = geomMeta.dewarpApplied,
+        cachedDewarpStatus = geomMeta.dewarpStatus,
     )
     return updated to finalBmp
 }

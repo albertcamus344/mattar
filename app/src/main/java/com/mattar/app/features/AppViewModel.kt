@@ -1254,7 +1254,8 @@ class AppViewModel internal constructor(
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("AppViewModel", "Failed to open external PDF URI", e) }
                         notify(UiText.StringResource(R.string.vm_open_corrupt_pdf_failed))
                     } finally {
                         if (!keepStagedForDialog && staged != null && staged.exists()) {
@@ -1611,9 +1612,10 @@ class AppViewModel internal constructor(
                     } catch (e: CancellationException) {
                         wasCancelled = true
                         throw e
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
                         // exportScannedPages already closes the source and cleans up temp files;
                         // report the failure through onComplete so the caller can keep the sheet open.
+                        runCatching { android.util.Log.w("AppViewModel", "Scanned page export failed", e) }
                         null
                     } finally {
                         withContext(NonCancellable) {

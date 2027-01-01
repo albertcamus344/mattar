@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -63,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -74,7 +76,6 @@ import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarErrorBanner
-import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarFullScreenDialog
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
@@ -923,45 +924,54 @@ internal fun CropToolFullScreenContent(
                         }
                     }
 
+                    val cropResources = LocalResources.current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        MattarFilterChip(
-                            selected = false,
+                        AssistChip(
                             onClick = {
                                 if (!isApplying) {
                                     updateCropMap(applyCropToAllPages(cropRectsByPage, cropRect, pageCount))
-                                    batchFeedback = "Applied page ${currentPageIndex + 1} crop to all $pageCount pages"
+                                    batchFeedback = cropResources.getQuantityString(
+                                        R.plurals.crop_batch_applied_all,
+                                        pageCount,
+                                        currentPageIndex + 1,
+                                        pageCount,
+                                    )
                                 }
                             },
-                            label = stringResource(R.string.crop_apply_all_pages),
+                            label = { Text(stringResource(R.string.crop_apply_all_pages)) },
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_all_pages"),
                         )
-                        MattarFilterChip(
-                            selected = false,
+                        AssistChip(
                             onClick = {
                                 if (!isApplying) {
                                     updateCropMap(applyCropToParityPages(cropRectsByPage, cropRect, pageCount, oddPages = true))
-                                    batchFeedback = "Applied page ${currentPageIndex + 1} crop to odd pages"
+                                    batchFeedback = cropResources.getString(
+                                        R.string.crop_batch_applied_odd,
+                                        currentPageIndex + 1,
+                                    )
                                 }
                             },
-                            label = stringResource(R.string.crop_apply_odd_pages),
+                            label = { Text(stringResource(R.string.crop_apply_odd_pages)) },
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_odd_pages"),
                         )
-                        MattarFilterChip(
-                            selected = false,
+                        AssistChip(
                             onClick = {
                                 if (!isApplying) {
                                     updateCropMap(applyCropToParityPages(cropRectsByPage, cropRect, pageCount, oddPages = false))
-                                    batchFeedback = "Applied page ${currentPageIndex + 1} crop to even pages"
+                                    batchFeedback = cropResources.getString(
+                                        R.string.crop_batch_applied_even,
+                                        currentPageIndex + 1,
+                                    )
                                 }
                             },
-                            label = stringResource(R.string.crop_apply_even_pages),
+                            label = { Text(stringResource(R.string.crop_apply_even_pages)) },
                             enabled = !isApplying && !cropRect.isFullPage,
                             modifier = Modifier.testTag("crop_apply_even_pages"),
                         )

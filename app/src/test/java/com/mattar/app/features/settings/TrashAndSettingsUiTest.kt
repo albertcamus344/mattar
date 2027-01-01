@@ -46,7 +46,7 @@ class TrashAndSettingsUiTest {
     )
 
     @Test
-    fun filesScreen_removesDocumentAfterConfirmationAndShowsTrashTab() {
+    fun filesScreen_movesDocumentToTrashImmediatelyWithoutConfirmationAndShowsTrashTab() {
         var removedId: String? = null
 
         composeRule.setContent {
@@ -67,10 +67,8 @@ class TrashAndSettingsUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Remove").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        assertEquals(null, removedId)
-        composeRule.onNodeWithTag("confirm_remove_documents_button").performClick()
-        composeRule.waitForIdle()
         assertEquals("doc-1", removedId)
+        composeRule.onNodeWithTag("confirm_remove_documents_button").assertDoesNotExist()
     }
 
     @Test

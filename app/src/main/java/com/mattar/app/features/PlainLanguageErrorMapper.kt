@@ -37,12 +37,17 @@ object PlainLanguageErrorMapper {
         val combined = listOfNotNull(rawError, throwable?.message)
             .joinToString(" ")
             .lowercase()
+        val hasEncryptionSignal = combined.contains("password") ||
+            combined.contains("encrypted") ||
+            combined.contains("decrypt")
+        val hasCorruptionSignal = combined.contains("corrupt") ||
+            combined.contains("invalid pdf") ||
+            combined.contains("xref")
         return when {
-            throwable is SecurityException ||
-                combined.contains("password") ||
-                combined.contains("encrypted") ||
-                combined.contains("decrypt") ->
+            hasEncryptionSignal ->
                 UiText.StringResource(R.string.error_redaction_locked, docName)
+            throwable is SecurityException ->
+                UiText.StringResource(R.string.error_redaction_permission, docName)
             throwable is FileNotFoundException ||
                 throwable is NoSuchFileException ||
                 combined.contains("no such file") ||
@@ -50,11 +55,12 @@ object PlainLanguageErrorMapper {
                 UiText.StringResource(R.string.error_redaction_not_found, docName)
             throwable is OutOfMemoryError ->
                 UiText.StringResource(R.string.error_redaction_too_large, docName)
-            throwable is IOException ||
-                combined.contains("corrupt") ||
-                combined.contains("invalid pdf") ||
-                combined.contains("xref") ->
+            combined.contains("enospc") || combined.contains("no space") ->
+                UiText.StringResource(R.string.error_redaction_storage_full, docName)
+            hasCorruptionSignal ->
                 UiText.StringResource(R.string.error_redaction_damaged, docName)
+            throwable is IOException ->
+                UiText.StringResource(R.string.error_redaction_storage_io, docName)
             else ->
                 UiText.StringResource(R.string.error_redaction_generic, docName)
         }
@@ -78,8 +84,13 @@ object PlainLanguageErrorMapper {
     fun mapDecryptError(rawMessage: String?): UiText {
         logWarn("PDF unlock error: ${rawMessage.orEmpty()}")
         val lower = rawMessage.orEmpty().lowercase()
+        val isWrongPassword = lower.contains("wrong password") ||
+            lower.contains("incorrect password") ||
+            lower.contains("bad password") ||
+            lower.contains("invalid password") ||
+            lower.contains("incorrect")
         return when {
-            lower.contains("password") || lower.contains("incorrect") ->
+            isWrongPassword ->
                 UiText.StringResource(R.string.error_decrypt_incorrect_password)
             lower.contains("not found") || lower.contains("no such file") ->
                 UiText.StringResource(R.string.error_decrypt_file_not_found)
@@ -98,7 +109,9 @@ object PlainLanguageErrorMapper {
         return when {
             lower.contains("permission") || throwable is SecurityException ->
                 UiText.StringResource(R.string.error_camera_permission)
-            lower.contains("in use") || lower.contains("busy") || lower.contains("disabled") ->
+            lower.contains("disabled") ->
+                UiText.StringResource(R.string.error_camera_unavailable)
+            lower.contains("in use") || lower.contains("busy") ->
                 UiText.StringResource(R.string.error_camera_busy)
             else ->
                 UiText.StringResource(R.string.error_camera_start_failed)

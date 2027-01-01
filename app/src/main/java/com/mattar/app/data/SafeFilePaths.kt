@@ -142,13 +142,21 @@ object SafeFilePaths {
     fun isWithinAnyDirectory(candidate: File, allowedDirs: List<File>): Boolean {
         val canonicalCandidate = try {
             candidate.canonicalFile
-        } catch (_: Throwable) {
+        } catch (e: java.io.IOException) {
+            runCatching { android.util.Log.w("SafeFilePaths", "Failed to canonicalize candidate path", e) }
+            return false
+        } catch (e: SecurityException) {
+            runCatching { android.util.Log.w("SafeFilePaths", "SecurityException canonicalizing candidate path", e) }
             return false
         }
         return allowedDirs.any { dir ->
             val canonicalBase = try {
                 dir.canonicalFile
-            } catch (_: Throwable) {
+            } catch (e: java.io.IOException) {
+                runCatching { android.util.Log.w("SafeFilePaths", "Failed to canonicalize allowed directory", e) }
+                return@any false
+            } catch (e: SecurityException) {
+                runCatching { android.util.Log.w("SafeFilePaths", "SecurityException canonicalizing allowed directory", e) }
                 return@any false
             }
             val basePrefix = canonicalBase.path.let { path ->

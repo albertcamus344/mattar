@@ -7,6 +7,7 @@ Checks:
    - `kotlin-run-blocking`: `runBlocking` call
    - `kotlin-global-scope`: `GlobalScope` usage
    - `kotlin-thread-sleep`: `Thread.sleep` call
+   - `kotlin-silent-throwable-catch`: silent `catch (_: Throwable)` block
    - `todo-marker`: `TODO`, `FIXME`, `HACK`, or `XXX` in comments or code
 2. Rust production safety (`rust/mattar-core/src/**/*.rs`, `rust/mattar-ffi-uniffi/src/**/*.rs`,
    excluding `tests.rs`, `tests/` directories, and `#[cfg(test)]` modules/items):
@@ -46,6 +47,7 @@ KOTLIN_NON_NULL_RE = re.compile(r"!!")
 KOTLIN_RUN_BLOCKING_RE = re.compile(r"\brunBlocking\b")
 KOTLIN_GLOBAL_SCOPE_RE = re.compile(r"\bGlobalScope\b")
 KOTLIN_THREAD_SLEEP_RE = re.compile(r"\bThread\s*\.\s*sleep\b")
+KOTLIN_SILENT_THROWABLE_CATCH_RE = re.compile(r"\bcatch\s*\(\s*_\s*:\s*Throwable\s*\)")
 
 # Rust rules
 RUST_UNWRAP_EXPECT_RE = re.compile(r"\.\s*(?:unwrap|expect)\s*\(")
@@ -263,6 +265,14 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
         violations.append(
             f"{rel_path}:{line_no}: [kotlin-thread-sleep] "
             "`Thread.sleep` is forbidden in production Kotlin code; use coroutine `delay`"
+        )
+
+    for match in KOTLIN_SILENT_THROWABLE_CATCH_RE.finditer(code_only):
+        line_no = _lineno_at(code_only, match.start())
+        violations.append(
+            f"{rel_path}:{line_no}: [kotlin-silent-throwable-catch] "
+            "Silent `catch (_: Throwable)` is forbidden in production Kotlin code; "
+            "catch narrow exception types and log recovered failures"
         )
 
     for match in TODO_MARKER_RE.finditer(code_and_comments):

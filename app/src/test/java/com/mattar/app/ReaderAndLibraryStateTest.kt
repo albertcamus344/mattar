@@ -26,6 +26,7 @@ import com.mattar.app.features.viewer.GoToPageDialog
 import com.mattar.app.features.viewer.OutlineAndBookmarksSheet
 import com.mattar.app.features.viewer.ViewSettingsSheet
 import com.mattar.app.features.viewer.transformColorForPageTheme
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PageTemplate
@@ -283,13 +284,18 @@ class ReaderAndLibraryStateTest {
             includeRecentAndStarred = true,
         )
         assertEquals(
-            listOf("All", "Recent", "Starred", "Folder: Taxes"),
+            listOf(
+                DocumentBrowseTabKey.All,
+                DocumentBrowseTabKey.Recent,
+                DocumentBrowseTabKey.Starred,
+                DocumentBrowseTabKey.Folder("Taxes"),
+            ),
             tabs.map { it.first },
         )
 
         val visibleInAll = filterAndSortDocuments(
             documents = listOf(docWithFolder),
-            tabKey = "All",
+            tabKey = DocumentBrowseTabKey.All,
             searchQuery = "",
             sortField = DocumentSortField.DATE,
             sortAscending = false,
@@ -298,7 +304,7 @@ class ReaderAndLibraryStateTest {
 
         val visibleInFolder = filterAndSortDocuments(
             documents = listOf(docWithFolder),
-            tabKey = "Folder: Taxes",
+            tabKey = DocumentBrowseTabKey.Folder("Taxes"),
             searchQuery = "",
             sortField = DocumentSortField.DATE,
             sortAscending = false,

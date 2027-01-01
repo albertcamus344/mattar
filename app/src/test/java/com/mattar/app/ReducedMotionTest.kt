@@ -59,6 +59,7 @@ import com.mattar.app.features.viewer.EditorModeMenuButton
 import com.mattar.app.features.viewer.EditorViewSplitButton
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.AppTab
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.ThemeMode
@@ -444,12 +445,12 @@ class ReducedMotionTest {
     @Test
     fun documentBrowseTabBar_switchesPagerPageImmediatelyUnderReducedMotion() {
         val tabs = listOf(
-            "All" to "All",
-            "Recent" to "Recent",
-            "Favorites" to "Favorites",
-            "Folder: Invoices" to "Invoices",
+            DocumentBrowseTabKey.All to "All",
+            DocumentBrowseTabKey.Recent to "Recent",
+            DocumentBrowseTabKey.Starred to "Favorites",
+            DocumentBrowseTabKey.Folder("Invoices") to "Invoices",
         )
-        var selectedTab by mutableStateOf("All")
+        var selectedTab by mutableStateOf<DocumentBrowseTabKey>(DocumentBrowseTabKey.All)
         lateinit var capturedPagerState: PagerState
 
         composeRule.setContent {
@@ -478,7 +479,7 @@ class ReducedMotionTest {
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.waitForIdle()
 
-        assertEquals("Folder: Invoices", selectedTab)
+        assertEquals(DocumentBrowseTabKey.Folder("Invoices"), selectedTab)
         assertEquals(
             "DocumentBrowseTabBar should jump immediately to target page under reduced motion",
             3,

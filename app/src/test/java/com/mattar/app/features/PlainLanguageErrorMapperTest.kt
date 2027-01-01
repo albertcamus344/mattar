@@ -84,6 +84,48 @@ class PlainLanguageErrorMapperTest {
     }
 
     @Test
+    fun narrowedErrorMappers_distinguishPermissionStoragePasswordAndCameraDisabled() {
+        val redactionPerm = PlainLanguageErrorMapper.mapRedactionFailure(
+            "Report.pdf",
+            throwable = SecurityException("Permission Denial on URI"),
+        ).asString(context)
+        assertTrue("Expected permission error, got: $redactionPerm", redactionPerm.contains("permission", ignoreCase = true))
+        assertFalse("Generic SecurityException must not claim locked/protected", redactionPerm.contains("password", ignoreCase = true))
+
+        val redactionEnospc = PlainLanguageErrorMapper.mapRedactionFailure(
+            "Report.pdf",
+            throwable = IOException("write failed: ENOSPC (No space left on device)"),
+        ).asString(context)
+        assertTrue("Expected storage full message, got: $redactionEnospc", redactionEnospc.contains("storage", ignoreCase = true))
+        assertFalse("ENOSPC must not claim damaged PDF", redactionEnospc.contains("damaged", ignoreCase = true))
+
+        val redactionIo = PlainLanguageErrorMapper.mapRedactionFailure(
+            "Report.pdf",
+            throwable = IOException("I/O read error on external SD"),
+        ).asString(context)
+        assertFalse("Generic IOException must not claim damaged PDF: $redactionIo", redactionIo.contains("damaged", ignoreCase = true))
+
+        val wrongPass = PlainLanguageErrorMapper.mapDecryptError("Wrong password supplied").asString(context)
+        val nonWrongPass = PlainLanguageErrorMapper.mapDecryptError("Password dictionary metadata unsupported").asString(context)
+        assertTrue("Expected wrong-password hint, got: $wrongPass", wrongPass.contains("password", ignoreCase = true))
+        assertFalse(
+            "Non-wrong-password error containing 'password' should not claim incorrect password: $nonWrongPass",
+            nonWrongPass.contains("incorrect", ignoreCase = true) || nonWrongPass.contains("wrong", ignoreCase = true),
+        )
+
+        val disabledCamera = PlainLanguageErrorMapper.mapCameraBindingError(
+            IllegalStateException("Camera disabled by device policy"),
+        ).asString(context)
+        val busyCamera = PlainLanguageErrorMapper.mapCameraBindingError(
+            IllegalStateException("Camera hardware busy in use"),
+        ).asString(context)
+        assertFalse(
+            "Disabled camera must map to unavailable rather than busy: $disabledCamera",
+            disabledCamera == busyCamera,
+        )
+    }
+
+    @Test
     fun sourceScan_blocksInternalJargonInUserFacingMessages() {
         val mainSrcDir = listOf(
             File("src/main/java"),

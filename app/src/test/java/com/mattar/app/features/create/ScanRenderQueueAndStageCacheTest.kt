@@ -504,13 +504,13 @@ class ScanRenderQueueAndStageCacheTest {
         val cache = ScannerPageCache(tempDir, maxMemoryCacheKb = 1)
         val bmp = buildSyntheticPage(120, 160)
         try {
-            cache.saveGeometryIntermediate("p1", 10, bmp, GeometryStageMetadata(dewarpApplied = true))
+            cache.saveGeometryIntermediate("p1", 10, bmp, GeometryStageMetadata(dewarpStatus = DewarpStatus.APPLIED))
             cache.saveProcessed("p1", 20, bmp)
             cache.awaitDiskWritesForTest()
 
             val recoveredGeom = cache.getGeometryIntermediate("p1", 10)
             assertNotNull("Evicted geometry intermediate should recover from JPEG 95 disk spill", recoveredGeom)
-            assertTrue(recoveredGeom!!.second.dewarpApplied)
+            assertEquals(DewarpStatus.APPLIED, recoveredGeom!!.second.dewarpStatus)
 
             val recoveredProc = cache.getProcessed("p1", 20)
             assertNotNull("Evicted processed preview should recover from disk spill", recoveredProc)
@@ -555,7 +555,7 @@ class ScanRenderQueueAndStageCacheTest {
         )
         val expectedMeta = GeometryStageMetadata(
             fingerReport = FingerRemovalReport(fingersDetected = true, removedAreaPct = 4.25f),
-            dewarpApplied = true,
+            dewarpStatus = DewarpStatus.APPLIED,
         )
         try {
             val baseItem = ScannedPageItem(
@@ -588,7 +588,7 @@ class ScanRenderQueueAndStageCacheTest {
                 maxLongEdge = 320,
             )
             assertEquals(expectedMeta.fingerReport, firstItem.cachedFingerReport)
-            assertTrue(firstItem.cachedDewarpApplied)
+            assertEquals(DewarpStatus.APPLIED, firstItem.cachedDewarpStatus)
             cache.awaitDiskWritesForTest()
 
             // Prune geom_evicted-geom-page_*.jpg and geomMetadata from disk using another page
@@ -626,7 +626,7 @@ class ScanRenderQueueAndStageCacheTest {
             val bwInput = baseItem.copy(
                 filter = ScanFilterPreset.BW_DOCUMENT,
                 cachedFingerReport = FingerRemovalReport(),
-                cachedDewarpApplied = false,
+                cachedDewarpStatus = DewarpStatus.NOT_REQUESTED,
             )
             val (bwUpdated, bwBmp) = processPageWithStageCache(
                 pageCache = cache,
@@ -641,7 +641,7 @@ class ScanRenderQueueAndStageCacheTest {
             assertEquals("Post-clean hit must not recompute geometry", 0, NativeScannerBridge.nativeProcessPageCallCountForTest)
             assertEquals("Post-clean hit should run exactly one filter pass", 1, NativeScannerBridge.nativeApplyToneAndFilterCallCountForTest)
             assertEquals("Finger report must be preserved after geometry pruning", expectedMeta.fingerReport, bwUpdated.cachedFingerReport)
-            assertTrue("dewarpApplied must be preserved after geometry pruning", bwUpdated.cachedDewarpApplied)
+            assertEquals("dewarpStatus must be preserved after geometry pruning", DewarpStatus.APPLIED, bwUpdated.cachedDewarpStatus)
 
             val fullBwRef = NativeScannerBridge.processPage(
                 rawBitmap = raw,
@@ -681,7 +681,7 @@ class ScanRenderQueueAndStageCacheTest {
             assertEquals("ORIGINAL post-clean hit must not recompute geometry", 0, NativeScannerBridge.nativeProcessPageCallCountForTest)
             assertEquals("ORIGINAL post-clean hit must not run filter pass", 0, NativeScannerBridge.nativeApplyToneAndFilterCallCountForTest)
             assertEquals(expectedMeta.fingerReport, origUpdated.cachedFingerReport)
-            assertTrue(origUpdated.cachedDewarpApplied)
+            assertEquals(DewarpStatus.APPLIED, origUpdated.cachedDewarpStatus)
 
             val residentClean = cache.getCleanedIntermediate(baseItem.id, baseItem.cleanSignature(), maxLongEdge = 320)
             assertNotNull("Cached cleaned bitmap must stay resident", residentClean)

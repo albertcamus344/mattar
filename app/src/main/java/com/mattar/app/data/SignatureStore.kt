@@ -102,6 +102,10 @@ class SignatureStore(
         }
     }
 
+    internal var compressBitmap: (Bitmap, FileOutputStream) -> Boolean = { bitmap, out ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+
     @Synchronized
     fun saveSignature(bitmap: Bitmap, isInitials: Boolean = false): SavedSignature? {
         ensureDirectoriesLocked()
@@ -109,8 +113,11 @@ class SignatureStore(
         val temp = File(sigDir, ".tmp_sig_$id.png")
         val destination = File(sigDir, "$id.png")
         return runCatching {
-            FileOutputStream(temp).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            val compressed = FileOutputStream(temp).use { out ->
+                compressBitmap(bitmap, out)
+            }
+            if (!compressed || !temp.exists() || temp.length() <= 0L) {
+                return@runCatching null
             }
             replaceFileAtomically(temp, destination, AtomicMoveFallback.ANY_EXCEPTION)
             val sig = SavedSignature(

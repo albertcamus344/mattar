@@ -319,7 +319,8 @@ fun GlobalSearchSheet(
             lastExecutedRetryGeneration = retryGeneration
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("GlobalSearchSheet", "Deep content search failed", e) }
             deepHits = emptyList()
             searchError = resources.getString(R.string.search_deep_content_error)
         } finally {

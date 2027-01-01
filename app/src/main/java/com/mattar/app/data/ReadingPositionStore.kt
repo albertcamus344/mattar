@@ -48,8 +48,9 @@ internal class ReadingPositionStore(
     }
 
     /**
-     * Upserts the reading position for [docId]. Returns `true` if the stored position changed,
-     * or `false` if the cached position already matched.
+     * Upserts the reading position for [docId]. Returns `true` if the stored position changed
+     * and was persisted to SQLite, or `false` if the cached position already matched or
+     * SQLite persistence failed.
      */
     fun upsert(docId: String, pageIndex: Int, scrollOffset: Int): Boolean {
         ensureCacheLoaded()
@@ -58,8 +59,7 @@ internal class ReadingPositionStore(
             scrollOffset = scrollOffset.coerceAtLeast(0),
         )
         if (cache[docId] == normalized) return false
-        cache[docId] = normalized
-        withDatabase(defaultValue = Unit) { db ->
+        val persisted = withDatabase(defaultValue = false) { db ->
             val values = ContentValues().apply {
                 put("doc_id", docId)
                 put("last_read_page", normalized.pageIndex)
@@ -71,8 +71,10 @@ internal class ReadingPositionStore(
                 null,
                 values,
                 SQLiteDatabase.CONFLICT_REPLACE,
-            )
+            ) != -1L
         }
+        if (!persisted) return false
+        cache[docId] = normalized
         return true
     }
 

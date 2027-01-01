@@ -68,6 +68,7 @@ import com.mattar.app.features.shareMultiplePdfs
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.launch
@@ -103,13 +104,23 @@ fun HomeScreen(
     onOpenPdf: (() -> Unit)? = null,
     onScanDocument: (() -> Unit)? = null,
 ) {
-    val homeTabs = remember { listOf("Recent", "Starred") }
-    val homeTabItems = remember(homeTabs) { homeTabs.map { it to it } }
+    val homeTabs = remember { listOf(DocumentBrowseTabKey.Recent, DocumentBrowseTabKey.Starred) }
+    val homeTabItems = remember(homeTabs) {
+        listOf(
+            DocumentBrowseTabKey.Recent to "Recent",
+            DocumentBrowseTabKey.Starred to "Starred",
+        )
+    }
     val recompositionObserver = LocalHomeRecompositionObserver.current
     if (recompositionObserver != null) {
         SideEffect { recompositionObserver.onRootCompose() }
     }
-    var filter by rememberSaveable { mutableStateOf("Recent") }
+    var filterStorageKey by rememberSaveable { mutableStateOf(DocumentBrowseTabKey.Recent.toStorageKey()) }
+    val filter = DocumentBrowseTabKey.fromStorageKey(filterStorageKey)
+
+    fun setFilter(tabKey: DocumentBrowseTabKey) {
+        filterStorageKey = tabKey.toStorageKey()
+    }
     val pagerState = rememberPagerState(
         initialPage = homeTabs.indexOf(filter).coerceAtLeast(0),
         pageCount = { homeTabs.size },
@@ -153,19 +164,19 @@ fun HomeScreen(
 
     // Keep filter synced when user swipes HorizontalPager and clear selection
     LaunchedEffect(pagerState.currentPage) {
-        val currentTab = homeTabs.getOrElse(pagerState.currentPage) { "Recent" }
+        val currentTab = homeTabs.getOrElse(pagerState.currentPage) { DocumentBrowseTabKey.Recent }
         if (filter != currentTab) {
-            filter = currentTab
+            setFilter(currentTab)
             selectionState.clear()
         }
     }
 
-    var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
     val documentRowActions = remember(
         onOpenDocument,
         onToggleFavorite,
         onDuplicate,
+        onDelete,
         context,
         vm,
         resolvedToolboxHostState,
@@ -178,7 +189,7 @@ fun HomeScreen(
                 if (vm != null) {
                     vm.moveToTrash(doc)
                 } else {
-                    pendingRemoveDocs = listOf(doc)
+                    onDelete(doc)
                 }
             },
             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
@@ -216,7 +227,7 @@ fun HomeScreen(
     val starredSorted = remember(allSorted) {
         allSorted.filter { it.isFavorite }
     }
-    val visible = if (filter == "Starred") starredSorted else allSorted
+    val visible = if (filter == DocumentBrowseTabKey.Starred) starredSorted else allSorted
 
     DocumentPagerBackHandler(
         pagerState = pagerState,
@@ -259,15 +270,15 @@ fun HomeScreen(
             },
             onDeleteSelected = { selectedDocs ->
                 if (selectedDocs.isNotEmpty()) {
+                    selectionState.clear()
                     if (vm != null) {
-                        selectionState.clear()
                         if (selectedDocs.size == 1) {
                             vm.moveToTrash(selectedDocs.first())
                         } else {
                             vm.moveToTrashBatch(selectedDocs)
                         }
                     } else {
-                        pendingRemoveDocs = selectedDocs
+                        selectedDocs.forEach(onDelete)
                     }
                 }
             },
@@ -282,7 +293,7 @@ fun HomeScreen(
                 tabItems = homeTabItems,
                 selectedTab = filter,
                 pagerState = pagerState,
-                onSelectTab = { targetTab -> filter = targetTab },
+                onSelectTab = ::setFilter,
                 isGridView = isGridView,
                 onToggleGridView = { setGridView(it) },
             )
@@ -294,10 +305,10 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .weight(1f),
                 verticalAlignment = Alignment.Top,
-                key = { page -> homeTabs[page] },
+                key = { page -> homeTabs[page].toStorageKey() },
             ) { pageIndex ->
                 val currentFilter = homeTabs[pageIndex]
-                val tabDocs = if (currentFilter == "Starred") starredSorted else allSorted
+                val tabDocs = if (currentFilter == DocumentBrowseTabKey.Starred) starredSorted else allSorted
                 AnimatedContent(
                     targetState = isGridView,
                     transitionSpec = {
@@ -308,7 +319,7 @@ fun HomeScreen(
                     if (recompositionObserver != null) {
                         SideEffect { recompositionObserver.onDocumentListCompose() }
                     }
-                    val gridState = if (currentFilter == "Starred") starredGridState else recentGridState
+                    val gridState = if (currentFilter == DocumentBrowseTabKey.Starred) starredGridState else recentGridState
                     LazyVerticalGrid(
                         state = gridState,
                         columns = if (gridMode) DocumentGridDefaults.Columns else GridCells.Fixed(1),
@@ -317,7 +328,7 @@ fun HomeScreen(
                             .alwaysVerticalStretchOverscroll {
                                 gridState.canScrollForward || gridState.canScrollBackward
                             }
-                            .testTag("home_document_list_$currentFilter"),
+                            .testTag("home_document_list_${currentFilter.toStorageKey()}"),
                         contentPadding = if (gridMode) {
                             DocumentGridDefaults.contentPadding(bottom = 96.dp)
                         } else {
@@ -338,14 +349,14 @@ fun HomeScreen(
                             }
                         } else if (tabDocs.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                if (currentFilter == "Starred") {
+                                if (currentFilter == DocumentBrowseTabKey.Starred) {
                                     EmptyDocuments(
                                         title = stringResource(R.string.home_empty_starred_title),
                                         subtitle = stringResource(R.string.home_empty_starred_subtitle),
                                         icon = MaterialSymbols.Star,
                                         actionLabel = stringResource(R.string.home_empty_back_to_recent),
                                         onAction = {
-                                            filter = "Recent"
+                                            setFilter(DocumentBrowseTabKey.Recent)
                                             coroutineScope.launch {
                                                 if (reducedMotion) {
                                                     pagerState.scrollToPage(0)
@@ -423,16 +434,6 @@ fun HomeScreen(
         renameTarget = renameTarget,
         onDismissRename = { renameTarget = null },
         onRenameDocument = vm?.let { viewModel -> { doc, newName -> viewModel.renameDocument(doc, newName) } },
-        pendingRemoveDocs = pendingRemoveDocs,
-        onDismissRemove = { pendingRemoveDocs = null },
-        onRemoveDocuments = { targets ->
-            if (vm != null) {
-                if (targets.size == 1) vm.moveToTrash(targets.first()) else vm.moveToTrashBatch(targets)
-            } else {
-                targets.forEach(onDelete)
-            }
-        },
-        removeConfirmButtonTestTag = "home_confirm_remove_documents_button",
         moveToFolderTargets = moveToFolderTargets,
         onDismissMoveToFolder = { moveToFolderTargets = null },
         onMoveDocumentsToFolder = vm?.let { viewModel ->
@@ -498,10 +499,10 @@ private fun HomeTopBar(
 
 @Composable
 private fun HomeFilterAndViewBar(
-    tabItems: List<Pair<String, String>>,
-    selectedTab: String,
+    tabItems: List<Pair<DocumentBrowseTabKey, String>>,
+    selectedTab: DocumentBrowseTabKey,
     pagerState: PagerState,
-    onSelectTab: (String) -> Unit,
+    onSelectTab: (DocumentBrowseTabKey) -> Unit,
     isGridView: Boolean,
     onToggleGridView: (Boolean) -> Unit,
 ) {

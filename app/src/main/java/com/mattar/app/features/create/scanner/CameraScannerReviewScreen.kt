@@ -100,6 +100,7 @@ import com.mattar.app.designsystem.components.PredictiveBackContainer
 import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.features.create.DewarpStatus
 import com.mattar.app.features.create.PendingCaptureUserOverrides
 import com.mattar.app.features.create.SCANNER_PREVIEW_RAW_MAX_LONG_EDGE
 import com.mattar.app.features.create.ScanCropNudgePopover
@@ -116,6 +117,7 @@ import com.mattar.app.features.create.buildScanStatusBadgeLabel
 import com.mattar.app.features.create.renderScannedPageForExport
 import com.mattar.app.features.create.resolveScanAutoCropQuad
 import com.mattar.app.features.create.sanitizeScanPdfTitle
+import com.mattar.app.features.create.shouldShowAlreadyFlatSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -209,7 +211,15 @@ internal fun CameraScannerReviewScreen(
     var holdCompareJob by remember(currentPage.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val isComparingOriginal = state.compareOriginal || holdCompareOriginal
     var fingerReport by remember(currentPage.id) { mutableStateOf(currentPage.cachedFingerReport) }
-    var dewarpApplied by remember(currentPage.id) { mutableStateOf(currentPage.cachedDewarpApplied) }
+    var dewarpStatus by remember(currentPage.id) {
+        mutableStateOf(
+            if (currentPage.isPendingProcessing && currentPage.flattenPage) {
+                DewarpStatus.PENDING
+            } else {
+                currentPage.cachedDewarpStatus
+            },
+        )
+    }
     var isProcessingPreview by remember { mutableStateOf(false) }
 
     // Load raw image lazily ONLY when user enters Crop mode or holds/toggles Compare Original
@@ -281,7 +291,7 @@ internal fun CameraScannerReviewScreen(
                     thumbnailBitmap = updatedItem.thumbnailBitmap,
                     processedSignature = req.fullSig,
                     cachedFingerReport = updatedItem.cachedFingerReport,
-                    cachedDewarpApplied = updatedItem.cachedDewarpApplied,
+                    cachedDewarpStatus = updatedItem.cachedDewarpStatus,
                 )
             }
             if (
@@ -291,7 +301,7 @@ internal fun CameraScannerReviewScreen(
             ) {
                 processedBitmap = newBmp
                 fingerReport = updatedItem.cachedFingerReport
-                dewarpApplied = updatedItem.cachedDewarpApplied
+                dewarpStatus = updatedItem.cachedDewarpStatus
                 isProcessingPreview = hasMorePending
             } else if (!hasMorePending && !latestCurrentPagePending) {
                 isProcessingPreview = false
@@ -344,6 +354,9 @@ internal fun CameraScannerReviewScreen(
             // preview thumbnail immediately and swap in the processed bitmap once ingestion completes.
             studioRenderQueue.cancelPending()
             processedBitmap = null
+            if (currentPage.flattenPage) {
+                dewarpStatus = DewarpStatus.PENDING
+            }
             isProcessingPreview = true
             return@LaunchedEffect
         }
@@ -353,7 +366,7 @@ internal fun CameraScannerReviewScreen(
             studioRenderQueue.cancelPending()
             processedBitmap = memHit
             fingerReport = currentPage.cachedFingerReport
-            dewarpApplied = currentPage.cachedDewarpApplied
+            dewarpStatus = currentPage.cachedDewarpStatus
             isProcessingPreview = false
             return@LaunchedEffect
         }
@@ -363,11 +376,16 @@ internal fun CameraScannerReviewScreen(
             studioRenderQueue.cancelPending()
             processedBitmap = diskHit
             fingerReport = currentPage.cachedFingerReport
-            dewarpApplied = currentPage.cachedDewarpApplied
+            dewarpStatus = currentPage.cachedDewarpStatus
             isProcessingPreview = false
             return@LaunchedEffect
         }
         // Single-flight queue: coalesce rapid slider/filter ticks and run at most one native job at a time
+        if (currentPage.flattenPage) {
+            dewarpStatus = DewarpStatus.PENDING
+        } else {
+            dewarpStatus = DewarpStatus.NOT_REQUESTED
+        }
         isProcessingPreview = true
         studioRenderQueue.submit(
             request = ScanRenderRequest(page = currentPage, fullSig = currentSig),
@@ -783,7 +801,7 @@ internal fun CameraScannerReviewScreen(
                                         } else {
                                             buildScanStatusBadgeLabel(
                                                 page = currentPage,
-                                                dewarpApplied = dewarpApplied,
+                                                dewarpStatus = dewarpStatus,
                                                 fingersDetected = fingerReport.fingersDetected,
                                             )
                                         },
@@ -1081,7 +1099,7 @@ internal fun CameraScannerReviewScreen(
                                                             thumbnailBitmap = updated.thumbnailBitmap,
                                                             processedSignature = expectedSig,
                                                             cachedFingerReport = updated.cachedFingerReport,
-                                                            cachedDewarpApplied = updated.cachedDewarpApplied,
+                                                            cachedDewarpStatus = updated.cachedDewarpStatus,
                                                         )
                                                     }
                                                 }
@@ -1344,7 +1362,7 @@ internal fun CameraScannerReviewScreen(
                                                     MattarSwitchRow(
                                                         title = stringResource(R.string.scanner_page_flattening_title),
                                                         subtitle = stringResource(
-                                                            if (currentPage.flattenPage && !dewarpApplied) {
+                                                            if (shouldShowAlreadyFlatSubtitle(currentPage.flattenPage, dewarpStatus)) {
                                                                 R.string.scanner_page_already_flat_subtitle
                                                             } else {
                                                                 R.string.scanner_page_flattening_subtitle
@@ -1353,7 +1371,14 @@ internal fun CameraScannerReviewScreen(
                                                         checked = currentPage.flattenPage,
                                                         onCheckedChange = { enabled ->
                                                             state.compareOriginal = false
-                                                            updatePageById(currentPage.id) { it.copy(flattenPage = enabled) }
+                                                            val nextStatus = if (enabled) DewarpStatus.PENDING else DewarpStatus.NOT_REQUESTED
+                                                            dewarpStatus = nextStatus
+                                                            updatePageById(currentPage.id) {
+                                                                it.copy(
+                                                                    flattenPage = enabled,
+                                                                    cachedDewarpStatus = nextStatus,
+                                                                )
+                                                            }
                                                         },
                                                         modifier = Modifier.weight(1f),
                                                         titleStyle = MaterialTheme.typography.labelLarge,

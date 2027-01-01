@@ -16,8 +16,8 @@ data class CrashRecoveryInfo(
 )
 
 /**
- * Manages the bounded in-memory undo and redo stacks with typing coalescing,
- * snapshot storage trimming, and transactional undo/redo execution.
+ * Manages the bounded in-memory undo and redo stacks with snapshot storage trimming,
+ * transactional undo/redo execution, and crash-recovery journal persistence.
  */
 class CommandUndoRedoJournal(
     private val sessionDir: File,

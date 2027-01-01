@@ -58,12 +58,46 @@ enum class DocumentSortField(
 
 const val TAB_KEY_TRASH = "Trash"
 
+/**
+ * Typed key for document browsing tabs, avoiding string-prefix parsing in UI and filtering logic.
+ */
+sealed class DocumentBrowseTabKey {
+    data object All : DocumentBrowseTabKey()
+
+    data object Recent : DocumentBrowseTabKey()
+
+    data object Starred : DocumentBrowseTabKey()
+
+    data class Folder(val name: String) : DocumentBrowseTabKey()
+
+    data object Trash : DocumentBrowseTabKey()
+
+    fun toStorageKey(): String = when (this) {
+        All -> "All"
+        Recent -> "Recent"
+        Starred -> "Starred"
+        is Folder -> "Folder: $name"
+        Trash -> TAB_KEY_TRASH
+    }
+
+    companion object {
+        fun fromStorageKey(key: String?): DocumentBrowseTabKey = when {
+            key == null || key == "All" -> All
+            key == "Recent" -> Recent
+            key == "Starred" -> Starred
+            key == TAB_KEY_TRASH -> Trash
+            key.startsWith("Folder: ") -> Folder(key.removePrefix("Folder: "))
+            else -> All
+        }
+    }
+}
+
 fun buildDocumentBrowseTabs(
     documents: List<PdfDocument>,
     includeRecentAndStarred: Boolean = false,
     customFolders: List<String> = emptyList(),
     includeTrash: Boolean = false,
-): List<Pair<String, String>> {
+): List<Pair<DocumentBrowseTabKey, String>> {
     val seenLower = LinkedHashSet<String>()
     val folders = buildList {
         customFolders.forEach { raw ->
@@ -81,37 +115,34 @@ fun buildDocumentBrowseTabs(
     }
 
     return buildList {
-        add("All" to "All")
+        add(DocumentBrowseTabKey.All to "All")
         if (includeRecentAndStarred) {
-            add("Recent" to "Recent")
-            add("Starred" to "Starred")
+            add(DocumentBrowseTabKey.Recent to "Recent")
+            add(DocumentBrowseTabKey.Starred to "Starred")
         }
         folders.forEach { folder ->
-            add("Folder: $folder" to folder)
+            add(DocumentBrowseTabKey.Folder(folder) to folder)
         }
         if (includeTrash) {
-            add(TAB_KEY_TRASH to "Trash")
+            add(DocumentBrowseTabKey.Trash to "Trash")
         }
     }
 }
 
 fun filterAndSortDocuments(
     documents: List<PdfDocument>,
-    tabKey: String,
+    tabKey: DocumentBrowseTabKey,
     sortField: DocumentSortField,
     sortAscending: Boolean,
     searchQuery: String = "",
 ): List<PdfDocument> {
     val trimmedQuery = searchQuery.trim()
     val filtered = documents.filter { doc ->
-        val tabMatch = when {
-            tabKey == "All" || tabKey == "Recent" -> true
-            tabKey == "Starred" -> doc.isFavorite
-            tabKey.startsWith("Folder: ") -> {
-                val folderName = tabKey.removePrefix("Folder: ")
-                doc.folderName.equals(folderName, ignoreCase = true)
-            }
-            else -> true
+        val tabMatch = when (tabKey) {
+            DocumentBrowseTabKey.All, DocumentBrowseTabKey.Recent -> true
+            DocumentBrowseTabKey.Starred -> doc.isFavorite
+            is DocumentBrowseTabKey.Folder -> doc.folderName.equals(tabKey.name, ignoreCase = true)
+            DocumentBrowseTabKey.Trash -> true
         }
         val queryMatch = if (trimmedQuery.isEmpty()) {
             true
@@ -123,7 +154,7 @@ fun filterAndSortDocuments(
         tabMatch && queryMatch
     }
     return when (sortField) {
-        DocumentSortField.DATE -> if (tabKey == "Recent") {
+        DocumentSortField.DATE -> if (tabKey == DocumentBrowseTabKey.Recent) {
             if (sortAscending) {
                 filtered.sortedBy { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
             } else {

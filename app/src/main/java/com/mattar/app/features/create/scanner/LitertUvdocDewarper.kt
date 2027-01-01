@@ -138,7 +138,8 @@ class LitertUvdocDewarper(
             closed = true
             try {
                 interpreter?.close()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "Failed to close UVDoc interpreter", e) }
             }
             interpreter = null
             inputBuffer = null

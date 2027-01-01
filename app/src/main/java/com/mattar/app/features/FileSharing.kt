@@ -31,9 +31,9 @@ private fun shareFiles(
     files: List<File>,
     chooserTitle: String,
     mimeType: String,
-) {
-    if (files.isEmpty()) return
-    runCatching {
+): Boolean {
+    if (files.isEmpty()) return false
+    return runCatching {
         val authority = "${context.packageName}.fileprovider"
         val uris = files.map { file ->
             FileProvider.getUriForFile(context, authority, file)
@@ -55,7 +55,8 @@ private fun shareFiles(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle))
-    }
+        true
+    }.getOrDefault(false)
 }
 
 fun shareFile(
@@ -63,14 +64,12 @@ fun shareFile(
     file: File,
     chooserTitle: String,
     mimeType: String = "application/pdf",
-) {
-    shareFiles(
-        context = context,
-        files = listOf(file),
-        chooserTitle = chooserTitle,
-        mimeType = mimeType,
-    )
-}
+): Boolean = shareFiles(
+    context = context,
+    files = listOf(file),
+    chooserTitle = chooserTitle,
+    mimeType = mimeType,
+)
 
 suspend fun exportTextFileAndShare(
     context: Context,
@@ -95,7 +94,7 @@ suspend fun exportTextFileAndShare(
             }
         }.getOrNull()
     } ?: return false
-    withContext(Dispatchers.Main) {
+    return withContext(Dispatchers.Main) {
         shareFile(
             context = context,
             file = file,
@@ -103,7 +102,6 @@ suspend fun exportTextFileAndShare(
             mimeType = mimeType,
         )
     }
-    return true
 }
 
 fun shareMultiplePdfs(

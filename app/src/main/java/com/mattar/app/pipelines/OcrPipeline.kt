@@ -24,7 +24,6 @@ import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -171,7 +170,6 @@ class OcrPipeline(
             val pageResults = mutableListOf<OcrPageResult>()
             var lazyDoc: PDDocument? = null
             var lazyRasterizer: PdfPageRasterizer? = null
-            var lazyStripper: PDFTextStripper? = null
             var lazyOcrEngine: OcrEngine? = null
             var scratchDir: File? = null
 
@@ -180,10 +178,6 @@ class OcrPipeline(
                 val dir = createScratchDir("ocr_recognize", pdfFile.parentFile)
                 scratchDir = dir
                 return PdfBoxMemory.load(pdfFile, password, tempDir = dir).also { lazyDoc = it }
-            }
-
-            fun ensureStripper(): PDFTextStripper {
-                return lazyStripper ?: PDFTextStripper().also { lazyStripper = it }
             }
 
             fun ensureRasterizer(): PdfPageRasterizer {
@@ -240,60 +234,29 @@ class OcrPipeline(
                     }
 
                     if (pageText.isBlank()) {
-                        val doc = ensurePdfBoxLoaded()
-                        if (pageIdx in 0 until doc.numberOfPages) {
-                            val page = doc.getPage(pageIdx)
-                            val crop = page.cropBox ?: page.mediaBox
-                            val stripper = ensureStripper()
-                            val stripped = runSuspendCatching {
-                                stripper.apply {
-                                    startPage = pageIdx + 1
-                                    endPage = pageIdx + 1
-                                }.getText(doc).trim()
-                            }.getOrDefault("")
-                            if (stripped.isNotBlank()) {
-                                pageText = stripped
-                                stripped.lineSequence()
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() }
-                                    .forEachIndexed { lineIdx, lineText ->
-                                        val top = (36f + lineIdx * 16f).coerceAtMost((crop.height - 16f).coerceAtLeast(0f))
-                                        lineBoxes.add(
-                                            OcrLineBox(
-                                                text = lineText,
-                                                boundsPt = RectF(36f, top, (crop.width - 36f).coerceAtLeast(48f), top + 14f),
-                                                confidence = 0.99f,
-                                            ),
-                                        )
-                                    }
-                            }
-
-                            // If page has no native stream text, render at 216 DPI (bounded) and run on-device OCR.
-                            if (pageText.isBlank()) {
-                                val rasterizer = ensureRasterizer()
-                                if (pageIdx in 0 until rasterizer.pageCount) {
-                                    val pageInfo = rasterizer.readPageInfo(pageIdx)
-                                    val bitmap = rasterizer.renderPageAtScale(
-                                        pageIndex = pageIdx,
-                                        requestedScale = RASTER_OCR_SCALE,
-                                        maxWidthPx = PdfBoxRenderBounds.OCR_MAX_WIDTH,
-                                        maxHeightPx = PdfBoxRenderBounds.OCR_MAX_HEIGHT,
-                                        maxPixels = PdfBoxRenderBounds.OCR_MAX_PIXELS,
-                                    )
-                                    if (bitmap != null) {
-                                        wasRaster = true
-                                        val engine = lazyOcrEngine ?: ocrEngineFactory().also { lazyOcrEngine = it }
-                                        val scannedLines = try {
-                                            engine.recognize(bitmap, pageInfo.widthPt, pageInfo.heightPt)
-                                        } finally {
-                                            if (!bitmap.isRecycled) {
-                                                bitmap.recycle()
-                                            }
-                                        }
-                                        lineBoxes.addAll(scannedLines)
-                                        pageText = scannedLines.joinToString("\n") { it.text }
+                        // If page has no native stream text, render at 216 DPI (bounded) and run on-device OCR.
+                        val rasterizer = ensureRasterizer()
+                        if (pageIdx in 0 until rasterizer.pageCount) {
+                            val pageInfo = rasterizer.readPageInfo(pageIdx)
+                            val bitmap = rasterizer.renderPageAtScale(
+                                pageIndex = pageIdx,
+                                requestedScale = RASTER_OCR_SCALE,
+                                maxWidthPx = PdfBoxRenderBounds.OCR_MAX_WIDTH,
+                                maxHeightPx = PdfBoxRenderBounds.OCR_MAX_HEIGHT,
+                                maxPixels = PdfBoxRenderBounds.OCR_MAX_PIXELS,
+                            )
+                            if (bitmap != null) {
+                                wasRaster = true
+                                val engine = lazyOcrEngine ?: ocrEngineFactory().also { lazyOcrEngine = it }
+                                val scannedLines = try {
+                                    engine.recognize(bitmap, pageInfo.widthPt, pageInfo.heightPt)
+                                } finally {
+                                    if (!bitmap.isRecycled) {
+                                        bitmap.recycle()
                                     }
                                 }
+                                lineBoxes.addAll(scannedLines)
+                                pageText = scannedLines.joinToString("\n") { it.text }
                             }
                         }
                     }
@@ -417,6 +380,7 @@ class OcrPipeline(
                     val cropX = crop.lowerLeftX
                     val cropY = crop.lowerLeftY
 
+                    var encodingFailed = false
                     PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
                         cs.saveGraphicsState()
                         for (line in pageResult.lines) {
@@ -441,20 +405,30 @@ class OcrPipeline(
                             }
 
                             if (!wroteUnicode) {
-                                val asciiFallback = cleaned.filter { it.code in 32..126 }
-                                if (asciiFallback.isNotBlank()) {
-                                    runSuspendCatching {
-                                        cs.beginText()
-                                        cs.setFont(fallbackFont, fontSize)
-                                        cs.setRenderingMode(RenderingMode.NEITHER)
-                                        cs.newLineAtOffset(pdfX, pdfY)
-                                        cs.showText(asciiFallback)
-                                        cs.endText()
-                                    }
+                                val hasNonAscii = cleaned.any { it.code !in 32..126 }
+                                if (hasNonAscii) {
+                                    encodingFailed = true
+                                    break
+                                }
+                                val wroteAscii = runSuspendCatching {
+                                    cs.beginText()
+                                    cs.setFont(fallbackFont, fontSize)
+                                    cs.setRenderingMode(RenderingMode.NEITHER)
+                                    cs.newLineAtOffset(pdfX, pdfY)
+                                    cs.showText(cleaned)
+                                    cs.endText()
+                                    true
+                                }.getOrDefault(false)
+                                if (!wroteAscii) {
+                                    encodingFailed = true
+                                    break
                                 }
                             }
                         }
                         cs.restoreGraphicsState()
+                    }
+                    if (encodingFailed) {
+                        return@runSuspendCatching false
                     }
                     onProgress?.invoke(0.1f + 0.7f * ((idx + 1).toFloat() / totalPages.toFloat()))
                 }

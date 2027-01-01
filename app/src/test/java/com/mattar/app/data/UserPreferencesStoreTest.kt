@@ -2,8 +2,8 @@ package com.mattar.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.PdfDocument
-import com.mattar.app.model.TAB_KEY_TRASH
 import com.mattar.app.model.buildDocumentBrowseTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,11 +110,11 @@ class UserPreferencesStoreTest {
         )
         assertEquals(
             listOf(
-                "All" to "All",
-                "Folder: Projects" to "Projects",
-                "Folder: EmptyFolder" to "EmptyFolder",
-                "Folder: Taxes" to "Taxes",
-                TAB_KEY_TRASH to "Trash",
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Folder("Projects") to "Projects",
+                DocumentBrowseTabKey.Folder("EmptyFolder") to "EmptyFolder",
+                DocumentBrowseTabKey.Folder("Taxes") to "Taxes",
+                DocumentBrowseTabKey.Trash to "Trash",
             ),
             tabs,
         )

@@ -1,5 +1,6 @@
 package com.mattar.app.pdf
 
+import android.util.Log
 import com.mattar.app.data.AtomicMoveFallback
 import com.mattar.app.data.replaceFileAtomically
 import com.mattar.app.model.EncryptionConfig
@@ -38,11 +39,12 @@ sealed class PdfDecryptResult {
  * On-device PDF password inspection, decryption, and encryption helper using PDFBox.
  *
  * Security invariants:
- * - Never logs, persists, or exposes raw user passwords.
- * - Never exposes raw PDFBox/PDFium exception class names in user-facing error messages.
+ * - Never logs or persists raw user passwords to disk.
+ * - Never exposes raw PDFBox exception class names in user-facing error messages.
  * - Writes output files atomically via temp file + move.
  */
 object PdfPasswordHelper {
+    private const val TAG = "PdfPasswordHelper"
     private const val MAX_CACHE_ENTRIES = 512
 
     private data class ProtectionCacheKey(
@@ -130,7 +132,8 @@ object PdfPasswordHelper {
             }
         } catch (_: InvalidPasswordException) {
             PdfInspectionResult.Encrypted
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to inspect PDF", e) }
             PdfInspectionResult.Invalid
         }
     }
@@ -163,7 +166,8 @@ object PdfPasswordHelper {
             }
         } catch (_: InvalidPasswordException) {
             true
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to probe password protection via PDFBox", e) }
             false
         }
     }
@@ -186,7 +190,8 @@ object PdfPasswordHelper {
             }
         } catch (_: InvalidPasswordException) {
             PdfDecryptResult.WrongPassword
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to verify PDF password", e) }
             PdfDecryptResult.Error("Couldn't unlock this document. Check the password.")
         }
     }
@@ -219,7 +224,8 @@ object PdfPasswordHelper {
             result
         } catch (_: InvalidPasswordException) {
             PdfDecryptResult.WrongPassword
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to decrypt PDF to file", e) }
             PdfDecryptResult.Error("Couldn't unlock this document. Check the password.")
         } finally {
             if (temp.exists()) {
@@ -295,7 +301,8 @@ object PdfPasswordHelper {
                 invalidateCache(destination)
             }
             true
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Failed to encrypt PDF file", e) }
             false
         } finally {
             if (temp.exists()) {
@@ -306,7 +313,7 @@ object PdfPasswordHelper {
 
     /**
      * Runs [block] against a decrypted copy of [source] when [password] is provided or [source]
-     * is encrypted, guaranteeing deletion of the temporary decrypted file in `finally`.
+     * is encrypted, attempting best-effort deletion of the temporary decrypted file in `finally`.
      */
     inline fun <T> withDecryptedTempFile(
         source: File,

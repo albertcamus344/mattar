@@ -89,7 +89,7 @@ internal fun BoxScope.ViewerTopChrome(
     isFormattingDocked: Boolean,
     topBarCanUndo: Boolean,
     topBarCanRedo: Boolean,
-    contextualTextActions: List<Pair<String, () -> Unit>>,
+    contextualTextActions: List<ContextualMenuAction>,
     topChromeEnter: EnterTransition,
     topChromeExit: ExitTransition,
     bottomChromeEnter: EnterTransition,

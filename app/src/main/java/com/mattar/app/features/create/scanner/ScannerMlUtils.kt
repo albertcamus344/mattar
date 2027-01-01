@@ -34,8 +34,9 @@ internal object ScannerMlUtils {
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
             // Fallback: read stream into a direct ByteBuffer if the asset is compressed.
+            runCatching { Log.d(tag, "Falling back to stream load for model asset $assetPath", e) }
         }
         return try {
             context.assets.open(assetPath).use { input ->

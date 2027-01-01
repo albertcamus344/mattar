@@ -68,7 +68,8 @@ internal object PdfTrailerProbe {
             RandomAccessFile(file, "r").use { raf ->
                 probeRandomAccess(raf)
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("PdfTrailerProbe", "Trailer probe fell back to PDFBox", e) }
             PdfTrailerProbeResult.FALLBACK
         }
     }

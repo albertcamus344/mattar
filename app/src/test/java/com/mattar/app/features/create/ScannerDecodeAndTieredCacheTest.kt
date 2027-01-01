@@ -634,7 +634,7 @@ class ScannerDecodeAndTieredCacheTest {
                 pageId = "page-ryw",
                 geomSig = 11,
                 bitmap = geomSource,
-                metadata = GeometryStageMetadata(dewarpApplied = true),
+                metadata = GeometryStageMetadata(dewarpStatus = DewarpStatus.APPLIED),
                 keepInMemCache = false,
             )
             // Caller recycles its own source bitmap immediately, matching batch import behavior.
@@ -664,7 +664,7 @@ class ScannerDecodeAndTieredCacheTest {
             val geomHit = cache.getGeometryIntermediate("page-ryw", 11)
             assertNotNull("getGeometryIntermediate must hit in-flight write", geomHit)
             assertFalse("Returned in-flight geometry bitmap must not be recycled", geomHit!!.first.isRecycled)
-            assertTrue(geomHit.second.dewarpApplied)
+            assertEquals(DewarpStatus.APPLIED, geomHit.second.dewarpStatus)
             assertEquals(Color.BLUE, geomHit.first.getPixel(10, 10))
 
             val procHit = cache.getProcessed("page-ryw", 22)

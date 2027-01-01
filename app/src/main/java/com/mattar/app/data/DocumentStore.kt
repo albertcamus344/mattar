@@ -882,7 +882,8 @@ class DocumentStore private constructor(
                 runCatching { staged.delete() }
                 null
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("DocumentStore", "Failed to stage URI to temp file", e) }
             runCatching { staged.delete() }
             null
         }
@@ -989,13 +990,15 @@ class DocumentStore private constructor(
             if (preStagedFile != null && preStagedFile.exists() && preStagedFile.length() > 0L) {
                 try {
                     preStagedFile.copyTo(tempImport, overwrite = true)
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    runCatching { android.util.Log.w("DocumentStore", "Failed to copy pre-staged import file", e) }
                     return PdfImportResult.Failure(PdfImportFailureReason.UnreadableUri, displayName)
                 }
             } else {
                 val stream = try {
                     resolver.openInputStream(uri)
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    runCatching { android.util.Log.w("DocumentStore", "Failed to open import URI stream", e) }
                     return PdfImportResult.Failure(PdfImportFailureReason.UnreadableUri, displayName)
                 } ?: return PdfImportResult.Failure(PdfImportFailureReason.UnreadableUri, displayName)
 
@@ -1003,7 +1006,8 @@ class DocumentStore private constructor(
                     stream.use { input ->
                         tempImport.outputStream().use { output -> input.copyTo(output) }
                     }
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    runCatching { android.util.Log.w("DocumentStore", "Failed to copy import URI stream", e) }
                     return PdfImportResult.Failure(PdfImportFailureReason.UnreadableUri, displayName)
                 }
             }
@@ -1057,7 +1061,8 @@ class DocumentStore private constructor(
                 scheduleBackgroundIndex(imported)
                 PdfImportResult.Success(imported)
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("DocumentStore", "Failed to import PDF from URI", e) }
             PdfImportResult.Failure(PdfImportFailureReason.CorruptedOrInvalid, displayName)
         } finally {
             activeTempNames.remove(tempImport.name)
@@ -1094,8 +1099,9 @@ class DocumentStore private constructor(
             }
         } catch (_: SecurityException) {
             isEncrypted = true
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
             // Fallback for file:// URIs or environments where PdfRenderer is unavailable
+            runCatching { android.util.Log.d("DocumentStore", "PdfRenderer preview failed; falling back to PDFBox", e) }
             val uriPath = uri.path
             if (uri.scheme == "file" && uriPath != null) {
                 PdfBoxRuntime.ensureInitialized(context)
@@ -2124,7 +2130,8 @@ class DocumentStore private constructor(
                         session.extractPageText(pageIndex)
                     } catch (ce: CancellationException) {
                         throw ce
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("DocumentStore", "Failed to extract page $pageIndex text for search index", e) }
                         ""
                     }
                     pages.add(pageText)
@@ -2133,7 +2140,8 @@ class DocumentStore private constructor(
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("DocumentStore", "Failed to index document ${doc.id}", e) }
             searchIndex.markDocumentFailed(fingerprintBefore)
             return false
         }

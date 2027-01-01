@@ -50,6 +50,7 @@ import com.mattar.app.designsystem.components.rememberDocumentPagerScrollElevati
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.home.HomeScreen
 import com.mattar.app.features.library.FilesScreen
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
 import org.junit.Assert.assertEquals
@@ -310,9 +311,12 @@ class DocumentBrowsingGridAndChromeTest {
 
     @Test
     fun sharedPagerScrollElevation_tracksActivePageScrollAndResetsOnTabSwitch() {
-        val tabs = listOf("All" to "All", "Folder: Work" to "Work")
+        val tabs = listOf(
+            DocumentBrowseTabKey.All to "All",
+            DocumentBrowseTabKey.Folder("Work") to "Work",
+        )
         var observedScrolled = false
-        var activeKey by mutableStateOf("All")
+        var activeKey by mutableStateOf<DocumentBrowseTabKey>(DocumentBrowseTabKey.All)
 
         composeRule.setContent {
             MattarTheme {

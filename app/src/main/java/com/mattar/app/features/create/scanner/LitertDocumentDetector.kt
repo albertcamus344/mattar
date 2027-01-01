@@ -607,7 +607,8 @@ class LitertDocumentDetector(
             isModelReady = false
             try {
                 interpreter?.close()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "Failed to close document detector interpreter", e) }
             }
             interpreter = null
         }

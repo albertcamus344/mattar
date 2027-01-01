@@ -1204,51 +1204,75 @@ fun ViewerScreen(
         editor.mode != EditorMode.Read -> 112.dp + navBarBottomPadding
         else -> 92.dp + navBarBottomPadding
     }
-    val contextualTextActions: List<Pair<String, () -> Unit>> = when {
+    val contextualTextActions: List<ContextualMenuAction> = when {
         editingBlock != null -> listOf(
-            stringResource(R.string.viewer_text_action_done_editing) to {
-                keyboardController?.hide()
-                scope.launch {
-                    if (contentEditingCoordinator.finishEditing().await()) {
-                        uiState.selectedText = null
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_done_editing),
+                onClick = {
+                    keyboardController?.hide()
+                    scope.launch {
+                        if (contentEditingCoordinator.finishEditing().await()) {
+                            uiState.selectedText = null
+                        }
                     }
-                }
-            },
-            stringResource(R.string.tools_ocr_copy_text_cd) to {
-                val live = contentEditingCoordinator.selectionState.value.liveText
-                val textToCopy = if (live.isNotEmpty()) live else editingBlock.text
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
-                    vm.notify(UiText.StringResource(R.string.viewer_copied_text))
-                }
-            },
-            stringResource(R.string.viewer_text_action_text_editor) to { showAccessibleEditor = true },
-            stringResource(R.string.viewer_text_action_delete_block) to {
-                keyboardController?.hide()
-                vm.deleteTextBlock(editingBlock)
-                contentEditingCoordinator.cancelEditing()
-                uiState.selectedText = null
-            },
-            stringResource(R.string.viewer_text_action_discard_changes) to {
-                keyboardController?.hide()
-                contentEditingCoordinator.discardEditing()
-                uiState.selectedText = null
-            },
+                },
+            ),
+            ContextualMenuAction(
+                label = stringResource(R.string.tools_ocr_copy_text_cd),
+                onClick = {
+                    val live = contentEditingCoordinator.selectionState.value.liveText
+                    val textToCopy = if (live.isNotEmpty()) live else editingBlock.text
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
+                        vm.notify(UiText.StringResource(R.string.viewer_copied_text))
+                    }
+                },
+            ),
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_text_editor),
+                onClick = { showAccessibleEditor = true },
+            ),
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_delete_block),
+                destructive = true,
+                onClick = {
+                    keyboardController?.hide()
+                    vm.deleteTextBlock(editingBlock)
+                    contentEditingCoordinator.cancelEditing()
+                    uiState.selectedText = null
+                },
+            ),
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_discard_changes),
+                destructive = true,
+                onClick = {
+                    keyboardController?.hide()
+                    contentEditingCoordinator.discardEditing()
+                    uiState.selectedText = null
+                },
+            ),
         )
         activeNewTextDraft != null -> listOf(
-            stringResource(R.string.viewer_text_action_place_text) to {
-                keyboardController?.hide()
-                scope.launch {
-                    val ok = saveMutex.withLock { commitNewTextDraftIfPresentAwait() }
-                    if (ok && editor.mode == EditorMode.Edit && editor.editTool == EditTool.Text) {
-                        vm.setEditTool(EditTool.Select)
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_place_text),
+                onClick = {
+                    keyboardController?.hide()
+                    scope.launch {
+                        val ok = saveMutex.withLock { commitNewTextDraftIfPresentAwait() }
+                        if (ok && editor.mode == EditorMode.Edit && editor.editTool == EditTool.Text) {
+                            vm.setEditTool(EditTool.Select)
+                        }
                     }
-                }
-            },
-            stringResource(R.string.viewer_text_action_discard_text) to {
-                keyboardController?.hide()
-                uiState.newTextDraft = null
-            },
+                },
+            ),
+            ContextualMenuAction(
+                label = stringResource(R.string.viewer_text_action_discard_text),
+                destructive = true,
+                onClick = {
+                    keyboardController?.hide()
+                    uiState.newTextDraft = null
+                },
+            ),
         )
         else -> emptyList()
     }
@@ -1972,6 +1996,12 @@ internal fun DocumentTabStrip(
     }
 }
 
+internal data class ContextualMenuAction(
+    val label: String,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
 @Composable
 internal fun EditorTopBar(
     title: String,
@@ -1983,7 +2013,7 @@ internal fun EditorTopBar(
     canUndo: Boolean,
     canRedo: Boolean,
     moreExpanded: Boolean,
-    contextualActions: List<Pair<String, () -> Unit>> = emptyList(),
+    contextualActions: List<ContextualMenuAction> = emptyList(),
     autoSaveEnabled: Boolean = false,
     isAutoSaving: Boolean = false,
     hasAutoSavedInSession: Boolean = false,
@@ -2066,11 +2096,11 @@ internal fun EditorTopBar(
                 onDismissRequest = onMoreDismiss,
             ) {
                 if (contextualActions.isNotEmpty()) {
-                    contextualActions.forEach { (label, action) ->
+                    contextualActions.forEach { menuAction ->
                         MenuActionItem(
-                            label = label,
-                            destructive = label.startsWith("Delete") || label.startsWith("Discard"),
-                            onClick = action,
+                            label = menuAction.label,
+                            destructive = menuAction.destructive,
+                            onClick = menuAction.onClick,
                         )
                     }
                     MattarMenuDivider()

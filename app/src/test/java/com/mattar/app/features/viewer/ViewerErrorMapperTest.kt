@@ -137,6 +137,30 @@ class ViewerErrorMapperTest {
             ViewerErrorMapper.map(ViewerErrorCode.LIVE_LAYOUT_COLLISION).message.asString(context),
             ViewerErrorMapper.sanitizeForDisplay("Downward expansion overlaps text or layout bounds below").asString(context),
         )
+        assertEquals(
+            ViewerErrorMapper.map(ViewerErrorCode.READ_ONLY_SCRIPT_EDIT).message.asString(context),
+            ViewerErrorMapper.sanitizeForDisplay("Complex-script line editing is not yet supported").asString(context),
+        )
+    }
+
+    @Test
+    fun mapThrowable_distinguishesPermissionAndStorageErrorsFromEncryptedAndDamagedPdfs() {
+        val permMsg = ViewerErrorMapper.mapThrowable(
+            SecurityException("Permission Denial: reading content://com.android.providers.downloads/1"),
+        ).message.asString(context)
+        assertTrue("Expected permission error message, got: $permMsg", permMsg.contains("permission", ignoreCase = true))
+        assertFalse("Generic SecurityException must not claim PDF is password-protected", permMsg.contains("password", ignoreCase = true))
+
+        val storageFullMsg = ViewerErrorMapper.mapThrowable(
+            IOException("write failed: ENOSPC (No space left on device)"),
+        ).message.asString(context)
+        assertTrue("Expected storage full message, got: $storageFullMsg", storageFullMsg.contains("storage", ignoreCase = true))
+        assertFalse("ENOSPC must not claim PDF is damaged", storageFullMsg.contains("damaged", ignoreCase = true))
+
+        val genericIoMsg = ViewerErrorMapper.mapThrowable(
+            IOException("Read timed out on external USB volume"),
+        ).message.asString(context)
+        assertFalse("Generic IOException must not claim PDF is damaged: $genericIoMsg", genericIoMsg.contains("damaged", ignoreCase = true))
     }
 
     @Test

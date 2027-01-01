@@ -910,11 +910,11 @@ internal class UniFfiPdfSession(
 }
 
 /**
- * Single native Rust `mattar-core` editing backend.
+ * Native Rust `mattar-core` text and vector editing backend.
  *
- * Routes 100% of text extraction, live MTRD display-list layout, inline styling,
- * transforms, true redaction, and incremental/optimized saves directly through native Rust memory
- * with zero JVM PDFBox fallback.
+ * Routes text extraction, live MTRD display-list layout, inline styling, transforms,
+ * content redaction, and incremental/optimized text saves through [NativePdfSession]
+ * without a JVM PDFBox text fallback.
  */
 class RustPdfEditingBackend(
     private val sessionFactory: NativePdfSessionFactory,

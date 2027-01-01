@@ -170,6 +170,7 @@ fun MattarApp(
     val pendingExternalShare by vm.pendingExternalShare.collectAsStateWithLifecycle()
     val pendingDuplicateImport by vm.pendingDuplicateImport.collectAsStateWithLifecycle()
     val pendingCrashRecovery by vm.pendingCrashRecovery.collectAsStateWithLifecycle()
+    var dismissedCrashRecoveryPath by remember { mutableStateOf<String?>(null) }
 
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -1033,43 +1034,25 @@ fun MattarApp(
                                 )
                             }
 
-                            pendingCrashRecovery?.let { recovery ->
-                                val recoveryTitle = stringResource(R.string.nav_crash_recovery_title)
-                                MattarAlertDialog(
-                                    onDismissRequest = { /* Require explicit Restore or Discard */ },
-                                    paneTitle = recoveryTitle,
-                                    icon = {
-                                        Icon(
-                                            imageVector = MaterialSymbols.Undo,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    },
-                                    title = {
-                                        Text(
-                                            recoveryTitle,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            stringResource(R.string.nav_crash_recovery_body, recovery.documentName, recovery.summary),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = { vm.restoreCrashRecovery() }) {
-                                            Text(stringResource(R.string.common_restore))
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { vm.discardCrashRecovery() }) {
-                                            Text(stringResource(R.string.common_discard))
-                                        }
-                                    },
-                                )
-                            }
+                            pendingCrashRecovery
+                                ?.takeIf { it.workingPdfPath != dismissedCrashRecoveryPath }
+                                ?.let { recovery ->
+                                    CrashRecoveryDialog(
+                                        documentName = recovery.documentName,
+                                        summary = recovery.summary,
+                                        onRestore = {
+                                            dismissedCrashRecoveryPath = null
+                                            vm.restoreCrashRecovery()
+                                        },
+                                        onDiscard = {
+                                            dismissedCrashRecoveryPath = null
+                                            vm.discardCrashRecovery()
+                                        },
+                                        onDismissForSession = {
+                                            dismissedCrashRecoveryPath = recovery.workingPdfPath
+                                        },
+                                    )
+                                }
                         }
                     }
                 }
@@ -1288,4 +1271,49 @@ private fun MissingDocumentPane(onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun CrashRecoveryDialog(
+    documentName: String,
+    summary: String,
+    onRestore: () -> Unit,
+    onDiscard: () -> Unit,
+    onDismissForSession: () -> Unit,
+) {
+    val recoveryTitle = stringResource(R.string.nav_crash_recovery_title)
+    MattarAlertDialog(
+        onDismissRequest = onDismissForSession,
+        paneTitle = recoveryTitle,
+        icon = {
+            Icon(
+                imageVector = MaterialSymbols.Undo,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                recoveryTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Text(
+                stringResource(R.string.nav_crash_recovery_body, documentName, summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(onClick = onRestore) {
+                Text(stringResource(R.string.common_restore))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDiscard) {
+                Text(stringResource(R.string.common_discard))
+            }
+        },
+    )
 }

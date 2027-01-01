@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
+import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.buildDocumentBrowseTabs
@@ -79,7 +80,7 @@ fun DocumentPickerDialog(
     emptyMessage: String? = null,
 ) {
     val selected = remember { mutableStateOf(setOf<String>()) }
-    var activeCategory by remember { mutableStateOf("All") }
+    var activeCategory by remember { mutableStateOf<DocumentBrowseTabKey>(DocumentBrowseTabKey.All) }
     var sortField by remember { mutableStateOf(DocumentSortField.DATE) }
     var sortAscending by remember { mutableStateOf(false) }
     var isGridView by remember { mutableStateOf(false) }
@@ -150,7 +151,7 @@ fun DocumentPickerDialog(
     val pickerPagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
     LaunchedEffect(pagerState.currentPage, tabItems) {
-        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: "All"
+        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: DocumentBrowseTabKey.All
         if (activeCategory != currentKey) {
             activeCategory = currentKey
         }
@@ -264,7 +265,7 @@ fun DocumentPickerDialog(
                                 IconButton(
                                     onClick = {
                                         if (selectedDocs.isNotEmpty()) {
-                                            onConfirm(selectedDocs)
+                                            onConfirm(if (multiSelect) selectedDocs else selectedDocs.take(1))
                                         }
                                     },
                                     modifier = Modifier
@@ -378,7 +379,7 @@ fun DocumentPickerDialog(
                                     .fillMaxWidth()
                                     .weight(1f),
                                 verticalAlignment = Alignment.Top,
-                                key = { page -> tabItems[page].first },
+                                key = { page -> tabItems[page].first.toStorageKey() },
                             ) { pageIndex ->
                                 val pageTabKey = tabItems[pageIndex].first
                                 val pageDocs = remember(documents, pageTabKey, sortField, sortAscending, trimmedQuery) {
@@ -430,7 +431,7 @@ fun DocumentPickerDialog(
                                                 EmptyDocuments(
                                                     title = if (trimmedQuery.isNotEmpty()) {
                                                         stringResource(R.string.picker_empty_matching_title, trimmedQuery)
-                                                    } else if (pageTabKey != "All") {
+                                                    } else if (pageTabKey != DocumentBrowseTabKey.All) {
                                                         stringResource(R.string.picker_empty_folder_title)
                                                     } else {
                                                         emptyMessage ?: stringResource(R.string.files_empty_all_title)
@@ -446,8 +447,10 @@ fun DocumentPickerDialog(
                                                     isSelectMode = hasSelection || multiSelect,
                                                     isSelected = isSel,
                                                     onOpen = {
-                                                        if (multiSelect || hasSelection) {
+                                                        if (multiSelect) {
                                                             selected.value = if (isSel) selected.value - doc.id else selected.value + doc.id
+                                                        } else if (hasSelection) {
+                                                            selected.value = if (isSel) emptySet() else setOf(doc.id)
                                                         } else {
                                                             onConfirm(listOf(doc))
                                                         }
@@ -455,8 +458,10 @@ fun DocumentPickerDialog(
                                                     onToggleSelect = {
                                                         if (multiSelect) {
                                                             selected.value = if (isSel) selected.value - doc.id else selected.value + doc.id
+                                                        } else if (hasSelection) {
+                                                            selected.value = if (isSel) emptySet() else setOf(doc.id)
                                                         } else {
-                                                            if (isSel) selected.value = emptySet() else onConfirm(listOf(doc))
+                                                            onConfirm(listOf(doc))
                                                         }
                                                     },
                                                     onLongPress = {
@@ -475,8 +480,10 @@ fun DocumentPickerDialog(
                                                     showDivider = true,
                                                     doc = doc,
                                                     onOpen = {
-                                                        if (multiSelect || hasSelection) {
+                                                        if (multiSelect) {
                                                             selected.value = if (isSel) selected.value - doc.id else selected.value + doc.id
+                                                        } else if (hasSelection) {
+                                                            selected.value = if (isSel) emptySet() else setOf(doc.id)
                                                         } else {
                                                             onConfirm(listOf(doc))
                                                         }
@@ -486,8 +493,10 @@ fun DocumentPickerDialog(
                                                     onToggleSelect = {
                                                         if (multiSelect) {
                                                             selected.value = if (isSel) selected.value - doc.id else selected.value + doc.id
+                                                        } else if (hasSelection) {
+                                                            selected.value = if (isSel) emptySet() else setOf(doc.id)
                                                         } else {
-                                                            if (isSel) selected.value = emptySet() else onConfirm(listOf(doc))
+                                                            onConfirm(listOf(doc))
                                                         }
                                                     },
                                                     onLongPressSelect = {

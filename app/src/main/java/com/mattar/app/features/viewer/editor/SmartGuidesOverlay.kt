@@ -11,18 +11,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /**
- * Visual alignment guide for 6 dp smart snapping.
+ * Visual alignment guide for smart snapping (3.5 pt snap threshold).
  */
 data class AlignmentGuide(
     val isHorizontal: Boolean,
     val positionPt: Float,
-    val label: String = "",
 )
 
 /**
  * Alignment guides overlay.
  *
- * Renders 1 px dashed primary blue guide lines when content (text or image)
+ * Renders 1.2 dp dashed primary guide lines when content (text or image)
  * snaps to page margins, centers, or nearby objects.
  */
 @Composable

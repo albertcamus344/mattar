@@ -110,6 +110,18 @@ class OcrPipelineTest {
         val pdfFile = createTempPdf(
             textOnPage = "This PDF already contains plenty of selectable native text for testing.",
         )
+        val backend = stubRustBackend(
+            pageCount = 1,
+            nodesByPage = mapOf(
+                0 to listOf(
+                    stubTextNode(
+                        id = "p0_native_1",
+                        pageIndex = 0,
+                        text = "This PDF already contains plenty of selectable native text for testing.",
+                    ),
+                ),
+            ),
+        )
         var engineCalls = 0
         val fakeEngine = object : OcrEngine {
             override suspend fun recognize(
@@ -124,7 +136,7 @@ class OcrPipelineTest {
 
         val pipeline = OcrPipeline(
             context = context,
-            textBackend = null,
+            textBackend = backend,
             ocrEngineFactory = { fakeEngine },
         )
         val result = pipeline.recognizeDocument(pdfFile).getOrThrow()
@@ -381,7 +393,7 @@ class OcrPipelineTest {
     }
 
     @Test
-    fun mixedPdf_withRustBackend_loadsPdfBoxLazilyOnceForFallbackAndRasterPages() = runBlocking<Unit> {
+    fun mixedPdf_withRustBackend_routesBlankNativePagesDirectlyToRasterOcrWithZeroPdfBoxLoads() = runBlocking<Unit> {
         val pdfFile = File.createTempFile("ocr_mixed_", ".pdf", context.cacheDir)
         PDDocument().use { doc ->
             val p0 = PDPage(PDRectangle.A4)
@@ -390,13 +402,6 @@ class OcrPipelineTest {
             doc.addPage(p0)
             doc.addPage(p1)
             doc.addPage(p2)
-            PDPageContentStream(doc, p1).use { cs ->
-                cs.beginText()
-                cs.setFont(PDType1Font.HELVETICA, 12f)
-                cs.newLineAtOffset(72f, 700f)
-                cs.showText("Fallback stripped page one")
-                cs.endText()
-            }
             doc.save(pdfFile)
         }
 
@@ -414,7 +419,7 @@ class OcrPipelineTest {
                 pageHeightPt: Float,
             ): List<OcrLineBox> {
                 engineCalls++
-                return listOf(OcrLineBox("Scanned page two", RectF(72f, 100f, 240f, 114f)))
+                return listOf(OcrLineBox("Scanned page $engineCalls", RectF(72f, 100f, 240f, 114f)))
             }
         }
 
@@ -429,16 +434,16 @@ class OcrPipelineTest {
             )
             val result = pipeline.recognizeDocument(pdfFile).getOrThrow()
 
-            assertEquals("Expected PDFBox to be loaded lazily once", 1, pdfBoxLoadCount)
-            assertEquals(1, engineCalls)
+            assertEquals("Expected PDFBox to be loaded lazily once for rasterization", 1, pdfBoxLoadCount)
+            assertEquals(2, engineCalls)
             assertEquals(3, result.pages.size)
-            assertEquals(2, result.nativePagesCount)
-            assertEquals(1, result.scannedPagesCount)
+            assertEquals(1, result.nativePagesCount)
+            assertEquals(2, result.scannedPagesCount)
             assertEquals("Rust extracted page zero", result.pages[0].text)
             assertFalse(result.pages[0].wasRasterScanned)
-            assertTrue(result.pages[1].text.contains("Fallback stripped page one"))
-            assertFalse(result.pages[1].wasRasterScanned)
-            assertEquals("Scanned page two", result.pages[2].text)
+            assertEquals("Scanned page 1", result.pages[1].text)
+            assertTrue(result.pages[1].wasRasterScanned)
+            assertEquals("Scanned page 2", result.pages[2].text)
             assertTrue(result.pages[2].wasRasterScanned)
             assertTrue(
                 context.cacheDir.listFiles { f -> f.name.startsWith(".tmp_ocr_recognize_scratch_") }.orEmpty().isEmpty(),
@@ -446,6 +451,45 @@ class OcrPipelineTest {
         } finally {
             PdfBoxMemory.onLoadFile = prevLoadHook
             pdfFile.delete()
+        }
+    }
+
+    @Test
+    fun injectSearchableTextLayer_returnsFalseInsteadOfStrippingUnencodableNonAscii() = runBlocking<Unit> {
+        val pdfFile = createTempPdf(textOnPage = null)
+        val outFile = File.createTempFile("ocr_non_ascii_fail_", ".pdf", context.cacheDir)
+        val ocrResult = OcrDocumentResult(
+            pages = listOf(
+                OcrPageResult(
+                    pageIndex = 0,
+                    text = "Invoice 日本語 2026",
+                    lines = listOf(
+                        OcrLineBox(
+                            text = "Invoice 日本語 2026",
+                            boundsPt = RectF(72f, 100f, 252f, 114f),
+                            confidence = 0.95f,
+                        ),
+                    ),
+                    wordCount = 3,
+                    charCount = 16,
+                    wasRasterScanned = true,
+                ),
+            ),
+            totalWords = 3,
+            totalChars = 16,
+            scannedPagesCount = 1,
+        )
+
+        try {
+            val pipeline = OcrPipeline(context = context, textBackend = null)
+            val injected = pipeline.injectSearchableTextLayer(pdfFile, outFile, ocrResult)
+            assertFalse(
+                "Expected searchable text layer injection to fail rather than silently strip non-ASCII text",
+                injected,
+            )
+        } finally {
+            pdfFile.delete()
+            outFile.delete()
         }
     }
 

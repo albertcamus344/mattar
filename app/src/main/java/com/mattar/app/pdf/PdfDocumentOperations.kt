@@ -2697,7 +2697,8 @@ class PdfDocumentOperations(
             }
             success = outputFile.exists() && outputFile.length() > 0L
             return success
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("PdfDocumentOperations", "Digital signing failed", e) }
             runCatching { if (outputFile.exists()) outputFile.delete() }
             return false
         } finally {

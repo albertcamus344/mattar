@@ -27,11 +27,11 @@ import kotlin.math.roundToInt
 internal const val EDIT_LOG_TAG = "MattarEdit"
 
 /**
- * PDFBox-backed non-text utility engine implemented with image manipulation,
- * page tree mutations, and page bitmap rendering.
+ * PDFBox-backed non-text utility engine for image extraction and manipulation,
+ * page tree mutations (delegated to [PdfBoxPageOps]), and page bitmap rendering.
  *
  * All PDF text extraction, hit-testing, live glyph layout, text insertion, reflow,
- * and text saves run exclusively in native Rust (`RustPdfEditingBackend`).
+ * and text saves run in native Rust (`RustPdfEditingBackend`).
  */
 class PdfBoxContentEngine(private val context: Context? = null) {
     init {
@@ -77,9 +77,10 @@ class PdfBoxContentEngine(private val context: Context? = null) {
     }
 
     /**
-     * Renders [pageIndex] of [file] at [targetWidthPx] (aligned to 4-pixel stride).
-     * Uses native PDFium ([PdfDocumentSession]) when available on device and falls back to
-     * PDFBox's [PDFRenderer] in JVM/Robolectric environments.
+     * Renders [pageIndex] of [file] at [targetWidthPx] (aligned to 4-pixel width).
+     * Prefers native PDFium ([PdfDocumentSession]) on Android devices when [context] is
+     * available and falls back to PDFBox's [PDFRenderer] when PDFium is unavailable or returns
+     * `null` (returning `null` for [android.graphics.Color.TRANSPARENT] backgrounds on fallback).
      */
     fun renderPageBitmap(
         file: File,

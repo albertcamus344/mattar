@@ -153,6 +153,106 @@ internal const val LIVE_PREVIEW_DEBOUNCE_MS = 200L
 private val STANDARD_PAGE_MARGINS_PT = floatArrayOf(36f, 72f)
 
 /**
+ * Computes snapped drag delta (in pixels) and the final active alignment guides (at most one
+ * vertical and one horizontal) by evaluating page center, standard margins, and all sibling
+ * blocks independently along X and Y axes.
+ */
+internal fun computeSmartSnapAndGuides(
+    block: PdfTextBlock,
+    rawDxPx: Float,
+    rawDyPx: Float,
+    scaleFactor: Float,
+    pageWidthPt: Float,
+    pageHeightPt: Float,
+    siblingBlocks: List<PdfTextBlock>,
+    snapThresholdPt: Float = 3.5f,
+): Pair<Offset, List<com.mattar.app.features.viewer.editor.AlignmentGuide>> {
+    if (!scaleFactor.isFinite() || scaleFactor <= 1e-4f) {
+        return Offset(rawDxPx, rawDyPx) to emptyList()
+    }
+    val rawDxPt = rawDxPx / scaleFactor
+    val rawDyPt = rawDyPx / scaleFactor
+    val candLeft = block.x + rawDxPt
+    val candTop = block.y + rawDyPt
+    val candCenterX = candLeft + block.width / 2f
+    val candCenterY = candTop + block.height / 2f
+
+    var bestDxAbs = Float.MAX_VALUE
+    var snappedLeft = candLeft
+    var verticalGuidePt: Float? = null
+
+    var bestDyAbs = Float.MAX_VALUE
+    var snappedTop = candTop
+    var horizontalGuidePt: Float? = null
+
+    fun considerX(deltaAbs: Float, targetLeft: Float, guidePosPt: Float) {
+        if (deltaAbs <= snapThresholdPt && deltaAbs < bestDxAbs) {
+            bestDxAbs = deltaAbs
+            snappedLeft = targetLeft
+            verticalGuidePt = guidePosPt
+        }
+    }
+
+    fun considerY(deltaAbs: Float, targetTop: Float, guidePosPt: Float) {
+        if (deltaAbs <= snapThresholdPt && deltaAbs < bestDyAbs) {
+            bestDyAbs = deltaAbs
+            snappedTop = targetTop
+            horizontalGuidePt = guidePosPt
+        }
+    }
+
+    // Page center guides
+    considerX(
+        deltaAbs = abs(candCenterX - pageWidthPt / 2f),
+        targetLeft = pageWidthPt / 2f - block.width / 2f,
+        guidePosPt = pageWidthPt / 2f,
+    )
+    considerY(
+        deltaAbs = abs(candCenterY - pageHeightPt / 2f),
+        targetTop = pageHeightPt / 2f - block.height / 2f,
+        guidePosPt = pageHeightPt / 2f,
+    )
+
+    // Standard page margins (36 pt / 72 pt)
+    for (margin in STANDARD_PAGE_MARGINS_PT) {
+        considerX(
+            deltaAbs = abs(candLeft - margin),
+            targetLeft = margin,
+            guidePosPt = margin,
+        )
+        considerX(
+            deltaAbs = abs((candLeft + block.width) - (pageWidthPt - margin)),
+            targetLeft = pageWidthPt - margin - block.width,
+            guidePosPt = pageWidthPt - margin,
+        )
+    }
+
+    // Sibling block left/baseline alignment guides (evaluate both axes across all siblings)
+    for (sib in siblingBlocks) {
+        considerX(
+            deltaAbs = abs(candLeft - sib.x),
+            targetLeft = sib.x,
+            guidePosPt = sib.x,
+        )
+        considerY(
+            deltaAbs = abs(candTop - sib.y),
+            targetTop = sib.y,
+            guidePosPt = sib.y,
+        )
+    }
+
+    val guides = buildList {
+        verticalGuidePt?.let {
+            add(com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = false, positionPt = it))
+        }
+        horizontalGuidePt?.let {
+            add(com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = true, positionPt = it))
+        }
+    }
+    return Offset((snappedLeft - block.x) * scaleFactor, (snappedTop - block.y) * scaleFactor) to guides
+}
+
+/**
  * Quantizes any requested page render width into discrete power/step buckets so pinch-zoom and
  * double-tap animations reuse cached bitmaps via GPU scaling instead of restarting PDFium on
  * every frame across phone resolutions.
@@ -2724,55 +2824,16 @@ private fun SelectedTextBox(
     val pad = 4f
     val isRotatedSource = abs(block.rotationDegrees) > 0.5f
 
-    fun computeSnapAndGuides(rawDxPx: Float, rawDyPx: Float): Pair<Offset, List<com.mattar.app.features.viewer.editor.AlignmentGuide>> {
-        val rawDxPt = rawDxPx / s
-        val rawDyPt = rawDyPx / s
-        val candLeft = block.x + rawDxPt
-        val candTop = block.y + rawDyPt
-        val candCenterX = candLeft + block.width / 2f
-        val candCenterY = candTop + block.height / 2f
-        val pageW = hostScope.geometry.widthPt
-        val pageH = hostScope.geometry.heightPt
-        val snapThresholdPt = 3.5f
-        var snappedLeft = candLeft
-        var snappedTop = candTop
-        val guides = mutableListOf<com.mattar.app.features.viewer.editor.AlignmentGuide>()
-
-        // Page center guides
-        if (abs(candCenterX - pageW / 2f) <= snapThresholdPt) {
-            snappedLeft = pageW / 2f - block.width / 2f
-            guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = false, positionPt = pageW / 2f, label = "Center")
-        }
-        if (abs(candCenterY - pageH / 2f) <= snapThresholdPt) {
-            snappedTop = pageH / 2f - block.height / 2f
-            guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = true, positionPt = pageH / 2f, label = "Center")
-        }
-        // Standard page margins (36 pt / 72 pt)
-        for (margin in STANDARD_PAGE_MARGINS_PT) {
-            if (abs(candLeft - margin) <= snapThresholdPt) {
-                snappedLeft = margin
-                guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = false, positionPt = margin, label = "Margin")
-            }
-            if (abs((candLeft + block.width) - (pageW - margin)) <= snapThresholdPt) {
-                snappedLeft = pageW - margin - block.width
-                guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = false, positionPt = pageW - margin, label = "Margin")
-            }
-        }
-        // Sibling block left/baseline alignment guides
-        for (sib in siblingBlocks) {
-            if (abs(candLeft - sib.x) <= snapThresholdPt) {
-                snappedLeft = sib.x
-                guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = false, positionPt = sib.x, label = "Align")
-                break
-            }
-            if (abs(candTop - sib.y) <= snapThresholdPt) {
-                snappedTop = sib.y
-                guides += com.mattar.app.features.viewer.editor.AlignmentGuide(isHorizontal = true, positionPt = sib.y, label = "Align")
-                break
-            }
-        }
-        return Offset((snappedLeft - block.x) * s, (snappedTop - block.y) * s) to guides
-    }
+    fun computeSnapAndGuides(rawDxPx: Float, rawDyPx: Float): Pair<Offset, List<com.mattar.app.features.viewer.editor.AlignmentGuide>> =
+        computeSmartSnapAndGuides(
+            block = block,
+            rawDxPx = rawDxPx,
+            rawDyPx = rawDyPx,
+            scaleFactor = s,
+            pageWidthPt = hostScope.geometry.widthPt,
+            pageHeightPt = hostScope.geometry.heightPt,
+            siblingBlocks = siblingBlocks,
+        )
 
     if (dragMode == BoxDragMode.Move && activeGuides.isNotEmpty()) {
         com.mattar.app.features.viewer.editor.SmartGuidesOverlay(

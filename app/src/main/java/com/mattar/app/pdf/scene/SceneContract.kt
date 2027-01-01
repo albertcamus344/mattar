@@ -10,7 +10,7 @@ object DirtyMask {
 }
 
 /**
- * Save serialization mode for `SceneToPdfCompiler`.
+ * Save serialization mode for `mattar-core` (`NativePdfSession.compileSave` / `compileSaveDelta`).
  */
 enum class SaveMode {
     /** Appends modified COS objects incrementally to preserve existing digital signatures. */

@@ -682,15 +682,16 @@ class PdfDocumentSession internal constructor(
             SingleRenderAttempt.Rendered(null)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("PdfDocumentSession", "Page render failed for page $index", e) }
             SingleRenderAttempt.Rendered(null)
         }
     }
 
     /**
      * Renders a page bitmap at the requested width in pixels.
-     * Guaranteed 16k page-size kernel compatible (16-byte ARGB_8888 stride alignment)
-     * and backed by memory-bounded LRU cache.
+     * Aligns bitmap width to a 4-pixel (16-byte ARGB_8888) row stride and backs results
+     * with a memory-bounded LRU cache.
      */
     fun renderPage(
         index: Int,
@@ -1049,7 +1050,10 @@ class PdfDocumentSession internal constructor(
         } catch (_: OutOfMemoryError) {
             clearCache()
             null
-        } catch (_: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("PdfDocumentSession", "Memory page render failed for page $pageIndex", e) }
             null
         } finally {
             memDoc?.let { doc ->
@@ -1190,7 +1194,8 @@ class PdfDocumentSession internal constructor(
                 )
                 usedPriorSnapshot = false
             }
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("PdfDocumentSession", "Failed to reload PDF document", e) }
             runCatching { candidateState.document.close() }
             return false
         }
