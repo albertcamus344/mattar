@@ -87,8 +87,19 @@ internal fun ViewerSideEffects(
         }
     }
 
+    var lastActiveDocId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(doc?.id) {
-        uiState.clearReadSelection()
+        val currentDocId = doc?.id
+        if (lastActiveDocId != null && lastActiveDocId != currentDocId) {
+            uiState.resetDocumentScopedState()
+            contentEditingCoordinator.discardEditing()
+            contentEditingCoordinator.selectImage(null)
+        } else {
+            uiState.clearReadSelection()
+        }
+        if (currentDocId != null) {
+            lastActiveDocId = currentDocId
+        }
     }
 
     LaunchedEffect(editor.version) {
@@ -260,6 +271,7 @@ internal fun ViewerSideEffects(
 
     // Track live viewport state (page, vertical scroll offset, zoom, horizontal scroll) into the
     // active tab snapshot so switching tabs restores the exact reading position and zoom level.
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, listState, viewportController) {
         val activeDocId = doc?.id ?: return@LaunchedEffect
         if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
@@ -273,17 +285,23 @@ internal fun ViewerSideEffects(
             val scrollOff = if (isHorizontal) 0 else listState.firstVisibleItemScrollOffset
             val z = viewportController.zoomState.value
             val hScroll = viewportController.horizontalScrollState.value
-            listOf(pageIdx, scrollOff, (z * 1000f).toInt(), hScroll)
+            ViewportSnapshotSample(
+                currentPage = pageIdx,
+                scrollOffset = scrollOff,
+                zoomMilli = (z * 1000f).toInt(),
+                horizontalScroll = hScroll,
+            )
         }
             .distinctUntilChanged()
-            .collect { (pageIdx, scrollOff, zoomMilli, hScroll) ->
+            .debounce(VIEWPORT_STATE_DEBOUNCE_MS)
+            .collect { sample ->
                 if (uiState.appliedInitialPageDocId == activeDocId) {
                     vm.updateActiveTabViewportState(
                         docId = activeDocId,
-                        currentPage = pageIdx,
-                        scrollOffset = scrollOff,
-                        zoom = zoomMilli / 1000f,
-                        horizontalScroll = hScroll,
+                        currentPage = sample.currentPage,
+                        scrollOffset = sample.scrollOffset,
+                        zoom = sample.zoom,
+                        horizontalScroll = sample.horizontalScroll,
                     )
                 }
             }
@@ -332,6 +350,13 @@ internal fun ViewerSideEffects(
                     outgoingListState.firstVisibleItemIndex
                 }
                 val scrollOff = if (isHorizontal) 0 else outgoingListState.firstVisibleItemScrollOffset
+                vm.updateActiveTabViewportState(
+                    docId = closingDocId,
+                    currentPage = pageIdx,
+                    scrollOffset = scrollOff,
+                    zoom = outgoingViewportController.zoomState.value,
+                    horizontalScroll = outgoingViewportController.horizontalScrollState.value,
+                )
                 vm.updateReadingPosition(closingDocId, pageIdx, scrollOff)
             }
         }
@@ -409,30 +434,29 @@ internal fun ViewerSideEffects(
     }
 }
 
-internal fun shouldScrollReflowSearchToPage(
-    hitPageIndex: Int,
-    currentPageIndex: Int,
-): Boolean = hitPageIndex != currentPageIndex
+internal const val VIEWPORT_STATE_DEBOUNCE_MS = 100L
 
-@Composable
-internal fun ViewerBackNavigationHandler(
-    editor: EditorUiState,
-    uiState: ViewerUiState,
-    contentEditingCoordinator: ContentEditingCoordinator,
-    isEditingTextInPlace: Boolean,
-    saveMutex: Mutex,
-    scope: CoroutineScope,
-    viewerBackProgress: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-    onFlushActiveFormField: suspend (Boolean) -> Boolean,
-    onCommitNewTextDraftIfPresent: () -> Unit,
-    onRequestExitEditMode: () -> Unit,
-    onRequestClose: () -> Unit,
+internal data class ViewportSnapshotSample(
+    val currentPage: Int,
+    val scrollOffset: Int,
+    val zoomMilli: Int,
+    val horizontalScroll: Int,
 ) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val commitNewTextDraftIfPresent = onCommitNewTextDraftIfPresent
-    val requestExitEditMode = onRequestExitEditMode
-    val requestClose = onRequestClose
-    val backInterceptorEnabled = uiState.showInlineSearch ||
+    val zoom: Float get() = zoomMilli / 1000f
+}
+
+internal data class ViewerBackNavigationState(
+    val backInterceptorEnabled: Boolean,
+    val willExitViewerOrModeOnBack: Boolean,
+)
+
+internal fun computeViewerBackNavigationState(
+    uiState: ViewerUiState,
+    editorMode: EditorMode,
+    isEditingTextInPlace: Boolean,
+    shouldGuardClose: Boolean,
+): ViewerBackNavigationState {
+    val hasTransientOverlayOrSelection = uiState.showInlineSearch ||
         uiState.showSplitMenu ||
         uiState.showModePicker ||
         uiState.showStylePopover ||
@@ -447,9 +471,46 @@ internal fun ViewerBackNavigationHandler(
         uiState.selectedShapeId != null ||
         uiState.selectedStampId != null ||
         uiState.selectedMarkupId != null ||
-        isEditingTextInPlace ||
-        editor.mode != EditorMode.Read ||
-        editor.dirty
+        isEditingTextInPlace
+    val shouldInterceptExit = editorMode != EditorMode.Read || shouldGuardClose
+    return ViewerBackNavigationState(
+        backInterceptorEnabled = hasTransientOverlayOrSelection || shouldInterceptExit,
+        willExitViewerOrModeOnBack = !hasTransientOverlayOrSelection && shouldInterceptExit,
+    )
+}
+
+internal fun shouldScrollReflowSearchToPage(
+    hitPageIndex: Int,
+    currentPageIndex: Int,
+): Boolean = hitPageIndex != currentPageIndex
+
+@Composable
+internal fun ViewerBackNavigationHandler(
+    editor: EditorUiState,
+    uiState: ViewerUiState,
+    contentEditingCoordinator: ContentEditingCoordinator,
+    isEditingTextInPlace: Boolean,
+    shouldGuardClose: Boolean,
+    saveMutex: Mutex,
+    scope: CoroutineScope,
+    viewerBackProgress: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    onFlushActiveFormField: suspend (Boolean) -> Boolean,
+    onCommitNewTextDraftIfPresent: () -> Unit,
+    onRequestExitEditMode: () -> Unit,
+    onRequestClose: () -> Unit,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val commitNewTextDraftIfPresent = onCommitNewTextDraftIfPresent
+    val requestExitEditMode = onRequestExitEditMode
+    val requestClose = onRequestClose
+    val backNavigationState = computeViewerBackNavigationState(
+        uiState = uiState,
+        editorMode = editor.mode,
+        isEditingTextInPlace = isEditingTextInPlace,
+        shouldGuardClose = shouldGuardClose,
+    )
+    val backInterceptorEnabled = backNavigationState.backInterceptorEnabled
+    val willExitViewerOrModeOnBack = backNavigationState.willExitViewerOrModeOnBack
     val handleViewerBack: () -> Unit = {
         when {
             uiState.showInlineSearch -> {
@@ -513,23 +574,6 @@ internal fun ViewerBackNavigationHandler(
             else -> requestClose()
         }
     }
-    val willExitViewerOrModeOnBack = !uiState.showInlineSearch &&
-        !uiState.showSplitMenu &&
-        !uiState.showModePicker &&
-        !uiState.showStylePopover &&
-        !uiState.showPageZoomPopover &&
-        uiState.pendingSignatureDraft == null &&
-        uiState.newTextDraft == null &&
-        uiState.activeFormFieldName == null &&
-        !uiState.imageCropMode &&
-        uiState.selectedImage == null &&
-        uiState.selectedVector == null &&
-        uiState.selectedInkId == null &&
-        uiState.selectedShapeId == null &&
-        uiState.selectedStampId == null &&
-        uiState.selectedMarkupId == null &&
-        !isEditingTextInPlace &&
-        (editor.mode != EditorMode.Read || editor.dirty)
     val viewerCancelSpec = com.mattar.app.designsystem.theme.MattarMotion.PredictiveBack.cancelSpec()
     LaunchedEffect(backInterceptorEnabled, willExitViewerOrModeOnBack) {
         if ((!backInterceptorEnabled || !willExitViewerOrModeOnBack) && viewerBackProgress.value > 0f) {

@@ -49,6 +49,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -284,6 +285,24 @@ class DocumentStore private constructor(
     private val indexScope: CoroutineScope by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val thumbnailScope: CoroutineScope by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    }
+
+    private val indexingJobsByDocId = ConcurrentHashMap<String, Job>()
+    private val thumbnailJobsByDocId = ConcurrentHashMap<String, Job>()
+
+    @Volatile
+    internal var onBeforeBackgroundThumbnailRender: ((docId: String) -> Unit)? = null
+
+    @Volatile
+    internal var onBeforeBackgroundIndex: (suspend (docId: String) -> Unit)? = null
+
+    internal fun activeIndexingJobForTest(docId: String): Job? = indexingJobsByDocId[docId]
+
+    internal fun activeThumbnailJobForTest(docId: String): Job? = thumbnailJobsByDocId[docId]
 
     private val librarySyncLock = Any()
 
@@ -2160,20 +2179,64 @@ class DocumentStore private constructor(
         return true
     }
 
-    private fun scheduleBackgroundIndex(doc: PdfDocument) {
+    internal fun scheduleBackgroundIndex(doc: PdfDocument) {
         if (doc.isEncrypted) return
-        indexScope.launch {
-            val backend = textBackendProvider() ?: return@launch
-            if (!doc.file.exists()) return@launch
-            val currentFp = DocumentFingerprint.from(doc.id, doc.file)
-            if (searchIndex.isDocumentIndexed(currentFp)) return@launch
-            val ctx = coroutineContext
-            indexDocumentWithBackend(
-                backend = backend,
-                doc = doc,
-                checkCancelled = { ctx.ensureActive() },
-            )
+        val docId = doc.id
+        val job = indexScope.launch(start = CoroutineStart.LAZY) {
+            val currentJob = currentCoroutineContext()[Job]
+            try {
+                onBeforeBackgroundIndex?.invoke(docId)
+                currentCoroutineContext().ensureActive()
+                val backend = textBackendProvider() ?: return@launch
+                if (!doc.file.exists()) return@launch
+                val currentFp = DocumentFingerprint.from(doc.id, doc.file)
+                if (searchIndex.isDocumentIndexed(currentFp)) return@launch
+                val ctx = coroutineContext
+                indexDocumentWithBackend(
+                    backend = backend,
+                    doc = doc,
+                    checkCancelled = { ctx.ensureActive() },
+                )
+            } finally {
+                if (currentJob != null) {
+                    indexingJobsByDocId.remove(docId, currentJob)
+                }
+            }
         }
+        indexingJobsByDocId.put(docId, job)?.cancel()
+        job.start()
+    }
+
+    private fun scheduleBackgroundThumbnail(doc: PdfDocument) {
+        val docId = doc.id
+        val job = thumbnailScope.launch(start = CoroutineStart.LAZY) {
+            val currentJob = currentCoroutineContext()[Job]
+            try {
+                onBeforeBackgroundThumbnailRender?.invoke(docId)
+                currentCoroutineContext().ensureActive()
+                val thumbPath = synchronized(fileLockFor(docId)) {
+                    val latest = getDocument(docId) ?: return@synchronized null
+                    if (!latest.file.exists()) return@synchronized null
+                    renderThumbnailFileForPath(latest.id, latest.file, latest.isEncrypted)?.absolutePath
+                } ?: return@launch
+                currentCoroutineContext().ensureActive()
+                synchronized(metadataLock) {
+                    ensureDirectoriesLocked()
+                    val cache = ensureCacheLoadedLocked()
+                    val current = cache[docId] ?: return@synchronized
+                    if (current.thumbnailPath != thumbPath) {
+                        cache[docId] = current.copy(thumbnailPath = thumbPath)
+                        persistCacheLocked(cache)
+                    }
+                }
+            } finally {
+                if (currentJob != null) {
+                    thumbnailJobsByDocId.remove(docId, currentJob)
+                }
+            }
+        }
+        thumbnailJobsByDocId.put(docId, job)?.cancel()
+        job.start()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2514,7 +2577,6 @@ class DocumentStore private constructor(
                     replaceFileAtomically(temp, doc.file, AtomicMoveFallback.ANY_EXCEPTION)
                     PdfPasswordHelper.invalidateCache(doc.file)
                     val newSize = doc.file.length()
-                    val newThumbPath = renderThumbnailFileForPath(doc.id, doc.file, effectiveEncrypted)?.absolutePath
                     val resultDoc = synchronized(metadataLock) {
                         ensureDirectoriesLocked()
                         val cache = ensureCacheLoadedLocked()
@@ -2524,7 +2586,7 @@ class DocumentStore private constructor(
                             modifiedAt = System.currentTimeMillis(),
                             pageCount = pageCount,
                             isEncrypted = effectiveEncrypted,
-                            thumbnailPath = newThumbPath ?: current.thumbnailPath,
+                            thumbnailPath = current.thumbnailPath,
                             hasLocalEdits = true,
                         )
                         cache[doc.id] = updated
@@ -2533,6 +2595,7 @@ class DocumentStore private constructor(
                     }
                     searchIndex.deleteDocument(doc.id)
                     scheduleBackgroundIndex(resultDoc)
+                    scheduleBackgroundThumbnail(resultDoc)
                     resultDoc
                 }.getOrNull().also {
                     if (temp.exists()) temp.delete()

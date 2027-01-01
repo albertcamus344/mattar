@@ -546,6 +546,28 @@ class AppViewModel internal constructor(
         }
     }
 
+    internal data class TabViewportState(
+        val currentPage: Int = 0,
+        val scrollOffset: Int = 0,
+        val zoom: Float = 1.0f,
+        val horizontalScroll: Int = 0,
+    )
+
+    internal val tabViewportStates = ConcurrentHashMap<String, TabViewportState>()
+    private val saveMutexesByDocId = ConcurrentHashMap<String, Mutex>()
+
+    @Volatile
+    internal var onBeforeOffLockPersistHook: (suspend (docId: String) -> Unit)? = null
+
+    private fun saveMutexForDoc(docId: String): Mutex =
+        saveMutexesByDocId.computeIfAbsent(docId) { Mutex() }
+
+    private fun cleanupIdleSaveMutex(docId: String, mutex: Mutex) {
+        if (!mutex.isLocked) {
+            saveMutexesByDocId.remove(docId, mutex)
+        }
+    }
+
     private fun syncActiveTabSnapshotLocked(
         overrideDoc: PdfDocument? = null,
         overrideMode: EditorMode? = null,
@@ -554,6 +576,7 @@ class AppViewModel internal constructor(
         val state = _editor.value
         val doc = overrideDoc ?: state.doc ?: return
         val existing = openTabSnapshots[doc.id]
+        val liveViewport = tabViewportStates[doc.id]
         val now = if (touchTimestamp || existing == null) System.currentTimeMillis() else existing.lastAccessedMs
         openTabSnapshots[doc.id] = DocumentTabSnapshot(
             docId = doc.id,
@@ -561,10 +584,10 @@ class AppViewModel internal constructor(
             workingFile = state.workingFile,
             workingFileOwned = state.workingFileOwned,
             isEditorHydrated = state.isEditorHydrated,
-            currentPage = existing?.currentPage ?: state.initialPage,
-            scrollOffset = existing?.scrollOffset ?: state.restoredScrollOffset,
-            zoom = existing?.zoom ?: state.restoredZoom,
-            horizontalScroll = existing?.horizontalScroll ?: state.restoredHorizontalScroll,
+            currentPage = liveViewport?.currentPage ?: existing?.currentPage ?: state.initialPage,
+            scrollOffset = liveViewport?.scrollOffset ?: existing?.scrollOffset ?: state.restoredScrollOffset,
+            zoom = liveViewport?.zoom ?: existing?.zoom ?: state.restoredZoom,
+            horizontalScroll = liveViewport?.horizontalScroll ?: existing?.horizontalScroll ?: state.restoredHorizontalScroll,
             dirty = state.dirty,
             mode = overrideMode ?: state.mode,
             version = state.version,
@@ -582,6 +605,8 @@ class AppViewModel internal constructor(
             undoJournalsByDocId.values.any { it.canUndo || it.canRedo }
 
     private val lock = Any()
+    internal val lockForTest: Any
+        get() = lock
     private val undoRedoMutex = Mutex()
     private val pageTextCache = object : LruCache<CachedPageTextKey, CachedPageText>(SEARCH_CACHE_BYTES) {
         override fun sizeOf(key: CachedPageTextKey, value: CachedPageText): Int = value.weight
@@ -815,7 +840,8 @@ class AppViewModel internal constructor(
         autoSaveJob = null
         if (!prefsStore.profile.value.autoSaveEnabled) return null
         val draftHook = activeDraftCommitHook
-        if (!_editor.value.dirty && draftHook == null) return null
+        val state = _editor.value
+        if (!state.dirty && !state.isAutoSaving && draftHook == null) return null
         inFlightAutoSaveCount.incrementAndGet()
         return appAutoSaveScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             try {
@@ -824,6 +850,11 @@ class AppViewModel internal constructor(
                 }
                 if (_editor.value.dirty && prefsStore.profile.value.autoSaveEnabled) {
                     saveEditorAwait(silent = true)
+                } else {
+                    val activeDocId = _editor.value.doc?.id
+                    if (activeDocId != null) {
+                        saveMutexesByDocId[activeDocId]?.withLock {}
+                    }
                 }
             } finally {
                 val remaining = inFlightAutoSaveCount.decrementAndGet()
@@ -1915,6 +1946,7 @@ class AppViewModel internal constructor(
                 activeRemoved = true
             }
             val removed = openTabSnapshots.remove(docId)
+            tabViewportStates.remove(docId)
             if (removed != null) {
                 val work = removed.workingFile
                 if (removed.workingFileOwned && work != null && work != removed.doc.file) {
@@ -2366,54 +2398,80 @@ class AppViewModel internal constructor(
         zoom: Float = 1.0f,
         horizontalScroll: Int = 0,
     ) {
-        synchronized(lock) {
-            val existing = openTabSnapshots[docId] ?: return
-            openTabSnapshots[docId] = existing.copy(
-                currentPage = currentPage.coerceAtLeast(0),
-                scrollOffset = scrollOffset.coerceAtLeast(0),
-                zoom = zoom.coerceIn(1.0f, com.mattar.app.pdf.TiledPageLayout.MAX_ZOOM_RESTING),
-                horizontalScroll = horizontalScroll.coerceAtLeast(0),
-            )
-        }
+        tabViewportStates[docId] = TabViewportState(
+            currentPage = currentPage.coerceAtLeast(0),
+            scrollOffset = scrollOffset.coerceAtLeast(0),
+            zoom = zoom.coerceIn(1.0f, com.mattar.app.pdf.TiledPageLayout.MAX_ZOOM_RESTING),
+            horizontalScroll = horizontalScroll.coerceAtLeast(0),
+        )
     }
 
-    private fun enforceTabLimitLocked(incomingDocId: String): Boolean {
+    private suspend fun enforceTabLimitOffLockAwait(incomingDocId: String): Boolean {
         val autoSaveOn = prefsStore.profile.value.autoSaveEnabled
-        while (openTabSnapshots.size >= MAX_OPEN_TABS && !openTabSnapshots.containsKey(incomingDocId)) {
-            val activeDocId = _editor.value.doc?.id
-            val candidates = openTabSnapshots.values.filter {
-                it.docId != incomingDocId && it.docId != activeDocId
+        while (true) {
+            val evictionCandidate = synchronized(lock) {
+                if (openTabSnapshots.size < MAX_OPEN_TABS || openTabSnapshots.containsKey(incomingDocId)) {
+                    return true
+                }
+                val activeDocId = _editor.value.doc?.id
+                val candidates = openTabSnapshots.values.filter {
+                    it.docId != incomingDocId && it.docId != activeDocId
+                }
+                val cleanVictim = candidates
+                    .filter { !it.dirty }
+                    .minByOrNull { it.lastAccessedMs }
+                if (cleanVictim != null) {
+                    cleanVictim to false
+                } else if (!autoSaveOn) {
+                    null
+                } else {
+                    val oldestDirty = candidates.minByOrNull { it.lastAccessedMs }
+                    oldestDirty?.let { it to true }
+                }
             }
-            val cleanVictim = candidates
-                .filter { !it.dirty }
-                .minByOrNull { it.lastAccessedMs }
-            val victim = if (cleanVictim != null) {
-                cleanVictim
-            } else if (!autoSaveOn) {
-                notify(UiText.StringResource(R.string.viewer_tab_limit_all_dirty))
+            if (evictionCandidate == null) {
+                if (!autoSaveOn) {
+                    notify(UiText.StringResource(R.string.viewer_tab_limit_all_dirty))
+                }
                 return false
-            } else {
-                val oldestDirty = candidates.minByOrNull { it.lastAccessedMs } ?: return false
-                val saved = saveTabSnapshotLocked(oldestDirty, silent = true)
+            }
+            val (victim, needsSave) = evictionCandidate
+            if (needsSave) {
+                val saved = saveTabOffLockAwait(victim.docId, silent = true)
                 if (!saved.savedLocally) {
                     return false
                 }
-                openTabSnapshots[oldestDirty.docId] ?: oldestDirty
             }
-            openTabSnapshots.remove(victim.docId)
-            val victimWork = victim.workingFile
-            if (victim.workingFileOwned && victimWork != null && victimWork != victim.doc.file) {
-                runCatching { victimWork.delete() }
+            val docMutex = saveMutexForDoc(victim.docId)
+            val evicted = try {
+                docMutex.withLock {
+                    synchronized(lock) {
+                        val current = openTabSnapshots[victim.docId] ?: return@synchronized true
+                        if (current.docId == _editor.value.doc?.id || current.dirty) {
+                            return@synchronized false
+                        }
+                        openTabSnapshots.remove(current.docId)
+                        tabViewportStates.remove(current.docId)
+                        val victimWork = current.workingFile
+                        if (current.workingFileOwned && victimWork != null && victimWork != current.doc.file) {
+                            runCatching { victimWork.delete() }
+                        }
+                        clearDocUndoJournalLocked(current.docId)
+                        true
+                    }
+                }
+            } finally {
+                cleanupIdleSaveMutex(victim.docId, docMutex)
             }
-            clearDocUndoJournalLocked(victim.docId)
+            if (!evicted) {
+                return false
+            }
         }
-        return true
     }
 
     private fun parkActiveTabLocked(
         previousDocOverride: PdfDocument? = null,
         previousModeOverride: EditorMode? = null,
-        flushAutoSave: Boolean = true,
     ) {
         checkCrashRecoveryOnStartup()
         autoSaveJob?.cancel()
@@ -2421,12 +2479,6 @@ class AppViewModel internal constructor(
         val activeState = _editor.value
         val activeDoc = previousDocOverride ?: activeState.doc
         if (activeDoc != null) {
-            if (flushAutoSave && prefsStore.profile.value.autoSaveEnabled && activeState.dirty) {
-                if (previousDocOverride != null && activeState.doc?.id != previousDocOverride.id) {
-                    _editor.value = activeState.copy(doc = previousDocOverride)
-                }
-                saveEditorDetailedLocked(silent = true)
-            }
             syncActiveTabSnapshotLocked(
                 overrideDoc = activeDoc,
                 overrideMode = previousModeOverride,
@@ -2451,7 +2503,8 @@ class AppViewModel internal constructor(
     ) {
         val latestDoc = store.getDocument(snapshot.docId) ?: snapshot.doc
         val targetMode = modeOverride ?: snapshot.mode
-        val targetPage = (pageOverride ?: snapshot.currentPage).coerceAtLeast(0)
+        val liveViewport = tabViewportStates[snapshot.docId]
+        val targetPage = (pageOverride ?: liveViewport?.currentPage ?: snapshot.currentPage).coerceAtLeast(0)
         val existingWork = snapshot.workingFile
         val canReuseWork = existingWork != null && existingWork.exists() && existingWork.length() > 0L
         val resolvedWork: File
@@ -2495,9 +2548,9 @@ class AppViewModel internal constructor(
             initialVersion = snapshot.version,
             workingFileOwned = resolvedOwned,
             preserveExistingJournal = true,
-            restoredScrollOffset = if (pageOverride != null) 0 else snapshot.scrollOffset,
-            restoredZoom = snapshot.zoom,
-            restoredHorizontalScroll = snapshot.horizontalScroll,
+            restoredScrollOffset = if (pageOverride != null) 0 else (liveViewport?.scrollOffset ?: snapshot.scrollOffset),
+            restoredZoom = liveViewport?.zoom ?: snapshot.zoom,
+            restoredHorizontalScroll = liveViewport?.horizontalScroll ?: snapshot.horizontalScroll,
             restoredHasAutoSavedInSession = snapshot.hasAutoSavedInSession,
         )
     }
@@ -2505,10 +2558,21 @@ class AppViewModel internal constructor(
     fun switchToTab(docId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runSuspendCatching { activeDraftCommitHook?.invoke() }
+            val shouldFlushActive = synchronized(lock) {
+                val activeId = _editor.value.doc?.id
+                activeId != null &&
+                    activeId != docId &&
+                    openTabSnapshots.containsKey(docId) &&
+                    prefsStore.profile.value.autoSaveEnabled &&
+                    _editor.value.dirty
+            }
+            if (shouldFlushActive) {
+                saveActiveEditorOffLockAwait(silent = true)
+            }
             synchronized(lock) {
                 if (_editor.value.doc?.id == docId) return@synchronized
                 val target = openTabSnapshots[docId] ?: return@synchronized
-                parkActiveTabLocked(flushAutoSave = true)
+                parkActiveTabLocked()
                 exitReflowLayoutIfNeeded(target.mode)
                 hydrateTabSnapshotLocked(target)
             }
@@ -2523,57 +2587,73 @@ class AppViewModel internal constructor(
         if (_editor.value.doc?.id == docId && !discardDirty) {
             runSuspendCatching { activeDraftCommitHook?.invoke() }
         }
-        var closed = false
-        val closedActiveDocId = synchronized(lock) {
-            val isClosingActive = _editor.value.doc?.id == docId
-            if (isClosingActive) {
-                val closedActive = closeEditorInternal(
-                    flushAutoSave = flushAutoSave && !discardDirty,
-                    discardDirty = discardDirty,
-                )
-                if (!closedActive) {
-                    return@synchronized null
-                }
-                openTabSnapshots.remove(docId)
-                if (discardDirty || !_editor.value.dirty) {
-                    clearDocUndoJournalLocked(docId)
-                }
-                val nextTab = openTabSnapshots.values.maxByOrNull { it.lastAccessedMs }
-                if (nextTab != null) {
-                    hydrateTabSnapshotLocked(nextTab)
+        if (flushAutoSave && !discardDirty && prefsStore.profile.value.autoSaveEnabled) {
+            val needsFlush = synchronized(lock) {
+                if (_editor.value.doc?.id == docId) {
+                    _editor.value.dirty
                 } else {
-                    _editor.value = EditorUiState()
-                    publishOpenTabsLocked()
+                    openTabSnapshots[docId]?.dirty == true
                 }
-                closed = true
-                docId
-            } else {
-                val target = openTabSnapshots[docId] ?: return@synchronized null
-                var stillDirty = target.dirty
-                if (target.dirty && !discardDirty && flushAutoSave && prefsStore.profile.value.autoSaveEnabled) {
-                    val saveResult = saveTabSnapshotLocked(target, silent = true)
-                    if (!saveResult.savedLocally) {
-                        return@synchronized null
-                    }
-                    stillDirty = false
-                }
-                val removed = openTabSnapshots.remove(docId)
-                if (removed != null) {
-                    val shouldDeleteWork = (!stillDirty || discardDirty) &&
-                        removed.workingFileOwned &&
-                        removed.workingFile != null &&
-                        removed.workingFile != removed.doc.file
-                    if (shouldDeleteWork) {
-                        removed.workingFile?.let { runSuspendCatching { it.delete() } }
-                    }
-                    if (!stillDirty || discardDirty) {
-                        clearDocUndoJournalLocked(docId)
-                    }
-                    publishOpenTabsLocked()
-                    closed = true
-                }
-                null
             }
+            if (needsFlush) {
+                val saveResult = saveTabOffLockAwait(docId, silent = true)
+                if (!saveResult.savedLocally) {
+                    return@withContext false
+                }
+            }
+        }
+        var closed = false
+        val docMutex = saveMutexForDoc(docId)
+        val closedActiveDocId = try {
+            docMutex.withLock {
+                synchronized(lock) {
+                    val isClosingActive = _editor.value.doc?.id == docId
+                    if (isClosingActive) {
+                        val closedActive = closeEditorInternal(
+                            discardDirty = discardDirty,
+                        )
+                        if (!closedActive) {
+                            return@synchronized null
+                        }
+                        openTabSnapshots.remove(docId)
+                        tabViewportStates.remove(docId)
+                        if (discardDirty || !_editor.value.dirty) {
+                            clearDocUndoJournalLocked(docId)
+                        }
+                        val nextTab = openTabSnapshots.values.maxByOrNull { it.lastAccessedMs }
+                        if (nextTab != null) {
+                            hydrateTabSnapshotLocked(nextTab)
+                        } else {
+                            _editor.value = EditorUiState()
+                            publishOpenTabsLocked()
+                        }
+                        closed = true
+                        docId
+                    } else {
+                        val target = openTabSnapshots[docId] ?: return@synchronized null
+                        val stillDirty = target.dirty
+                        val removed = openTabSnapshots.remove(docId)
+                        tabViewportStates.remove(docId)
+                        if (removed != null) {
+                            val shouldDeleteWork = (!stillDirty || discardDirty) &&
+                                removed.workingFileOwned &&
+                                removed.workingFile != null &&
+                                removed.workingFile != removed.doc.file
+                            if (shouldDeleteWork) {
+                                removed.workingFile?.let { runSuspendCatching { it.delete() } }
+                            }
+                            if (!stillDirty || discardDirty) {
+                                clearDocUndoJournalLocked(docId)
+                            }
+                            publishOpenTabsLocked()
+                            closed = true
+                        }
+                        null
+                    }
+                }
+            }
+        } finally {
+            cleanupIdleSaveMutex(docId, docMutex)
         }
         if (closedActiveDocId != null && store.markDocumentOpened(closedActiveDocId) != null) {
             _documents.value = store.documentsFlow.value
@@ -2650,15 +2730,21 @@ class AppViewModel internal constructor(
                 _documents.value = store.documentsFlow.value
             }
             val latestDoc = store.getDocument(doc.id) ?: initialDoc
-            synchronized(lock) {
+            if (prefsStore.profile.value.autoSaveEnabled && _editor.value.dirty) {
+                if (previousDocForFlush != null) {
+                    saveActiveEditorOffLockAwait(silent = true, overrideDoc = previousDocForFlush)
+                } else if (_editor.value.session != null && _editor.value.doc?.id == latestDoc.id) {
+                    saveActiveEditorOffLockAwait(silent = true)
+                }
+            }
+            val alreadyHandledExistingTab = synchronized(lock) {
                 if (previousDocForFlush != null) {
                     parkActiveTabLocked(
                         previousDocOverride = previousDocForFlush,
                         previousModeOverride = previousModeForPark,
-                        flushAutoSave = true,
                     )
                 } else if (_editor.value.session != null && _editor.value.doc?.id == latestDoc.id) {
-                    closeEditorInternal(flushAutoSave = true)
+                    closeEditorInternal()
                 }
 
                 val existingTab = openTabSnapshots[latestDoc.id]
@@ -2668,10 +2754,16 @@ class AppViewModel internal constructor(
                         modeOverride = mode,
                         pageOverride = if (requestedPage > 0) requestedPage else null,
                     )
-                    return@synchronized
+                    true
+                } else {
+                    false
                 }
-
-                if (!enforceTabLimitLocked(latestDoc.id)) {
+            }
+            if (alreadyHandledExistingTab) {
+                return@launch
+            }
+            if (!enforceTabLimitOffLockAwait(latestDoc.id)) {
+                synchronized(lock) {
                     val previousTab = previousDocForFlush?.id?.let { openTabSnapshots[it] }
                     if (previousTab != null) {
                         hydrateTabSnapshotLocked(previousTab)
@@ -2681,8 +2773,10 @@ class AppViewModel internal constructor(
                             openTabs = openTabSnapshots.values.toList(),
                         )
                     }
-                    return@synchronized
                 }
+                return@launch
+            }
+            synchronized(lock) {
                 _editor.value = EditorUiState(
                     doc = latestDoc,
                     mode = mode,
@@ -3373,46 +3467,76 @@ class AppViewModel internal constructor(
         discardDirty: Boolean = false,
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val closedDocId = synchronized(lock) {
-                val id = _editor.value.doc?.id
-                val activeClosed = closeEditorInternal(
-                    flushAutoSave = flushAutoSave && !discardDirty,
-                    discardDirty = discardDirty,
-                )
-                if (!activeClosed) {
-                    publishOpenTabsLocked()
-                    return@synchronized null
+            val autoSaveOn = prefsStore.profile.value.autoSaveEnabled
+            val activeId = synchronized(lock) { _editor.value.doc?.id }
+            if (activeId != null) {
+                if (flushAutoSave && !discardDirty && autoSaveOn && _editor.value.dirty) {
+                    val activeSave = saveActiveEditorOffLockAwait(silent = true)
+                    if (!activeSave.savedLocally) {
+                        synchronized(lock) { publishOpenTabsLocked() }
+                        return@launch
+                    }
                 }
-                if (id != null) {
-                    openTabSnapshots.remove(id)
-                }
-                // Clean up parked tabs when leaving the viewer; never delete dirty parked tabs if auto-save fails or is bypassed.
-                val parked = openTabSnapshots.values.toList()
-                val keptDirtyTabs = LinkedHashMap<String, DocumentTabSnapshot>()
-                parked.forEach { tab ->
-                    var stillDirty = tab.dirty
-                    if (tab.dirty && !discardDirty && flushAutoSave && prefsStore.profile.value.autoSaveEnabled) {
-                        val saved = saveTabSnapshotLocked(tab, silent = true)
-                        if (!saved.savedLocally) {
-                            keptDirtyTabs[tab.docId] = openTabSnapshots[tab.docId] ?: tab
-                            return@forEach
+                val activeMutex = saveMutexForDoc(activeId)
+                try {
+                    activeMutex.withLock {
+                        synchronized(lock) {
+                            if (_editor.value.doc?.id == activeId) {
+                                closeEditorInternal(discardDirty = discardDirty)
+                                openTabSnapshots.remove(activeId)
+                                tabViewportStates.remove(activeId)
+                            }
                         }
-                        stillDirty = false
                     }
-                    val work = tab.workingFile
-                    val canDeleteWork = (!stillDirty || discardDirty) &&
-                        tab.workingFileOwned &&
-                        work != null &&
-                        work != tab.doc.file
-                    if (canDeleteWork) {
-                        work?.let { runCatching { it.delete() } }
-                    }
-                    if (!stillDirty || discardDirty) {
-                        clearDocUndoJournalLocked(tab.docId)
+                } finally {
+                    cleanupIdleSaveMutex(activeId, activeMutex)
+                }
+            } else {
+                synchronized(lock) {
+                    closeEditorInternal(discardDirty = discardDirty)
+                }
+            }
+
+            // Clean up parked tabs when leaving the viewer; never delete dirty parked tabs if auto-save fails or is bypassed.
+            val parkedIds = synchronized(lock) { openTabSnapshots.keys.toList() }
+            for (parkedId in parkedIds) {
+                val parkedDirty = synchronized(lock) { openTabSnapshots[parkedId]?.dirty == true }
+                if (parkedDirty && !discardDirty && flushAutoSave && autoSaveOn) {
+                    val saved = saveTabOffLockAwait(parkedId, silent = true)
+                    if (!saved.savedLocally) {
+                        continue
                     }
                 }
-                openTabSnapshots.clear()
-                openTabSnapshots.putAll(keptDirtyTabs)
+                val tabMutex = saveMutexForDoc(parkedId)
+                try {
+                    tabMutex.withLock {
+                        synchronized(lock) {
+                            val tab = openTabSnapshots[parkedId] ?: return@synchronized
+                            val stillDirty = tab.dirty
+                            if (stillDirty && !discardDirty && flushAutoSave && autoSaveOn) {
+                                return@synchronized
+                            }
+                            openTabSnapshots.remove(parkedId)
+                            tabViewportStates.remove(parkedId)
+                            val work = tab.workingFile
+                            val canDeleteWork = (!stillDirty || discardDirty) &&
+                                tab.workingFileOwned &&
+                                work != null &&
+                                work != tab.doc.file
+                            if (canDeleteWork) {
+                                work?.let { runCatching { it.delete() } }
+                            }
+                            if (!stillDirty || discardDirty) {
+                                clearDocUndoJournalLocked(parkedId)
+                            }
+                        }
+                    }
+                } finally {
+                    cleanupIdleSaveMutex(parkedId, tabMutex)
+                }
+            }
+
+            synchronized(lock) {
                 if (openTabSnapshots.isEmpty()) {
                     _editor.value = EditorUiState()
                     publishOpenTabsLocked()
@@ -3424,9 +3548,8 @@ class AppViewModel internal constructor(
                         publishOpenTabsLocked()
                     }
                 }
-                id
             }
-            if (closedDocId != null && store.markDocumentOpened(closedDocId) != null) {
+            if (activeId != null && store.markDocumentOpened(activeId) != null) {
                 _documents.value = store.documentsFlow.value
             }
         }
@@ -3439,55 +3562,57 @@ class AppViewModel internal constructor(
     suspend fun discardChangesToReadModeAwait(currentPage: Int = 0): Boolean = withContext(Dispatchers.IO) {
         autoSaveJob?.cancel()
         autoSaveJob = null
-        synchronized(lock) {
-            val current = _editor.value
-            val doc = current.doc ?: return@synchronized false
-            val targetPage = currentPage.coerceAtLeast(0)
-            val nextVersion = current.version + 1
-            val isProtected = doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
-            if (isProtected) {
-                val cachedPassword = sessionPasswords[doc.id] ?: return@synchronized false
-                val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
-                val effectiveDoc = when (val decryptResult = PdfPasswordHelper.decryptToFile(doc.file, work, cachedPassword)) {
-                    is PdfDecryptResult.Success -> {
-                        sessionEncryptionPolicies[doc.id] = decryptResult.encryptionConfig
-                        doc
+        val targetDocId = synchronized(lock) { _editor.value.doc?.id } ?: return@withContext false
+        val docMutex = saveMutexForDoc(targetDocId)
+        docMutex.withLock {
+            synchronized(lock) {
+                val current = _editor.value
+                val doc = current.doc ?: return@synchronized false
+                val targetPage = currentPage.coerceAtLeast(0)
+                val nextVersion = current.version + 1
+                val isProtected = doc.isEncrypted || PdfPasswordHelper.isPasswordProtected(doc.file)
+                if (isProtected) {
+                    val cachedPassword = sessionPasswords[doc.id] ?: return@synchronized false
+                    val work = File(workDir, "${doc.id}_${UUID.randomUUID()}.pdf")
+                    val effectiveDoc = when (val decryptResult = PdfPasswordHelper.decryptToFile(doc.file, work, cachedPassword)) {
+                        is PdfDecryptResult.Success -> {
+                            sessionEncryptionPolicies[doc.id] = decryptResult.encryptionConfig
+                            doc
+                        }
+                        else -> {
+                            runSuspendCatching { work.delete() }
+                            return@synchronized false
+                        }
                     }
-                    else -> {
-                        runSuspendCatching { work.delete() }
-                        return@synchronized false
-                    }
+                    closeEditorInternal(discardDirty = true)
+                    openUnlockedWorkingFileLocked(
+                        doc = effectiveDoc,
+                        mode = EditorMode.Read,
+                        work = work,
+                        initialPage = targetPage,
+                        markDirty = false,
+                        initialVersion = nextVersion,
+                        workingFileOwned = true,
+                    )
+                } else {
+                    if (!doc.file.exists()) return@synchronized false
+                    closeEditorInternal(discardDirty = true)
+                    openUnlockedWorkingFileLocked(
+                        doc = doc,
+                        mode = EditorMode.Read,
+                        work = doc.file,
+                        initialPage = targetPage,
+                        markDirty = false,
+                        initialVersion = nextVersion,
+                        workingFileOwned = false,
+                    )
                 }
-                closeEditorInternal()
-                openUnlockedWorkingFileLocked(
-                    doc = effectiveDoc,
-                    mode = EditorMode.Read,
-                    work = work,
-                    initialPage = targetPage,
-                    markDirty = false,
-                    initialVersion = nextVersion,
-                    workingFileOwned = true,
-                )
-            } else {
-                if (!doc.file.exists()) return@synchronized false
-                closeEditorInternal()
-                openUnlockedWorkingFileLocked(
-                    doc = doc,
-                    mode = EditorMode.Read,
-                    work = doc.file,
-                    initialPage = targetPage,
-                    markDirty = false,
-                    initialVersion = nextVersion,
-                    workingFileOwned = false,
-                )
+                true
             }
-            true
         }
     }
 
     private fun closeEditorInternal(
-        flushAutoSave: Boolean = false,
-        previousDocOverride: PdfDocument? = null,
         discardDirty: Boolean = false,
     ): Boolean {
         // Opening a document can beat deferred startup. Capture the previous session
@@ -3495,21 +3620,6 @@ class AppViewModel internal constructor(
         checkCrashRecoveryOnStartup()
         autoSaveJob?.cancel()
         autoSaveJob = null
-        // Flush auto-saved edits synchronously before tearing down or deleting the working file.
-        val autoSaveOn = prefsStore.profile.value.autoSaveEnabled
-        val wasDirty = _editor.value.dirty
-        val flushFailed = if (flushAutoSave && !discardDirty && autoSaveOn && wasDirty) {
-            if (previousDocOverride != null) {
-                _editor.value = _editor.value.copy(doc = previousDocOverride)
-            }
-            !saveEditorDetailedLocked(silent = true).savedLocally
-        } else {
-            false
-        }
-        if (flushFailed) {
-            // Keep the active tab, its working file, and its undo journal intact on save failure.
-            return false
-        }
         val preserveDirtyWork = !discardDirty && _editor.value.dirty
         clearPageTextCache()
         hydrationJob?.cancel()
@@ -5488,59 +5598,70 @@ class AppViewModel internal constructor(
         saveEditorDetailedAwait(silent = silent).savedLocally
 
     suspend fun saveTabAwait(docId: String, silent: Boolean = false): SaveEditorResult = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            if (_editor.value.doc?.id == docId) {
-                autoSaveJob?.cancel()
-                autoSaveJob = null
-                saveEditorDetailedLocked(silent = silent)
-            } else {
-                val snapshot = openTabSnapshots[docId]
-                    ?: return@synchronized SaveEditorResult(
-                        savedLocally = false,
-                        errorMessage = app.getString(R.string.vm_save_document_failed),
-                    )
-                saveTabSnapshotLocked(snapshot, silent = silent)
-            }
-        }
+        saveTabOffLockAwait(docId = docId, silent = silent)
     }
 
     suspend fun saveAllDirtyTabsAwait(silent: Boolean = false): BatchSaveTabsResult = withContext(Dispatchers.IO) {
         autoSaveJob?.cancel()
         autoSaveJob = null
-        synchronized(lock) {
-            val savedDocIds = mutableListOf<String>()
-            val failedDocs = linkedMapOf<String, String>()
-            val activeDocId = _editor.value.doc?.id
-            if (activeDocId != null && _editor.value.dirty) {
-                val res = saveEditorDetailedLocked(silent = silent)
-                if (res.savedLocally) {
-                    savedDocIds.add(activeDocId)
-                } else {
-                    failedDocs[activeDocId] = res.errorMessage ?: app.getString(R.string.vm_save_document_failed)
-                }
+        val savedDocIds = mutableListOf<String>()
+        val failedDocs = linkedMapOf<String, String>()
+        val (activeDocId, activeDirty, parkedDirtyIds) = synchronized(lock) {
+            val activeId = _editor.value.doc?.id
+            val parked = openTabSnapshots.values
+                .filter { it.docId != activeId && it.dirty }
+                .map { it.docId }
+            Triple(activeId, _editor.value.dirty, parked)
+        }
+        if (activeDocId != null && activeDirty) {
+            val res = saveActiveEditorOffLockAwait(silent = silent)
+            if (res.savedLocally) {
+                savedDocIds.add(activeDocId)
+            } else {
+                failedDocs[activeDocId] = res.errorMessage ?: app.getString(R.string.vm_save_document_failed)
             }
-            val parkedDirty = openTabSnapshots.values.filter { it.docId != activeDocId && it.dirty }
-            parkedDirty.forEach { tab ->
-                val res = saveTabSnapshotLocked(tab, silent = silent)
-                if (res.savedLocally) {
-                    savedDocIds.add(tab.docId)
-                } else {
-                    failedDocs[tab.docId] = res.errorMessage ?: app.getString(R.string.vm_save_document_failed)
-                }
+        }
+        parkedDirtyIds.forEach { tabDocId ->
+            val res = saveTabOffLockAwait(docId = tabDocId, silent = silent)
+            if (res.savedLocally) {
+                savedDocIds.add(tabDocId)
+            } else {
+                failedDocs[tabDocId] = res.errorMessage ?: app.getString(R.string.vm_save_document_failed)
             }
-            if (failedDocs.isNotEmpty() && !silent) {
-                val count = failedDocs.size
-                notify(
-                    UiText.DynamicString(
-                        app.resources.getQuantityString(R.plurals.viewer_save_tabs_failed, count, count),
-                    ),
-                )
-            }
-            BatchSaveTabsResult(
-                savedDocIds = savedDocIds,
-                failedDocErrors = failedDocs,
+        }
+        if (failedDocs.isNotEmpty() && !silent) {
+            val count = failedDocs.size
+            notify(
+                UiText.DynamicString(
+                    app.resources.getQuantityString(R.plurals.viewer_save_tabs_failed, count, count),
+                ),
             )
         }
+        BatchSaveTabsResult(
+            savedDocIds = savedDocIds,
+            failedDocErrors = failedDocs,
+        )
+    }
+
+    private data class CapturedSaveInputs(
+        val docId: String,
+        val doc: PdfDocument,
+        val version: Int,
+        val workingFile: File,
+        val stagedFile: File,
+        val knownPageCount: Int?,
+        val encryptionConfig: EncryptionConfig?,
+        val redactedInSession: Boolean,
+        val isActiveEditor: Boolean,
+        val reportReadOnlyExternalFallback: Boolean,
+    )
+
+    private sealed interface SaveCaptureResult {
+        data object NoOpSuccess : SaveCaptureResult
+
+        data class Failed(val errorMessage: String, val notifyUser: Boolean) : SaveCaptureResult
+
+        data class Captured(val inputs: CapturedSaveInputs) : SaveCaptureResult
     }
 
     private data class PersistedSaveOutcome(
@@ -5551,243 +5672,355 @@ class AppViewModel internal constructor(
         val externalError: String? = null,
     )
 
-    private fun persistDocumentLocked(
-        doc: PdfDocument,
-        work: File,
-        knownPageCount: Int?,
+    private fun captureActiveSaveInputsLocked(
         silent: Boolean,
-        reportReadOnlyExternalFallback: Boolean,
-    ): PersistedSaveOutcome {
-        val doPersist: () -> PdfDocument? = {
-            val encryptionConfig = resolveEncryptionConfig(doc)
-            if (encryptionConfig != null) {
-                val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
-                try {
-                    val ok = PdfPasswordHelper.encryptFile(
-                        source = work,
-                        destination = reencrypted,
-                        config = encryptionConfig,
-                    )
-                    if (ok && reencrypted.exists()) {
-                        store.replaceFile(
-                            doc = doc,
-                            source = reencrypted,
-                            knownPageCount = knownPageCount,
-                            isEncrypted = true,
-                        )
-                    } else {
-                        null
-                    }
-                } finally {
-                    if (reencrypted.exists()) runCatching { reencrypted.delete() }
-                }
-            } else {
-                store.replaceFile(
-                    doc = doc,
-                    source = work,
-                    knownPageCount = knownPageCount,
-                    isEncrypted = false,
-                )
-            }
+        overrideDoc: PdfDocument? = null,
+    ): SaveCaptureResult {
+        val state = _editor.value
+        val doc = overrideDoc ?: state.doc
+        val work = state.workingFile ?: doc?.file
+        val errMsg = app.getString(R.string.vm_save_document_failed)
+        if (doc == null || work == null || !work.exists() || work.length() <= 0L) {
+            return SaveCaptureResult.Failed(errorMessage = errMsg, notifyUser = true)
         }
-        val updated = if (silent) {
-            doPersist()
-        } else {
-            withBusyBlocking(app.getString(R.string.vm_busy_saving_pdf)) { doPersist() }
+        if (!state.workingFileOwned && !state.dirty && work == doc.file) {
+            return SaveCaptureResult.NoOpSuccess
         }
-        if (updated == null) {
-            return PersistedSaveOutcome(updatedDoc = null)
+        val staged = File(workDir, ".save_stage_${doc.id}_${UUID.randomUUID()}.pdf")
+        val stagedOk = runCatching {
+            linkOrCopyPdfSnapshot(work, staged)
+            staged.exists() && staged.length() > 0L
+        }.getOrDefault(false)
+        if (!stagedOk) {
+            runCatching { staged.delete() }
+            return SaveCaptureResult.Failed(errorMessage = errMsg, notifyUser = true)
         }
-
-        val docJournal = undoJournalForDoc(doc.id)
-        val redactedInSession = redactedDocIds.contains(doc.id)
-        if (redactedInSession) {
-            clearDocUndoJournalLocked(doc.id)
-        } else {
-            docJournal.clearRecoveryPointer()
+        val latestDoc = store.getDocument(doc.id) ?: doc
+        if (silent && overrideDoc == null) {
+            _editor.value = _editor.value.copy(isAutoSaving = true)
         }
-
-        var finalDoc = updated
-        var savedExternally = false
-        var needsSaveAsFallback = false
-        var externalError: String? = null
-        val sourceUriString = updated.sourceUri
-        if (!sourceUriString.isNullOrBlank() && updated.sourceWritable) {
-            val writeOutcome = runSuspendCatching {
-                val targetUri = sourceUriString.toUri()
-                if (!ImportUriValidator.isAllowedExternalUri(app, targetUri)) {
-                    throw SecurityException("Disallowed source URI for write-back")
-                }
-                val out = app.contentResolver.openOutputStream(targetUri, "wt")
-                    ?: throw java.io.IOException("Unable to open output stream for source URI")
-                out.use { output ->
-                    updated.file.inputStream().use { input ->
-                        input.copyTo(output)
-                    }
-                    output.flush()
-                }
-            }
-            if (writeOutcome.isSuccess) {
-                savedExternally = true
-            } else {
-                needsSaveAsFallback = true
-                externalError = app.getString(R.string.vm_permission_expired_saved_locally)
-                finalDoc = store.updateSourceLink(
-                    docId = updated.id,
-                    sourceUri = sourceUriString,
-                    sourceWritable = false,
-                    sourceDisplayLabel = updated.sourceDisplayLabel,
-                ) ?: updated.copy(sourceWritable = false)
-            }
-        } else if (reportReadOnlyExternalFallback && !silent && !sourceUriString.isNullOrBlank() && !updated.sourceWritable) {
-            needsSaveAsFallback = true
-            externalError = app.getString(R.string.vm_readonly_saved_in_library)
-        }
-
-        return PersistedSaveOutcome(
-            updatedDoc = finalDoc,
-            redactedInSession = redactedInSession,
-            savedExternally = savedExternally,
-            needsSaveAsFallback = needsSaveAsFallback,
-            externalError = externalError,
+        return SaveCaptureResult.Captured(
+            CapturedSaveInputs(
+                docId = latestDoc.id,
+                doc = latestDoc,
+                version = state.version,
+                workingFile = work,
+                stagedFile = staged,
+                knownPageCount = if (overrideDoc == null) state.session?.pageCount else null,
+                encryptionConfig = resolveEncryptionConfig(latestDoc),
+                redactedInSession = redactedDocIds.contains(latestDoc.id),
+                isActiveEditor = overrideDoc == null,
+                reportReadOnlyExternalFallback = overrideDoc == null,
+            ),
         )
     }
 
-    private fun saveTabSnapshotLocked(
-        snapshot: DocumentTabSnapshot,
+    private fun captureParkedTabSaveInputsLocked(
+        docId: String,
         silent: Boolean,
-    ): SaveEditorResult {
+    ): SaveCaptureResult {
+        if (_editor.value.doc?.id == docId) {
+            return captureActiveSaveInputsLocked(silent = silent)
+        }
+        val errMsg = app.getString(R.string.vm_save_document_failed)
+        val snapshot = openTabSnapshots[docId]
+            ?: return SaveCaptureResult.Failed(errorMessage = errMsg, notifyUser = !silent)
         val doc = store.getDocument(snapshot.docId) ?: snapshot.doc
         val work = snapshot.workingFile ?: doc.file
         if (!work.exists() || work.length() <= 0L) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            if (!silent) notify(errMsg)
-            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
+            return SaveCaptureResult.Failed(errorMessage = errMsg, notifyUser = !silent)
         }
         if (!snapshot.workingFileOwned && !snapshot.dirty && work == doc.file) {
-            return SaveEditorResult(savedLocally = true)
+            return SaveCaptureResult.NoOpSuccess
         }
-        val outcome = persistDocumentLocked(
-            doc = doc,
-            work = work,
-            knownPageCount = null,
-            silent = silent,
-            reportReadOnlyExternalFallback = false,
+        val staged = File(workDir, ".save_stage_${doc.id}_${UUID.randomUUID()}.pdf")
+        val stagedOk = runCatching {
+            linkOrCopyPdfSnapshot(work, staged)
+            staged.exists() && staged.length() > 0L
+        }.getOrDefault(false)
+        if (!stagedOk) {
+            runCatching { staged.delete() }
+            return SaveCaptureResult.Failed(errorMessage = errMsg, notifyUser = !silent)
+        }
+        return SaveCaptureResult.Captured(
+            CapturedSaveInputs(
+                docId = doc.id,
+                doc = doc,
+                version = snapshot.version,
+                workingFile = work,
+                stagedFile = staged,
+                knownPageCount = null,
+                encryptionConfig = resolveEncryptionConfig(doc),
+                redactedInSession = redactedDocIds.contains(doc.id),
+                isActiveEditor = false,
+                reportReadOnlyExternalFallback = false,
+            ),
         )
+    }
+
+    private suspend fun persistCapturedDocumentOffLock(
+        captured: CapturedSaveInputs,
+        silent: Boolean,
+    ): PersistedSaveOutcome {
+        val docMutex = saveMutexForDoc(captured.docId)
+        return try {
+            docMutex.withLock {
+                onBeforeOffLockPersistHook?.invoke(captured.docId)
+                val doPersist: () -> PdfDocument? = {
+                    val encryptionConfig = captured.encryptionConfig
+                    if (encryptionConfig != null) {
+                        val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${captured.docId}.pdf")
+                        try {
+                            val ok = PdfPasswordHelper.encryptFile(
+                                source = captured.stagedFile,
+                                destination = reencrypted,
+                                config = encryptionConfig,
+                            )
+                            if (ok && reencrypted.exists()) {
+                                store.replaceFile(
+                                    doc = captured.doc,
+                                    source = reencrypted,
+                                    knownPageCount = captured.knownPageCount,
+                                    isEncrypted = true,
+                                )
+                            } else {
+                                null
+                            }
+                        } finally {
+                            if (reencrypted.exists()) runCatching { reencrypted.delete() }
+                        }
+                    } else {
+                        store.replaceFile(
+                            doc = captured.doc,
+                            source = captured.stagedFile,
+                            knownPageCount = captured.knownPageCount,
+                            isEncrypted = false,
+                        )
+                    }
+                }
+                val updated = if (silent) {
+                    doPersist()
+                } else {
+                    withBusyBlocking(app.getString(R.string.vm_busy_saving_pdf)) { doPersist() }
+                }
+                if (updated == null) {
+                    return@withLock PersistedSaveOutcome(updatedDoc = null)
+                }
+
+                var finalDoc = updated
+                var savedExternally = false
+                var needsSaveAsFallback = false
+                var externalError: String? = null
+                val sourceUriString = updated.sourceUri
+                if (!sourceUriString.isNullOrBlank() && updated.sourceWritable) {
+                    val writeOutcome = runSuspendCatching {
+                        val targetUri = sourceUriString.toUri()
+                        if (!ImportUriValidator.isAllowedExternalUri(app, targetUri)) {
+                            throw SecurityException("Disallowed source URI for write-back")
+                        }
+                        val out = app.contentResolver.openOutputStream(targetUri, "wt")
+                            ?: throw java.io.IOException("Unable to open output stream for source URI")
+                        out.use { output ->
+                            updated.file.inputStream().use { input ->
+                                input.copyTo(output)
+                            }
+                            output.flush()
+                        }
+                    }
+                    if (writeOutcome.isSuccess) {
+                        savedExternally = true
+                    } else {
+                        needsSaveAsFallback = true
+                        externalError = app.getString(R.string.vm_permission_expired_saved_locally)
+                        finalDoc = store.updateSourceLink(
+                            docId = updated.id,
+                            sourceUri = sourceUriString,
+                            sourceWritable = false,
+                            sourceDisplayLabel = updated.sourceDisplayLabel,
+                        ) ?: updated.copy(sourceWritable = false)
+                    }
+                } else if (captured.reportReadOnlyExternalFallback && !silent && !sourceUriString.isNullOrBlank() && !updated.sourceWritable) {
+                    needsSaveAsFallback = true
+                    externalError = app.getString(R.string.vm_readonly_saved_in_library)
+                }
+
+                PersistedSaveOutcome(
+                    updatedDoc = finalDoc,
+                    redactedInSession = captured.redactedInSession,
+                    savedExternally = savedExternally,
+                    needsSaveAsFallback = needsSaveAsFallback,
+                    externalError = externalError,
+                )
+            }
+        } finally {
+            if (captured.stagedFile.exists()) {
+                runCatching { captured.stagedFile.delete() }
+            }
+        }
+    }
+
+    private suspend fun executeThreePhaseSave(
+        capture: SaveCaptureResult,
+        silent: Boolean,
+    ): SaveEditorResult {
+        val captured = when (capture) {
+            SaveCaptureResult.NoOpSuccess -> return SaveEditorResult(savedLocally = true)
+            is SaveCaptureResult.Failed -> {
+                if (capture.notifyUser) {
+                    notify(capture.errorMessage)
+                }
+                return SaveEditorResult(savedLocally = false, errorMessage = capture.errorMessage)
+            }
+            is SaveCaptureResult.Captured -> capture.inputs
+        }
+        val outcome = try {
+            persistCapturedDocumentOffLock(captured = captured, silent = silent)
+        } catch (ce: CancellationException) {
+            if (captured.isActiveEditor && silent) {
+                synchronized(lock) {
+                    if (_editor.value.doc?.id == captured.docId && _editor.value.isAutoSaving) {
+                        _editor.value = _editor.value.copy(isAutoSaving = false)
+                    }
+                }
+            }
+            throw ce
+        }
+        val (result, shouldRescheduleAutoSave) = synchronized(lock) {
+            val finalDoc = outcome.updatedDoc
+            if (finalDoc == null) {
+                if (captured.isActiveEditor && silent && _editor.value.doc?.id == captured.docId) {
+                    _editor.value = _editor.value.copy(isAutoSaving = false)
+                }
+                val errMsg = app.getString(R.string.vm_save_document_failed)
+                return@synchronized SaveEditorResult(savedLocally = false, errorMessage = errMsg) to false
+            }
+
+            var rescheduleAutoSave = false
+            val currentEditor = _editor.value
+            if (currentEditor.doc?.id == captured.docId) {
+                val versionMatches = currentEditor.version == captured.version
+                if (versionMatches) {
+                    if (outcome.redactedInSession) {
+                        clearDocUndoJournalLocked(captured.docId)
+                        undoJournalForDoc(finalDoc.id).setSessionContext(
+                            finalDoc.id,
+                            (currentEditor.workingFile ?: finalDoc.file).absolutePath,
+                        )
+                    } else {
+                        undoJournalForDoc(captured.docId).clearRecoveryPointer()
+                    }
+                    _editor.value = if (outcome.redactedInSession) {
+                        currentEditor.copy(
+                            doc = finalDoc,
+                            dirty = false,
+                            isAutoSaving = false,
+                            hasAutoSavedInSession = true,
+                            canUndo = false,
+                            canRedo = false,
+                        )
+                    } else {
+                        currentEditor.copy(
+                            doc = finalDoc,
+                            dirty = false,
+                            isAutoSaving = false,
+                            hasAutoSavedInSession = true,
+                        )
+                    }
+                } else {
+                    _editor.value = currentEditor.copy(
+                        doc = finalDoc,
+                        isAutoSaving = false,
+                        hasAutoSavedInSession = true,
+                    )
+                    rescheduleAutoSave = prefsStore.profile.value.autoSaveEnabled
+                }
+                syncActiveTabSnapshotLocked(overrideDoc = finalDoc)
+            } else {
+                val currentSnap = openTabSnapshots[captured.docId]
+                if (currentSnap != null) {
+                    val versionMatches = currentSnap.version == captured.version
+                    if (versionMatches) {
+                        if (outcome.redactedInSession) {
+                            clearDocUndoJournalLocked(captured.docId)
+                        } else {
+                            undoJournalForDoc(captured.docId).clearRecoveryPointer()
+                        }
+                        openTabSnapshots[captured.docId] = currentSnap.copy(
+                            doc = finalDoc,
+                            dirty = false,
+                            hasAutoSavedInSession = true,
+                        )
+                    } else {
+                        openTabSnapshots[captured.docId] = currentSnap.copy(
+                            doc = finalDoc,
+                            hasAutoSavedInSession = true,
+                        )
+                    }
+                    publishOpenTabsLocked()
+                }
+            }
+            _documents.value = store.documentsFlow.value
+            SaveEditorResult(
+                savedLocally = true,
+                savedExternally = outcome.savedExternally,
+                needsSaveAsFallback = outcome.needsSaveAsFallback,
+                errorMessage = outcome.externalError,
+            ) to rescheduleAutoSave
+        }
+        if (shouldRescheduleAutoSave) {
+            scheduleAutoSaveIfEnabled()
+        }
+        if (!result.savedLocally) {
+            result.errorMessage?.let { notify(it) }
+            return result
+        }
         val finalDoc = outcome.updatedDoc
-        if (finalDoc == null) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            notify(errMsg)
-            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
+        if (finalDoc != null) {
+            when {
+                captured.isActiveEditor && outcome.needsSaveAsFallback -> notify(
+                    outcome.externalError?.let { UiText.DynamicString(it) }
+                        ?: UiText.StringResource(R.string.vm_saved_locally_external_failed),
+                )
+                captured.isActiveEditor && !silent && outcome.savedExternally -> notify(
+                    UiText.StringResource(
+                        R.string.vm_saved_to_external,
+                        finalDoc.sourceDisplayLabel ?: finalDoc.name,
+                    ),
+                )
+                !silent -> notify(UiText.StringResource(R.string.vm_saved_document, finalDoc.name))
+            }
         }
-        openTabSnapshots[doc.id] = snapshot.copy(
-            doc = finalDoc,
-            dirty = false,
-            hasAutoSavedInSession = true,
-        )
-        publishOpenTabsLocked()
-        _documents.value = store.documentsFlow.value
-        if (!silent) {
-            notify(UiText.StringResource(R.string.vm_saved_document, finalDoc.name))
+        return result
+    }
+
+    private suspend fun saveTabOffLockAwait(
+        docId: String,
+        silent: Boolean,
+    ): SaveEditorResult {
+        val capture = synchronized(lock) {
+            if (_editor.value.doc?.id == docId) {
+                autoSaveJob?.cancel()
+                autoSaveJob = null
+            }
+            captureParkedTabSaveInputsLocked(docId = docId, silent = silent)
         }
-        return SaveEditorResult(
-            savedLocally = true,
-            savedExternally = outcome.savedExternally,
-            needsSaveAsFallback = outcome.needsSaveAsFallback,
-            errorMessage = outcome.externalError,
-        )
+        return executeThreePhaseSave(capture = capture, silent = silent)
+    }
+
+    private suspend fun saveActiveEditorOffLockAwait(
+        silent: Boolean,
+        overrideDoc: PdfDocument? = null,
+    ): SaveEditorResult {
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+        val capture = synchronized(lock) {
+            captureActiveSaveInputsLocked(silent = silent, overrideDoc = overrideDoc)
+        }
+        return executeThreePhaseSave(capture = capture, silent = silent)
     }
 
     suspend fun saveEditorDetailedAwait(silent: Boolean = false): SaveEditorResult = withContext(Dispatchers.IO) {
-        autoSaveJob?.cancel()
-        autoSaveJob = null
-        synchronized(lock) {
-            saveEditorDetailedLocked(silent = silent)
-        }
-    }
-
-    private fun saveEditorDetailedLocked(silent: Boolean): SaveEditorResult {
-        val state = _editor.value
-        val doc = state.doc
-        val work = state.workingFile ?: doc?.file
-        if (doc == null || work == null) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            notify(errMsg)
-            return SaveEditorResult(
-                savedLocally = false,
-                errorMessage = errMsg,
-            )
-        }
-        if (!state.workingFileOwned && !state.dirty && work == doc.file) {
-            return SaveEditorResult(savedLocally = true)
-        }
-        if (silent) {
-            _editor.value = _editor.value.copy(isAutoSaving = true)
-        }
-        val outcome = try {
-            persistDocumentLocked(
-                doc = doc,
-                work = work,
-                knownPageCount = state.session?.pageCount,
-                silent = silent,
-                reportReadOnlyExternalFallback = true,
-            )
-        } finally {
-            if (silent) {
-                _editor.value = _editor.value.copy(isAutoSaving = false)
-            }
-        }
-        val finalDoc = outcome.updatedDoc
-        if (finalDoc == null) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            notify(errMsg)
-            return SaveEditorResult(
-                savedLocally = false,
-                errorMessage = errMsg,
-            )
-        }
-
-        if (outcome.redactedInSession) {
-            undoJournalForDoc(finalDoc.id).setSessionContext(finalDoc.id, work.absolutePath)
-        }
-        _editor.value = if (outcome.redactedInSession) {
-            _editor.value.copy(
-                doc = finalDoc,
-                dirty = false,
-                isAutoSaving = false,
-                hasAutoSavedInSession = true,
-                canUndo = false,
-                canRedo = false,
-            )
-        } else {
-            _editor.value.copy(
-                doc = finalDoc,
-                dirty = false,
-                isAutoSaving = false,
-                hasAutoSavedInSession = true,
-            )
-        }
-        syncActiveTabSnapshotLocked(overrideDoc = finalDoc)
-        _documents.value = store.documentsFlow.value
-        when {
-            outcome.needsSaveAsFallback -> notify(
-                outcome.externalError?.let { UiText.DynamicString(it) }
-                    ?: UiText.StringResource(R.string.vm_saved_locally_external_failed),
-            )
-            !silent && outcome.savedExternally -> notify(
-                UiText.StringResource(
-                    R.string.vm_saved_to_external,
-                    finalDoc.sourceDisplayLabel ?: finalDoc.name,
-                ),
-            )
-            !silent -> notify(UiText.StringResource(R.string.vm_saved_document, finalDoc.name))
-        }
-        return SaveEditorResult(
-            savedLocally = true,
-            savedExternally = outcome.savedExternally,
-            needsSaveAsFallback = outcome.needsSaveAsFallback,
-            errorMessage = outcome.externalError,
-        )
+        saveActiveEditorOffLockAwait(silent = silent)
     }
 
     fun exportEditor(uri: Uri, onComplete: ((Boolean) -> Unit)? = null) {
@@ -7867,6 +8100,7 @@ class AppViewModel internal constructor(
     override fun onCleared() {
         isCleared.set(true)
         activeDraftCommitHook = null
+        tabViewportStates.clear()
         val canRemoveWorkSession = inFlightAutoSaveCount.get() == 0 && !_editor.value.dirty
         if (canRemoveWorkSession) {
             activeWorkSessions.remove(workSessionId)

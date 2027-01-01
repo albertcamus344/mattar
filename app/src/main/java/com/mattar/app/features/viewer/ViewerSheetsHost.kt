@@ -806,6 +806,7 @@ internal fun ViewerSheetsHost(
                                 scope.launch {
                                     saveMutex.withLock {
                                         contentEditingCoordinator.discardEditing()
+                                        uiState.clearActiveFormDraft()
                                         uiState.newTextDraft = null
                                         uiState.selectedText = null
                                         uiState.selectedImage = null
@@ -820,12 +821,17 @@ internal fun ViewerSheetsHost(
                                     saveMutex.withLock {
                                         if (action.docId == vm.editor.value.doc?.id) {
                                             contentEditingCoordinator.discardEditing()
+                                            uiState.clearActiveFormDraft()
                                             uiState.newTextDraft = null
                                             uiState.selectedText = null
                                             uiState.selectedImage = null
                                             contentEditingCoordinator.selectImage(null)
                                         }
-                                        val closed = vm.closeTabAwait(action.docId, flushAutoSave = false)
+                                        val closed = vm.closeTabAwait(
+                                            action.docId,
+                                            flushAutoSave = false,
+                                            discardDirty = true,
+                                        )
                                         if (closed && action.isLastTab) {
                                             onBack()
                                         }
@@ -833,7 +839,13 @@ internal fun ViewerSheetsHost(
                                 }
                             }
                             is PendingUnsavedAction.CloseViewer -> {
-                                vm.closeEditor(flushAutoSave = false)
+                                contentEditingCoordinator.discardEditing()
+                                uiState.clearActiveFormDraft()
+                                uiState.newTextDraft = null
+                                uiState.selectedText = null
+                                uiState.selectedImage = null
+                                contentEditingCoordinator.selectImage(null)
+                                vm.closeEditor(flushAutoSave = false, discardDirty = true)
                                 onBack()
                             }
                         }

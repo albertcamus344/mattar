@@ -254,6 +254,82 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
         readSelectionAnchorPdf = null
     }
 
+    fun clearActiveFormDraft() {
+        activeFormFieldName = null
+        activeFormDraftText = ""
+    }
+
+    fun resetDocumentScopedState() {
+        selectedText = null
+        selectedImage = null
+        selectedInkId = null
+        selectedShapeId = null
+        selectedStampId = null
+        selectedVector = null
+        showVectorStyle = false
+        imageCropMode = false
+        imageAspectLocked = true
+        imageCropRectPt = null
+        newTextDraft = null
+        showSplitMenu = false
+        showModePicker = false
+        lastEditingMode = EditorMode.Edit
+        showStylePopover = false
+        showPageZoomPopover = false
+        showMore = false
+        showPages = false
+        showInlineSearch = false
+        inlineSearchQuery = ""
+        inlineSearchMatchCase = false
+        inlineSearchMatchWholeWord = false
+        appliedInitialPageDocId = null
+        pendingReplace = null
+        pendingAddImage = false
+        pendingImportSignatureImage = false
+        showSignaturePad = false
+        isDrawingInitials = false
+        fillSignInitialIsInitials = false
+        showFillSignPicker = false
+        showStampPicker = false
+        showStickyNote = false
+        showMetadata = false
+        pendingExternalLinkUri = null
+        activePlacedSignature = null
+        pendingSignatureField = null
+        pendingNotePage = null
+        pendingNotePosition = null
+        pendingStampPage = null
+        pendingStampPosition = null
+        showFillAcroForm = false
+        showClearFormConfirm = false
+        showShareOptions = false
+        clearActiveFormDraft()
+        pendingRedactArea = null
+        pendingRedactBlock = null
+        formatPanelExpanded = false
+        pendingAutoSelectImagePage = null
+        pendingAutoSelectImageKnownIds = emptySet()
+        showGoToPageDialog = false
+        appliedInitialSearchDocId = null
+        showOutlineBookmarks = false
+        showComments = false
+        readChromeVisible = true
+        clearReadSelection()
+        readSelectionClearNonce++
+        editingNote = null
+        editingMarkupForNote = null
+        selectedMarkupId = null
+        pendingSignatureDraft = null
+        trackedSignatureImageIds = emptySet()
+        dismissFillFormChip = false
+        dismissReadOnlyBanner = false
+        pendingExportIsFallback = false
+        pendingCloseAfterExport = false
+        activeInlineBannerMessage = null
+        lastImageCounts.clear()
+        focusedGlobalSearchKey = null
+    }
+
     var editingMarkupForNote by mutableStateOf<PdfTextMarkupAnnotation?>(null)
     var selectedMarkupId by mutableStateOf<String?>(null)
     var pendingSignatureDraft by mutableStateOf<PendingSignatureDraft?>(null)
@@ -824,8 +900,7 @@ fun ViewerScreen(
             true
         }
         if (ok && clearSelection) {
-            uiState.activeFormFieldName = null
-            uiState.activeFormDraftText = ""
+            uiState.clearActiveFormDraft()
         }
         return ok
     }
@@ -836,7 +911,7 @@ fun ViewerScreen(
         val draftHook: suspend () -> Boolean = {
             withContext(Dispatchers.Main.immediate) {
                 saveMutex.withLock {
-                    val formOk = flushActiveFormFieldAwait(clearSelection = false)
+                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
                     val draftOk = commitNewTextDraftIfPresentAwait()
                     val editOk = contentEditingCoordinator.finishEditing().await()
                     formOk && draftOk && editOk
@@ -938,18 +1013,22 @@ fun ViewerScreen(
         }
     }
 
-    fun requestClose() {
-        val activeId = vm.editor.value.doc?.id
+    fun computeShouldGuardViewerClose(): Boolean {
+        val currentEditor = vm.editor.value
+        val activeId = currentEditor.doc?.id
         val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
         val hasDirtyParkedTabs = vm.openTabs.value.any { it.docId != activeId && it.dirty }
-        if (
-            shouldGuardViewerClose(
-                dirty = vm.editor.value.dirty,
-                hasUnsavedCoordinatorChanges = contentEditingCoordinator.hasUnsavedChanges(),
-                hasUnsavedDraft = hasUnsavedDraft,
-                hasDirtyParkedTabs = hasDirtyParkedTabs,
-            )
-        ) {
+        return shouldGuardViewerClose(
+            dirty = currentEditor.dirty,
+            hasUnsavedCoordinatorChanges = contentEditingCoordinator.hasUnsavedChanges(),
+            hasUnsavedDraft = hasUnsavedDraft,
+            hasDirtyParkedTabs = hasDirtyParkedTabs,
+        )
+    }
+
+    fun requestClose() {
+        val activeId = vm.editor.value.doc?.id
+        if (computeShouldGuardViewerClose()) {
             val dirtyIds = dirtyTabDocIds()
             if (latestAutoSaveEnabled) {
                 scope.launch {
@@ -1142,12 +1221,23 @@ fun ViewerScreen(
     }
 
     val isEditingTextInPlace = contentSelection.isEditingInPlace && activeBlock != null
+    val shouldGuardClose = shouldGuardViewerClose(
+        dirty = editor.dirty,
+        hasUnsavedCoordinatorChanges = contentSelection.hasUnsavedChanges || contentEditingCoordinator.hasUnsavedChanges(),
+        hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true ||
+            uiState.activeFormFieldName?.let { activeName ->
+                val field = editor.formFields.firstOrNull { it.fullyQualifiedName == activeName }
+                field != null && !field.isCheckbox && !field.isRadio && !field.isChoice && uiState.activeFormDraftText != field.value
+            } == true,
+        hasDirtyParkedTabs = openTabs.any { it.docId != doc?.id && it.dirty },
+    )
     val viewerBackProgress = remember { androidx.compose.animation.core.Animatable(0f) }
     ViewerBackNavigationHandler(
         editor = editor,
         uiState = uiState,
         contentEditingCoordinator = contentEditingCoordinator,
         isEditingTextInPlace = isEditingTextInPlace,
+        shouldGuardClose = shouldGuardClose,
         saveMutex = saveMutex,
         scope = scope,
         viewerBackProgress = viewerBackProgress,
