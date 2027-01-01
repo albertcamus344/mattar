@@ -2,6 +2,8 @@ package com.mattar.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.features.tools.ToolsCatalog
+import com.mattar.app.pdf.scene.RustPdfEditingBackend
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -64,9 +66,35 @@ class WelcomePdfGeneratorTest {
                     normalizedPage1.contains("keep Select active") &&
                         normalizedPage1.contains("Add text"),
                 )
+
+                val allPagesText = PDFTextStripper().getText(doc).replace(Regex("\\s+"), " ")
+                listOf(
+                    "DPI presets",
+                    "ML Kit",
+                    "Bates numbering",
+                    "PKCS#12",
+                    "strips internet permissions",
+                ).forEach { jargon ->
+                    assertFalse(
+                        "Welcome.pdf must not expose internal jargon \"$jargon\"",
+                        allPagesText.contains(jargon, ignoreCase = true),
+                    )
+                }
             }
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun toolsCatalogAndRustBridgeMessages_usePlainLanguage() {
+        val digitalSign = ToolsCatalog.find("digital_sign")
+        assertEquals("Certify with a certificate file or device key", digitalSign?.subtitle)
+        assertFalse(digitalSign?.subtitle.orEmpty().contains("PKCS#12", ignoreCase = true))
+
+        assertFalse(RustPdfEditingBackend.TEXT_BLOCK_UNAVAILABLE_MESSAGE.contains("page stream", ignoreCase = true))
+        assertFalse(RustPdfEditingBackend.TEXT_BLOCK_UNAVAILABLE_MESSAGE.contains("Text node", ignoreCase = true))
+        assertFalse(RustPdfEditingBackend.RESIZE_OVERLAP_MESSAGE.contains("adjacent line", ignoreCase = true))
+        assertFalse(RustPdfEditingBackend.VERTICAL_SPACE_COLLISION_MESSAGE.contains("—"))
     }
 }

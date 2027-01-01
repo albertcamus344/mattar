@@ -32,6 +32,7 @@
     <issue id="PluralsCandidate" severity="error" />
     <issue id="StringFormatInvalid" severity="error" />
     <issue id="StringFormatMatches" severity="error" />
+    <issue id="TypographyEllipsis" severity="error" />
 
     <!--
         Keep external-registry dependency version checks informational so

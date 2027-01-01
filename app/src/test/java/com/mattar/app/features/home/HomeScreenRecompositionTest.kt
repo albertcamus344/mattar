@@ -195,12 +195,12 @@ class HomeScreenRecompositionTest {
         composeRule.onNodeWithText("Document 16").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("1 selected").assertIsDisplayed()
-        composeRule.onNodeWithText("Hi there").assertDoesNotExist()
+        composeRule.onNodeWithText("Mattar").assertDoesNotExist()
 
         // Exit selection mode by tapping the same item again (or clear button)
         composeRule.onNodeWithText("Document 16").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Hi there").assertIsDisplayed()
+        composeRule.onNodeWithText("Mattar").assertIsDisplayed()
 
         // 3. Grid / List toggle works
         composeRule.onNodeWithTag("home_view_grid_button").performClick()

@@ -1304,6 +1304,7 @@ fun EmptyDocuments(
     modifier: Modifier = Modifier,
     title: String = "No documents yet",
     subtitle: String = "",
+    icon: ImageVector = MaterialSymbols.Files,
     onOpenPdf: (() -> Unit)? = null,
     onScanDocument: (() -> Unit)? = null,
 ) {
@@ -1321,7 +1322,7 @@ fun EmptyDocuments(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = MaterialSymbols.Files,
+                imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(28.dp),

@@ -38,7 +38,6 @@ import com.mattar.app.pipelines.OcrPageResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -182,7 +181,8 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithText("user@domain.com").assertDoesNotExist()
         composeRule.onNodeWithText("Credit card and account numbers").assertIsDisplayed()
 
-        // Tapping primary CTA opens confirmation dialog
+        // Toggle off Save as new copy so in-place redaction requires confirmation
+        composeRule.onNodeWithText("Save as new copy").performScrollTo().performClick()
         composeRule.onNodeWithText("Permanently redact 3 matches").performClick()
         composeRule.onNodeWithText("Permanently redact matches?").assertIsDisplayed()
         composeRule.onNodeWithText("screen-reader tags throughout the PDF", substring = true).assertIsDisplayed()
@@ -229,13 +229,11 @@ class CropAndToolboxSheetsUiTest {
         // Selecting Permanent PDF reveals Save as new copy toggle; turn it off
         composeRule.onNodeWithText("Permanent PDF").performScrollTo().performClick()
         composeRule.onNode(switchMatcher).performScrollTo().performClick()
+        composeRule.onNodeWithText("Replaces the original PDF in place. This can't be undone.").assertIsDisplayed()
 
-        // Tapping Convert requires overwrite confirmation
-        composeRule.onNode(hasText("Convert") and hasClickAction()).performClick()
-        composeRule.onNodeWithText("Overwrite original PDF?").assertIsDisplayed()
-        assertNull(capturedFormat)
-
-        composeRule.onNodeWithText("Overwrite").performClick()
+        // Tapping Overwrite with permanent PDF submits directly without a redundant modal dialog
+        composeRule.onNode(hasText("Overwrite with permanent PDF") and hasClickAction()).performClick()
+        composeRule.onNodeWithText("Overwrite original PDF?").assertDoesNotExist()
         assertEquals("flatten", capturedFormat)
         assertEquals(300f, capturedDpi)
         assertEquals(false, capturedCopy)
@@ -365,9 +363,10 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithText("Open password").performTextInput("Str0ng!Pass99")
         composeRule.onNodeWithText("Confirm password").performTextInput("Str0ng!Pass99")
 
-        // Turn off Save as encrypted copy -> button updates and submits directly in place
+        // Turn off Save as encrypted copy -> inline warning appears, button updates, and submits directly in place
         composeRule.onNode(switchMatcher).performClick()
-        composeRule.onNodeWithText("Lock PDF with password").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("Replaces the original PDF in place. This can't be undone.").assertIsDisplayed()
+        composeRule.onNodeWithText("Lock and overwrite").assertIsEnabled().performClick()
         assertEquals(false, capturedSaveAsCopy)
         assertFalse(dismissed)
 
@@ -375,7 +374,7 @@ class CropAndToolboxSheetsUiTest {
         isSubmitting = true
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Close protect PDF").assertIsNotEnabled()
-        composeRule.onNodeWithText("Locking PDF...").assertIsDisplayed()
+        composeRule.onNodeWithText("Locking PDF…").assertIsDisplayed()
 
         // Failure state restores Close and shows inline error banner
         isSubmitting = false
@@ -440,7 +439,7 @@ class CropAndToolboxSheetsUiTest {
         isSubmitting = true
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Close Merge").assertIsNotEnabled()
-        composeRule.onNodeWithText("Merging files...").assertIsDisplayed()
+        composeRule.onNodeWithText("Merging files…").assertIsDisplayed()
     }
 
     @Test
@@ -487,15 +486,15 @@ class CropAndToolboxSheetsUiTest {
         submittingAction = OcrSubmitAction.EXPORT_TXT
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Close Scan text").assertIsNotEnabled()
-        composeRule.onNodeWithText("Exporting text...").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Exporting text…").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Export Word").assertIsNotEnabled()
         composeRule.onNodeWithText("Make PDF searchable").assertIsDisplayed().assertIsNotEnabled()
-        composeRule.onNodeWithText("Making PDF searchable...").assertDoesNotExist()
+        composeRule.onNodeWithText("Making PDF searchable…").assertDoesNotExist()
 
         // Export Word spins only Export Word
         submittingAction = OcrSubmitAction.EXPORT_DOCX
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Exporting Word...").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Exporting Word…").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Export text").assertIsNotEnabled()
         composeRule.onNodeWithText("Make PDF searchable").assertIsDisplayed().assertIsNotEnabled()
 
@@ -509,7 +508,7 @@ class CropAndToolboxSheetsUiTest {
         // Embed PDF spins only Make PDF searchable
         submittingAction = OcrSubmitAction.EMBED_PDF
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Making PDF searchable...").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Making PDF searchable…").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Export text").assertIsNotEnabled()
         composeRule.onNodeWithText("Export Word").assertIsNotEnabled()
     }
@@ -597,7 +596,7 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithContentDescription("Cancel crop").assertIsNotEnabled()
         composeRule.onNodeWithText("Reset").assertIsNotEnabled()
         composeRule.onNodeWithTag("toolbox_sheet_progress_section").assertIsDisplayed()
-        composeRule.onNodeWithText("Applying crop...").assertIsDisplayed()
+        composeRule.onNodeWithText("Applying crop…").assertIsDisplayed()
         composeRule.onNodeWithText("Apply crop").assertDoesNotExist()
         composeRule.onNodeWithText("Apply to all pages").assertIsNotEnabled()
         composeRule.onNodeWithText("Apply to odd pages").assertIsNotEnabled()

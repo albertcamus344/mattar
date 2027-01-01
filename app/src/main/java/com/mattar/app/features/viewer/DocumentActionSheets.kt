@@ -118,7 +118,6 @@ import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
-import com.mattar.app.features.tools.OverwriteConfirmationDialog
 import com.mattar.app.features.tools.SaveDestinationSection
 import com.mattar.app.features.tools.ToolboxSheetProgressSection
 import com.mattar.app.model.AcroFormFieldInfo
@@ -1695,7 +1694,6 @@ internal fun ProtectDocumentSheetContent(
     var canModify by remember { mutableStateOf(false) }
     var saveAsCopy by remember { mutableStateOf(true) }
     var showRemovePasswordConfirm by remember { mutableStateOf(false) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
     var isUnlockingSubmission by remember { mutableStateOf(false) }
 
     LaunchedEffect(isSubmitting) {
@@ -1770,8 +1768,7 @@ internal fun ProtectDocumentSheetContent(
                         when {
                             userPassword.isBlank() -> passwordFocusRequester.requestFocus()
                             userPassword != confirmPassword -> confirmFocusRequester.requestFocus()
-                            !saveAsCopy -> showOverwriteConfirm = true
-                            else -> dispatchProtect(copy = true)
+                            else -> dispatchProtect(copy = saveAsCopy)
                         }
                     },
                     enabled = isValid,
@@ -1784,7 +1781,7 @@ internal fun ProtectDocumentSheetContent(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(
-                            if (saveAsCopy) R.string.viewer_protect_save_locked_copy else R.string.viewer_protect_lock_with_password,
+                            if (saveAsCopy) R.string.viewer_protect_save_locked_copy else R.string.viewer_protect_overwrite_action,
                         ),
                         fontWeight = FontWeight.Bold,
                     )
@@ -1948,18 +1945,6 @@ internal fun ProtectDocumentSheetContent(
             onSaveAsCopyChange = { saveAsCopy = it },
             wrappedInCard = true,
             enabled = !isSubmitting,
-        )
-    }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = docName.ifBlank { "this PDF" },
-            actionDescription = "password-protecting",
-            onConfirm = {
-                showOverwriteConfirm = false
-                dispatchProtect(copy = false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
         )
     }
 

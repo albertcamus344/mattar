@@ -79,7 +79,6 @@
     <string name="common_password">Password</string>
     <string name="common_show_password">Show password</string>
     <string name="common_hide_password">Hide password</string>
-    <string name="common_processing">Processing</string>
     <string name="common_files">Files</string>
     <string name="common_home">Home</string>
     <string name="common_locked">Locked</string>
@@ -142,10 +141,10 @@
     <!-- %1$s is the PDF document name -->
     <string name="error_redaction_generic">Couldn\'t redact %1$s right now. No changes were saved.</string>
     <string name="error_editor_read_only">This PDF is read-only in the editor.</string>
-    <string name="error_decrypt_incorrect_password">Incorrect password. Please try again.</string>
+    <string name="error_decrypt_incorrect_password">Incorrect password.</string>
     <string name="error_decrypt_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
     <string name="error_decrypt_damaged">This PDF appears to be damaged or unreadable.</string>
-    <string name="error_decrypt_generic">Couldn\'t unlock this PDF right now. Please try again.</string>
+    <string name="error_decrypt_generic">Couldn\'t unlock this PDF right now.</string>
     <string name="error_camera_permission">Allow camera access to scan documents, or import photos from your gallery.</string>
     <string name="error_camera_busy">The camera is busy. Close other camera apps and try again, or import photos from your gallery.</string>
     <string name="error_camera_start_failed">Couldn\'t start the camera. Try again or import photos from your gallery.</string>
@@ -175,7 +174,7 @@
     <!-- %1$s is a script name -->
     <string name="viewer_error_unsupported_script_insert_named">%1$s text can\'t be inserted yet.</string>
     <string name="viewer_error_unsupported_script_insert_generic">This text can\'t be inserted yet.</string>
-    <string name="viewer_error_document_open_failed">We couldn\'t open this PDF right now. Try again in a moment.</string>
+    <string name="viewer_error_document_open_failed">Couldn\'t open this PDF right now. Try again in a moment.</string>
     <string name="viewer_error_document_unavailable">This document couldn\'t be loaded. Try opening it again.</string>
     <string name="viewer_error_page_render_failed">Couldn\'t display this page.</string>
     <string name="viewer_error_editing_unavailable">Text editing isn\'t available for this document right now.</string>
@@ -205,7 +204,6 @@
     <string name="settings_layout_mixed">Mixed</string>
     <string name="settings_default_opening_mode_title">Default opening mode</string>
     <string name="settings_auto_save_title">Auto-save edits</string>
-    <string name="settings_auto_save_subtitle">Save changes automatically</string>
     <string name="settings_saved_signatures_title">Saved signatures</string>
     <string name="settings_saved_signatures_none">None saved</string>
     <!-- Number of saved signatures shown as a subtitle (e.g., "1 saved", "3 saved") -->
@@ -220,19 +218,17 @@
     <!-- %1$s is the app version string (e.g., "0.9.0-beta") -->
     <string name="settings_version_label">v%1$s</string>
     <string name="settings_report_bug_title">Report a bug</string>
-    <string name="settings_changelog_title">Changelog</string>
-    <string name="settings_changelog_subtitle">Available after first release</string>
     <string name="settings_no_browser_message">No browser app available to open link</string>
 
     <!-- Navigation, dialogs, and external share import sheet -->
     <!-- %1$s is the document name -->
-    <string name="nav_saved_in_library">Saved %1$s in library — use Save As to export</string>
+    <string name="nav_saved_in_library">Saved %1$s in library. Use Save As to export.</string>
     <!-- Number of PDFs saved in library after cancelling system folder picker -->
     <plurals name="nav_saved_pdfs_in_library">
-        <item quantity="one">Saved %1$d PDF in library — use Save As to export</item>
-        <item quantity="other">Saved %1$d PDFs in library — use Save As to export</item>
+        <item quantity="one">Saved %1$d PDF in library. Use Save As to export.</item>
+        <item quantity="other">Saved %1$d PDFs in library. Use Save As to export.</item>
     </plurals>
-    <string name="nav_file_picker_failed">Couldn\'t open file picker — saved in library</string>
+    <string name="nav_file_picker_failed">Couldn\'t open file picker. Saved in library.</string>
     <string name="nav_merge_failed">Couldn\'t merge those documents</string>
     <string name="nav_copy_failed">Couldn\'t make a copy</string>
     <string name="nav_create_document_failed">Couldn\'t create the document</string>
@@ -255,7 +251,6 @@
     <!-- %1$s is the document name -->
     <string name="nav_unlock_enter_password">Enter the password for %1$s to continue.</string>
     <string name="nav_opening_document">Opening document…</string>
-    <string name="nav_opening_pdf">Opening PDF</string>
     <string name="nav_document_not_found_title">Document not found</string>
     <string name="nav_document_not_found_body">It may have been removed from your library.</string>
     <!-- Number of PDFs shared with Mattar from another app -->
@@ -364,7 +359,16 @@
     <string name="vm_signature_saved">Signature saved</string>
     <string name="vm_initials_deleted">Initials deleted</string>
     <string name="vm_signature_deleted">Signature deleted</string>
-    <string name="vm_read_selected_images_failed">Could not read selected images</string>
+    <string name="vm_read_selected_images_failed">Couldn\'t read selected images</string>
+    <string name="vm_enter_document_password">Enter the document password.</string>
+    <string name="vm_rotate_text_failed">Couldn\'t rotate text block</string>
+    <string name="vm_save_live_text_failed">Couldn\'t save the live text edit</string>
+    <string name="vm_permission_expired_saved_locally">Original file permission expired. Saved locally. Use Save As to export.</string>
+    <string name="vm_readonly_saved_in_library">Original file is read-only. Saved in library. Choose a location to save a copy.</string>
+    <!-- %1$s is the deleted folder name -->
+    <string name="vm_deleted_folder">Deleted folder %1$s</string>
+    <!-- %1$s is the restored folder name -->
+    <string name="vm_restored_folder">Restored folder %1$s</string>
     <!-- Number of pages inserted from another PDF -->
     <plurals name="vm_inserted_pages">
         <item quantity="one">Inserted %1$d page</item>
@@ -506,7 +510,10 @@
 
     <!-- Viewer screen & dialogs (Phase 2) -->
     <string name="viewer_error_couldnt_open_title">Couldn\'t open this document</string>
-    <string name="viewer_readonly_banner">Read-only original — edits save in library</string>
+    <string name="viewer_readonly_banner">Read-only original. Edits save in library.</string>
+    <string name="viewer_pending_text_draft_failed">Couldn\'t apply the pending text draft. Edits preserved.</string>
+    <!-- %1$s is the document name -->
+    <string name="viewer_saved_in_library_tap_save">Saved %1$s in library. Tap Save again to choose a file location.</string>
     <string name="viewer_save_copy">Save copy</string>
     <string name="viewer_saves_to_original">Saves to original</string>
     <string name="viewer_saves_as_new_copy">Saves as new copy</string>
@@ -573,17 +580,18 @@
     <string name="viewer_protect_open_password">Open password</string>
     <string name="viewer_protect_confirm_password">Confirm password</string>
     <string name="viewer_protect_document_permissions">Document permissions</string>
-    <string name="viewer_protect_locking" tools:ignore="TypographyEllipsis">Locking PDF...</string>
-    <string name="viewer_protect_unlocking" tools:ignore="TypographyEllipsis">Unlocking PDF...</string>
+    <string name="viewer_protect_locking">Locking PDF…</string>
+    <string name="viewer_protect_unlocking">Unlocking PDF…</string>
     <string name="tools_unlock_sheet_title">Unlock PDF</string>
     <!-- %1$s is document name -->
     <string name="tools_unlock_sheet_description">Remove password protection from %1$s so anyone can open and edit it.</string>
     <string name="tools_unlock_save_unlocked_copy">Save unlocked copy</string>
+    <string name="tools_unlock_overwrite_action">Unlock and overwrite</string>
     <string name="tools_unlock_picker_empty">No password-protected PDFs in your library. Import one from device storage to unlock it.</string>
     <!-- %1$s is document name -->
     <string name="vm_unlock_saved_copy">Saved unlocked copy %1$s</string>
     <string name="viewer_protect_save_locked_copy">Save locked copy</string>
-    <string name="viewer_protect_lock_with_password">Lock PDF with password</string>
+    <string name="viewer_protect_overwrite_action">Lock and overwrite</string>
     <string name="viewer_protect_remove_password">Remove password</string>
     <string name="viewer_protect_remove_password_title">Remove password?</string>
     <string name="viewer_protect_remove_password_body">Anyone with this PDF will be able to open and edit it.</string>
@@ -661,7 +669,8 @@
         <item quantity="one">%1$d of %2$d page has a custom crop box</item>
         <item quantity="other">%1$d of %2$d pages have custom crop boxes</item>
     </plurals>
-    <string name="crop_applying" tools:ignore="TypographyEllipsis">Applying crop...</string>
+    <string name="crop_applying">Applying crop…</string>
+    <string name="crop_overwrite_action">Crop and overwrite</string>
     <string name="crop_reset_all">Reset all</string>
     <string name="crop_discard_title">Discard crop changes?</string>
     <!-- %1$s is document name -->
@@ -672,15 +681,24 @@
     <string name="tools_preview_unavailable">Preview unavailable</string>
     <string name="tools_select_page">Select page</string>
     <string name="tools_deselect_page">Deselect page</string>
-    <string name="tools_overwrite_title">Overwrite original PDF?</string>
-    <!-- %1$s is action description; %2$s is document name -->
-    <string name="tools_overwrite_body">%1$s permanently replaces \"%2$s\" and cannot be undone from the library.</string>
+    <string name="tools_overwrite_warning">Replaces the original PDF in place. This can\'t be undone.</string>
+    <string name="tools_merge_error">Couldn\'t merge the selected documents.</string>
+    <string name="tools_split_error">Couldn\'t save the selected pages.</string>
+    <string name="tools_ocr_make_searchable_error">Couldn\'t make this PDF searchable.</string>
+    <string name="tools_flatten_error">Couldn\'t lock edits on this document.</string>
+    <string name="tools_protect_error">Couldn\'t lock this document.</string>
+    <string name="tools_sign_error">Couldn\'t sign this document. Check your certificate.</string>
+    <string name="tools_image_pdf_error">Couldn\'t create a PDF from the selected images.</string>
+    <string name="tools_crop_error">Couldn\'t apply crop to this document.</string>
+    <string name="tools_redact_error">Couldn\'t redact the matched patterns.</string>
+    <string name="tools_watermark_error">Couldn\'t apply watermark.</string>
+    <string name="tools_bates_error">Couldn\'t add page numbering.</string>
     <!-- Page count label (e.g. "1 page" or "5 pages") -->
     <plurals name="tools_page_count">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
     </plurals>
-    <string name="tools_merge_submitting" tools:ignore="TypographyEllipsis">Merging files...</string>
+    <string name="tools_merge_submitting">Merging files…</string>
     <!-- %1$d is file count; %2$s is formatted page count (e.g., "12 pages") -->
     <plurals name="tools_merge_combine_files">
         <item quantity="one">Combine %1$d file (%2$s)</item>
@@ -693,7 +711,7 @@
         <item quantity="one">%1$d duplicate file skipped</item>
         <item quantity="other">%1$d duplicate files skipped</item>
     </plurals>
-    <string name="tools_split_submitting" tools:ignore="TypographyEllipsis">Splitting PDF...</string>
+    <string name="tools_split_submitting">Splitting PDF…</string>
     <string name="tools_split_select_pages_to_extract">Select pages to extract</string>
     <string name="tools_split_extract_single_pdf">Extract into 1 new PDF</string>
     <!-- Number of output PDFs produced by split -->
@@ -710,27 +728,30 @@
         <item quantity="one">Every page</item>
         <item quantity="other">Every %1$d pages</item>
     </plurals>
-    <string name="tools_compress_submitting" tools:ignore="TypographyEllipsis">Compressing PDF...</string>
+    <string name="tools_compress_submitting">Compressing PDF…</string>
     <string name="tools_compress_action">Compress PDF</string>
+    <string name="tools_compress_overwrite_action">Compress and overwrite</string>
     <string name="tools_image_quality">Image quality</string>
     <string name="tools_compression_level">Compression level</string>
     <string name="tools_ocr_export_heading">Export text or Word</string>
-    <string name="tools_ocr_exporting_text" tools:ignore="TypographyEllipsis">Exporting text...</string>
+    <string name="tools_ocr_exporting_text">Exporting text…</string>
     <string name="tools_ocr_export_text">Export text</string>
-    <string name="tools_ocr_exporting_word" tools:ignore="TypographyEllipsis">Exporting Word...</string>
+    <string name="tools_ocr_exporting_word">Exporting Word…</string>
     <string name="tools_ocr_export_word">Export Word</string>
-    <string name="tools_ocr_making_searchable" tools:ignore="TypographyEllipsis">Making PDF searchable...</string>
+    <string name="tools_ocr_making_searchable">Making PDF searchable…</string>
     <string name="tools_ocr_make_searchable">Make PDF searchable</string>
+    <string name="tools_ocr_overwrite_action">Overwrite with searchable PDF</string>
     <!-- %1$d is current progress page; %2$d is total pages -->
     <string name="tools_ocr_recognizing_progress">Recognizing text · %1$d / %2$d</string>
     <string name="tools_ocr_error">Couldn\'t recognize text from this document.</string>
     <string name="tools_ocr_no_text_found">No recognizable text was found in this document.</string>
-    <string name="tools_ocr_filter_placeholder" tools:ignore="TypographyEllipsis">Filter recognized text...</string>
+    <string name="tools_ocr_filter_placeholder">Filter recognized text…</string>
     <string name="tools_ocr_no_matching_text_all_pages">No matching text on selected pages.</string>
     <string name="tools_ocr_no_matching_text_page">No matching text on selected page.</string>
-    <string name="tools_convert_submitting" tools:ignore="TypographyEllipsis">Converting...</string>
+    <string name="tools_convert_submitting">Converting…</string>
     <string name="tools_convert_select_pages">Select pages to convert</string>
     <string name="tools_convert_action">Convert</string>
+    <string name="tools_convert_overwrite_action">Overwrite with permanent PDF</string>
     <string name="tools_convert_output_format">Output format</string>
     <string name="tools_convert_pages_to_export">Pages to export</string>
     <string name="tools_convert_pages_label" tools:ignore="TypographyDashes">Pages (e.g. 1-3, 5)</string>
@@ -739,7 +760,7 @@
         <item quantity="one">%1$d page selected (1–%2$d)</item>
         <item quantity="other">%1$d pages selected (1–%2$d)</item>
     </plurals>
-    <string name="tools_image_pdf_submitting" tools:ignore="TypographyEllipsis">Creating PDF...</string>
+    <string name="tools_image_pdf_submitting">Creating PDF…</string>
     <!-- Number of image pages to include in new PDF -->
     <plurals name="tools_image_pdf_create_action">
         <item quantity="one">Create PDF (%1$d page)</item>
@@ -755,7 +776,7 @@
     <string name="tools_image_pdf_page_size">Page size</string>
     <!-- %1$d is page margin in points -->
     <string name="tools_image_pdf_page_margin">Page margin: %1$d pt</string>
-    <string name="tools_redact_submitting" tools:ignore="TypographyEllipsis">Redacting document...</string>
+    <string name="tools_redact_submitting">Redacting document…</string>
     <!-- Number of matches to permanently redact -->
     <plurals name="tools_redact_permanently_action">
         <item quantity="one">Permanently redact %1$d match</item>
@@ -763,7 +784,7 @@
     </plurals>
     <string name="tools_redact_select_on_page">Select on page</string>
     <string name="tools_redact_auto_find_heading">Auto-find sensitive info</string>
-    <string name="tools_redact_scanning" tools:ignore="TypographyEllipsis">Scanning...</string>
+    <string name="tools_redact_scanning">Scanning…</string>
     <string name="tools_redact_no_matches">No matches found</string>
     <!-- Number of sensitive-info matches found -->
     <plurals name="tools_redact_matches_found">
@@ -775,20 +796,18 @@
     <string name="tools_redact_detectors_heading">Sensitive info detectors</string>
     <string name="tools_redact_confirm_title">Permanently redact matches?</string>
     <!-- %1$d is match count; %2$s is document name -->
-    <plurals name="tools_redact_confirm_copy">
-        <item quantity="one">This permanently removes %1$d match from a new copy of \"%2$s\". The original stays unchanged.</item>
-        <item quantity="other">This permanently removes %1$d matches from a new copy of \"%2$s\". The original stays unchanged.</item>
-    </plurals>
-    <!-- %1$d is match count; %2$s is document name -->
     <plurals name="tools_redact_confirm_in_place">
         <item quantity="one">This permanently removes %1$d match from \"%2$s\" in place. This cannot be undone.</item>
         <item quantity="other">This permanently removes %1$d matches from \"%2$s\" in place. This cannot be undone.</item>
     </plurals>
-    <string name="tools_watermark_submitting" tools:ignore="TypographyEllipsis">Applying watermark...</string>
+    <string name="tools_watermark_submitting">Applying watermark…</string>
     <string name="tools_watermark_apply_action">Apply watermark to all pages</string>
-    <string name="tools_bates_submitting" tools:ignore="TypographyEllipsis">Adding numbering...</string>
+    <string name="tools_watermark_overwrite_action">Watermark and overwrite</string>
+    <string name="tools_bates_submitting">Adding numbering…</string>
     <!-- %1$s is formatted Bates numbering preview -->
     <string name="tools_bates_add_action">Add numbering (%1$s)</string>
+    <!-- %1$s is formatted Bates numbering preview -->
+    <string name="tools_bates_overwrite_action">Number and overwrite (%1$s)</string>
     <string name="tools_watermark_preview_fallback">WATERMARK</string>
     <string name="tools_watermark_text_label">Watermark text</string>
     <string name="tools_watermark_color_label">Color</string>
@@ -799,8 +818,9 @@
     <string name="tools_bates_starting_number_label">Starting number</string>
     <string name="tools_bates_number_length_label">Number length (digits)</string>
     <string name="tools_bates_position_label">Page stamp position</string>
-    <string name="tools_sign_submitting" tools:ignore="TypographyEllipsis">Signing PDF...</string>
+    <string name="tools_sign_submitting">Signing PDF…</string>
     <string name="tools_sign_certify_action">Sign and certify PDF</string>
+    <string name="tools_sign_overwrite_action">Certify and overwrite</string>
     <string name="tools_sign_no_cert_selected">No certificate selected</string>
     <!-- %1$s is issuer CN; %2$s is formatted expiry date -->
     <string name="tools_sign_cert_issued_expires">Issued by %1$s · Expires %2$s</string>
@@ -929,9 +949,8 @@
     <string name="scanner_add">Add</string>
     <string name="scanner_retake">Retake</string>
     <string name="scanner_searchable_pdf_title">Searchable PDF</string>
-    <string name="scanner_searchable_pdf_subtitle">Add searchable text</string>
     <string name="scanner_save_as_default_title">Save as default</string>
-    <string name="scanner_save_as_default_subtitle">Use these settings for future scans</string>
+    <string name="scanner_save_pdf_failed">Couldn\'t save PDF.</string>
     <string name="settings_scan_searchable_pdf_title">Searchable PDF by default</string>
     <string name="settings_scan_searchable_pdf_subtitle">Run text recognition automatically on scanned PDFs</string>
     <string name="settings_scan_page_size_title">Scan page size</string>
@@ -1017,8 +1036,6 @@
     <string name="folders_manage_empty">No custom folders yet. Create one to organize your PDFs.</string>
     <string name="folders_rename_title">Rename folder</string>
     <string name="folders_delete_title">Delete folder?</string>
-    <!-- %1$s is folder name -->
-    <string name="folders_delete_body">Remove folder “%1$s”? Your PDFs will stay in All and will not be deleted.</string>
     <string name="folders_duplicate_error">A folder with that name already exists.</string>
     <string name="folders_blank_error">Enter a folder name.</string>
     <!-- Number of files inside a folder -->

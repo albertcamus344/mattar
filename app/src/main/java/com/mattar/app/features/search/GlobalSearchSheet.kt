@@ -163,12 +163,12 @@ fun GlobalSearchSheet(
     var isScanningContent by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var pendingRemoveDoc by remember { mutableStateOf<PdfDocument?>(null) }
     val documentRowActions = remember(
         onDismiss,
         onOpenDocumentAtPage,
         onToggleFavorite,
         onDuplicate,
+        onDelete,
         onShare,
         onRename,
         onMoveToFolder,
@@ -183,7 +183,7 @@ fun GlobalSearchSheet(
             },
             onToggleFavorite = onToggleFavorite,
             onDuplicate = onDuplicate,
-            onDelete = { doc -> pendingRemoveDoc = doc },
+            onDelete = onDelete,
             onShare = onShare,
             onRename = if (onRename != null) {
                 { doc -> renameTarget = doc }
@@ -625,18 +625,6 @@ fun GlobalSearchSheet(
             document = targetDoc,
             onConfirm = { newName -> onRename?.invoke(targetDoc, newName) },
             onDismiss = { renameTarget = null },
-        )
-    }
-
-    pendingRemoveDoc?.let { targetDoc ->
-        RemoveDocumentsDialog(
-            documents = listOf(targetDoc),
-            onConfirm = {
-                pendingRemoveDoc = null
-                onDelete(targetDoc)
-            },
-            onDismiss = { pendingRemoveDoc = null },
-            confirmButtonTestTag = "search_confirm_remove_document_button",
         )
     }
 }

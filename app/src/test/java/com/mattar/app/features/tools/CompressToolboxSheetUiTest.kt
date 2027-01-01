@@ -101,18 +101,16 @@ class CompressToolboxSheetUiTest {
             }
         }
 
-        // Turn off Save as new copy
+        // Turn off Save as new copy -> inline overwrite warning appears and CTA updates
         composeRule.onNode(switchMatcher).performClick()
         composeRule.onNode(switchMatcher).assertIsOff()
+        composeRule.onNodeWithText("Replaces the original PDF in place. This can't be undone.").assertIsDisplayed()
 
         composeRule.onNodeWithText("High").performClick()
-        composeRule.onNodeWithText("Compress PDF").performClick()
+        composeRule.onNodeWithText("Compress and overwrite").performClick()
 
-        // Overwrite guard must appear before submitting
-        composeRule.onNodeWithText("Overwrite original PDF?").assertIsDisplayed()
-        assertEquals(null, capturedConfig)
-
-        composeRule.onNodeWithText("Overwrite").performClick()
+        // Submits directly without a secondary modal dialog
+        composeRule.onNodeWithText("Overwrite original PDF?").assertDoesNotExist()
         assertNotNull(capturedConfig)
         assertEquals(CompressionConfig.DPI_PRINT, capturedConfig?.targetDpi)
         assertFalse(capturedSaveAsCopy ?: true)

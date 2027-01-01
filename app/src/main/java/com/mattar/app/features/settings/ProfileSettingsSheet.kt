@@ -363,7 +363,6 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         MattarSwitchRow(
                             title = stringResource(R.string.settings_auto_save_title),
-                            subtitle = stringResource(R.string.settings_auto_save_subtitle),
                             checked = profile.autoSaveEnabled,
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(autoSaveEnabled = enabled) }
@@ -441,18 +440,6 @@ fun ProfileSettingsSheet(
                             shape = itemShape,
                             testTag = "settings_about_report_bug",
                             onClick = { openExternalLink(bugReportUrl) },
-                        )
-                    },
-                    { itemShape ->
-                        SettingsRowCard(
-                            icon = MaterialSymbols.Description,
-                            title = stringResource(R.string.settings_changelog_title),
-                            subtitle = stringResource(R.string.settings_changelog_subtitle),
-                            showChevron = false,
-                            enabled = false,
-                            shape = itemShape,
-                            testTag = "settings_about_changelog",
-                            onClick = null,
                         )
                     },
                 )
@@ -657,7 +644,8 @@ fun ProfileSettingsSheet(
             )
             SettingsRadioDialog(
                 title = stringResource(R.string.settings_library_layout_title),
-                dismissLabel = stringResource(R.string.common_done),
+                dismissLabel = null,
+                confirmLabel = stringResource(R.string.common_done),
                 onDismiss = { activePickerSheet = null },
             ) {
                 Text(
@@ -870,7 +858,8 @@ fun ProfileSettingsSheet(
 private fun SettingsRadioDialog(
     title: String,
     onDismiss: () -> Unit,
-    dismissLabel: String = stringResource(R.string.common_cancel),
+    dismissLabel: String? = stringResource(R.string.common_cancel),
+    confirmLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     MattarAlertDialog(
@@ -894,12 +883,30 @@ private fun SettingsRadioDialog(
                 content()
             }
         },
+        dismissButton = dismissLabel?.let { label ->
+            {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("settings_radio_dialog_dismiss"),
+                ) {
+                    Text(
+                        text = label,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = dismissLabel,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (confirmLabel != null) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("settings_radio_dialog_confirm"),
+                ) {
+                    Text(
+                        text = confirmLabel,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         },
     )

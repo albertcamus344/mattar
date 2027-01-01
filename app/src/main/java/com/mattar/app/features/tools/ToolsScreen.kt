@@ -167,7 +167,7 @@ internal object ToolsCatalog {
             ToolItem(
                 key = "digital_sign",
                 title = "Digital certificate",
-                subtitle = "Certify with a PKCS#12 or device key",
+                subtitle = "Certify with a certificate file or device key",
                 icon = MaterialSymbols.VerifiedUser,
                 category = CATEGORY_SIGN,
             ),

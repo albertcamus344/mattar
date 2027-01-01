@@ -956,7 +956,7 @@ class AppViewModel internal constructor(
         val prompt = _passwordPrompt.value ?: return
         if (prompt.isVerifying) return
         if (password.isEmpty()) {
-            _passwordPrompt.value = prompt.copy(error = "Please enter the document password.")
+            _passwordPrompt.value = prompt.copy(error = app.getString(R.string.vm_enter_document_password))
             return
         }
         val verifying = prompt.copy(isVerifying = true, error = null)
@@ -1973,6 +1973,20 @@ class AppViewModel internal constructor(
                 store.setDocumentsFolder(affectedIds, null)
             }
             refresh()
+            notify(
+                message = UiText.StringResource(R.string.vm_deleted_folder, clean),
+                actionLabel = UiText.StringResource(R.string.common_undo),
+                onAction = {
+                    prefsStore.addFolder(clean)
+                    viewModelScope.launch(Dispatchers.IO) {
+                        if (affectedIds.isNotEmpty()) {
+                            store.setDocumentsFolder(affectedIds, clean)
+                        }
+                        refresh()
+                        notify(UiText.StringResource(R.string.vm_restored_folder, clean))
+                    }
+                },
+            )
         }
     }
 
@@ -2556,7 +2570,7 @@ class AppViewModel internal constructor(
         val current = _editor.value
         val doc = current.doc ?: return
         if (password.isEmpty()) {
-            _editor.value = current.copy(passwordError = "Please enter the document password.")
+            _editor.value = current.copy(passwordError = app.getString(R.string.vm_enter_document_password))
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -2598,7 +2612,7 @@ class AppViewModel internal constructor(
                         _editor.value = active.copy(
                             isUnlocking = false,
                             requiresPassword = true,
-                            passwordError = "Incorrect password. Please try again.",
+                            passwordError = app.getString(R.string.error_decrypt_incorrect_password),
                         )
                     }
                     is PdfDecryptResult.Error -> {
@@ -3333,7 +3347,7 @@ class AppViewModel internal constructor(
             isTextOnly = true,
             silentSuccess = true,
             successMessage = { outcome?.userMessage ?: "Text rotated" },
-            failureMessage = { outcome?.userMessage ?: "Could not rotate text block" },
+            failureMessage = { outcome?.userMessage ?: app.getString(R.string.vm_rotate_text_failed) },
         ) { work ->
             val result = rb.rotateTextBlockOutcome(work, block, deltaDegrees)
             outcome = result
@@ -3466,7 +3480,7 @@ class AppViewModel internal constructor(
             editedPageIndex = block.pageIndex,
             isTextOnly = true,
             silentSuccess = true,
-            failureMessage = { failure ?: "Could not save the live text edit" },
+            failureMessage = { failure ?: app.getString(R.string.vm_save_live_text_failed) },
         ) { work ->
             if (work != sourceFile) {
                 failure = "The document changed while editing. Reopen the text to try again."
@@ -5332,7 +5346,7 @@ class AppViewModel internal constructor(
                 savedExternally = true
             } else {
                 needsSaveAsFallback = true
-                externalError = "Original file permission expired. Saved locally — use Save As to export."
+                externalError = app.getString(R.string.vm_permission_expired_saved_locally)
                 finalDoc = store.updateSourceLink(
                     docId = updated.id,
                     sourceUri = sourceUriString,
@@ -5464,7 +5478,7 @@ class AppViewModel internal constructor(
                 savedExternally = true
             } else {
                 needsSaveAsFallback = true
-                externalError = "Original file permission expired. Saved locally — use Save As to export."
+                externalError = app.getString(R.string.vm_permission_expired_saved_locally)
                 finalDoc = store.updateSourceLink(
                     docId = updated.id,
                     sourceUri = sourceUriString,
@@ -5474,7 +5488,7 @@ class AppViewModel internal constructor(
             }
         } else if (!silent && !sourceUriString.isNullOrBlank() && !updated.sourceWritable) {
             needsSaveAsFallback = true
-            externalError = "Original file is read-only. Saved in library — choose a location to save a copy."
+            externalError = app.getString(R.string.vm_readonly_saved_in_library)
         }
 
         if (redactedInSession) {

@@ -1020,7 +1020,7 @@ class AutoScanTracker(
                     phase = AutoScanPhase.HOLD_STEADY,
                     stabilityProgress = progress,
                     shouldAutoCapture = false,
-                    statusHint = if (smoothedSecondaryQuad != null) "Scanning 2 pages..." else "Scanning...",
+                    statusHint = if (smoothedSecondaryQuad != null) "Scanning 2 pages…" else "Scanning…",
                     secondaryQuad = smoothedSecondaryQuad,
                     isDoublePage = smoothedSecondaryQuad != null,
                 )
@@ -1126,7 +1126,7 @@ class AutoScanTracker(
                 phase = AutoScanPhase.CAPTURING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = "Capturing...",
+                statusHint = "Capturing…",
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
                 isDuplicatePage = false,
@@ -1158,7 +1158,7 @@ class AutoScanTracker(
                 phase = AutoScanPhase.ALIGNING,
                 stabilityProgress = 0f,
                 shouldAutoCapture = false,
-                statusHint = if (isDouble) "Scanning 2 pages..." else "Scanning...",
+                statusHint = if (isDouble) "Scanning 2 pages…" else "Scanning…",
                 secondaryQuad = nextSecondary,
                 isDoublePage = isDouble,
                 isDuplicatePage = false,
@@ -1183,11 +1183,11 @@ class AutoScanTracker(
             steadyStartMs = 0L
             val hint = when {
                 totalArea < 0.15f -> "Move closer"
-                !isFocusLocked -> "Focusing..."
+                !isFocusLocked -> "Focusing…"
                 !isGyroSteady -> "Hold phone steady"
                 !isSharp -> "Image blurry · Hold steady"
-                isDouble -> "Scanning 2 pages..."
-                else -> "Scanning..."
+                isDouble -> "Scanning 2 pages…"
+                else -> "Scanning…"
             }
             return Snapshot(
                 quad = nextQuad,
@@ -1227,11 +1227,11 @@ class AutoScanTracker(
             stabilityProgress = progress,
             shouldAutoCapture = trigger,
             statusHint = if (trigger) {
-                "Capturing..."
+                "Capturing…"
             } else if (isDouble) {
-                "Scanning 2 pages..."
+                "Scanning 2 pages…"
             } else {
-                "Scanning..."
+                "Scanning…"
             },
             secondaryQuad = nextSecondary,
             isDoublePage = isDouble,

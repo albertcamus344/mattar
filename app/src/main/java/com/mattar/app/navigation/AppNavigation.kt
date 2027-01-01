@@ -1074,7 +1074,6 @@ fun MattarApp(
                 if (busy) {
                     LoadingOverlay(
                         status = busyStatus,
-                        subtitle = stringResource(R.string.common_processing),
                         blockBack = true,
                     )
                 }
@@ -1238,7 +1237,6 @@ private fun LoadingPane(onBack: (() -> Unit)? = null) {
     Box(modifier = Modifier.fillMaxSize()) {
         LoadingOverlay(
             status = stringResource(R.string.nav_opening_document),
-            subtitle = stringResource(R.string.nav_opening_pdf),
             blockBack = false,
         )
         if (onBack != null) {

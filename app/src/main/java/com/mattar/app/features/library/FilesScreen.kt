@@ -265,7 +265,13 @@ fun FilesScreen(
             onOpen = onOpenDocument,
             onToggleFavorite = onToggleFavorite,
             onDuplicate = onDuplicate,
-            onDelete = { doc -> pendingRemoveDocs = listOf(doc) },
+            onDelete = { doc ->
+                if (vm != null) {
+                    vm.moveToTrash(doc)
+                } else {
+                    pendingRemoveDocs = listOf(doc)
+                }
+            },
             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
             onRename = { doc -> renameTarget = doc },
             onMoveToFolder = if (vm != null) {
@@ -359,7 +365,16 @@ fun FilesScreen(
                     },
                     onDeleteSelected = {
                         if (selectedDocs.isNotEmpty()) {
-                            pendingRemoveDocs = selectedDocs
+                            if (vm != null) {
+                                selectionState.clear()
+                                if (selectedDocs.size == 1) {
+                                    vm.moveToTrash(selectedDocs.first())
+                                } else {
+                                    vm.moveToTrashBatch(selectedDocs)
+                                }
+                            } else {
+                                pendingRemoveDocs = selectedDocs
+                            }
                         }
                     },
                 )
@@ -737,27 +752,27 @@ private fun FilesTrashTabContent(
     val scheme = MaterialTheme.colorScheme
     val nowMs = remember(trashedDocuments) { System.currentTimeMillis() }
     Column(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = scheme.surfaceContainerLow,
-        ) {
-            Row(
+        if (trashedDocuments.isNotEmpty()) {
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = scheme.surfaceContainerLow,
             ) {
-                Text(
-                    text = stringResource(R.string.trash_banner_message),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (trashedDocuments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.trash_banner_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(
                         onClick = onEmptyTrash,
                         modifier = Modifier.testTag("trash_empty_button"),
@@ -776,6 +791,7 @@ private fun FilesTrashTabContent(
             EmptyDocuments(
                 title = stringResource(R.string.trash_empty_title),
                 subtitle = stringResource(R.string.trash_empty_subtitle),
+                icon = MaterialSymbols.Delete,
             )
         } else {
             LazyColumn(

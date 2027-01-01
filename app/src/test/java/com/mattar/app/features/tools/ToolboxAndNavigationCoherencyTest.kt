@@ -130,15 +130,13 @@ class ToolboxAndNavigationCoherencyTest {
         // Default is saveAsCopy = true; toggle switch off to replace original
         composeRule.onNodeWithText("Save as new copy").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("save_destination_overwrite_warning").assertIsDisplayed()
+        composeRule.onNodeWithText("Unlock and overwrite").assertIsDisplayed()
 
-        // Tapping submit should open overwrite confirmation before submitting
+        // Tapping submit dispatches directly without a redundant overwrite modal
         composeRule.onNodeWithTag("unlock_submit_button").performClick()
         composeRule.waitForIdle()
-        assertEquals(null, submittedSaveAsCopy)
-
-        composeRule.onNodeWithText("Overwrite original PDF?").assertIsDisplayed()
-        composeRule.onNodeWithText("Overwrite").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Overwrite original PDF?").assertDoesNotExist()
         assertEquals(false, submittedSaveAsCopy)
     }
 
@@ -161,7 +159,7 @@ class ToolboxAndNavigationCoherencyTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Unlocking PDF...").assertIsDisplayed()
+        composeRule.onNodeWithText("Unlocking PDF…").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForIdle()
         assertTrue(cancelled)
@@ -197,7 +195,7 @@ class ToolboxAndNavigationCoherencyTest {
         composeRule.waitForIdle()
 
         assertTrue(removeCalled)
-        composeRule.onNodeWithText("Unlocking PDF...").assertIsDisplayed()
+        composeRule.onNodeWithText("Unlocking PDF…").assertIsDisplayed()
     }
 
     @Test

@@ -53,8 +53,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.ActionTile
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentBrowseTabBar
@@ -232,7 +234,13 @@ fun HomeScreen(
             onOpen = onOpenDocument,
             onToggleFavorite = onToggleFavorite,
             onDuplicate = onDuplicate,
-            onDelete = { doc -> pendingRemoveDocs = listOf(doc) },
+            onDelete = { doc ->
+                if (vm != null) {
+                    vm.moveToTrash(doc)
+                } else {
+                    pendingRemoveDocs = listOf(doc)
+                }
+            },
             onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
             onRename = if (vm != null) {
                 { doc -> renameTarget = doc }
@@ -331,7 +339,16 @@ fun HomeScreen(
             },
             onDeleteSelected = { selectedDocs ->
                 if (selectedDocs.isNotEmpty()) {
-                    pendingRemoveDocs = selectedDocs
+                    if (vm != null) {
+                        selectionState.clear()
+                        if (selectedDocs.size == 1) {
+                            vm.moveToTrash(selectedDocs.first())
+                        } else {
+                            vm.moveToTrashBatch(selectedDocs)
+                        }
+                    } else {
+                        pendingRemoveDocs = selectedDocs
+                    }
                 }
             },
             onSearchClick = onSearchClick,
@@ -588,7 +605,7 @@ private fun HomeTopBar(
             SideEffect { recompositionObserver.onTopBarCompose(isScrolled = isScrolled) }
         }
         MattarTopAppBar(
-            title = "Hi there",
+            title = stringResource(R.string.app_name),
             isScrolled = isScrolled,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,

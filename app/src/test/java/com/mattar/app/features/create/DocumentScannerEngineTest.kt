@@ -195,7 +195,7 @@ class DocumentScannerEngineTest {
         tracker.update(sharpDet, autoScanEnabled = true, nowMs = 5000L)
         val unfocused = tracker.update(sharpDet, autoScanEnabled = true, nowMs = 5800L, isFocusLocked = false)
         assertFalse(unfocused.shouldAutoCapture)
-        assertEquals("Focusing...", unfocused.statusHint)
+        assertEquals("Focusing…", unfocused.statusHint)
 
         val moving = tracker.update(sharpDet, autoScanEnabled = true, nowMs = 6200L, isGyroSteady = false)
         assertFalse(moving.shouldAutoCapture)
@@ -750,7 +750,7 @@ class DocumentScannerEngineTest {
         tracker.update(sparsePage, autoScanEnabled = true, nowMs = 1000L, isFocusLocked = true, isGyroSteady = true)
         val unfocused = tracker.update(sparsePage, autoScanEnabled = true, nowMs = 1200L, isFocusLocked = false, isGyroSteady = true)
         assertFalse(unfocused.shouldAutoCapture)
-        assertEquals("Focusing...", unfocused.statusHint)
+        assertEquals("Focusing…", unfocused.statusHint)
 
         val moving = tracker.update(sparsePage, autoScanEnabled = true, nowMs = 1300L, isFocusLocked = true, isGyroSteady = false)
         assertFalse(moving.shouldAutoCapture)

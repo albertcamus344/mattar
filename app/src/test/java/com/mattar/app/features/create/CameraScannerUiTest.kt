@@ -1905,7 +1905,7 @@ class CameraScannerUiTest {
 
         assertEquals("Cancel callback must be invoked once", 1, cancelInvokedCount)
         composeRule.onNodeWithText("Save PDF").assertIsDisplayed()
-        composeRule.onNodeWithText("Couldn't save PDF. Please try again.").assertDoesNotExist()
+        composeRule.onNodeWithText("Couldn't save PDF.").assertDoesNotExist()
     }
 
     @Test

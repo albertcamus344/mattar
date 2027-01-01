@@ -185,7 +185,7 @@ internal object WelcomePdfGenerator {
                 fonts.regular,
                 10.5f,
                 16f,
-                "Try editing the paragraph above first. Open Edit mode, keep Select active to tap those two lines and change wording, font style, size, color, or alignment with undo, or choose Add text to place a new text box.",
+                "Try editing the paragraph above first. Open Edit mode and keep Select active, then tap those two lines to change the text, font, size, color, or alignment. You can undo any change, or choose Add text to place a new text box.",
                 MARGIN,
                 y,
                 PROSE_W,
@@ -337,7 +337,7 @@ internal object WelcomePdfGenerator {
                 fonts.regular,
                 10.2f,
                 15.6f,
-                "The scanner waits for page edges to settle before snapping. In review you can drag corners, rotate by 90 degrees, flatten curved pages, remove fingers near the edge, or switch between Original, Enhanced Color, B&W Document, Grayscale, Whiteboard, and Warm Paper.",
+                "The scanner waits for page edges to settle before capturing. In review, you can adjust corners, rotate pages, flatten curves, remove fingers near the edge, and switch between cleanup filters.",
                 MARGIN,
                 capY - 62f,
                 CONTENT_W,
@@ -418,9 +418,9 @@ internal object WelcomePdfGenerator {
 
             val toolNotes = listOf(
                 "Organize" to " reorders, rotates, duplicates, inserts, extracts, and deletes pages.",
-                "Crop, Merge, Split, and Compress" to " are in the Tools tab. Compress includes 300, 150, and 96 DPI presets with optional metadata removal.",
-                "Convert" to " exports to .docx, .csv, .txt, .png, .jpg, or a flattened PDF. Images combines up to 20 photos into a PDF. Scan text runs offline Latin OCR with ML Kit.",
-                "Protect" to " adds password encryption. Redact rewrites the PDF on save to strip removed content. Watermark adds text watermarks or Bates numbering. Digital certificate applies a PKCS#12 or local self-signed certificate.",
+                "Crop, Merge, Split, and Compress" to " are in the Tools tab. Compress reduces file size with quality options and optional hidden-detail removal.",
+                "Convert" to " exports to Word, spreadsheet, plain text, images, or a permanent PDF. Images combines up to 20 photos into a PDF. Scan text recognizes text offline.",
+                "Protect" to " adds password encryption. Redact permanently removes private content on save. Watermark adds text stamps or page numbers. Digital certificate signs with a certificate file or a local device key.",
             )
             toolNotes.forEach { (lead, rest) ->
                 ty = drawLabeledParagraph(cs, fonts, 9.9f, 15f, lead, rest, MARGIN, ty, PROSE_W)
@@ -435,7 +435,7 @@ internal object WelcomePdfGenerator {
                 fonts.regular,
                 9.9f,
                 15f,
-                "Blank and template documents open straight in the editor and ask where to save the first time you tap Save. Later saves update that same file. The app requests only camera and notification permissions and strips internet permissions completely.",
+                "Blank and template documents open straight in the editor and ask where to save the first time you tap Save. Later saves update that same file. The app works completely offline and only asks for camera and notification permissions when you use them.",
                 MARGIN,
                 ty,
                 PROSE_W,

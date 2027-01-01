@@ -348,7 +348,7 @@ fun ToolboxSheetHost(
                                 controller.completeSuccess()
                                 state.dismiss()
                             } else {
-                                controller.completeError("Could not merge the selected documents. Please try again.")
+                                controller.completeError(resources.getString(R.string.tools_merge_error))
                             }
                         }
                     }
@@ -381,7 +381,7 @@ fun ToolboxSheetHost(
                                 controller.completeSuccess()
                                 state.dismiss()
                             } else {
-                                controller.completeError("Could not save the selected pages. Please try again.")
+                                controller.completeError(resources.getString(R.string.tools_split_error))
                             }
                         }
                     }
@@ -467,7 +467,7 @@ fun ToolboxSheetHost(
                                 state.dismiss()
                                 onOpenDocumentWithMode(updated, EditorMode.Read)
                             } else {
-                                controller.completeError("Could not make this PDF searchable. Please try again.")
+                                controller.completeError(resources.getString(R.string.tools_ocr_make_searchable_error))
                             }
                         }
                     }
@@ -551,7 +551,7 @@ fun ToolboxSheetHost(
                                         state.dismiss()
                                         viewerConfig.onFlattenCompleted?.invoke()
                                     } else {
-                                        controller.completeError("Could not lock edits on this document. Please try again.")
+                                        controller.completeError(resources.getString(R.string.tools_flatten_error))
                                     }
                                 },
                             )
@@ -577,7 +577,7 @@ fun ToolboxSheetHost(
                                         state.dismiss()
                                         onOpenDocumentWithMode(updated, EditorMode.Read)
                                     } else {
-                                        controller.completeError("Could not lock edits on this document. Please try again.")
+                                        controller.completeError(resources.getString(R.string.tools_flatten_error))
                                     }
                                 },
                                 onError = { err ->
@@ -634,7 +634,7 @@ fun ToolboxSheetHost(
                                     state.dismiss()
                                     onProtectDone?.invoke(updated)
                                 } else {
-                                    controller.completeError("Could not lock this document. Please try again.")
+                                    controller.completeError(resources.getString(R.string.tools_protect_error))
                                 }
                             },
                         )
@@ -703,7 +703,7 @@ fun ToolboxSheetHost(
                                 state.dismiss()
                                 onOpenDocumentWithMode(updated, EditorMode.Read)
                             } else {
-                                controller.completeError("Digital signing failed. Verify your certificate and try again.")
+                                controller.completeError(resources.getString(R.string.tools_sign_error))
                             }
                         }
                     }
@@ -734,7 +734,7 @@ fun ToolboxSheetHost(
                                 controller.completeSuccess()
                                 state.dismiss()
                             } else {
-                                controller.completeError("Could not create a PDF from the selected images.")
+                                controller.completeError(resources.getString(R.string.tools_image_pdf_error))
                             }
                         }
                     }
@@ -784,7 +784,7 @@ fun ToolboxSheetHost(
                                     onOpenDocumentWithMode(updated, EditorMode.Read)
                                 }
                             } else {
-                                controller.completeError("Could not apply crop to this document. Please try again.")
+                                controller.completeError(resources.getString(R.string.tools_crop_error))
                             }
                         }
                     }
@@ -819,7 +819,7 @@ fun ToolboxSheetHost(
                                 state.dismiss()
                                 onOpenDocumentWithMode(updated, EditorMode.Read)
                             } else {
-                                controller.completeError("Could not redact the matched patterns. Please try again.")
+                                controller.completeError(resources.getString(R.string.tools_redact_error))
                             }
                         }
                     }
@@ -857,7 +857,7 @@ fun ToolboxSheetHost(
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
                                     } else {
-                                        controller.completeError("Could not apply watermark. Please try again.")
+                                        controller.completeError(resources.getString(R.string.tools_watermark_error))
                                     }
                                 },
                             )
@@ -877,7 +877,7 @@ fun ToolboxSheetHost(
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
                                     } else {
-                                        controller.completeError("Could not add page numbering. Please try again.")
+                                        controller.completeError(resources.getString(R.string.tools_bates_error))
                                     }
                                 },
                             )
@@ -899,7 +899,7 @@ fun ToolboxSheetHost(
                                     state.dismiss()
                                     onOpenDocumentWithMode(updated, EditorMode.Read)
                                 } else {
-                                    controller.completeError("Could not apply watermark. Please try again.")
+                                    controller.completeError(resources.getString(R.string.tools_watermark_error))
                                 }
                             }
                         }
@@ -922,7 +922,7 @@ fun ToolboxSheetHost(
                                     state.dismiss()
                                     onOpenDocumentWithMode(updated, EditorMode.Read)
                                 } else {
-                                    controller.completeError("Could not add page numbering. Please try again.")
+                                    controller.completeError(resources.getString(R.string.tools_bates_error))
                                 }
                             }
                         }

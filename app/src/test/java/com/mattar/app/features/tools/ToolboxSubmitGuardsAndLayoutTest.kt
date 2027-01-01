@@ -1,5 +1,8 @@
 package com.mattar.app.features.tools
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -61,7 +64,7 @@ class ToolboxSubmitGuardsAndLayoutTest {
         composeRule.onNodeWithText("Pick pages").assertIsNotEnabled()
         composeRule.onNodeWithText("Page ranges (1-6)").assertIsNotEnabled()
         composeRule.onNodeWithText("Merge all ranges into a single extracted PDF").assertIsNotEnabled()
-        composeRule.onNodeWithText("Splitting PDF...").assertIsDisplayed()
+        composeRule.onNodeWithText("Splitting PDF…").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox_sheet_progress_bar").assertIsDisplayed()
     }
 
@@ -148,7 +151,7 @@ class ToolboxSubmitGuardsAndLayoutTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Filter recognized text...").assertIsNotEnabled()
+        composeRule.onNodeWithText("Filter recognized text…").assertIsNotEnabled()
         composeRule.onNodeWithText("All pages").assertIsNotEnabled()
         composeRule.onNodeWithText("1").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Copy text").assertIsNotEnabled()
@@ -264,27 +267,24 @@ class ToolboxSubmitGuardsAndLayoutTest {
     }
 
     @Test
-    fun overwriteConfirmationDialog_exposesPaneTitleAndDestructiveButton() {
-        var confirmed = false
+    fun saveDestinationSection_showsInlineOverwriteWarningWhenCopyDisabled() {
+        var saveAsCopy by mutableStateOf(true)
         composeRule.setContent {
             MattarTheme {
-                OverwriteConfirmationDialog(
-                    docName = sampleDoc.name,
-                    actionDescription = "Compressing in place",
-                    onConfirm = { confirmed = true },
-                    onDismiss = {},
+                SaveDestinationSection(
+                    saveAsCopy = saveAsCopy,
+                    onSaveAsCopyChange = { saveAsCopy = it },
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Overwrite original PDF"),
-        ).assertIsDisplayed()
-        composeRule.onNodeWithText("Overwrite")
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        assertEquals(true, confirmed)
+        composeRule.onNodeWithTag("save_destination_overwrite_warning").assertDoesNotExist()
+        composeRule.onNodeWithText("Save as new copy").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("save_destination_overwrite_warning").assertIsDisplayed()
+        composeRule.onNodeWithText("Replaces the original PDF in place. This can't be undone.").assertIsDisplayed()
     }
 
     @Test

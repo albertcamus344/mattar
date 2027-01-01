@@ -95,9 +95,9 @@ object NativeScannerBridge {
         val hint = when {
             !detected -> "Position page in frame"
             area < 0.16f -> "Move closer to the page"
-            isDouble -> "Scanning 2 pages..."
-            isBookPage -> "Scanning..."
-            else -> "Scanning..."
+            isDouble -> "Scanning 2 pages…"
+            isBookPage -> "Scanning…"
+            else -> "Scanning…"
         }
         return PageDetectionResult(
             quad = quad,

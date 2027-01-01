@@ -617,7 +617,7 @@ fun ViewerScreen(
                 uiState.newTextDraft = null
             }
         } else {
-            vm.notify("Couldn't apply the pending text draft — edits preserved")
+            vm.notify(UiText.StringResource(R.string.viewer_pending_text_draft_failed))
         }
         return ok
     }
@@ -773,7 +773,7 @@ fun ViewerScreen(
             }
         } else {
             if (wasFallback && targetDoc != null) {
-                vm.notify("Saved ${targetDoc.name} in library — tap Save again to choose a file location")
+                vm.notify(UiText.StringResource(R.string.viewer_saved_in_library_tap_save, targetDoc.name))
             }
             if (shouldCloseAfter) {
                 keyboardController?.hide()
@@ -1575,8 +1575,7 @@ fun ViewerScreen(
     if (editor.isLoading) {
         Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             LoadingOverlay(
-                status = "Opening document…",
-                subtitle = "Opening PDF",
+                status = stringResource(R.string.nav_opening_document),
                 modifier = Modifier.fillMaxSize(),
             )
         }

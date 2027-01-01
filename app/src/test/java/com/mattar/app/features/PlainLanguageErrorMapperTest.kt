@@ -135,6 +135,48 @@ class PlainLanguageErrorMapperTest {
         )
     }
 
+    @Test
+    fun stringsXml_enforcesConciseToneEllipsisAndNoRoboticFiller() {
+        val stringsFile = listOf(
+            File("src/main/res/values/strings.xml"),
+            File("app/src/main/res/values/strings.xml"),
+        ).firstOrNull { it.isFile }
+        requireNotNull(stringsFile) { "Could not locate strings.xml from ${File(".").absolutePath}" }
+
+        val xmlText = stringsFile.readText()
+        val bannedPatterns = listOf(
+            "Please try again",
+            "Please enter",
+            "Please check",
+            "We couldn't",
+            "We couldn\\'t",
+            "Could not ",
+            "tools:ignore=\"TypographyEllipsis\"",
+        )
+        val violations = mutableListOf<String>()
+        bannedPatterns.forEach { banned ->
+            if (xmlText.contains(banned)) {
+                violations += "strings.xml still contains banned pattern: \"$banned\""
+            }
+        }
+        val stringEntryRegex = Regex("""<string\s+name="([^"]+)"[^>]*>(.*?)</string>""")
+        stringEntryRegex.findAll(xmlText).forEach { match ->
+            val name = match.groupValues[1]
+            val body = match.groupValues[2]
+            if (body.contains("...")) {
+                violations += "strings.xml entry \"$name\" uses ASCII '...' instead of Unicode '…': $body"
+            }
+            if (body.contains("—") && (name.startsWith("vm_") || name.startsWith("viewer_") || name.startsWith("tools_"))) {
+                violations += "strings.xml entry \"$name\" uses an em-dash in UI feedback copy: $body"
+            }
+        }
+
+        assertTrue(
+            "Found microcopy normalization regressions:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun assertPlainLanguage(message: String) {
         assertTrue("Message should not be blank", message.isNotBlank())
         val lower = message.lowercase()

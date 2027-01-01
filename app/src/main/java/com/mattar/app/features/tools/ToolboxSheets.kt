@@ -246,46 +246,48 @@ internal fun SaveDestinationSection(
         modifier.fillMaxWidth()
     }
     val activeSubtitle = if (saveAsCopy) copySubtitle else overwriteSubtitle
-    MattarSwitchRow(
-        title = "Save as new copy",
-        subtitle = activeSubtitle,
-        checked = saveAsCopy,
-        onCheckedChange = onSaveAsCopyChange,
-        modifier = containerModifier,
-        enabled = enabled,
-        shape = if (wrappedInCard) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    )
-}
-
-@Composable
-internal fun OverwriteConfirmationDialog(
-    docName: String,
-    actionDescription: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    MattarAlertDialog(
-        onDismissRequest = onDismiss,
-        paneTitle = "Overwrite original PDF",
-        title = { Text(stringResource(R.string.tools_overwrite_title)) },
-        text = {
-            Text(
-                stringResource(R.string.tools_overwrite_body, actionDescription, docName),
-            )
-        },
-        confirmButton = {
-            MattarDestructiveDialogButton(
-                label = "Overwrite",
-                onClick = onConfirm,
-            )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+    Column(modifier = containerModifier) {
+        MattarSwitchRow(
+            title = "Save as new copy",
+            subtitle = activeSubtitle,
+            checked = saveAsCopy,
+            onCheckedChange = onSaveAsCopyChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            shape = if (wrappedInCard) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        )
+        if (!saveAsCopy) {
+            val warningText = stringResource(R.string.tools_overwrite_warning)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("save_destination_overwrite_warning")
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = warningText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
             }
-        },
-    )
+        }
+    }
 }
 
 // =================================================================================================
@@ -1036,7 +1038,6 @@ internal fun CompressToolboxSheetContent(
     var level by remember { mutableStateOf(CompressionLevel.BALANCED) }
     var removeMetadata by remember { mutableStateOf(true) }
     var saveAsCopy by remember { mutableStateOf(true) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     fun submitCompression(asCopy: Boolean) {
         val config = CompressionConfig(
@@ -1073,13 +1074,7 @@ internal fun CompressToolboxSheetContent(
                 Spacer(Modifier.height(8.dp))
             }
             MattarSheetPrimaryButton(
-                onClick = {
-                    if (!saveAsCopy) {
-                        showOverwriteConfirm = true
-                    } else {
-                        submitCompression(true)
-                    }
-                },
+                onClick = { submitCompression(saveAsCopy) },
                 enabled = !isSubmitting,
             ) {
                 if (isSubmitting) {
@@ -1089,7 +1084,12 @@ internal fun CompressToolboxSheetContent(
                 } else {
                     Icon(MaterialSymbols.Compress, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_compress_action), fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(
+                            if (saveAsCopy) R.string.tools_compress_action else R.string.tools_compress_overwrite_action,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         },
@@ -1163,18 +1163,6 @@ internal fun CompressToolboxSheetContent(
                 enabled = !isSubmitting,
             )
         }
-    }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = doc.name,
-            actionDescription = "Compressing in place",
-            onConfirm = {
-                showOverwriteConfirm = false
-                submitCompression(false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
-        )
     }
 }
 
@@ -1305,7 +1293,6 @@ internal fun OcrToolboxSheetContent(
     var filterQuery by remember { mutableStateOf("") }
     var selectedPageTab by remember { mutableIntStateOf(-1) } // -1 = All Pages
     var saveAsCopy by remember { mutableStateOf(true) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     fun submitEmbedSearchablePdf(res: OcrDocumentResult, asCopy: Boolean) {
         if (dismissOnSubmit) onDismiss()
@@ -1399,13 +1386,7 @@ internal fun OcrToolboxSheetContent(
                 Spacer(Modifier.height(8.dp))
 
                 MattarSheetPrimaryButton(
-                    onClick = {
-                        if (showSaveDestinationToggle && !saveAsCopy) {
-                            showOverwriteConfirm = true
-                        } else {
-                            submitEmbedSearchablePdf(readyResult, saveAsCopy)
-                        }
-                    },
+                    onClick = { submitEmbedSearchablePdf(readyResult, if (showSaveDestinationToggle) saveAsCopy else true) },
                     enabled = hasRecognizedText && !isAnySubmitting,
                 ) {
                     if (effectiveSubmittingAction == OcrSubmitAction.EMBED_PDF) {
@@ -1415,7 +1396,16 @@ internal fun OcrToolboxSheetContent(
                     } else {
                         Icon(MaterialSymbols.DocumentScanner, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_ocr_make_searchable), fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(
+                                if (showSaveDestinationToggle && !saveAsCopy) {
+                                    R.string.tools_ocr_overwrite_action
+                                } else {
+                                    R.string.tools_ocr_make_searchable
+                                },
+                            ),
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }
@@ -1661,18 +1651,6 @@ internal fun OcrToolboxSheetContent(
             }
         }
     }
-
-    if (showOverwriteConfirm && readyResult != null) {
-        OverwriteConfirmationDialog(
-            docName = doc.name,
-            actionDescription = "Embedding searchable text in place",
-            onConfirm = {
-                showOverwriteConfirm = false
-                submitEmbedSearchablePdf(readyResult, false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
-        )
-    }
 }
 
 // =================================================================================================
@@ -1740,7 +1718,6 @@ internal fun ConvertToolboxSheetContent(
     val totalPages = doc.pageCount.coerceAtLeast(1)
     var selectedDpi by remember { mutableFloatStateOf(150f) }
     var saveAsCopy by remember { mutableStateOf(true) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
     // Image export page selection mode: 0 = All pages, 1 = Page range, 2 = Pick pages
     var imagePageMode by remember(doc.id) { mutableIntStateOf(0) }
     var imageRangeText by remember(doc.id) {
@@ -1811,13 +1788,7 @@ internal fun ConvertToolboxSheetContent(
                 Spacer(Modifier.height(8.dp))
             }
             MattarSheetPrimaryButton(
-                onClick = {
-                    if (isFlatten && showFlattenCopyToggle && !saveAsCopy) {
-                        showOverwriteConfirm = true
-                    } else {
-                        triggerConvert(selectedFormat, saveAsCopy)
-                    }
-                },
+                onClick = { triggerConvert(selectedFormat, saveAsCopy) },
                 enabled = !isSubmitting && (!isImageFormat || imagePageMode == 0 || !resolvedImagePages.isNullOrEmpty()),
             ) {
                 if (isSubmitting) {
@@ -1833,10 +1804,10 @@ internal fun ConvertToolboxSheetContent(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         stringResource(
-                            if (needsPageSelection) {
-                                R.string.tools_convert_select_pages
-                            } else {
-                                R.string.tools_convert_action
+                            when {
+                                needsPageSelection -> R.string.tools_convert_select_pages
+                                isFlatten && showFlattenCopyToggle && !saveAsCopy -> R.string.tools_convert_overwrite_action
+                                else -> R.string.tools_convert_action
                             },
                         ),
                         fontWeight = FontWeight.Bold,
@@ -1979,18 +1950,6 @@ internal fun ConvertToolboxSheetContent(
                 enabled = !isSubmitting,
             )
         }
-    }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = doc.name,
-            actionDescription = "Making edits permanent in place",
-            onConfirm = {
-                showOverwriteConfirm = false
-                triggerConvert("flatten", false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
-        )
     }
 }
 
@@ -2617,7 +2576,13 @@ internal fun RedactToolboxSheetContent(
                 )
             } else {
                 MattarSheetPrimaryButton(
-                    onClick = { showRedactConfirm = true },
+                    onClick = {
+                        if (showSaveDestinationToggle && saveAsCopy) {
+                            onConfirmScrubWithCopy?.invoke(true) ?: onConfirmScrub()
+                        } else {
+                            showRedactConfirm = true
+                        }
+                    },
                     enabled = hasMatches,
                     isDestructive = true,
                 ) {
@@ -2856,11 +2821,7 @@ internal fun RedactToolboxSheetContent(
             title = { Text(stringResource(R.string.tools_redact_confirm_title)) },
             text = {
                 val count = matchCount ?: 0
-                val action = if (showSaveDestinationToggle && saveAsCopy) {
-                    pluralStringResource(R.plurals.tools_redact_confirm_copy, count, count, docName)
-                } else {
-                    pluralStringResource(R.plurals.tools_redact_confirm_in_place, count, count, docName)
-                }
+                val action = pluralStringResource(R.plurals.tools_redact_confirm_in_place, count, count, docName)
                 Text("$action\n\n" + stringResource(R.string.redaction_document_warning))
             },
             confirmButton = {
@@ -2974,7 +2935,6 @@ internal fun WatermarkBatesToolboxSheetContent(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var saveAsCopy by remember { mutableStateOf(true) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     // Tab 0: Watermark
     var wmText by remember { mutableStateOf("CONFIDENTIAL") }
@@ -3044,33 +3004,42 @@ internal fun WatermarkBatesToolboxSheetContent(
                 MattarSheetPrimaryButton(
                     onClick = {
                         if (wmText.isNotBlank()) {
-                            if (showSaveDestinationToggle && !saveAsCopy) {
-                                showOverwriteConfirm = true
-                            } else {
-                                submitWatermark(saveAsCopy)
-                            }
+                            submitWatermark(if (showSaveDestinationToggle) saveAsCopy else true)
                         }
                     },
                     enabled = wmText.isNotBlank(),
                 ) {
                     Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_watermark_apply_action), fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(
+                            if (showSaveDestinationToggle && !saveAsCopy) {
+                                R.string.tools_watermark_overwrite_action
+                            } else {
+                                R.string.tools_watermark_apply_action
+                            },
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             } else {
                 MattarSheetPrimaryButton(
-                    onClick = {
-                        if (showSaveDestinationToggle && !saveAsCopy) {
-                            showOverwriteConfirm = true
-                        } else {
-                            submitBates(saveAsCopy)
-                        }
-                    },
+                    onClick = { submitBates(if (showSaveDestinationToggle) saveAsCopy else true) },
                     enabled = true,
                 ) {
                     Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_bates_add_action, previewBates), fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(
+                            if (showSaveDestinationToggle && !saveAsCopy) {
+                                R.string.tools_bates_overwrite_action
+                            } else {
+                                R.string.tools_bates_add_action
+                            },
+                            previewBates,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         },
@@ -3379,26 +3348,6 @@ internal fun WatermarkBatesToolboxSheetContent(
             }
         }
     }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = docName,
-            actionDescription = if (selectedTab == 0) {
-                "Applying a watermark in place"
-            } else {
-                "Adding page numbering in place"
-            },
-            onConfirm = {
-                showOverwriteConfirm = false
-                if (selectedTab == 0) {
-                    submitWatermark(false)
-                } else {
-                    submitBates(false)
-                }
-            },
-            onDismiss = { showOverwriteConfirm = false },
-        )
-    }
 }
 
 // =================================================================================================
@@ -3592,7 +3541,6 @@ internal fun DigitalSignSheetContent(
     }
 
     val signFieldColors = mattarTextFieldColors()
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     fun submitSignature(asCopy: Boolean) {
         val config = if (selectedMode == 0) {
@@ -3650,13 +3598,7 @@ internal fun DigitalSignSheetContent(
                 )
             } else {
                 MattarSheetPrimaryButton(
-                    onClick = {
-                        if (showSaveDestinationToggle && !saveAsCopy) {
-                            showOverwriteConfirm = true
-                        } else {
-                            submitSignature(saveAsCopy)
-                        }
-                    },
+                    onClick = { submitSignature(if (showSaveDestinationToggle) saveAsCopy else true) },
                     enabled = canCertify,
                 ) {
                     Icon(
@@ -3666,7 +3608,13 @@ internal fun DigitalSignSheetContent(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.tools_sign_certify_action),
+                        text = stringResource(
+                            if (showSaveDestinationToggle && !saveAsCopy) {
+                                R.string.tools_sign_overwrite_action
+                            } else {
+                                R.string.tools_sign_certify_action
+                            },
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -3904,18 +3852,6 @@ internal fun DigitalSignSheetContent(
             )
         }
     }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = docName,
-            actionDescription = "Signing in place",
-            onConfirm = {
-                showOverwriteConfirm = false
-                submitSignature(false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
-        )
-    }
 }
 
 internal const val OCR_FILTER_DEBOUNCE_MS = 180L
@@ -3976,7 +3912,6 @@ fun UnlockDocumentSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     var saveAsCopy by remember(doc.id) { mutableStateOf(true) }
-    var showOverwriteConfirm by remember { mutableStateOf(false) }
 
     fun submitUnlock(copy: Boolean) {
         if (dismissOnSubmit) onDismiss()
@@ -4005,13 +3940,7 @@ fun UnlockDocumentSheet(
                 )
             } else {
                 MattarSheetPrimaryButton(
-                    onClick = {
-                        if (!saveAsCopy) {
-                            showOverwriteConfirm = true
-                        } else {
-                            submitUnlock(copy = true)
-                        }
-                    },
+                    onClick = { submitUnlock(copy = saveAsCopy) },
                     modifier = Modifier.testTag("unlock_submit_button"),
                 ) {
                     Icon(
@@ -4025,7 +3954,7 @@ fun UnlockDocumentSheet(
                             if (saveAsCopy) {
                                 R.string.tools_unlock_save_unlocked_copy
                             } else {
-                                R.string.viewer_protect_remove_password
+                                R.string.tools_unlock_overwrite_action
                             },
                         ),
                         fontWeight = FontWeight.Bold,
@@ -4044,18 +3973,6 @@ fun UnlockDocumentSheet(
             onSaveAsCopyChange = { saveAsCopy = it },
             wrappedInCard = true,
             enabled = !isSubmitting,
-        )
-    }
-
-    if (showOverwriteConfirm) {
-        OverwriteConfirmationDialog(
-            docName = doc.name,
-            actionDescription = "removing password protection from",
-            onConfirm = {
-                showOverwriteConfirm = false
-                submitUnlock(copy = false)
-            },
-            onDismiss = { showOverwriteConfirm = false },
         )
     }
 }

@@ -187,7 +187,7 @@ object PdfPasswordHelper {
         } catch (_: InvalidPasswordException) {
             PdfDecryptResult.WrongPassword
         } catch (_: Throwable) {
-            PdfDecryptResult.Error("Couldn't unlock this document. Please check the password and try again.")
+            PdfDecryptResult.Error("Couldn't unlock this document. Check the password.")
         }
     }
 
@@ -220,7 +220,7 @@ object PdfPasswordHelper {
         } catch (_: InvalidPasswordException) {
             PdfDecryptResult.WrongPassword
         } catch (_: Throwable) {
-            PdfDecryptResult.Error("Couldn't unlock this document. Please check the password and try again.")
+            PdfDecryptResult.Error("Couldn't unlock this document. Check the password.")
         } finally {
             if (temp.exists()) {
                 runCatching { temp.delete() }

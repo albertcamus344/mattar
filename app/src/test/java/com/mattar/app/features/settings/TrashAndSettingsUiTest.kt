@@ -193,4 +193,73 @@ class TrashAndSettingsUiTest {
         assertEquals("US Letter", profile.defaultPageSize)
         assertEquals(ScanPdfPageSize.A4.name, profile.scanExportPageSize)
     }
+
+    @Test
+    fun emptyTrashTab_hidesRetentionBannerAndShowsEmptyState() {
+        composeRule.setContent {
+            MattarTheme {
+                FilesScreen(
+                    documents = listOf(sampleDoc),
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Trash").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Trash is empty").assertIsDisplayed()
+        composeRule.onNodeWithText("Deleted files stay in Trash for 30 days before permanent deletion.")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("trash_empty_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun profileSettingsSheet_removesChangelogAndAutoSaveSubtitleAndFixesDialogSlots() {
+        composeRule.setContent {
+            MattarTheme {
+                ProfileSettingsSheet(
+                    profile = UserProfilePreferences(),
+                    savedSignatures = emptyList(),
+                    onUpdateProfile = {},
+                    onDeleteSignature = {},
+                    onLoadSignatureBitmap = { null },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Theme picker places Cancel in dismissButton slot (not confirmButton)
+        composeRule.onNodeWithTag("settings_theme_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_radio_dialog_dismiss").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_radio_dialog_confirm").assertDoesNotExist()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Library layout picker places Done in confirmButton slot
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_library_layout_row"))
+        composeRule.onNodeWithTag("settings_library_layout_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_radio_dialog_confirm").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_radio_dialog_dismiss").assertDoesNotExist()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
+
+        // Auto-save switch has no redundant subtitle
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_auto_save_switch"))
+        composeRule.onNodeWithText("Auto-save edits").assertIsDisplayed()
+        composeRule.onNodeWithText("Automatically save edits when closing a document").assertDoesNotExist()
+
+        // Disabled Changelog row is removed from About
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_report_bug"))
+        composeRule.onNodeWithTag("settings_about_report_bug").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_about_changelog").assertDoesNotExist()
+        composeRule.onNodeWithText("Changelog").assertDoesNotExist()
+    }
 }

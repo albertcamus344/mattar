@@ -994,8 +994,6 @@ internal fun CropToolFullScreenContent(
                 }
             }
 
-            var showOverwriteConfirm by remember { mutableStateOf(false) }
-
             @Composable
             fun DockActionButtons() {
                 if (isApplying) {
@@ -1023,15 +1021,9 @@ internal fun CropToolFullScreenContent(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    val effectiveSaveAsCopy = if (showSaveDestinationToggle) saveAsCopy else true
                     MattarSheetPrimaryButton(
-                        onClick = {
-                            val effectiveSaveAsCopy = if (showSaveDestinationToggle) saveAsCopy else true
-                            if (!effectiveSaveAsCopy) {
-                                showOverwriteConfirm = true
-                            } else {
-                                submitCrop(true)
-                            }
-                        },
+                        onClick = { submitCrop(effectiveSaveAsCopy) },
                         enabled = hasAnyCrop,
                         fillMaxWidth = false,
                         modifier = Modifier.weight(1.4f),
@@ -1044,7 +1036,9 @@ internal fun CropToolFullScreenContent(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.editor_apply_crop),
+                            text = stringResource(
+                                if (effectiveSaveAsCopy) R.string.editor_apply_crop else R.string.crop_overwrite_action,
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -1235,18 +1229,6 @@ internal fun CropToolFullScreenContent(
                         }
                     }
                 }
-            }
-
-            if (showOverwriteConfirm) {
-                OverwriteConfirmationDialog(
-                    docName = doc.name,
-                    actionDescription = "Applying crop in place",
-                    onConfirm = {
-                        showOverwriteConfirm = false
-                        submitCrop(false)
-                    },
-                    onDismiss = { showOverwriteConfirm = false },
-                )
             }
         }
     }

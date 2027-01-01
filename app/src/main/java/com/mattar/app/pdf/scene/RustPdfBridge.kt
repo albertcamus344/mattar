@@ -920,6 +920,11 @@ class RustPdfEditingBackend(
     private val sessionFactory: NativePdfSessionFactory,
 ) : Closeable {
     companion object {
+        internal const val TEXT_BLOCK_UNAVAILABLE_MESSAGE = "This text can't be edited directly on this page."
+        internal const val RESIZE_OVERLAP_MESSAGE = "Making this box narrower would overlap nearby text on the page."
+        internal const val VERTICAL_SPACE_COLLISION_MESSAGE =
+            "Not enough vertical space below. Shorten text, reduce font size, or widen box."
+
         fun tryCreate(nativeFactoryOverride: NativePdfSessionFactory? = null): RustPdfEditingBackend? {
             val factory = nativeFactoryOverride ?: UniFfiPdfBridgeLoader.tryCreateFactory() ?: return null
             return RustPdfEditingBackend(factory)
@@ -1337,7 +1342,7 @@ class RustPdfEditingBackend(
         runCatching {
             val session = ensureSession(file)
             val nodeId = resolveNodeId(session, block)
-                ?: return@withSessionLock TextEditOutcome.Unsupported("Text node could not be located in page stream")
+                ?: return@withSessionLock TextEditOutcome.Unsupported(TEXT_BLOCK_UNAVAILABLE_MESSAGE)
             var latestFrame: SceneMutationResult? = null
             val text = request.text
             if (prepared.textChanged) {
@@ -1366,7 +1371,7 @@ class RustPdfEditingBackend(
             }
             val collisionMsg = session.checkTextCollision(request.block.pageIndex, nodeId)
                 ?: if (latestFrame != null && (latestFrame.dirtyMask and DirtyMask.COLLISION) != 0) {
-                    "Not enough vertical space below — shorten text, reduce font size, or widen box."
+                    VERTICAL_SPACE_COLLISION_MESSAGE
                 } else {
                     null
                 }
@@ -1438,7 +1443,7 @@ class RustPdfEditingBackend(
                     }
                     val nodeId = block.id.takeIf { it in pageNodeIds }
                     if (nodeId == null) {
-                        outcomes.add(TextEditOutcome.Unsupported("Text node could not be located in page stream"))
+                        outcomes.add(TextEditOutcome.Unsupported(TEXT_BLOCK_UNAVAILABLE_MESSAGE))
                         continue
                     }
 
@@ -1496,7 +1501,7 @@ class RustPdfEditingBackend(
                     } else {
                         val collision = active.checkTextCollision(block.pageIndex, nodeId)
                             ?: if (latestFrame != null && (latestFrame.dirtyMask and DirtyMask.COLLISION) != 0) {
-                                "Not enough vertical space below — shorten text, reduce font size, or widen box."
+                                VERTICAL_SPACE_COLLISION_MESSAGE
                             } else {
                                 null
                             }
@@ -1557,7 +1562,7 @@ class RustPdfEditingBackend(
             writeSavePayloadAtomically(file, payload)
             resetSession()
             TextEditOutcome.Applied()
-        }.getOrElse { error -> nativeEditFailure(error, "Could not save the live text edit") }
+        }.getOrElse { error -> nativeEditFailure(error, "Couldn't save the live text edit") }
     }
 
     /** Typed text insertion that surfaces read-only / collision / IO errors. */
@@ -1811,7 +1816,7 @@ class RustPdfEditingBackend(
         return withLockedMutation(file) { session ->
             runCatching {
                 val nodeId = resolveNodeId(session, block)
-                    ?: return@runCatching TextEditOutcome.Unsupported("Text node could not be located in page stream")
+                    ?: return@runCatching TextEditOutcome.Unsupported(TEXT_BLOCK_UNAVAILABLE_MESSAGE)
                 val frame = if (kotlin.math.abs(deltaXPt) > 0.25f) {
                     session.resizeTextBoxFromLeft(block.pageIndex, nodeId, deltaXPt, newWidthPt)
                 } else {
@@ -1819,7 +1824,7 @@ class RustPdfEditingBackend(
                 }
                 val collisionMsg = session.checkTextCollision(block.pageIndex, nodeId)
                     ?: if ((frame.dirtyMask and DirtyMask.COLLISION) != 0) {
-                        "Resizing narrower would overlap stationary text or layout bounds below."
+                        RESIZE_OVERLAP_MESSAGE
                     } else {
                         null
                     }
@@ -1829,7 +1834,7 @@ class RustPdfEditingBackend(
                 writeSavePayloadAtomically(file, session.compileSaveDelta(SaveMode.INCREMENTAL))
                 TextEditOutcome.Applied()
             }.getOrElse { error ->
-                TextEditOutcome.Failed(error.message ?: "Could not resize text box", error)
+                TextEditOutcome.Failed(error.message ?: "Couldn't resize text box", error)
             }
         }
     }
@@ -1847,12 +1852,12 @@ class RustPdfEditingBackend(
         return withLockedMutation(file) { session ->
             runCatching {
                 val nodeId = resolveNodeId(session, block)
-                    ?: return@runCatching TextEditOutcome.Unsupported("Text node could not be located in page stream")
+                    ?: return@runCatching TextEditOutcome.Unsupported(TEXT_BLOCK_UNAVAILABLE_MESSAGE)
                 session.rotateNode(block.pageIndex, nodeId, deltaDegrees)
                 writeSavePayloadAtomically(file, session.compileSaveDelta(SaveMode.INCREMENTAL))
                 TextEditOutcome.Applied()
             }.getOrElse { error ->
-                TextEditOutcome.Failed(error.message ?: "Could not rotate text block", error)
+                TextEditOutcome.Failed(error.message ?: "Couldn't rotate text block", error)
             }
         }
     }

@@ -2856,6 +2856,7 @@ fun CameraScannerSheet(
                                 }
 
                                 // Save PDF primary CTA pill
+                                val savePdfFailedMessage = stringResource(R.string.scanner_save_pdf_failed)
                                 Button(
                                     onClick = {
                                         if (isSavingPdf || isCapturing || isImportingGallery || pages.isEmpty()) return@Button
@@ -2911,7 +2912,7 @@ fun CameraScannerSheet(
                                                     if (!cancelled) {
                                                         scope.launch {
                                                             snackbarHostState.currentSnackbarData?.dismiss()
-                                                            snackbarHostState.showSnackbar("Couldn't save PDF. Please try again.")
+                                                            snackbarHostState.showSnackbar(savePdfFailedMessage)
                                                         }
                                                     }
                                                 }
@@ -2942,7 +2943,7 @@ fun CameraScannerSheet(
                                                 isCancellingExport = false
                                                 if (t is kotlinx.coroutines.CancellationException) throw t
                                                 if (!cancelled) {
-                                                    snackbarHostState.showSnackbar("Couldn't save PDF. Please try again.")
+                                                    snackbarHostState.showSnackbar(savePdfFailedMessage)
                                                 }
                                             }
                                         }
@@ -4557,7 +4558,6 @@ internal fun ScanExportOptionsDialog(
 
                 MattarSwitchRow(
                     title = stringResource(R.string.scanner_searchable_pdf_title),
-                    subtitle = stringResource(R.string.scanner_searchable_pdf_subtitle),
                     checked = embedOcr,
                     onCheckedChange = { embedOcr = it },
                     titleStyle = MaterialTheme.typography.labelLarge,
@@ -4568,7 +4568,6 @@ internal fun ScanExportOptionsDialog(
                 if (onSaveAsDefault != null) {
                     MattarSwitchRow(
                         title = stringResource(R.string.scanner_save_as_default_title),
-                        subtitle = stringResource(R.string.scanner_save_as_default_subtitle),
                         checked = saveAsDefault,
                         onCheckedChange = { saveAsDefault = it },
                         modifier = Modifier.testTag("scan_export_save_as_default_switch"),

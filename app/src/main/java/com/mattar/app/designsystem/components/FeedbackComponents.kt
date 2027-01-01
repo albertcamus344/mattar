@@ -290,7 +290,7 @@ fun DelayedIndicator(
 fun LoadingOverlay(
     modifier: Modifier = Modifier,
     status: String = "Opening document…",
-    subtitle: String = "Preparing PDF pages and text layers",
+    subtitle: String? = null,
     progress: Float? = null,
     delayMillis: Long = 200L,
     blockBack: Boolean = false,
@@ -322,7 +322,7 @@ fun LoadingOverlay(
                 .semantics(mergeDescendants = true) {
                     isTraversalGroup = true
                     liveRegion = LiveRegionMode.Polite
-                    contentDescription = "$status. $subtitle"
+                    contentDescription = if (!subtitle.isNullOrBlank()) "$status. $subtitle" else status
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -345,13 +345,15 @@ fun LoadingOverlay(
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 if (progress != null) {
                     Spacer(Modifier.height(20.dp))
                     MattarProgressBar(

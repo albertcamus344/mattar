@@ -2263,7 +2263,6 @@ fun ViewSettingsSheet(
             if (onKeepScreenOnWhileReadingChange != null) {
                 MattarSwitchRow(
                     title = "Keep screen on",
-                    subtitle = "Prevent the display from sleeping while reading",
                     checked = keepScreenOnWhileReading,
                     onCheckedChange = onKeepScreenOnWhileReadingChange,
                     modifier = Modifier.testTag("view_keep_screen_on_switch"),

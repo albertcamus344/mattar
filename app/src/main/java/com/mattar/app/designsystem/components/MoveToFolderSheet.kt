@@ -313,7 +313,6 @@ fun ManageFoldersSheet(
     var renameTarget by remember { mutableStateOf<String?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
-    var deleteTarget by remember { mutableStateOf<String?>(null) }
     val blankError = stringResource(R.string.folders_blank_error)
     val duplicateError = stringResource(R.string.folders_duplicate_error)
 
@@ -446,7 +445,7 @@ fun ManageFoldersSheet(
                                 )
                             }
                             IconButton(
-                                onClick = { deleteTarget = folder },
+                                onClick = { onDeleteFolder(folder) },
                                 modifier = Modifier.testTag("delete_folder_${folder.lowercase()}"),
                             ) {
                                 Icon(
@@ -511,38 +510,6 @@ fun ManageFoldersSheet(
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
-
-    val activeDelete = deleteTarget
-    if (activeDelete != null) {
-        val deleteTitle = stringResource(R.string.folders_delete_title)
-        MattarAlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            paneTitle = deleteTitle,
-            title = { Text(deleteTitle, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    text = stringResource(R.string.folders_delete_body, activeDelete),
-                    color = scheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                MattarDestructiveDialogButton(
-                    label = stringResource(R.string.action_delete),
-                    onClick = {
-                        val folder = activeDelete
-                        deleteTarget = null
-                        onDeleteFolder(folder)
-                    },
-                    modifier = Modifier.testTag("confirm_delete_folder_button"),
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             },
