@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -124,7 +125,8 @@ fun LiveDocumentOverlayCanvas(
     confirmationBadgeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     confirmationBadgeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
 ) {
-    val springSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val reducedMotion = LocalReducedMotion.current
+    val springSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val tlXState = animateFloatAsState(quad.topLeft.x, springSpec, label = "tlX")
     val tlYState = animateFloatAsState(quad.topLeft.y, springSpec, label = "tlY")
     val trXState = animateFloatAsState(quad.topRight.x, springSpec, label = "trX")
@@ -145,7 +147,6 @@ fun LiveDocumentOverlayCanvas(
     val sblXState = animateFloatAsState(sQuad.bottomLeft.x, springSpec, label = "sblX")
     val sblYState = animateFloatAsState(sQuad.bottomLeft.y, springSpec, label = "sblY")
 
-    val reducedMotion = LocalReducedMotion.current
     val confirmed = showCheckmark || phase == AutoScanPhase.ALREADY_SCANNED
     val sweepActive = !reducedMotion && detected && !confirmed
     val sweepPhaseState: State<Float>? = if (sweepActive) {
@@ -162,7 +163,7 @@ fun LiveDocumentOverlayCanvas(
 
     val checkScaleState = animateFloatAsState(
         targetValue = if (confirmed && detected) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = springSpec,
         label = "checkScale",
     )
 

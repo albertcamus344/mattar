@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1619,17 +1620,22 @@ internal fun AnnotateToolStrip(
     )
     // 4 visible 48.dp tools (202.dp) when Tune button is shown; 5 visible tools (252.dp) when Tune is hidden so Stamp's CircleShape never clips.
     val scrollState = rememberScrollState()
+    val reducedMotion = LocalReducedMotion.current
     val targetStripWidth = floatingToolbarStripMaxWidth(if (hasCompanionTuneButton) 4 else 5)
     val maxStripWidth by animateDpAsState(
         targetValue = targetStripWidth,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "annotate_strip_width",
     )
     LaunchedEffect(activeTool, hasCompanionTuneButton, maxStripWidth) {
         if ((activeTool == AnnotateTool.Stamp || activeTool == AnnotateTool.Note) &&
             maxStripWidth == targetStripWidth
         ) {
-            scrollState.animateScrollTo(scrollState.maxValue)
+            if (reducedMotion) {
+                scrollState.scrollTo(scrollState.maxValue)
+            } else {
+                scrollState.animateScrollTo(scrollState.maxValue)
+            }
         }
     }
     FloatingToolbarScrollableStrip(
@@ -2417,14 +2423,15 @@ internal fun EditorViewSplitButton(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val trailingInnerRadius by animateDpAsState(
         targetValue = if (expanded) 28.dp else 6.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "split_btn_inner_radius",
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "split_btn_chevron_rot",
     )
 
@@ -3520,7 +3527,13 @@ internal fun InlineViewerSearchBar(
                             contentPadding = PaddingValues(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(search.page.hits.size) { index ->
+                            items(
+                                count = search.page.hits.size,
+                                key = { index ->
+                                    val h = search.page.hits[index]
+                                    "${h.pageIndex}_${h.matchStart}_$index"
+                                },
+                            ) { index ->
                                 val hit = search.page.hits[index]
                                 val isActive = index == search.activeIndex
                                 if (renderThumbnail != null) {

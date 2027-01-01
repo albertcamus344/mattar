@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -1330,7 +1331,7 @@ fun CommentsSheet(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(CommentTypeFilter.entries) { filter ->
+                        items(CommentTypeFilter.entries, key = { it.name }) { filter ->
                             MattarFilterChip(
                                 label = stringResource(filter.labelRes),
                                 selected = typeFilter == filter,
@@ -1346,14 +1347,14 @@ fun CommentsSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            item {
+                            item(key = "all_colors") {
                                 MattarFilterChip(
                                     label = stringResource(R.string.viewer_comments_filter_all_colors),
                                     selected = colorFilter == null,
                                     onClick = { colorFilter = null },
                                 )
                             }
-                            items(distinctColors) { argb ->
+                            items(distinctColors, key = { it }) { argb ->
                                 val selected = colorFilter == argb
                                 val colorHex = String.format(java.util.Locale.US, "#%06X", argb and 0xFFFFFF)
                                 AccessibleColorSwatch(
@@ -2257,7 +2258,10 @@ fun FillAcroFormSheet(
                         },
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(fields) { field ->
+                    itemsIndexed(
+                        items = fields,
+                        key = { index, field -> "${field.fullyQualifiedName}_${field.pageIndex}_$index" },
+                    ) { _, field ->
                         val isCheckbox = field.isCheckbox
                         val isChecked = isAcroFormCheckboxChecked(field.value)
                         val kindLabel = stringResource(field.fieldKind.labelRes())
@@ -2481,7 +2485,10 @@ fun QuickEditFormFieldDialog(
                                 .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(radioChoices) { opt ->
+                            itemsIndexed(
+                                items = radioChoices,
+                                key = { index, opt -> "${opt}_$index" },
+                            ) { _, opt ->
                                 val selected = value.equals(opt, ignoreCase = true)
                                 MattarSelectableOptionRow(
                                     selected = selected,
@@ -2544,7 +2551,10 @@ fun QuickEditFormFieldDialog(
                                 .then(if (!field.isMultiSelect) Modifier.selectableGroup() else Modifier),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(field.options) { option ->
+                            itemsIndexed(
+                                items = field.options,
+                                key = { index, option -> "${option}_$index" },
+                            ) { _, option ->
                                 val selected = if (field.isMultiSelect) option in selectedMulti else value == option
                                 val rowBg = if (selected) scheme.primaryContainer else Color.Transparent
                                 val rowContentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface

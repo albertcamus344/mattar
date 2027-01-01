@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCardSkeleton
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentRowSkeleton
@@ -50,7 +54,11 @@ import com.mattar.app.features.create.scanner.DocumentQuad
 import com.mattar.app.features.create.scanner.LiveDocumentOverlayCanvas
 import com.mattar.app.features.create.scanner.NormalizedPoint
 import com.mattar.app.features.settings.ProfileSettingsSheet
+import com.mattar.app.features.viewer.AnnotateToolStrip
+import com.mattar.app.features.viewer.EditorViewSplitButton
+import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.AppTab
+import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.ThemeMode
 import com.mattar.app.model.UserProfilePreferences
@@ -430,5 +438,102 @@ class ReducedMotionTest {
 
         composeRule.mainClock.advanceTimeBy(400L)
         assertTrue("Normal motion should invoke onDismiss after transition duration", normalDismissed)
+    }
+
+    @Test
+    fun documentBrowseTabBar_switchesPagerPageImmediatelyUnderReducedMotion() {
+        val tabs = listOf(
+            "All" to "All",
+            "Recent" to "Recent",
+            "Favorites" to "Favorites",
+            "Folder: Invoices" to "Invoices",
+        )
+        var selectedTab by mutableStateOf("All")
+        lateinit var capturedPagerState: PagerState
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+                capturedPagerState = pagerState
+                Column(modifier = Modifier.fillMaxSize()) {
+                    DocumentBrowseTabBar(
+                        tabItems = tabs,
+                        selectedTabKey = selectedTab,
+                        pagerState = pagerState,
+                        tabTestTagPrefix = "browse_tab",
+                        onSelectTab = { selectedTab = it },
+                    )
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                        Text("Page $page")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, capturedPagerState.currentPage)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("browse_tab_invoices").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        assertEquals("Folder: Invoices", selectedTab)
+        assertEquals(
+            "DocumentBrowseTabBar should jump immediately to target page under reduced motion",
+            3,
+            capturedPagerState.currentPage,
+        )
+        assertEquals(0f, capturedPagerState.currentPageOffsetFraction, 0.001f)
+        composeRule.onNodeWithTag("browse_tab_invoices").assertIsSelected()
+    }
+
+    @Test
+    fun viewerAnnotateStripAndSplitButton_updateImmediatelyUnderReducedMotion() {
+        var activeTool by mutableStateOf(AnnotateTool.Highlight)
+        var hasTuneButton by mutableStateOf(true)
+        var splitExpanded by mutableStateOf(false)
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    AnnotateToolStrip(
+                        activeTool = activeTool,
+                        highlighterColor = 0xFFFFFF00.toInt(),
+                        penColor = 0xFF000000.toInt(),
+                        underlineColor = 0xFFEF4444.toInt(),
+                        strikeoutColor = 0xFFEF4444.toInt(),
+                        shapeColor = 0xFF3B82F6.toInt(),
+                        onSelectTool = { tool, _ -> activeTool = tool },
+                        hasCompanionTuneButton = hasTuneButton,
+                    )
+                    EditorViewSplitButton(
+                        primaryMode = EditorMode.Annotate,
+                        expanded = splitExpanded,
+                        onPrimaryClick = {},
+                        onToggleMenu = { splitExpanded = !splitExpanded },
+                        onDismiss = { splitExpanded = false },
+                        onSelectMode = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        Snapshot.withMutableSnapshot {
+            activeTool = AnnotateTool.Stamp
+            hasTuneButton = false
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("annotate_toolbar_scroll").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("viewer_edit_split_menu").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        assertTrue("Split button menu should toggle expanded immediately", splitExpanded)
+        composeRule.onNodeWithTag("split_menu_edit").assertIsDisplayed()
     }
 }

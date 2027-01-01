@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.CancellationException
@@ -196,6 +198,7 @@ fun DocumentBrowseTabBar(
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    val reducedMotion = LocalReducedMotion.current
     val coroutineScope = rememberCoroutineScope()
     val tabScrollState = rememberScrollState()
     val tabBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
@@ -205,7 +208,13 @@ fun DocumentBrowseTabBar(
         val bounds = tabBounds[pagerState.currentPage]
         if (bounds != null) {
             val targetScroll = (bounds.first - 64f).coerceAtLeast(0f).toInt()
-            runCatching { tabScrollState.animateScrollTo(targetScroll) }
+            runSuspendCatching {
+                if (reducedMotion) {
+                    tabScrollState.scrollTo(targetScroll)
+                } else {
+                    tabScrollState.animateScrollTo(targetScroll)
+                }
+            }
         }
     }
 
@@ -213,12 +222,12 @@ fun DocumentBrowseTabBar(
     val activeTabBounds = tabBounds[selectedTabIndex]
     val tabIndicatorOffset by animateDpAsState(
         targetValue = with(density) { ((activeTabBounds?.first ?: 0f) + 14.dp.toPx()).toDp() },
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "${animationLabelPrefix}_indicator_offset",
     )
     val tabIndicatorWidth by animateDpAsState(
         targetValue = with(density) { ((activeTabBounds?.second ?: 0f) - 28.dp.toPx()).coerceAtLeast(0f).toDp() },
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "${animationLabelPrefix}_indicator_width",
     )
 
@@ -248,7 +257,7 @@ fun DocumentBrowseTabBar(
                         val isSelected = selectedTabKey == key
                         val textColor by animateColorAsState(
                             targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "${animationLabelPrefix}_color_$label",
                         )
                         Box(
@@ -267,12 +276,16 @@ fun DocumentBrowseTabBar(
                                         val nextIdx = if (nextKey == "All") 0 else index
                                         onSelectTab(nextKey)
                                         coroutineScope.launch {
-                                            pagerState.animateScrollToPage(
-                                                page = nextIdx,
-                                                animationSpec = pagerScrollSpec,
-                                            )
-                                            if (pagerState.currentPageOffsetFraction != 0f) {
+                                            if (reducedMotion) {
                                                 pagerState.scrollToPage(nextIdx)
+                                            } else {
+                                                pagerState.animateScrollToPage(
+                                                    page = nextIdx,
+                                                    animationSpec = pagerScrollSpec,
+                                                )
+                                                if (pagerState.currentPageOffsetFraction != 0f) {
+                                                    pagerState.scrollToPage(nextIdx)
+                                                }
                                             }
                                         }
                                     },
