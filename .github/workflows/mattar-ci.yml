@@ -218,6 +218,8 @@ jobs:
           python3 -m unittest discover -s scripts -p "test_*.py" -v
       - name: Check Android string localization guardrails
         run: python3 scripts/check_android_strings.py
+      - name: Check Kotlin/Rust code-safety & offline-privacy guardrails
+        run: python3 scripts/check_code_guardrails.py
       - name: Check GitHub Actions workflow inline shell syntax
         run: python3 scripts/check_workflow_shell.py
       - name: Check shell script syntax

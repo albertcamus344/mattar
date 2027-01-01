@@ -3701,7 +3701,7 @@ impl FontAtlas {
                 continue;
             }
             let same_symbolic = cand.is_symbolic == current.is_symbolic;
-            if best.is_none() || (same_symbolic && !best.unwrap().1) {
+            if best.is_none_or(|(_, is_sym)| same_symbolic && !is_sym) {
                 best = Some((key.as_str(), same_symbolic));
                 if same_symbolic {
                     break;

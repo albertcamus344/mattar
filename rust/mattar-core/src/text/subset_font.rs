@@ -601,7 +601,7 @@ pub(crate) fn write_subset_font_with_cache(
     ];
     for dict in dicts {
         offset(*next, out.len());
-        writeln!(out, "{} 0 obj\n<< {dict} >>\nendobj", *next).expect("Vec write");
+        let _ = writeln!(out, "{} 0 obj\n<< {dict} >>\nendobj", *next);
         *next += 1;
     }
     let length1_extra = format!("/Length1 {file_len}");

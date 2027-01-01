@@ -855,16 +855,13 @@ impl PdfDocumentReader {
                     return Ok(cached);
                 }
                 if let Some(resolved) = self.resolve_page_lazy(pdf, root_ref, page_index) {
-                    let _ = slots[page_index].set(resolved);
-                    return Ok(slots[page_index].get().expect("page slot just initialized"));
+                    return Ok(slots[page_index].get_or_init(|| resolved));
                 }
                 // `/Count` was inaccurate or a cycle/malformed subtree was encountered:
                 // fall back once to the bounded, cycle-safe full walk.
                 let all_pages = self.resolve_page_tree(pdf)?;
-                let _ = fallback_pages.set(all_pages);
                 fallback_pages
-                    .get()
-                    .expect("fallback pages just initialized")
+                    .get_or_init(|| all_pages)
                     .get(page_index)
                     .ok_or(PdfError::PageOutOfBounds(page_index))
             }

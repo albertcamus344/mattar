@@ -146,3 +146,28 @@ if [[ "$HAS_WORKFLOW_SHELL" -eq 1 ]]; then
         exit 1
     fi
 fi
+
+# 7. Check Kotlin/Rust code-safety & offline-privacy guardrails when relevant files are staged
+HAS_CODE_GUARDRAILS=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == app/src/main/java/com/mattar/*.kt \
+       || "$file" == rust/mattar-core/src/*.rs \
+       || "$file" == rust/mattar-ffi-uniffi/src/*.rs \
+       || "$file" == "app/src/main/AndroidManifest.xml" \
+       || "$file" == "scripts/check_code_guardrails.py" ]]; then
+        HAS_CODE_GUARDRAILS=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_CODE_GUARDRAILS" -eq 1 ]]; then
+    require_python3
+    echo "==> Checking Kotlin/Rust code-safety & offline-privacy guardrails..."
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_code_guardrails.py; then
+        echo "" >&2
+        echo "ERROR: Kotlin/Rust code-safety & offline-privacy guardrail check failed." >&2
+        echo "Run 'python3 scripts/check_code_guardrails.py' for details and fix before committing." >&2
+        exit 1
+    fi
+fi

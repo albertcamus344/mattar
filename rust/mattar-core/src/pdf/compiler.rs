@@ -3860,7 +3860,7 @@ impl FormCompiler<'_> {
                 num,
                 (self.base_offset + self.out.len()).saturating_sub(self.header_offset),
             ));
-            writeln!(self.out, "{num} 0 obj").expect("Vec write");
+            let _ = writeln!(self.out, "{num} 0 obj");
             write_cos_value(&CosValue::Dict(dict), self.out);
             self.out.extend_from_slice(b"\nstream\n");
             self.out.extend_from_slice(&payload);
@@ -3952,7 +3952,7 @@ impl FormCompiler<'_> {
                         id,
                         (self.base_offset + self.out.len()).saturating_sub(self.header_offset),
                     ));
-                    writeln!(self.out, "{id} 0 obj").expect("Vec write");
+                    let _ = writeln!(self.out, "{id} 0 obj");
                     write_cos_value(&CosValue::Dict(d), self.out);
                     self.out.extend_from_slice(b"\nendobj\n");
                     added_ext_gs.insert(gs_name, CosValue::Ref(id, 0));
@@ -4034,9 +4034,9 @@ impl FormCompiler<'_> {
                 }
                 if let Some(live_props) = &live_properties
                     && let Some(props_val) = orig_resources.get("Properties")
+                    && let Some(obj_remap) = self.obj_remap.as_deref_mut()
+                    && let Some(xref_offsets) = self.xref_offsets.as_deref_mut()
                 {
-                    let obj_remap = self.obj_remap.as_deref_mut().expect("checked");
-                    let xref_offsets = self.xref_offsets.as_deref_mut().expect("checked");
                     if let Some(sanitized) = sanitize_properties_resource(
                         props_val,
                         live_props,
@@ -7249,10 +7249,7 @@ pub(crate) fn flate_compress(data: &[u8], level: Compression) -> PdfResult<Vec<u
                 comp.reset();
                 comp
             }
-            _ => {
-                *slot = Some((level, Compress::new(level, true)));
-                &mut slot.as_mut().expect("compressor initialized").1
-            }
+            _ => &mut slot.insert((level, Compress::new(level, true))).1,
         };
         let mut out = Vec::with_capacity(data.len() / 2 + 64);
         let mut in_pos = 0usize;
