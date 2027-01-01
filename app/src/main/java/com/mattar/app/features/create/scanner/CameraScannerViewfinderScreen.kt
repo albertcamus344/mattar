@@ -679,9 +679,13 @@ internal fun CameraScannerViewfinderScreen(
                                 )
                                 val importProgress = state.galleryImportProgress
                                 val importLabel = if (importProgress != null && importProgress.second > 1) {
-                                    "Importing photos (${importProgress.first} of ${importProgress.second})…"
+                                    stringResource(
+                                        R.string.scanner_importing_photos_progress,
+                                        importProgress.first,
+                                        importProgress.second,
+                                    )
                                 } else {
-                                    "Importing photos…"
+                                    stringResource(R.string.scanner_importing_photos)
                                 }
                                 Text(
                                     text = importLabel,

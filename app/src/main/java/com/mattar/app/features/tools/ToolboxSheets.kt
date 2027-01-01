@@ -997,7 +997,7 @@ internal fun CompressToolboxSheetContent(
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
-                    statusLabel = "Compressing PDF…",
+                    statusLabel = stringResource(R.string.tools_compress_submitting),
                     progress = progress,
                     onCancel = onCancel,
                 )
@@ -1281,9 +1281,9 @@ internal fun OcrToolboxSheetContent(
                 val hasRecognizedText = readyResult.totalWords > 0
                 if (isAnySubmitting) {
                     val statusLabel = when (effectiveSubmittingAction) {
-                        OcrSubmitAction.EXPORT_TXT -> "Exporting text…"
-                        OcrSubmitAction.EXPORT_DOCX -> "Exporting Word…"
-                        else -> "Making PDF searchable…"
+                        OcrSubmitAction.EXPORT_TXT -> stringResource(R.string.tools_ocr_exporting_text)
+                        OcrSubmitAction.EXPORT_DOCX -> stringResource(R.string.tools_ocr_exporting_word)
+                        else -> stringResource(R.string.tools_ocr_making_searchable)
                     }
                     ToolboxSheetProgressSection(
                         statusLabel = statusLabel,
@@ -1742,7 +1742,7 @@ internal fun ConvertToolboxSheetContent(
             val needsPageSelection = isImageFormat && imagePageMode == 2 && resolvedImagePages.isNullOrEmpty()
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
-                    statusLabel = "Converting…",
+                    statusLabel = stringResource(R.string.tools_convert_submitting),
                     progress = progress,
                     onCancel = onCancel,
                 )

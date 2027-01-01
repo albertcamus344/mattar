@@ -194,7 +194,9 @@ class AppViewModel internal constructor(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
-    private val _busyStatus = MutableStateFlow(DEFAULT_BUSY_STATUS)
+    private fun defaultBusyStatus(): String = app.getString(R.string.vm_busy_processing_pdf)
+
+    private val _busyStatus = MutableStateFlow(defaultBusyStatus())
     val busyStatus: StateFlow<String> = _busyStatus.asStateFlow()
 
     private data class BusyEntry(
@@ -208,7 +210,7 @@ class AppViewModel internal constructor(
 
     private fun syncBusyLocked() {
         _busy.value = activeBusyEntries.isNotEmpty()
-        _busyStatus.value = activeBusyEntries.lastOrNull()?.status ?: DEFAULT_BUSY_STATUS
+        _busyStatus.value = activeBusyEntries.lastOrNull()?.status ?: defaultBusyStatus()
     }
 
     private fun pushBusyEntry(status: String): BusyEntry {
@@ -237,7 +239,7 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun <T> withBusy(
-        status: String = DEFAULT_BUSY_STATUS,
+        status: String = defaultBusyStatus(),
         block: suspend ((String) -> Unit) -> T,
     ): T {
         val entry = pushBusyEntry(status)
@@ -249,7 +251,7 @@ class AppViewModel internal constructor(
     }
 
     private inline fun <T> withBusyBlocking(
-        status: String = DEFAULT_BUSY_STATUS,
+        status: String = defaultBusyStatus(),
         block: ((String) -> Unit) -> T,
     ): T {
         val entry = pushBusyEntry(status)
@@ -1196,7 +1198,7 @@ class AppViewModel internal constructor(
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             importMutex.withLock {
-                withBusy("Importing PDF…") {
+                withBusy(app.getString(R.string.vm_busy_importing_pdf)) {
                     val staged = preStagedFile ?: if (!bypassDuplicateCheck) store.stageUriToTempFile(uri) else null
                     var keepStagedForDialog = false
                     try {
@@ -1357,7 +1359,7 @@ class AppViewModel internal constructor(
         advanceDuplicateImportQueue()
         if (batchCallback != null) {
             viewModelScope.launch(Dispatchers.IO) {
-                val doc = withBusy("Importing PDF…") {
+                val doc = withBusy(app.getString(R.string.vm_busy_importing_pdf)) {
                     try {
                         when (
                             val result = store.importFromUriDetailed(
@@ -1462,7 +1464,7 @@ class AppViewModel internal constructor(
         sourceWritable: Boolean = false,
     ): PdfDocument? = withContext(Dispatchers.IO) {
         importMutex.withLock {
-            withBusy("Importing PDF…") {
+            withBusy(app.getString(R.string.vm_busy_importing_pdf)) {
                 val staged = store.stageUriToTempFile(uri)
                 var keepStagedForDialog = false
                 try {
@@ -1525,7 +1527,7 @@ class AppViewModel internal constructor(
         customTitle: String? = null,
     ): PdfDocument? =
         withContext(Dispatchers.IO) {
-            withBusy("Creating PDF…") {
+            withBusy(app.getString(R.string.vm_busy_creating_pdf)) {
                 val trimmedTitle = customTitle?.trim().orEmpty()
                 val title = when {
                     trimmedTitle.isNotEmpty() -> if (trimmedTitle.endsWith(".pdf", ignoreCase = true)) {
@@ -1581,9 +1583,17 @@ class AppViewModel internal constructor(
             launchedJob = viewModelScope.launch(Dispatchers.IO) {
                 val exportContext = coroutineContext
                 val initialStatus = if (exportOptions.embedOcrText) {
-                    "Building searchable scanned PDF (${source.pageCount} pages)…"
+                    app.resources.getQuantityString(
+                        R.plurals.vm_busy_building_searchable_scanned_pdf,
+                        source.pageCount,
+                        source.pageCount,
+                    )
                 } else {
-                    "Building scanned PDF (${source.pageCount} pages)…"
+                    app.resources.getQuantityString(
+                        R.plurals.vm_busy_building_scanned_pdf,
+                        source.pageCount,
+                        source.pageCount,
+                    )
                 }
                 var wasCancelled = false
                 val result = withBusy(initialStatus) { updateStatus ->
@@ -1593,7 +1603,7 @@ class AppViewModel internal constructor(
                             title = title,
                             exportOptions = exportOptions,
                             onProgress = { progress ->
-                                updateStatus(progress.statusMessage())
+                                updateStatus(progress.statusUiText().asString(app))
                                 onProgress(progress)
                             },
                             checkCancelled = { exportContext.ensureActive() },
@@ -1781,7 +1791,7 @@ class AppViewModel internal constructor(
     suspend fun importMultipleAndMerge(uris: List<Uri>): PdfDocument? = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext null
         importMutex.withLock {
-            withBusy("Merging ${uris.size} PDFs…") {
+            withBusy(app.resources.getQuantityString(R.plurals.vm_busy_merging_pdfs, uris.size, uris.size)) {
                 val imported = mutableListOf<PdfDocument>()
                 val seenIds = mutableSetOf<String>()
                 var firstFailure: PdfImportResult.Failure? = null
@@ -1832,7 +1842,9 @@ class AppViewModel internal constructor(
         if (docs.isEmpty()) return
         requireUnlockedForTool(docs, "Merge", onCancelled = onCancelled) {
             viewModelScope.launch(Dispatchers.IO) {
-                val merged = withBusy("Merging ${docs.size} PDFs…") {
+                val merged = withBusy(
+                    app.resources.getQuantityString(R.plurals.vm_busy_merging_pdfs, docs.size, docs.size),
+                ) {
                     val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
                     val outputEncConfig = resolveMergedEncryptionConfig(docs)
                     val res = store.mergeDocuments(
@@ -1866,7 +1878,7 @@ class AppViewModel internal constructor(
 
     suspend fun mergeNow(docs: List<PdfDocument>): PdfDocument? = withContext(Dispatchers.IO) {
         if (docs.isEmpty()) return@withContext null
-        val merged = withBusy("Merging ${docs.size} PDFs…") {
+        val merged = withBusy(app.resources.getQuantityString(R.plurals.vm_busy_merging_pdfs, docs.size, docs.size)) {
             val passwords = docs.mapNotNull { d -> sessionPasswords[d.id]?.let { d.id to it } }.toMap()
             val outputEncConfig = resolveMergedEncryptionConfig(docs)
             val res = store.mergeDocuments(
@@ -5152,7 +5164,7 @@ class AppViewModel internal constructor(
                 withContext(Dispatchers.Main) { onComplete(null) }
                 return@launch
             }
-            val created = withBusy("Extracting pages…") {
+            val created = withBusy(app.getString(R.string.vm_busy_extracting_pages)) {
                 val id = UUID.randomUUID().toString()
                 val name = SafeFilePaths.sanitizeDocumentName("Extracted pages - ${doc.name}", "Extracted pages.pdf")
                 val docsDir = File(app.filesDir, "documents").apply { mkdirs() }
@@ -5571,7 +5583,7 @@ class AppViewModel internal constructor(
         val updated = if (silent) {
             doPersist()
         } else {
-            withBusyBlocking("Saving PDF…") { doPersist() }
+            withBusyBlocking(app.getString(R.string.vm_busy_saving_pdf)) { doPersist() }
         }
         if (updated == null) {
             return PersistedSaveOutcome(updatedDoc = null)

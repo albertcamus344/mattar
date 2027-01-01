@@ -20,10 +20,12 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.mattar.app.R
 import com.mattar.app.model.DeepSearchHit
 import com.mattar.app.model.EncryptionConfig
 import com.mattar.app.model.PdfBookmark
 import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.UiText
 import com.mattar.app.model.formatFileTimestamp
 import com.mattar.app.pdf.GrayscaleJpegEncoder
 import com.mattar.app.pdf.PdfBoxMemory
@@ -155,6 +157,12 @@ data class ScanExportProgress(
 ) {
     val fraction: Float
         get() = if (totalPages <= 0) 0f else (completedPages.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+
+    fun statusUiText(): UiText = when (stage) {
+        ScanExportStage.RENDERING -> UiText.StringResource(R.string.scan_export_stage_rendering, currentPage, totalPages)
+        ScanExportStage.OCR -> UiText.StringResource(R.string.scan_export_stage_ocr, currentPage, totalPages)
+        ScanExportStage.FINALIZING -> UiText.StringResource(R.string.scan_export_stage_finalizing)
+    }
 
     fun statusMessage(): String = when (stage) {
         ScanExportStage.RENDERING -> "Rendering page $currentPage of $totalPages…"

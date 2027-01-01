@@ -558,6 +558,68 @@ class CheckAndroidStringsTest(unittest.TestCase):
         """
         self.assertEqual(guardrail.check_kotlin_source("ConnectedGood.kt", good_src), [])
 
+    def test_catches_hardcoded_with_busy_and_status_label_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+
+        suspend fun runJobs(count: Int, flag: Boolean) {
+            withBusy("Importing PDF…") {}
+            withBusy(status = "Merging $count PDFs…") {}
+            withBusy(if (flag) "Creating PDF…" else "Extracting pages…") {}
+            withBusyBlocking("Saving PDF…") {}
+            withBusyBlocking(status = "Processing PDF…") {}
+        }
+
+        @Composable
+        fun ProgressDemo(isExporting: Boolean) {
+            ToolboxSheetProgressSection(statusLabel = "Compressing PDF…")
+            ToolboxSheetProgressSection(
+                statusLabel = if (isExporting) "Exporting text…" else "Converting…",
+            )
+        }
+        """
+        errors = guardrail.check_kotlin_source("BusyAndStatusBad.kt", bad_src)
+        self.assertEqual(len(errors), 9, errors)
+        self.assertTrue(any("withBusy" in e and "Importing PDF…" in e for e in errors))
+        self.assertTrue(any("withBusy" in e and "Merging $count PDFs…" in e for e in errors))
+        self.assertTrue(any("withBusy" in e and "Creating PDF…" in e for e in errors))
+        self.assertTrue(any("withBusy" in e and "Extracting pages…" in e for e in errors))
+        self.assertTrue(any("withBusyBlocking" in e and "Saving PDF…" in e for e in errors))
+        self.assertTrue(any("withBusyBlocking" in e and "Processing PDF…" in e for e in errors))
+        self.assertTrue(any("statusLabel" in e and "Compressing PDF…" in e for e in errors))
+        self.assertTrue(any("statusLabel" in e and "Exporting text…" in e for e in errors))
+        self.assertTrue(any("statusLabel" in e and "Converting…" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import android.content.Context
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.stringResource
+
+        internal suspend fun <T> withBusy(status: String = "Default declaration", block: suspend () -> T): T = block()
+        private inline fun <T> withBusyBlocking(status: String = "Default declaration", block: () -> T): T = block()
+
+        // withBusy("Ignored in comment")
+        /* statusLabel = "Ignored in block comment" */
+        suspend fun runJobs(app: Context, count: Int) {
+            withBusy(app.getString(R.string.vm_busy_importing_pdf)) {}
+            withBusy(status = app.resources.getQuantityString(R.plurals.vm_busy_merging_pdfs, count, count)) {}
+            withBusy("...") {}
+            withBusyBlocking(app.getString(R.string.vm_busy_saving_pdf)) {}
+            withBusyBlocking("Debug") {} // string-guardrail-ignore
+        }
+
+        @Composable
+        fun ProgressDemo(label: String, pct: Int) {
+            val statusLabel = stringResource(R.string.tools_compress_submitting)
+            ToolboxSheetProgressSection(statusLabel = statusLabel)
+            ToolboxSheetProgressSection(statusLabel = stringResource(R.string.tools_convert_submitting))
+            ToolboxSheetProgressSection(statusLabel = "$pct%")
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("BusyAndStatusGood.kt", good_src), [])
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"

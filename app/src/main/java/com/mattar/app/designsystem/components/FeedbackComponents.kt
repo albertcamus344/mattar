@@ -292,7 +292,7 @@ fun DelayedIndicator(
 @Composable
 fun LoadingOverlay(
     modifier: Modifier = Modifier,
-    status: String = "Opening document…",
+    status: String = stringResource(R.string.feedback_opening_document),
     subtitle: String? = null,
     progress: Float? = null,
     delayMillis: Long = 200L,

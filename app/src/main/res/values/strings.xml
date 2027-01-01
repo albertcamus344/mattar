@@ -429,6 +429,21 @@
     <!-- %1$s is the document name -->
     <string name="vm_busy_flattening">Flattening %1$s…</string>
     <string name="vm_busy_creating_pdf_from_images">Creating PDF from images…</string>
+    <string name="vm_busy_processing_pdf">Processing PDF…</string>
+    <string name="vm_busy_importing_pdf">Importing PDF…</string>
+    <string name="vm_busy_creating_pdf">Creating PDF…</string>
+    <string name="vm_busy_extracting_pages">Extracting pages…</string>
+    <string name="vm_busy_saving_pdf">Saving PDF…</string>
+    <!-- %1$d is the number of scanned pages being built into a searchable PDF -->
+    <plurals name="vm_busy_building_searchable_scanned_pdf">
+        <item quantity="one">Building searchable scanned PDF (%1$d page)…</item>
+        <item quantity="other">Building searchable scanned PDF (%1$d pages)…</item>
+    </plurals>
+    <!-- %1$d is the number of scanned pages being built into a PDF -->
+    <plurals name="vm_busy_building_scanned_pdf">
+        <item quantity="one">Building scanned PDF (%1$d page)…</item>
+        <item quantity="other">Building scanned PDF (%1$d pages)…</item>
+    </plurals>
     <!-- %1$d is the number of PDF documents being merged -->
     <plurals name="vm_busy_merging_pdfs">
         <item quantity="one">Merging %1$d PDF document…</item>
@@ -971,6 +986,14 @@
     <string name="scanner_writing_pdf_file">Writing PDF file…</string>
     <!-- %1$d is completed pages; %2$d is total pages -->
     <string name="scanner_pages_complete" tools:ignore="PluralsCandidate">%1$d of %2$d pages complete</string>
+    <!-- %1$d is current 1-based page number; %2$d is total pages -->
+    <string name="scan_export_stage_rendering">Rendering page %1$d of %2$d…</string>
+    <!-- %1$d is current 1-based page number; %2$d is total pages -->
+    <string name="scan_export_stage_ocr">Running OCR on page %1$d of %2$d…</string>
+    <string name="scan_export_stage_finalizing">Finalizing PDF…</string>
+    <string name="scanner_importing_photos">Importing photos…</string>
+    <!-- %1$d is current photo number; %2$d is total photos -->
+    <string name="scanner_importing_photos_progress">Importing photos (%1$d of %2$d)…</string>
     <string name="scanner_cancelling">Cancelling…</string>
     <!-- %1$d is 1-based page number being retaken -->
     <string name="scanner_retaking_page">Retaking page %1$d</string>
@@ -1431,6 +1454,7 @@
     <!-- %1$d is progress percentage 0-100 -->
     <string name="feedback_progress_percent_cd" tools:ignore="PluralsCandidate">Progress %1$d percent</string>
     <string name="feedback_operation_in_progress_cd">Operation in progress</string>
+    <string name="feedback_opening_document">Opening document…</string>
 
     <!-- MotionAndChrome -->
     <string name="chrome_clear_selection_cd">Clear selection</string>

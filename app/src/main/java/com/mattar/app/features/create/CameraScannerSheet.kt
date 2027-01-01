@@ -1530,7 +1530,7 @@ fun CameraScannerSheet(
                         Text(stringResource(R.string.scanner_saving_pdf))
                     } else {
                         Text(
-                            text = progress.statusMessage(),
+                            text = progress.statusUiText().asString(),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )

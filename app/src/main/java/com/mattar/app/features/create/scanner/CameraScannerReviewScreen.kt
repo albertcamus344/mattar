@@ -554,9 +554,13 @@ internal fun CameraScannerReviewScreen(
                             val importProgress = state.galleryImportProgress
                             val studioSubtitle = if (state.isImportingGallery) {
                                 if (importProgress != null && importProgress.second > 1) {
-                                    "Importing photos (${importProgress.first} of ${importProgress.second})…"
+                                    stringResource(
+                                        R.string.scanner_importing_photos_progress,
+                                        importProgress.first,
+                                        importProgress.second,
+                                    )
                                 } else {
-                                    "Importing photos…"
+                                    stringResource(R.string.scanner_importing_photos)
                                 }
                             } else {
                                 "${currentIdx + 1} / ${state.pages.size} · ${currentPage.filter.label}"
