@@ -4835,13 +4835,15 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
                 .unwrap(),
         )
         .expect("read page 0 content");
-    let previews = crate::pdf::compiler::SceneToPdfCompiler::build_layer_preview_pdfs_with_raw(
-        &sess.reader,
-        sess.source.as_slice(),
-        &shifted_scene,
-        &raw_content,
-    )
-    .expect("layer previews");
+    let previews =
+        crate::pdf::compiler::SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
+            &sess.reader,
+            sess.source.as_slice(),
+            &shifted_scene,
+            &raw_content,
+            None,
+        )
+        .expect("layer previews");
     let ul_reader = PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse ul");
     let ul_stream = String::from_utf8_lossy(
         &ul_reader
@@ -5925,7 +5927,10 @@ fn type3_char_procs_decode_lazily_per_glyph_and_share_cache_across_fork() {
     let fork_f9 = forked.font_atlas().get("F9").expect("forked F9");
     assert_eq!(fork_f9.type3_decoded_glyph_count(), 2);
     assert!(fork_f9.is_type3_glyph_cached("gA"));
-    assert!(fork_f9.has_glyph_for_char('B'));
+    let ops_b = fork_f9
+        .extract_outline_ops_trm(Some(2), 'B', trm, [0.0, 0.0, 612.0, 792.0], 0, None, None)
+        .expect("Type3 /gB outline");
+    assert!(!ops_b.is_empty());
     assert!(fork_f9.is_type3_glyph_cached("gB"));
     assert!(
         f9.is_type3_glyph_cached("gB"),

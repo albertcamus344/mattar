@@ -365,21 +365,6 @@ impl SceneToPdfCompiler {
 
     /// Builds a 1-page Underlay PDF and an optional transparent 1-page Overlay PDF when
     /// Z-order annotations (highlights, stamps, markups, ink, watermarks) overlap promoted text.
-    pub fn build_layer_preview_pdfs_with_raw(
-        reader: &PdfDocumentReader,
-        original_pdf: &[u8],
-        scene: &PageScene,
-        raw_content: &[u8],
-    ) -> PdfResult<LayerPreviewPdfs> {
-        Self::build_layer_preview_pdfs_with_raw_and_cache(
-            reader,
-            original_pdf,
-            scene,
-            raw_content,
-            None,
-        )
-    }
-
     pub(crate) fn build_layer_preview_pdfs_with_raw_and_cache(
         reader: &PdfDocumentReader,
         original_pdf: &[u8],
@@ -7526,11 +7511,12 @@ mod tests {
             form_font_keys: Arc::new(HashMap::new()),
         };
 
-        let scratch = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw(
+        let scratch = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
             &reader,
             &pdf,
             &scene,
             page0_stream,
+            None,
         )
         .expect("untouched Form XObject must not be decoded during underlay build");
 
@@ -7572,11 +7558,11 @@ mod tests {
     }
 
     #[test]
-    fn build_layer_preview_pdfs_with_raw_has_no_incremental_reparse_fallback() {
+    fn build_layer_preview_pdfs_with_raw_and_cache_has_no_incremental_reparse_fallback() {
         let src = include_str!("compiler.rs");
         let start = src
-            .find("pub fn build_layer_preview_pdfs_with_raw(")
-            .expect("find build_layer_preview_pdfs_with_raw");
+            .find("pub(crate) fn build_layer_preview_pdfs_with_raw_and_cache(")
+            .expect("find build_layer_preview_pdfs_with_raw_and_cache");
         let end = src[start..]
             .find("fn suppressed_stream(")
             .map(|rel| start + rel)
@@ -7584,11 +7570,11 @@ mod tests {
         let fn_body = &src[start..end];
         assert!(
             !fn_body.contains("compile_incremental"),
-            "build_layer_preview_pdfs_with_raw must not fall back to compile_incremental"
+            "build_layer_preview_pdfs_with_raw_and_cache must not fall back to compile_incremental"
         );
         assert!(
             !fn_body.contains("PdfDocumentReader::parse"),
-            "build_layer_preview_pdfs_with_raw must not reparse the document"
+            "build_layer_preview_pdfs_with_raw_and_cache must not reparse the document"
         );
     }
 
@@ -7685,9 +7671,10 @@ mod tests {
             .expect("decode preview content");
         assert_eq!(preview_decoded, stream);
 
-        let previews =
-            SceneToPdfCompiler::build_layer_preview_pdfs_with_raw(&reader, &pdf, &scene, stream)
-                .expect("layer preview pdfs");
+        let previews = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
+            &reader, &pdf, &scene, stream, None,
+        )
+        .expect("layer preview pdfs");
         let underlay_reader =
             PdfDocumentReader::parse(&previews.underlay_pdf).expect("parse underlay");
         let underlay_slice = underlay_reader.pdf_slice(&previews.underlay_pdf);

@@ -103,6 +103,7 @@ import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.features.viewer.viewport.detectSingleFingerDragGestures
 import com.mattar.app.model.AnnotateTool
+import com.mattar.app.model.DEFAULT_INK_PRESSURE
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.InkPath
@@ -2126,7 +2127,8 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
                         }
 
                         val startPos = down.position
-                        activeStrokeBuffer.start(startPos)
+                        val startPressure = normalizeInkPressure(pointerType, down.pressure)
+                        activeStrokeBuffer.start(startPos, startPressure)
                         var canceledByMultiTouch = false
                         var moved = false
                         while (true) {
@@ -2145,18 +2147,22 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
                             if (change.position != change.previousPosition) {
                                 moved = true
                                 change.consume()
-                                activeStrokeBuffer.append(change.position)
+                                activeStrokeBuffer.append(
+                                    change.position,
+                                    normalizeInkPressure(pointerType, change.pressure),
+                                )
                             }
                         }
                         if (!canceledByMultiTouch) {
                             if (!moved) {
-                                activeStrokeBuffer.append(startPos + Offset(0.5f, 0.5f))
+                                activeStrokeBuffer.append(startPos + Offset(0.5f, 0.5f), startPressure)
                             }
                             val completed = activeStrokeBuffer.finish()
                             if (completed != null) {
                                 val activeScale = latestScale
                                 val visualStroke = PendingVisualStroke(
                                     points = completed.points,
+                                    pressures = completed.pressures,
                                     path = completed.path,
                                     color = activeColor,
                                     widthPt = activeWidthPt,
@@ -2165,7 +2171,13 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
                                 )
                                 pendingCommittedStrokes.add(visualStroke)
                                 val converted = InkPath(
-                                    points = completed.points.map { InkPoint(it.x / activeScale, it.y / activeScale) },
+                                    points = completed.points.mapIndexed { idx, pt ->
+                                        InkPoint(
+                                            x = pt.x / activeScale,
+                                            y = pt.y / activeScale,
+                                            pressure = completed.pressures.getOrElse(idx) { DEFAULT_INK_PRESSURE },
+                                        )
+                                    },
                                     color = activeColor,
                                     strokeWidth = activeWidthPt,
                                     isHighlighter = isHighlighterTool,
@@ -2209,20 +2221,33 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
                 }
             }
             pendingCommittedStrokes.forEach { st ->
-                drawPath(
-                    path = st.path,
-                    color = Color(st.color or (0xFF shl 24)).copy(alpha = st.opacity),
-                    style = Stroke(
-                        width = (st.widthPt * scale).coerceAtLeast(1.5f),
-                        cap = StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                    ),
-                    blendMode = if (st.isHighlighter) {
-                        androidx.compose.ui.graphics.BlendMode.Multiply
-                    } else {
-                        androidx.compose.ui.graphics.BlendMode.SrcOver
-                    },
-                )
+                val strokeColor = Color(st.color or (0xFF shl 24)).copy(alpha = st.opacity)
+                val baseWidthPx = (st.widthPt * scale).coerceAtLeast(1.5f)
+                val strokeBlendMode = if (st.isHighlighter) {
+                    androidx.compose.ui.graphics.BlendMode.Multiply
+                } else {
+                    androidx.compose.ui.graphics.BlendMode.SrcOver
+                }
+                if (hasVaryingPressure(st.pressures)) {
+                    drawVariableWidthStrokeSegments(
+                        points = st.points,
+                        pressures = st.pressures,
+                        color = strokeColor,
+                        baseStrokeWidthPx = baseWidthPx,
+                        blendMode = strokeBlendMode,
+                    )
+                } else {
+                    drawPath(
+                        path = st.path,
+                        color = strokeColor,
+                        style = Stroke(
+                            width = baseWidthPx,
+                            cap = StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                        blendMode = strokeBlendMode,
+                    )
+                }
             }
             drawIncrementalActiveStroke(
                 buffer = activeStrokeBuffer,
@@ -2391,6 +2416,7 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
 
 private data class PendingVisualStroke(
     val points: List<Offset>,
+    val pressures: List<Float> = emptyList(),
     val path: androidx.compose.ui.graphics.Path,
     val color: Int,
     val widthPt: Float,

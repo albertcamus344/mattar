@@ -348,4 +348,22 @@ class PdfViewportZoomResetAndScrubberTest {
         composeRule.waitForIdle()
         assertEquals(1, scrubbedPage)
     }
+
+    @Test
+    fun fastScrollScrubberHelpers_mapCoordinatesFractionsAndLabelsConsistently() {
+        assertEquals(0f, scrubCoordinateToFraction(-20f, 200f), 0.0001f)
+        assertEquals(0.5f, scrubCoordinateToFraction(100f, 200f), 0.0001f)
+        assertEquals(1f, scrubCoordinateToFraction(250f, 200f), 0.0001f)
+        assertEquals(0f, scrubCoordinateToFraction(0f, 0f), 0.0001f)
+
+        assertEquals(0, scrubFractionToPage(0.5f, 1))
+        assertEquals(0, scrubFractionToPage(-0.2f, 10))
+        assertEquals(0, scrubFractionToPage(0f, 10))
+        assertEquals(5, scrubFractionToPage(0.5f, 10))
+        assertEquals(9, scrubFractionToPage(1f, 10))
+        assertEquals(9, scrubFractionToPage(1.5f, 10))
+
+        assertEquals("1 / 10", formatScrubberPageLabel(0, 10))
+        assertEquals("10 / 10", formatScrubberPageLabel(9, 10))
+    }
 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -29,7 +30,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.AnnotateTool
+import com.mattar.app.model.DEFAULT_INK_PRESSURE
 import com.mattar.app.model.EditorMode
+import com.mattar.app.model.InkPath
+import com.mattar.app.model.InkPoint
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfPageInfo
 import com.mattar.app.pdf.PdfDocumentSession
@@ -469,5 +473,123 @@ class IncrementalStrokeBufferTest {
         // Incrementing version resets pending committed strokes cleanly without crashing
         version = 2
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun normalizeInkPressure_clampsStylusAndUsesNeutralDefaultForNonStylusOrInvalid() {
+        // Non-stylus pointers always fall back to neutral default pressure
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Touch, 0.9f), 0.0001f)
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Mouse, 0.2f), 0.0001f)
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Unknown, 0.8f), 0.0001f)
+
+        // Stylus & Eraser preserve valid (0, 1] values and clamp > 1f
+        assertEquals(0.25f, normalizeInkPressure(PointerType.Stylus, 0.25f), 0.0001f)
+        assertEquals(0.75f, normalizeInkPressure(PointerType.Eraser, 0.75f), 0.0001f)
+        assertEquals(1.0f, normalizeInkPressure(PointerType.Stylus, 1.4f), 0.0001f)
+
+        // Zero, negative, NaN, or infinite stylus pressure falls back to neutral default
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Stylus, 0f), 0.0001f)
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Stylus, -0.3f), 0.0001f)
+        assertEquals(DEFAULT_INK_PRESSURE, normalizeInkPressure(PointerType.Stylus, Float.NaN), 0.0001f)
+        assertEquals(
+            DEFAULT_INK_PRESSURE,
+            normalizeInkPressure(PointerType.Stylus, Float.POSITIVE_INFINITY),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun variableWidthSegmentCalculation_modulatesSmoothlyAndPreservesNeutralUniformWidth() {
+        val baseWidth = 10f
+
+        // Neutral default pressure yields exact base stroke width (multiplier == 1.0f)
+        assertEquals(1.0f, pressureWidthMultiplier(DEFAULT_INK_PRESSURE), 0.0001f)
+        assertEquals(
+            baseWidth,
+            computeVariableStrokeSegmentWidthPx(baseWidth, DEFAULT_INK_PRESSURE, DEFAULT_INK_PRESSURE),
+            0.0001f,
+        )
+
+        // Light pressure produces narrower stroke; heavy pressure produces wider stroke
+        val lightWidth = computeVariableStrokeSegmentWidthPx(baseWidth, 0.1f, 0.1f)
+        val transitionWidth = computeVariableStrokeSegmentWidthPx(baseWidth, 0.1f, 0.9f)
+        val heavyWidth = computeVariableStrokeSegmentWidthPx(baseWidth, 0.9f, 0.9f)
+
+        assertTrue("Light pressure width ($lightWidth) should be < base ($baseWidth)", lightWidth < baseWidth)
+        assertTrue("Heavy pressure width ($heavyWidth) should be > base ($baseWidth)", heavyWidth > baseWidth)
+        assertEquals(
+            "Transition segment should interpolate smoothly to midpoint width",
+            baseWidth,
+            transitionWidth,
+            0.0001f,
+        )
+
+        // Very thin base width still clamps safely to >= 1f
+        assertEquals(1f, computeVariableStrokeSegmentWidthPx(1.5f, 0f, 0f), 0.0001f)
+    }
+
+    @Test
+    fun incrementalStrokeBuffer_tracksStylusPressureVariationAndStaysUniformForDefaultOrConstant() {
+        val buffer = IncrementalStrokeBuffer(minSampleDistancePx = 0f)
+
+        // Finger / default-pressure stroke: hasVaryingPressure == false
+        buffer.start(Offset(0f, 0f))
+        buffer.append(Offset(10f, 0f))
+        buffer.append(Offset(20f, 0f))
+        assertFalse(buffer.hasVaryingPressure)
+        val uniformCompleted = requireNotNull(buffer.finish())
+        assertFalse(uniformCompleted.hasVaryingPressure)
+        assertEquals(listOf(DEFAULT_INK_PRESSURE, DEFAULT_INK_PRESSURE, DEFAULT_INK_PRESSURE), uniformCompleted.pressures)
+
+        // Constant non-default stylus pressure (e.g., emulator reporting 1.0f everywhere): stays uniform
+        buffer.start(Offset(0f, 10f), pressure = 1.0f)
+        buffer.append(Offset(10f, 10f), pressure = 1.0f)
+        buffer.append(Offset(20f, 10f), pressure = 1.0f)
+        assertFalse(buffer.hasVaryingPressure)
+        val constantCompleted = requireNotNull(buffer.finish())
+        assertFalse(constantCompleted.hasVaryingPressure)
+
+        // Varying stylus pressure: hasVaryingPressure == true and recorded per point
+        buffer.start(Offset(0f, 20f), pressure = 0.2f)
+        assertFalse(buffer.hasVaryingPressure)
+        buffer.append(Offset(10f, 20f), pressure = 0.6f)
+        assertTrue(buffer.hasVaryingPressure)
+        buffer.append(Offset(20f, 20f), pressure = 0.95f)
+        val varyingCompleted = requireNotNull(buffer.finish())
+        assertTrue(varyingCompleted.hasVaryingPressure)
+        assertEquals(listOf(0.2f, 0.6f, 0.95f), varyingCompleted.pressures)
+
+        // Buffer resets cleanly after finish
+        assertFalse(buffer.hasVaryingPressure)
+        assertEquals(0, buffer.pointCount)
+    }
+
+    @Test
+    fun buildPreparedInkStrokes_preservesUniformFastPathAndMarksVaryingStylusStrokes() {
+        val uniformPath = InkPath(
+            points = listOf(InkPoint(10f, 10f), InkPoint(40f, 20f), InkPoint(80f, 30f)),
+            color = 0xFF000000.toInt(),
+            strokeWidth = 4f,
+        )
+        val stylusPath = InkPath(
+            points = listOf(
+                InkPoint(10f, 40f, pressure = 0.15f),
+                InkPoint(40f, 50f, pressure = 0.55f),
+                InkPoint(80f, 60f, pressure = 0.95f),
+            ),
+            color = 0xFF000000.toInt(),
+            strokeWidth = 4f,
+        )
+        val bounds = android.graphics.RectF(0f, 0f, 100f, 100f)
+        val prepared = buildPreparedInkStrokes(listOf(uniformPath, stylusPath), bounds)
+
+        assertEquals(2, prepared.size)
+        assertFalse("Uniform stroke should stay on fast drawPath path", prepared[0].hasVaryingPressure)
+        assertTrue(prepared[0].normalizedPoints.isEmpty())
+        assertTrue(prepared[0].pressures.isEmpty())
+
+        assertTrue("Stylus stroke with varying pressure should enable variable-width rendering", prepared[1].hasVaryingPressure)
+        assertEquals(3, prepared[1].normalizedPoints.size)
+        assertEquals(listOf(0.15f, 0.55f, 0.95f), prepared[1].pressures)
     }
 }

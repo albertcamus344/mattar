@@ -826,13 +826,28 @@ class PdfDocumentOperations(
                     }
                     csApp.setGraphicsStateParameters(gState)
                     csApp.setStrokingColor(pr, pg, pb)
-                    csApp.setLineWidth(path.strokeWidth.coerceAtLeast(0.5f))
-
+                    val baseWidth = path.strokeWidth.coerceAtLeast(0.5f)
                     val localPoints = path.points.map { pt ->
                         PointF(cropX + pt.x - rectX, cropY + pageH - pt.y - rectY)
                     }
-                    drawSmoothedPath(csApp, localPoints)
-                    csApp.stroke()
+                    val pressures = path.points.map { it.pressure }
+                    if (com.mattar.app.features.viewer.hasVaryingPressure(pressures)) {
+                        for (i in 0 until localPoints.size - 1) {
+                            val segWidth = com.mattar.app.features.viewer.computeVariableStrokeSegmentWidthPx(
+                                baseStrokeWidthPx = baseWidth,
+                                startPressure = pressures[i],
+                                endPressure = pressures[i + 1],
+                            ).coerceAtLeast(0.5f)
+                            csApp.setLineWidth(segWidth)
+                            csApp.moveTo(localPoints[i].x, localPoints[i].y)
+                            csApp.lineTo(localPoints[i + 1].x, localPoints[i + 1].y)
+                            csApp.stroke()
+                        }
+                    } else {
+                        csApp.setLineWidth(baseWidth)
+                        drawSmoothedPath(csApp, localPoints)
+                        csApp.stroke()
+                    }
                 }
             }
             csApp.restoreGraphicsState()

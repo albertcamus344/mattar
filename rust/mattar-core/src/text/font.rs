@@ -2209,54 +2209,6 @@ impl PdfFontHandle {
         true
     }
 
-    /// Returns true if this PDF font can natively encode AND render `ch` without falling back.
-    pub fn has_glyph_for_char(&self, ch: char) -> bool {
-        if ch == char::REPLACEMENT_CHARACTER || (ch.is_control() && !ch.is_whitespace()) {
-            return false;
-        }
-        if ch.is_whitespace() {
-            return true;
-        }
-        let Some(bytes) = self.encode_char(ch) else {
-            return false;
-        };
-        let code = bytes_to_u32(&bytes);
-        if self.has_embedded_type1 {
-            return self
-                .embedded_type1_name(code)
-                .is_some_and(|name| name != ".notdef");
-        }
-        if self.is_type3 && self.has_type3_char_procs() {
-            let code_u8 = u8::try_from(code).ok();
-            let has_proc = code_u8
-                .and_then(|b| self.encoding_code_to_glyph_name.get(&b))
-                .filter(|n| self.has_type3_char_proc_entry(n))
-                .and_then(|n| self.type3_char_proc(n))
-                .is_some_and(|proc| matches!(proc, ParsedType3Proc::Outline(_)))
-                || char_to_agl_glyph_name(ch)
-                    .filter(|n| self.has_type3_char_proc_entry(n))
-                    .and_then(|n| self.type3_char_proc(n))
-                    .is_some_and(|proc| matches!(proc, ParsedType3Proc::Outline(_)));
-            if has_proc {
-                return true;
-            }
-        }
-        if let Some(font) = self.cached_skrifa_font() {
-            return self
-                .resolve_gid(font, Some(code), ch)
-                .map(|g| g.to_u32() != 0)
-                .unwrap_or(false);
-        }
-        if let Ok(font) = FontRef::new(self.outline_fallback_ttf) {
-            return font
-                .charmap()
-                .map(ch)
-                .map(|g| g.to_u32() != 0)
-                .unwrap_or(false);
-        }
-        false
-    }
-
     /// Encodes a single character verifying subset glyph availability and rejecting Microsoft Word's
     /// zero-width unused `/Widths` entries.
     pub fn encode_char(&self, ch: char) -> Option<Vec<u8>> {

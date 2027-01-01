@@ -2,7 +2,13 @@ package com.mattar.app.model
 
 import android.graphics.RectF
 
-data class InkPoint(val x: Float, val y: Float)
+const val DEFAULT_INK_PRESSURE: Float = 0.5f
+
+data class InkPoint(
+    val x: Float,
+    val y: Float,
+    val pressure: Float = DEFAULT_INK_PRESSURE,
+)
 
 data class InkPath(
     val points: List<InkPoint>,

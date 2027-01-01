@@ -176,10 +176,53 @@ fun FastScrollScrubber(
     )
 
     val displayPage = if (isDragging && pageCount > 1) {
-        (dragProgress * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+        scrubFractionToPage(dragProgress, pageCount)
     } else {
         currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
     }
+    val pageLabel = formatScrubberPageLabel(displayPage, pageCount)
+
+    val handleDragProgressChange: (Boolean, Float) -> Unit = { active, fraction ->
+        isDragging = active
+        if (active) {
+            val clamped = fraction.coerceIn(0f, 1f)
+            dragProgress = clamped
+            val targetPage = scrubFractionToPage(clamped, pageCount)
+            if (targetPage != lastHapticPage) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                lastHapticPage = targetPage
+            }
+            if (targetPage != lastScrubbedPage) {
+                lastScrubbedPage = targetPage
+                currentScrubCallback(targetPage)
+            }
+        } else {
+            lastHapticPage = -1
+            lastScrubbedPage = -1
+        }
+    }
+    val handleTapProgress: (Float) -> Unit = { fraction ->
+        val targetPage = scrubFractionToPage(fraction, pageCount)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        lastScrubbedPage = targetPage
+        currentScrubCallback(targetPage)
+    }
+    val handleJumpPage: (Int) -> Unit = { target ->
+        val safe = target.coerceIn(0, pageCount - 1)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        currentScrubCallback(safe)
+    }
+    val handlePillActivated: () -> Unit = {
+        val togglePopover = currentTogglePopover
+        if (togglePopover != null) {
+            togglePopover(!currentShowPopover)
+        } else {
+            currentPageIndicatorClick?.invoke()
+        }
+    }
+    val currentDragProgressChange by rememberUpdatedState(handleDragProgressChange)
+    val currentTapProgress by rememberUpdatedState(handleTapProgress)
+    val currentPillActivated by rememberUpdatedState(handlePillActivated)
 
     val pageIndicatorDesc = stringResource(R.string.page_indicator_cd, displayPage + 1, pageCount)
     val nextPageLabel = stringResource(R.string.next_page_cd)
@@ -236,6 +279,7 @@ fun FastScrollScrubber(
         HorizontalFastScrollScrubber(
             pageCount = pageCount,
             displayPage = displayPage,
+            pageLabel = pageLabel,
             progress = readActiveProgress(),
             isDragging = isDragging,
             pillScale = pillScale,
@@ -254,35 +298,10 @@ fun FastScrollScrubber(
             pageIndicatorDesc = pageIndicatorDesc,
             popoverControlsLabel = popoverControlsLabel,
             customActions = scrubberCustomActions,
-            onDragProgressChange = { active, fraction ->
-                isDragging = active
-                if (active) {
-                    dragProgress = fraction
-                    val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                    if (targetPage != lastHapticPage) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        lastHapticPage = targetPage
-                    }
-                    if (targetPage != lastScrubbedPage) {
-                        lastScrubbedPage = targetPage
-                        currentScrubCallback(targetPage)
-                    }
-                } else {
-                    lastHapticPage = -1
-                    lastScrubbedPage = -1
-                }
-            },
-            onTapProgress = { fraction ->
-                val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                lastScrubbedPage = targetPage
-                currentScrubCallback(targetPage)
-            },
-            onJumpPage = { target ->
-                val safe = target.coerceIn(0, pageCount - 1)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                currentScrubCallback(safe)
-            },
+            onDragProgressChange = handleDragProgressChange,
+            onTapProgress = handleTapProgress,
+            onJumpPage = handleJumpPage,
+            onPillActivated = handlePillActivated,
             modifier = modifier,
         )
         return
@@ -311,56 +330,31 @@ fun FastScrollScrubber(
                     .fillMaxHeight()
                     .pointerInput(pageCount) {
                         detectTapGestures { offset ->
-                            val totalHeightPx = containerHeightPxState.intValue.toFloat().coerceAtLeast(1f)
-                            val fraction = (offset.y / totalHeightPx).coerceIn(0f, 1f)
-                            val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastScrubbedPage = targetPage
-                            currentScrubCallback(targetPage)
+                            currentTapProgress(
+                                scrubCoordinateToFraction(offset.y, containerHeightPxState.intValue.toFloat()),
+                            )
                         }
                     }
                     .pointerInput(pageCount) {
                         detectDragGestures(
                             onDragStart = { offset ->
-                                isDragging = true
-                                val totalHeightPx = containerHeightPxState.intValue.toFloat().coerceAtLeast(1f)
-                                val fraction = (offset.y / totalHeightPx).coerceIn(0f, 1f)
-                                dragProgress = fraction
-                                val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                                if (targetPage != lastHapticPage) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    lastHapticPage = targetPage
-                                }
-                                if (targetPage != lastScrubbedPage) {
-                                    lastScrubbedPage = targetPage
-                                    currentScrubCallback(targetPage)
-                                }
+                                currentDragProgressChange(
+                                    true,
+                                    scrubCoordinateToFraction(offset.y, containerHeightPxState.intValue.toFloat()),
+                                )
                             },
                             onDrag = { change, _ ->
                                 change.consume()
-                                val totalHeightPx = containerHeightPxState.intValue.toFloat().coerceAtLeast(1f)
-                                val fraction = (change.position.y / totalHeightPx).coerceIn(0f, 1f)
-                                dragProgress = fraction
-                                val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                                if (targetPage != lastHapticPage) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    lastHapticPage = targetPage
-                                }
-                                if (targetPage != lastScrubbedPage) {
-                                    lastScrubbedPage = targetPage
-                                    currentScrubCallback(targetPage)
-                                }
+                                currentDragProgressChange(
+                                    true,
+                                    scrubCoordinateToFraction(
+                                        change.position.y,
+                                        containerHeightPxState.intValue.toFloat(),
+                                    ),
+                                )
                             },
-                            onDragEnd = {
-                                isDragging = false
-                                lastHapticPage = -1
-                                lastScrubbedPage = -1
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                                lastHapticPage = -1
-                                lastScrubbedPage = -1
-                            },
+                            onDragEnd = { currentDragProgressChange(false, 0f) },
+                            onDragCancel = { currentDragProgressChange(false, 0f) },
                         )
                     },
                 contentAlignment = Alignment.CenterEnd,
@@ -426,105 +420,54 @@ fun FastScrollScrubber(
                                 totalDy += delta.y
                                 if (!dragStarted && pageCount > 1 && abs(totalDy) >= touchSlop) {
                                     dragStarted = true
-                                    isDragging = true
                                 }
                                 if (dragStarted) {
                                     change.consume()
-                                    val maxTravelPx = (containerHeightPxState.intValue.toFloat() - pillHeightPx).coerceAtLeast(1f)
+                                    val maxTravelPx = (containerHeightPxState.intValue.toFloat() - pillHeightPx)
+                                        .coerceAtLeast(1f)
                                     val fraction = (startProgress + totalDy / maxTravelPx).coerceIn(0f, 1f)
-                                    dragProgress = fraction
-                                    val targetPage = (fraction * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
-                                    if (targetPage != lastHapticPage) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        lastHapticPage = targetPage
-                                    }
-                                    if (targetPage != lastScrubbedPage) {
-                                        lastScrubbedPage = targetPage
-                                        currentScrubCallback(targetPage)
-                                    }
+                                    currentDragProgressChange(true, fraction)
                                 }
                             }
                         }
 
                         if (dragStarted) {
-                            isDragging = false
-                            lastHapticPage = -1
-                            lastScrubbedPage = -1
+                            currentDragProgressChange(false, 0f)
                         } else {
-                            val togglePopover = currentTogglePopover
-                            if (togglePopover != null) {
-                                togglePopover(!currentShowPopover)
-                            } else {
-                                currentPageIndicatorClick?.invoke()
-                            }
+                            currentPillActivated()
                         }
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                modifier = Modifier
-                    .scale(pillScale)
-                    .shadow(
-                        elevation = if (isDragging || showPageZoomPopover) 12.dp else 6.dp,
-                        shape = CircleShape,
-                        clip = false,
-                    ),
-                shape = CircleShape,
-                color = if (isDragging || showPageZoomPopover) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.96f),
-                contentColor = if (isDragging || showPageZoomPopover) scheme.onPrimaryContainer else scheme.onSurface,
-            ) {
-                Box(
-                    modifier = Modifier.padding(
-                        horizontal = if (pageCount > 1) 12.dp else 14.dp,
-                        vertical = 8.dp,
-                    ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "${displayPage + 1} / $pageCount",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = if (isDragging || showPageZoomPopover) scheme.onPrimaryContainer else scheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
+            FastScrollPillSurface(
+                pageLabel = pageLabel,
+                isActive = isDragging || showPageZoomPopover,
+                pillScale = pillScale,
+                horizontalPadding = if (pageCount > 1) 12.dp else 14.dp,
+            )
         }
 
         // Expandable Page & Zoom Popover (accessible single-tap alternative to drag scrubbing & pinch-zoom)
-        AnimatedVisibility(
+        FastScrollPageZoomPopover(
             visible = showPageZoomPopover && onTogglePageZoomPopover != null,
-            enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
-            exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+            displayPage = displayPage,
+            pageCount = pageCount,
+            zoom = zoom,
+            onScrubToPage = onScrubToPage,
+            onZoomIn = onZoomIn,
+            onZoomOut = onZoomOut,
+            onResetZoom = onResetZoom,
+            reflowFontSizeSp = reflowFontSizeSp,
+            onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+            onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+            onResetReflowFontSize = onResetReflowFontSize,
+            onTogglePageZoomPopover = onTogglePageZoomPopover,
+            onPageIndicatorClick = onPageIndicatorClick,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 14.dp),
-        ) {
-            PageZoomPopover(
-                currentPage = displayPage,
-                pageCount = pageCount,
-                zoom = zoom,
-                onScrubToPage = onScrubToPage,
-                onZoomIn = onZoomIn,
-                onZoomOut = onZoomOut,
-                onResetZoom = onResetZoom,
-                reflowFontSizeSp = reflowFontSizeSp,
-                onDecreaseReflowFontSize = onDecreaseReflowFontSize,
-                onIncreaseReflowFontSize = onIncreaseReflowFontSize,
-                onResetReflowFontSize = onResetReflowFontSize,
-                onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
-                    {
-                        onTogglePageZoomPopover?.invoke(false)
-                        jumpClick()
-                    }
-                },
-            )
-        }
+        )
     }
 }
 
@@ -612,7 +555,7 @@ fun PageZoomPopover(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "${currentPage + 1} / $pageCount",
+                                text = formatScrubberPageLabel(currentPage, pageCount),
                                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.primary,
@@ -621,7 +564,7 @@ fun PageZoomPopover(
                         }
                     } else {
                         Text(
-                            text = "${currentPage + 1} / $pageCount",
+                            text = formatScrubberPageLabel(currentPage, pageCount),
                             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
@@ -790,6 +733,24 @@ fun PageZoomPopover(
     }
 }
 
+internal fun scrubCoordinateToFraction(
+    positionPx: Float,
+    extentPx: Float,
+): Float = (positionPx / extentPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+internal fun scrubFractionToPage(
+    fraction: Float,
+    pageCount: Int,
+): Int {
+    if (pageCount <= 1) return 0
+    return (fraction.coerceIn(0f, 1f) * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+}
+
+internal fun formatScrubberPageLabel(
+    displayPage: Int,
+    pageCount: Int,
+): String = "${displayPage + 1} / $pageCount"
+
 internal fun computeScrollProgress(
     pageCount: Int,
     layoutInfo: androidx.compose.foundation.lazy.LazyListLayoutInfo,
@@ -922,9 +883,101 @@ private fun Modifier.fastScrollPillSemantics(
 }
 
 @Composable
+private fun FastScrollPillSurface(
+    pageLabel: String,
+    isActive: Boolean,
+    pillScale: Float,
+    horizontalPadding: Dp = 12.dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val containerColor = if (isActive) {
+        scheme.primaryContainer
+    } else {
+        scheme.surfaceContainerHighest.copy(alpha = 0.96f)
+    }
+    val contentColor = if (isActive) scheme.onPrimaryContainer else scheme.onSurface
+    Surface(
+        modifier = Modifier
+            .scale(pillScale)
+            .shadow(
+                elevation = if (isActive) 12.dp else 6.dp,
+                shape = CircleShape,
+                clip = false,
+            ),
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = pageLabel,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = contentColor,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FastScrollPageZoomPopover(
+    visible: Boolean,
+    displayPage: Int,
+    pageCount: Int,
+    zoom: Float,
+    onScrubToPage: (Int) -> Unit,
+    onZoomIn: (() -> Unit)?,
+    onZoomOut: (() -> Unit)?,
+    onResetZoom: (() -> Unit)?,
+    reflowFontSizeSp: Float?,
+    onDecreaseReflowFontSize: (() -> Unit)?,
+    onIncreaseReflowFontSize: (() -> Unit)?,
+    onResetReflowFontSize: (() -> Unit)?,
+    onTogglePageZoomPopover: ((Boolean) -> Unit)?,
+    onPageIndicatorClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+            scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        modifier = modifier,
+    ) {
+        PageZoomPopover(
+            currentPage = displayPage,
+            pageCount = pageCount,
+            zoom = zoom,
+            onScrubToPage = onScrubToPage,
+            onZoomIn = onZoomIn,
+            onZoomOut = onZoomOut,
+            onResetZoom = onResetZoom,
+            reflowFontSizeSp = reflowFontSizeSp,
+            onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+            onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+            onResetReflowFontSize = onResetReflowFontSize,
+            onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
+                {
+                    onTogglePageZoomPopover?.invoke(false)
+                    jumpClick()
+                }
+            },
+        )
+    }
+}
+
+@Composable
 private fun HorizontalFastScrollScrubber(
     pageCount: Int,
     displayPage: Int,
+    pageLabel: String,
     progress: Float,
     isDragging: Boolean,
     pillScale: Float,
@@ -942,6 +995,7 @@ private fun HorizontalFastScrollScrubber(
     onDragProgressChange: (active: Boolean, fraction: Float) -> Unit,
     onTapProgress: (fraction: Float) -> Unit,
     onJumpPage: (Int) -> Unit,
+    onPillActivated: () -> Unit,
     modifier: Modifier = Modifier,
     reflowFontSizeSp: Float? = null,
     onDecreaseReflowFontSize: (() -> Unit)? = null,
@@ -953,9 +1007,7 @@ private fun HorizontalFastScrollScrubber(
     val pillWidthPxState = remember { mutableIntStateOf(0) }
     val currentDragCb by rememberUpdatedState(onDragProgressChange)
     val currentTapCb by rememberUpdatedState(onTapProgress)
-    val currentJumpClick by rememberUpdatedState(onPageIndicatorClick)
-    val currentTogglePopover by rememberUpdatedState(onTogglePageZoomPopover)
-    val currentShowPopover by rememberUpdatedState(showPageZoomPopover)
+    val currentPillActivated by rememberUpdatedState(onPillActivated)
 
     Column(
         modifier = modifier
@@ -968,33 +1020,22 @@ private fun HorizontalFastScrollScrubber(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnimatedVisibility(
+        FastScrollPageZoomPopover(
             visible = showPageZoomPopover && onTogglePageZoomPopover != null,
-            enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
-            exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-                scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
-        ) {
-            PageZoomPopover(
-                currentPage = displayPage,
-                pageCount = pageCount,
-                zoom = zoom,
-                onScrubToPage = onJumpPage,
-                onZoomIn = onZoomIn,
-                onZoomOut = onZoomOut,
-                onResetZoom = onResetZoom,
-                reflowFontSizeSp = reflowFontSizeSp,
-                onDecreaseReflowFontSize = onDecreaseReflowFontSize,
-                onIncreaseReflowFontSize = onIncreaseReflowFontSize,
-                onResetReflowFontSize = onResetReflowFontSize,
-                onPageIndicatorClick = onPageIndicatorClick?.let { jumpClick ->
-                    {
-                        onTogglePageZoomPopover?.invoke(false)
-                        jumpClick()
-                    }
-                },
-            )
-        }
+            displayPage = displayPage,
+            pageCount = pageCount,
+            zoom = zoom,
+            onScrubToPage = onJumpPage,
+            onZoomIn = onZoomIn,
+            onZoomOut = onZoomOut,
+            onResetZoom = onResetZoom,
+            reflowFontSizeSp = reflowFontSizeSp,
+            onDecreaseReflowFontSize = onDecreaseReflowFontSize,
+            onIncreaseReflowFontSize = onIncreaseReflowFontSize,
+            onResetReflowFontSize = onResetReflowFontSize,
+            onTogglePageZoomPopover = onTogglePageZoomPopover,
+            onPageIndicatorClick = onPageIndicatorClick,
+        )
 
         Box(
             modifier = Modifier
@@ -1004,21 +1045,25 @@ private fun HorizontalFastScrollScrubber(
                 .onSizeChanged { trackWidthPxState.intValue = it.width }
                 .pointerInput(pageCount) {
                     detectTapGestures { offset ->
-                        val totalW = trackWidthPxState.intValue.toFloat().coerceAtLeast(1f)
-                        val frac = (offset.x / totalW).coerceIn(0f, 1f)
-                        currentTapCb(frac)
+                        currentTapCb(
+                            scrubCoordinateToFraction(offset.x, trackWidthPxState.intValue.toFloat()),
+                        )
                     }
                 }
                 .pointerInput(pageCount) {
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val totalW = trackWidthPxState.intValue.toFloat().coerceAtLeast(1f)
-                            currentDragCb(true, (offset.x / totalW).coerceIn(0f, 1f))
+                            currentDragCb(
+                                true,
+                                scrubCoordinateToFraction(offset.x, trackWidthPxState.intValue.toFloat()),
+                            )
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            val totalW = trackWidthPxState.intValue.toFloat().coerceAtLeast(1f)
-                            currentDragCb(true, (change.position.x / totalW).coerceIn(0f, 1f))
+                            currentDragCb(
+                                true,
+                                scrubCoordinateToFraction(change.position.x, trackWidthPxState.intValue.toFloat()),
+                            )
                         },
                         onDragEnd = { currentDragCb(false, 0f) },
                         onDragCancel = { currentDragCb(false, 0f) },
@@ -1056,14 +1101,7 @@ private fun HorizontalFastScrollScrubber(
                         actions = customActions,
                     )
                     .pointerInput(pageCount) {
-                        detectTapGestures {
-                            val togglePopover = currentTogglePopover
-                            if (togglePopover != null) {
-                                togglePopover(!currentShowPopover)
-                            } else {
-                                currentJumpClick?.invoke()
-                            }
-                        }
+                        detectTapGestures { currentPillActivated() }
                     }
                     .pointerInput(pageCount) {
                         var pillTrackX = 0f
@@ -1073,7 +1111,7 @@ private fun HorizontalFastScrollScrubber(
                                 val totalW = trackWidthPxState.intValue.toFloat().coerceAtLeast(1f)
                                 lastPillOffset = currentPillOffsetX
                                 pillTrackX = (lastPillOffset + offset.x).coerceIn(0f, totalW)
-                                currentDragCb(true, (pillTrackX / totalW).coerceIn(0f, 1f))
+                                currentDragCb(true, scrubCoordinateToFraction(pillTrackX, totalW))
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -1082,7 +1120,7 @@ private fun HorizontalFastScrollScrubber(
                                 val offsetShift = (curOffset - lastPillOffset).toFloat()
                                 lastPillOffset = curOffset
                                 pillTrackX = (pillTrackX + dragAmount.x + offsetShift).coerceIn(0f, totalW)
-                                currentDragCb(true, (pillTrackX / totalW).coerceIn(0f, 1f))
+                                currentDragCb(true, scrubCoordinateToFraction(pillTrackX, totalW))
                             },
                             onDragEnd = { currentDragCb(false, 0f) },
                             onDragCancel = { currentDragCb(false, 0f) },
@@ -1090,45 +1128,11 @@ private fun HorizontalFastScrollScrubber(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    modifier = Modifier
-                        .scale(pillScale)
-                        .shadow(
-                            elevation = if (isDragging || showPageZoomPopover) 12.dp else 6.dp,
-                            shape = CircleShape,
-                            clip = false,
-                        ),
-                    shape = CircleShape,
-                    color = if (isDragging || showPageZoomPopover) {
-                        scheme.primaryContainer
-                    } else {
-                        scheme.surfaceContainerHighest.copy(alpha = 0.96f)
-                    },
-                    contentColor = if (isDragging || showPageZoomPopover) {
-                        scheme.onPrimaryContainer
-                    } else {
-                        scheme.onSurface
-                    },
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "${displayPage + 1} / $pageCount",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = if (isDragging || showPageZoomPopover) {
-                                scheme.onPrimaryContainer
-                            } else {
-                                scheme.onSurface
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
+                FastScrollPillSurface(
+                    pageLabel = pageLabel,
+                    isActive = isDragging || showPageZoomPopover,
+                    pillScale = pillScale,
+                )
             }
         }
     }

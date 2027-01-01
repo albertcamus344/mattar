@@ -645,6 +645,7 @@ fun EditableInkAnnotationOverlay(
                             InkPoint(
                                 x = newBounds.left + (pt.x - oldBounds.left) * sx,
                                 y = newBounds.top + (pt.y - oldBounds.top) * sy,
+                                pressure = pt.pressure,
                             )
                         },
                     )
@@ -670,16 +671,37 @@ fun EditableInkAnnotationOverlay(
                     transformMatrix.setScale(sx * s, sy * s)
                     transformMatrix.postTranslate(activeRect.left * s, activeRect.top * s)
                     preparedStrokes.forEach { prepared ->
-                        val drawPath = prepared.drawPath
-                        drawPath.rewind()
-                        prepared.normalizedPath.asAndroidPath().transform(transformMatrix, drawPath.asAndroidPath())
                         val sw = (prepared.strokeWidth * strokeScale * s).coerceAtLeast(1.5f)
-                        drawPath(
-                            path = drawPath,
-                            color = prepared.color,
-                            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                            blendMode = prepared.blendMode,
-                        )
+                        if (prepared.hasVaryingPressure && prepared.normalizedPoints.size >= 2) {
+                            val scaleX = sx * s
+                            val scaleY = sy * s
+                            val offsetX = activeRect.left * s
+                            val offsetY = activeRect.top * s
+                            val pts = prepared.normalizedPoints
+                            val prs = prepared.pressures
+                            for (i in 0 until pts.size - 1) {
+                                val a = pts[i]
+                                val b = pts[i + 1]
+                                drawLine(
+                                    color = prepared.color,
+                                    start = Offset(a.x * scaleX + offsetX, a.y * scaleY + offsetY),
+                                    end = Offset(b.x * scaleX + offsetX, b.y * scaleY + offsetY),
+                                    strokeWidth = computeVariableStrokeSegmentWidthPx(sw, prs[i], prs[i + 1]),
+                                    cap = StrokeCap.Round,
+                                    blendMode = prepared.blendMode,
+                                )
+                            }
+                        } else {
+                            val drawPath = prepared.drawPath
+                            drawPath.rewind()
+                            prepared.normalizedPath.asAndroidPath().transform(transformMatrix, drawPath.asAndroidPath())
+                            drawPath(
+                                path = drawPath,
+                                color = prepared.color,
+                                style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                blendMode = prepared.blendMode,
+                            )
+                        }
                     }
                 }
             }
@@ -693,6 +715,9 @@ internal class PreparedInkStroke(
     val strokeWidth: Float,
     val color: Color,
     val blendMode: BlendMode,
+    val normalizedPoints: List<Offset> = emptyList(),
+    val pressures: List<Float> = emptyList(),
+    val hasVaryingPressure: Boolean = false,
 )
 
 internal fun buildPreparedInkStrokes(
@@ -711,6 +736,13 @@ internal fun buildPreparedInkStrokes(
             val pt = inkPath.points[i]
             normalized.lineTo(pt.x - bounds.left, pt.y - bounds.top)
         }
+        val rawPressures = inkPath.points.map { it.pressure }
+        val varying = hasVaryingPressure(rawPressures)
+        val normalizedPoints = if (varying) {
+            inkPath.points.map { Offset(it.x - bounds.left, it.y - bounds.top) }
+        } else {
+            emptyList()
+        }
         val alpha = inkPath.opacity.coerceIn(0.15f, 1f)
         result.add(
             PreparedInkStroke(
@@ -719,6 +751,9 @@ internal fun buildPreparedInkStrokes(
                 strokeWidth = inkPath.strokeWidth,
                 color = Color(inkPath.color or (0xFF shl 24)).copy(alpha = alpha),
                 blendMode = if (inkPath.isHighlighter) BlendMode.Multiply else BlendMode.SrcOver,
+                normalizedPoints = normalizedPoints,
+                pressures = if (varying) rawPressures else emptyList(),
+                hasVaryingPressure = varying,
             ),
         )
     }
