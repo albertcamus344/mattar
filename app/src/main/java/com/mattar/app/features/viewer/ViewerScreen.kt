@@ -1328,9 +1328,110 @@ fun ViewerScreen(
         )
     }
 
+    val isTextInputActive = editingBlock != null ||
+        activeNewTextDraft != null ||
+        uiState.activeFormFieldName != null ||
+        uiState.showInlineSearch
+    val hasBlockingModalOpen = showAccessibleEditor ||
+        (uiState.showVectorStyle && uiState.selectedVector != null) ||
+        viewerToolboxHostState.activeSheet != null ||
+        uiState.showPages ||
+        uiState.showOutlineBookmarks ||
+        (uiState.showGoToPageDialog && editor.pageCount > 0) ||
+        uiState.showOpenInNewTabPicker ||
+        uiState.showViewSettings ||
+        uiState.showComments ||
+        uiState.showSignaturePad ||
+        uiState.showFillSignPicker ||
+        uiState.showStampPicker ||
+        uiState.showStickyNote ||
+        uiState.showMetadata ||
+        uiState.showUnsaved ||
+        uiState.showFillAcroForm ||
+        uiState.showClearFormConfirm ||
+        uiState.showShareOptions ||
+        uiState.pendingExternalLinkUri != null ||
+        uiState.editingMarkupForNote != null ||
+        uiState.pendingRedactArea != null ||
+        uiState.pendingRedactBlock != null
+    val isReflowMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
+        com.mattar.app.model.PdfViewLayoutMode.REFLOW
+
     Box(
         modifier = modifier
             .fillMaxSize()
+            .viewerKeyboardShortcuts(
+                contextProvider = {
+                    ViewerKeyboardShortcutContext(
+                        isTextInputActive = isTextInputActive,
+                        hasBlockingModalOpen = hasBlockingModalOpen,
+                        isReflowMode = isReflowMode,
+                        hasAnyUnsavedChanges = hasAnyUnsavedChanges,
+                        canUndo = topBarCanUndo,
+                        canRedo = topBarCanRedo,
+                        pageCount = editor.pageCount,
+                    )
+                },
+                onAction = { action ->
+                    when (action) {
+                        ViewerKeyboardAction.OpenSearch -> {
+                            uiState.showInlineSearch = true
+                            if (editor.mode == EditorMode.Read) {
+                                uiState.readChromeVisible = true
+                            }
+                        }
+                        ViewerKeyboardAction.Save -> {
+                            performOrderedSave(
+                                exitToReadMode = false,
+                                closeAfterSave = false,
+                                forceSaveEvenIfClean = false,
+                            )
+                        }
+                        ViewerKeyboardAction.Undo -> {
+                            scope.launch {
+                                saveMutex.withLock {
+                                    vm.undoAwait()
+                                }
+                            }
+                        }
+                        ViewerKeyboardAction.Redo -> {
+                            scope.launch {
+                                saveMutex.withLock {
+                                    vm.redoAwait()
+                                }
+                            }
+                        }
+                        ViewerKeyboardAction.ZoomIn -> {
+                            viewportController.animateZoom(
+                                (viewportController.zoomState.value + 0.25f)
+                                    .coerceAtMost(com.mattar.app.pdf.TiledPageLayout.MAX_ZOOM_RESTING),
+                            )
+                        }
+                        ViewerKeyboardAction.ZoomOut -> {
+                            viewportController.animateZoom(
+                                (viewportController.zoomState.value - 0.25f).coerceAtLeast(1.0f),
+                            )
+                        }
+                        ViewerKeyboardAction.ResetZoom -> {
+                            viewportController.resetZoom()
+                        }
+                        ViewerKeyboardAction.PreviousPage -> {
+                            resolveShortcutTargetPage(
+                                currentPage = viewportController.currentPageState.value,
+                                pageCount = editor.pageCount,
+                                delta = -1,
+                            )?.let(::jumpToPage)
+                        }
+                        ViewerKeyboardAction.NextPage -> {
+                            resolveShortcutTargetPage(
+                                currentPage = viewportController.currentPageState.value,
+                                pageCount = editor.pageCount,
+                                delta = 1,
+                            )?.let(::jumpToPage)
+                        }
+                    }
+                },
+            )
             .onSizeChanged { size ->
                 uiState.viewerContainerHeightDp = with(viewerDensity) { size.height.toDp() }
             }

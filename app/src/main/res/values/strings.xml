@@ -748,6 +748,7 @@
         <item quantity="one">%1$d duplicate file skipped</item>
         <item quantity="other">%1$d duplicate files skipped</item>
     </plurals>
+    <string name="tools_split_extract_pages_title">Extract pages</string>
     <string name="tools_split_submitting">Splitting PDF…</string>
     <string name="tools_split_select_pages_to_extract">Select pages to extract</string>
     <string name="tools_split_extract_single_pdf">Extract into 1 new PDF</string>
@@ -759,6 +760,21 @@
     <!-- %1$d is total page count -->
     <string name="tools_split_page_ranges_label">Page ranges (1-%1$d)</string>
     <string name="tools_split_page_ranges_placeholder" tools:ignore="TypographyDashes">1-3, 5, 7-10</string>
+    <string name="tools_page_range_error_no_pages">Document has no pages.</string>
+    <!-- %1$d is total page count -->
+    <string name="tools_page_range_error_empty">Enter at least one page or range (1–%1$d).</string>
+    <!-- %1$s is the invalid page range token entered by the user -->
+    <string name="tools_page_range_error_invalid_range" tools:ignore="TypographyDashes">Invalid range \"%1$s\". Use format like 1-3.</string>
+    <!-- %1$s is the invalid page range token entered by the user -->
+    <string name="tools_page_range_error_invalid_numbers">Invalid numbers in \"%1$s\".</string>
+    <!-- %1$s is the page range token; %2$d is total page count -->
+    <string name="tools_page_range_error_range_out_of_bounds">Pages in \"%1$s\" must be between 1 and %2$d.</string>
+    <!-- %1$s is the reversed page range token -->
+    <string name="tools_page_range_error_reversed">Range \"%1$s\" starts after it ends.</string>
+    <!-- %1$s is the invalid page number token -->
+    <string name="tools_page_range_error_invalid_page">Invalid page number \"%1$s\".</string>
+    <!-- %1$d is the entered page number; %2$d is total page count -->
+    <string name="tools_page_range_error_page_out_of_bounds">Page %1$d is out of bounds (1–%2$d).</string>
     <string name="tools_split_single_page_document">Single-page document</string>
     <!-- Split interval in pages -->
     <plurals name="tools_split_every_n_pages">
@@ -1696,6 +1712,11 @@
     <string name="viewer_print_pending_edits_failed">Couldn\'t apply pending edits before printing</string>
     <string name="viewer_print_prepare_failed">Couldn\'t prepare this PDF for printing</string>
     <string name="viewer_print_unavailable">Printing is unavailable on this device</string>
+    <string name="print_error_document_unavailable">Document is unavailable for printing</string>
+    <string name="print_error_output_stream">Unable to open print output stream</string>
+    <string name="print_error_write_failed">Failed to write PDF to print spooler</string>
+    <string name="print_default_document_name">Document.pdf</string>
+    <string name="print_default_job_name">Mattar PDF</string>
     <string name="viewer_crop_save_pending_edits">Save your pending edits before cropping</string>
 
     <!-- File sharing -->

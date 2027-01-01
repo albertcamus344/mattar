@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -690,6 +691,7 @@ private fun FormatExpandedPanel(
         }
 
         // Row 3: Compact Letter spacing (left) & Line spacing (right) side by side
+        val currentLocale = LocalLocale.current.platformLocale
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -698,7 +700,7 @@ private fun FormatExpandedPanel(
             LabeledSpacingStepper(
                 label = stringResource(R.string.viewer_format_spacing_letter),
                 contentDescription = stringResource(R.string.viewer_format_letter_spacing_cd),
-                valueText = "%+.1f".format(formatState.letterSpacingPt),
+                valueText = String.format(currentLocale, "%+.1f", formatState.letterSpacingPt),
                 onDecrease = {
                     val next = (formatState.letterSpacingPt - 0.5f).coerceAtLeast(-1f)
                     onFormatChange(formatState.copy(letterSpacingPt = next))
@@ -712,7 +714,7 @@ private fun FormatExpandedPanel(
             LabeledSpacingStepper(
                 label = stringResource(R.string.viewer_format_spacing_line),
                 contentDescription = stringResource(R.string.viewer_format_line_spacing_cd),
-                valueText = "%.2f×".format(formatState.lineSpacingScale),
+                valueText = String.format(currentLocale, "%.2f×", formatState.lineSpacingScale),
                 onDecrease = {
                     val next = (formatState.lineSpacingScale - 0.15f).coerceAtLeast(0.95f)
                     onFormatChange(formatState.copy(lineSpacingScale = next))

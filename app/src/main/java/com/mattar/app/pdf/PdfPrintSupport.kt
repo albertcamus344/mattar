@@ -9,6 +9,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import com.mattar.app.R
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -33,6 +34,10 @@ class PdfFilePrintDocumentAdapter(
     private val documentName: String,
     private val deleteOnFinish: Boolean = false,
     private val pageCount: Int = PrintDocumentInfo.PAGE_COUNT_UNKNOWN,
+    private val documentUnavailableError: String = "Document is unavailable for printing",
+    private val outputStreamError: String = "Unable to open print output stream",
+    private val writeFailedError: String = "Failed to write PDF to print spooler",
+    private val defaultDocumentName: String = "Document.pdf",
 ) : PrintDocumentAdapter() {
     override fun onLayout(
         oldAttributes: PrintAttributes?,
@@ -46,10 +51,10 @@ class PdfFilePrintDocumentAdapter(
             return
         }
         if (!pdfFile.exists() || pdfFile.length() <= 0L) {
-            callback?.onLayoutFailed("Document is unavailable for printing")
+            callback?.onLayoutFailed(documentUnavailableError)
             return
         }
-        val safeName = documentName.ifBlank { "Document.pdf" }
+        val safeName = documentName.ifBlank { defaultDocumentName }
         val resolvedPageCount = if (pageCount > 0) pageCount else PrintDocumentInfo.PAGE_COUNT_UNKNOWN
         val info = PrintDocumentInfo.Builder(safeName)
             .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
@@ -69,7 +74,7 @@ class PdfFilePrintDocumentAdapter(
             return
         }
         if (destination == null || !pdfFile.exists()) {
-            callback?.onWriteFailed("Unable to open print output stream")
+            callback?.onWriteFailed(outputStreamError)
             return
         }
         try {
@@ -82,7 +87,7 @@ class PdfFilePrintDocumentAdapter(
                 callback?.onWriteCancelled()
             }
         } catch (t: Throwable) {
-            callback?.onWriteFailed(t.message ?: "Failed to write PDF to print spooler")
+            callback?.onWriteFailed(t.message ?: writeFailedError)
         }
     }
 
@@ -102,13 +107,17 @@ fun printPdfDocument(
     prepared: PreparedPrintDocument,
 ): Boolean {
     val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
-    val jobName = prepared.jobName.ifBlank { "Mattar PDF" }
+    val jobName = prepared.jobName.ifBlank { context.getString(R.string.print_default_job_name) }
     val documentFileName = if (jobName.endsWith(".pdf", ignoreCase = true)) jobName else "$jobName.pdf"
     val adapter = PdfFilePrintDocumentAdapter(
         pdfFile = prepared.file,
         documentName = documentFileName,
         deleteOnFinish = prepared.isTemporary,
         pageCount = prepared.pageCount,
+        documentUnavailableError = context.getString(R.string.print_error_document_unavailable),
+        outputStreamError = context.getString(R.string.print_error_output_stream),
+        writeFailedError = context.getString(R.string.print_error_write_failed),
+        defaultDocumentName = context.getString(R.string.print_default_document_name),
     )
     printManager.print(jobName, adapter, PrintAttributes.Builder().build())
     return true

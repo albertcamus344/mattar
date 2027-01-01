@@ -129,6 +129,7 @@ import com.mattar.app.designsystem.theme.MattarColorSwatch
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.UiText
 import com.mattar.app.model.WatermarkConfig
 import com.mattar.app.pdf.BatesNumberingConfig
 import com.mattar.app.pdf.BatesPosition
@@ -572,49 +573,86 @@ internal fun MergeOrderToolboxSheetContent(
 data class PageRangeValidationResult(
     val ranges: List<IntRange>,
     val errorMessage: String? = null,
+    val errorUiText: UiText? = null,
 )
 
 fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationResult {
     if (maxPages <= 0) {
-        return PageRangeValidationResult(emptyList(), "Document has no pages.")
+        return PageRangeValidationResult(
+            ranges = emptyList(),
+            errorMessage = "Document has no pages.",
+            errorUiText = UiText.res(R.string.tools_page_range_error_no_pages),
+        )
     }
     val trimmed = input.trim()
     if (trimmed.isEmpty()) {
-        return PageRangeValidationResult(emptyList(), "Enter at least one page or range (1–$maxPages).")
+        return PageRangeValidationResult(
+            ranges = emptyList(),
+            errorMessage = "Enter at least one page or range (1–$maxPages).",
+            errorUiText = UiText.res(R.string.tools_page_range_error_empty, maxPages),
+        )
     }
     val ranges = mutableListOf<IntRange>()
     val parts = trimmed.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
     if (parts.isEmpty()) {
-        return PageRangeValidationResult(emptyList(), "Enter at least one page or range (1–$maxPages).")
+        return PageRangeValidationResult(
+            ranges = emptyList(),
+            errorMessage = "Enter at least one page or range (1–$maxPages).",
+            errorUiText = UiText.res(R.string.tools_page_range_error_empty, maxPages),
+        )
     }
     for (part in parts) {
         if (part.contains('-')) {
             val bounds = part.split('-').map { it.trim() }
             if (bounds.size != 2) {
-                return PageRangeValidationResult(emptyList(), "Invalid range \"$part\". Use format like 1-3.")
+                return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Invalid range \"$part\". Use format like 1-3.",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_invalid_range, part),
+                )
             }
             val start = bounds[0].toIntOrNull()
             val end = bounds[1].toIntOrNull()
             if (start == null || end == null) {
-                return PageRangeValidationResult(emptyList(), "Invalid numbers in \"$part\".")
+                return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Invalid numbers in \"$part\".",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_invalid_numbers, part),
+                )
             }
             if (start < 1 || end < 1 || start > maxPages || end > maxPages) {
-                return PageRangeValidationResult(emptyList(), "Pages in \"$part\" must be between 1 and $maxPages.")
+                return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Pages in \"$part\" must be between 1 and $maxPages.",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_range_out_of_bounds, part, maxPages),
+                )
             }
             if (start > end) {
-                return PageRangeValidationResult(emptyList(), "Range \"$part\" starts after it ends.")
+                return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Range \"$part\" starts after it ends.",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_reversed, part),
+                )
             }
             ranges.add((start - 1)..(end - 1))
         } else {
             val single = part.toIntOrNull()
-                ?: return PageRangeValidationResult(emptyList(), "Invalid page number \"$part\".")
+                ?: return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Invalid page number \"$part\".",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_invalid_page, part),
+                )
             if (single < 1 || single > maxPages) {
-                return PageRangeValidationResult(emptyList(), "Page $single is out of bounds (1–$maxPages).")
+                return PageRangeValidationResult(
+                    ranges = emptyList(),
+                    errorMessage = "Page $single is out of bounds (1–$maxPages).",
+                    errorUiText = UiText.res(R.string.tools_page_range_error_page_out_of_bounds, single, maxPages),
+                )
             }
             ranges.add((single - 1)..(single - 1))
         }
     }
-    return PageRangeValidationResult(ranges, null)
+    return PageRangeValidationResult(ranges, null, null)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -632,9 +670,14 @@ fun SplitExtractToolboxSheet(
     password: String? = null,
     previewPdfFile: java.io.File? = null,
 ) {
+    val context = LocalContext.current
     val pageCount = doc.pageCount.coerceAtLeast(1)
     var selectedTab by remember { mutableIntStateOf(if (startWithPagePicker) 2 else 0) }
-    val sheetTitle = if (selectedTab == 2) "Extract pages" else "Split"
+    val sheetTitle = if (selectedTab == 2) {
+        stringResource(R.string.tools_split_extract_pages_title)
+    } else {
+        stringResource(R.string.tools_catalog_split_title)
+    }
 
     // Tab 0: Custom ranges
     var rangeText by remember(pageCount) {
@@ -750,7 +793,7 @@ fun SplitExtractToolboxSheet(
                     enabled = !isSubmitting,
                     label = { Text(stringResource(R.string.tools_split_page_ranges_label, pageCount)) },
                     placeholder = { Text(stringResource(R.string.tools_split_page_ranges_placeholder)) },
-                    errorText = rangeValidation.errorMessage,
+                    errorText = rangeValidation.errorUiText?.asString(context) ?: rangeValidation.errorMessage,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
@@ -1898,7 +1941,7 @@ internal fun ConvertToolboxSheetContent(
                     label = { Text(stringResource(R.string.tools_convert_pages_label)) },
                     singleLine = true,
                     enabled = !isSubmitting,
-                    errorText = imageRangeValidation.errorMessage,
+                    errorText = imageRangeValidation.errorUiText?.asString(LocalContext.current) ?: imageRangeValidation.errorMessage,
                     supportingText = if (imageRangeValidation.errorMessage == null) {
                         {
                             val count = resolvedImagePages?.size ?: 0

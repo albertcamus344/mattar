@@ -70,6 +70,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -838,7 +839,7 @@ class DocumentStore private constructor(
                     digest.update(buffer, 0, read)
                 }
             }
-            digest.digest().joinToString("") { "%02x".format(it) }
+            digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
         }.getOrNull()
     }
 
@@ -854,7 +855,7 @@ class DocumentStore private constructor(
                     digest.update(buffer, 0, read)
                 }
             } ?: return null
-            digest.digest().joinToString("") { "%02x".format(it) }
+            digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
         }.getOrNull()
     }
 
