@@ -2474,27 +2474,30 @@ internal fun PdfPageTileLayer(
 
     val tileRenderTick = remember(session, pageIndex, version) { mutableIntStateOf(0) }
 
-    // Keep a single sequential render queue per zoom bucket so small pans update priority
-    // without cancelling in-flight PDFium tile renders.
+    // Batch visible uncached tiles per viewport pass so PDFium opens the native page handle once
+    // across all tiles in the pass while still checking coroutine cancellation between tiles.
     LaunchedEffect(session, pageIndex, version, zoomBucket, tiledBitmapCache, visibleTilesState) {
         tiledBitmapCache.evictVersionMismatch(version)
         val failedKeys = HashSet<com.mattar.app.pdf.TileKey>()
         while (true) {
-            val nextSpec = visibleTilesState.value.firstOrNull {
+            val pendingSpecs = visibleTilesState.value.filter {
                 it.key !in failedKeys && tiledBitmapCache.get(it.key) == null
             }
-            if (nextSpec == null) {
+            if (pendingSpecs.isEmpty()) {
                 androidx.compose.runtime.snapshotFlow { visibleTilesState.value }
                     .first { specs ->
                         specs.any { it.key !in failedKeys && tiledBitmapCache.get(it.key) == null }
                     }
                 continue
             }
-            val rendered = session.renderTileSuspend(nextSpec, tiledBitmapCache)
-            if (rendered != null) {
+            val rendered = session.renderTilesSuspend(pendingSpecs, tiledBitmapCache)
+            if (rendered.isNotEmpty()) {
                 tileRenderTick.intValue++
-            } else {
-                failedKeys.add(nextSpec.key)
+            }
+            for (spec in pendingSpecs) {
+                if (spec.key !in rendered && tiledBitmapCache.get(spec.key) == null) {
+                    failedKeys.add(spec.key)
+                }
             }
         }
     }

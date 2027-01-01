@@ -4052,7 +4052,7 @@ fn subrange_inline_style_preserves_adjacent_runs_and_toggles_cleanly() {
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
     let extracted = reopened.extract_page_text(0).expect("extract");
     assert!(extracted.contains("Alpha Beta Gamma Delta"));
-    let re_tf = reopened.get_page_scene(0).unwrap();
+    let re_tf = reopened.ensure_page_scene(0).expect("ensure page scene");
     let re_node = re_tf
         .root
         .children
@@ -7928,4 +7928,130 @@ fn single_pass_text_blocks_match_summaries_and_details_across_pages() {
             assert_eq!(actual.detail.runs.len(), exp_detail.runs.len());
         }
     }
+}
+
+fn sample_three_page_text_pdf() -> Vec<u8> {
+    let page0_content = stream_obj(
+        "",
+        b"BT /F1 16 Tf 72 720 Td (Page Zero Title) Tj 0 -24 Td (First page body line) Tj ET\n",
+    );
+    let page1_content = stream_obj(
+        "",
+        b"BT /F1 14 Tf 72 700 Td (Page One Alpha) Tj 0 -22 Td (Page One Beta) Tj ET\n",
+    );
+    let page2_content = stream_obj("", b"BT /F1 12 Tf 72 680 Td (Page Two Final) Tj ET\n");
+    build_pdf(vec![
+        (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+        (
+            2,
+            b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] /Resources << /Font << /F1 9 0 R >> >> >>".to_vec(),
+        ),
+        (
+            3,
+            b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>".to_vec(),
+        ),
+        (
+            4,
+            b"<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>".to_vec(),
+        ),
+        (
+            5,
+            b"<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>".to_vec(),
+        ),
+        (6, page0_content),
+        (7, page1_content),
+        (8, page2_content),
+        (
+            9,
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        ),
+    ])
+}
+
+#[test]
+fn extract_page_text_and_extract_all_text_do_not_retain_uncached_scenes_and_match_scene_output() {
+    let pdf = Arc::new(sample_three_page_text_pdf());
+    let mut session = PdfSession::open(pdf, None).expect("open 3-page PDF");
+    assert_eq!(session.page_count(), 3);
+    assert!(session.scenes.is_empty());
+    assert!(session.page_content_cache.is_empty());
+
+    let page0_text = session.extract_page_text(0).expect("extract page 0");
+    assert!(
+        session.scenes.is_empty(),
+        "extract_page_text must not cache PageScene"
+    );
+    assert!(
+        session.page_content_cache.is_empty(),
+        "extract_page_text must not retain raw page content stream"
+    );
+
+    let all_text = session.extract_all_text().expect("extract all text");
+    assert_eq!(all_text.len(), 3);
+    assert_eq!(all_text[0], page0_text);
+    assert!(
+        session.scenes.is_empty(),
+        "extract_all_text must not cache PageScenes"
+    );
+    assert!(
+        session.page_content_cache.is_empty(),
+        "extract_all_text must not retain raw page content streams"
+    );
+
+    assert!(matches!(
+        session.extract_page_text(3),
+        Err(PdfError::PageOutOfBounds(3))
+    ));
+    assert!(session.scenes.is_empty());
+    assert!(session.page_content_cache.is_empty());
+
+    // Compare against full PageScene extraction for exact reading-order parity.
+    for (page_idx, extracted) in all_text.iter().enumerate() {
+        let scene = session.ensure_page_scene(page_idx).expect("ensure scene");
+        let expected = extract_scene_plain_text(&scene);
+        assert_eq!(extracted, &expected, "page {page_idx} text mismatch");
+    }
+    assert_eq!(session.scenes.len(), 3);
+    assert_eq!(session.page_content_cache.len(), 3);
+}
+
+#[test]
+fn extract_page_text_and_extract_all_text_reflect_unsaved_edits_without_caching_other_pages() {
+    let pdf = Arc::new(sample_three_page_text_pdf());
+    let mut session = PdfSession::open(pdf, None).expect("open 3-page PDF");
+
+    let page0_nodes = session.list_text_nodes(0).expect("list page 0 nodes");
+    assert!(!page0_nodes.is_empty());
+    let node_id = page0_nodes[0].id.clone();
+    session
+        .replace_text(
+            0,
+            &node_id,
+            "Edited Heading Text".to_string(),
+            19,
+            None,
+            100,
+        )
+        .expect("replace page 0 text");
+
+    assert_eq!(session.scenes.len(), 1);
+    assert_eq!(session.page_content_cache.len(), 1);
+
+    let edited_page0 = session.extract_page_text(0).expect("extract edited page 0");
+    assert!(
+        edited_page0.contains("Edited Heading Text"),
+        "expected unsaved edit in extract_page_text(0), got: {edited_page0:?}"
+    );
+
+    let all_text = session.extract_all_text().expect("extract all text");
+    assert_eq!(all_text.len(), 3);
+    assert_eq!(all_text[0], edited_page0);
+    assert!(all_text[1].contains("Page One Alpha"));
+    assert!(all_text[2].contains("Page Two Final"));
+
+    // Pages 1 and 2 must remain uncached in both scenes and raw stream caches.
+    assert_eq!(session.scenes.len(), 1);
+    assert!(session.scenes.contains_key(&0));
+    assert_eq!(session.page_content_cache.len(), 1);
+    assert!(session.page_content_cache.contains_key(&0));
 }

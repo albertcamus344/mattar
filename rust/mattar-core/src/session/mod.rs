@@ -393,16 +393,33 @@ impl PdfSession {
     }
 
     /// Extracts full plain text for `page_index` in Tagged PDF / visual reading order.
+    ///
+    /// Reuses an already-cached `PageScene` when present so unsaved edits are reflected;
+    /// otherwise parses transiently without retaining the `PageScene` or decompressed content
+    /// stream in `PdfSession` caches.
     pub fn extract_page_text(&mut self, page_index: usize) -> PdfResult<String> {
-        let scene = self.ensure_page_scene(page_index)?;
-        let frames = reading_order_text_frames(&scene.root);
-        let joined = frames
-            .into_iter()
-            .map(|tf| tf.text.trim())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok(joined)
+        if let Some(scene) = self.scenes.get(&page_index) {
+            return Ok(extract_scene_plain_text(scene));
+        }
+        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        let resolved_page = self.reader.page(pdf_slice, page_index)?.clone();
+        let owned_content;
+        let raw_content: &[u8] = if let Some(cached) = self.page_content_cache.get(&page_index) {
+            cached
+        } else {
+            owned_content = self
+                .reader
+                .read_page_content_bytes(pdf_slice, &resolved_page)?;
+            &owned_content
+        };
+        let transient_scene = PageSceneParser::parse_page_with_source_and_content(
+            &self.reader,
+            &self.source,
+            &resolved_page,
+            raw_content,
+            &mut self.font_atlas,
+        )?;
+        Ok(extract_scene_plain_text(&transient_scene))
     }
 
     /// Extracts reading-order plain text for every page of the open document.
@@ -2104,6 +2121,16 @@ fn reading_order_text_frames(group: &GroupNode) -> Vec<&TextFrameNode> {
         (has_no_struct, struct_id, y_band, x_pos)
     });
     frames
+}
+
+fn extract_scene_plain_text(scene: &PageScene) -> String {
+    let frames = reading_order_text_frames(&scene.root);
+    frames
+        .into_iter()
+        .map(|tf| tf.text.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn collect_text_summaries(

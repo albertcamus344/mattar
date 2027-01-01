@@ -33,6 +33,18 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+internal interface PdfNativePage : AutoCloseable {
+    fun renderRegion(
+        bitmap: Bitmap,
+        startX: Int,
+        startY: Int,
+        fullPageWidth: Int,
+        fullPageHeight: Int,
+        renderAnnot: Boolean,
+        backgroundColor: Int,
+    )
+}
+
 internal interface PdfNativeDocument : AutoCloseable {
     fun getPageCount(): Int
 
@@ -68,6 +80,31 @@ internal interface PdfNativeDocument : AutoCloseable {
             renderAnnot = renderAnnot,
             backgroundColor = backgroundColor,
         )
+    }
+
+    fun openPageForRegionRendering(index: Int): PdfNativePage = object : PdfNativePage {
+        override fun renderRegion(
+            bitmap: Bitmap,
+            startX: Int,
+            startY: Int,
+            fullPageWidth: Int,
+            fullPageHeight: Int,
+            renderAnnot: Boolean,
+            backgroundColor: Int,
+        ) {
+            renderPageRegion(
+                index = index,
+                bitmap = bitmap,
+                startX = startX,
+                startY = startY,
+                fullPageWidth = fullPageWidth,
+                fullPageHeight = fullPageHeight,
+                renderAnnot = renderAnnot,
+                backgroundColor = backgroundColor,
+            )
+        }
+
+        override fun close() = Unit
     }
 }
 
@@ -128,18 +165,47 @@ private class PdfiumNativeDocument(
         renderAnnot: Boolean,
         backgroundColor: Int,
     ) {
-        document.openPage(index).use { page ->
-            page.renderPageBitmap(
-                bitmap,
-                startX,
-                startY,
-                fullPageWidth,
-                fullPageHeight,
-                renderAnnot,
-                false,
-                backgroundColor,
-                backgroundColor,
+        openPageForRegionRendering(index).use { page ->
+            page.renderRegion(
+                bitmap = bitmap,
+                startX = startX,
+                startY = startY,
+                fullPageWidth = fullPageWidth,
+                fullPageHeight = fullPageHeight,
+                renderAnnot = renderAnnot,
+                backgroundColor = backgroundColor,
             )
+        }
+    }
+
+    override fun openPageForRegionRendering(index: Int): PdfNativePage {
+        val page = document.openPage(index)
+        return object : PdfNativePage {
+            override fun renderRegion(
+                bitmap: Bitmap,
+                startX: Int,
+                startY: Int,
+                fullPageWidth: Int,
+                fullPageHeight: Int,
+                renderAnnot: Boolean,
+                backgroundColor: Int,
+            ) {
+                page.renderPageBitmap(
+                    bitmap,
+                    startX,
+                    startY,
+                    fullPageWidth,
+                    fullPageHeight,
+                    renderAnnot,
+                    false,
+                    backgroundColor,
+                    backgroundColor,
+                )
+            }
+
+            override fun close() {
+                page.close()
+            }
         }
     }
 
@@ -749,59 +815,137 @@ class PdfDocumentSession internal constructor(
         renderAnnot: Boolean = true,
         backgroundColor: Int = Color.WHITE,
     ): Bitmap? {
-        tileCache.get(spec.key)?.let { return it }
+        return renderTilesSuspend(
+            specs = listOf(spec),
+            tileCache = tileCache,
+            renderAnnot = renderAnnot,
+            backgroundColor = backgroundColor,
+        )[spec.key]
+    }
+
+    /**
+     * Renders a batch of high-DPI tile regions grouped by page index so the native PDFium page
+     * handle is opened once per page batch and always closed in a `finally` block. Checks
+     * coroutine cancellation between tiles so stale viewports bail out promptly.
+     */
+    suspend fun renderTilesSuspend(
+        specs: List<TileSpec>,
+        tileCache: TiledPageBitmapCache,
+        renderAnnot: Boolean = true,
+        backgroundColor: Int = Color.WHITE,
+    ): Map<TileKey, Bitmap> {
+        if (specs.isEmpty()) return emptyMap()
+
+        val results = LinkedHashMap<TileKey, Bitmap>(specs.size)
+        val uncached = ArrayList<TileSpec>(specs.size)
+        val seenUncached = HashSet<TileKey>(specs.size)
+        for (spec in specs) {
+            val cached = tileCache.get(spec.key)
+            if (cached != null) {
+                results[spec.key] = cached
+            } else if (seenUncached.add(spec.key)) {
+                uncached.add(spec)
+            }
+        }
+        if (uncached.isEmpty()) return results
         currentCoroutineContext().ensureActive()
 
         return withContext(Dispatchers.IO) {
             renderMutex.withLock {
-                currentCoroutineContext().ensureActive()
-                tileCache.get(spec.key)?.let { return@withLock it }
+                val ctx = currentCoroutineContext()
+                ctx.ensureActive()
+
+                val remainingByPage = LinkedHashMap<Int, MutableList<TileSpec>>()
+                for (spec in uncached) {
+                    val cached = tileCache.get(spec.key)
+                    if (cached != null) {
+                        results[spec.key] = cached
+                    } else {
+                        remainingByPage.getOrPut(spec.key.pageIndex) { ArrayList() }.add(spec)
+                    }
+                }
+                if (remainingByPage.isEmpty()) return@withLock results
 
                 val state = synchronized(cacheLock) {
                     if (isClosed) null else documentState
-                } ?: return@withLock null
-                if (!state.document.supportsRegionRendering) return@withLock null
-                if (spec.key.pageIndex !in 0 until state.pageCount) return@withLock null
+                } ?: return@withLock results
+                if (!state.document.supportsRegionRendering) return@withLock results
 
-                val tileW = spec.widthPx.coerceIn(1, TiledPageLayout.TILE_SIZE_PX * 2)
-                val tileH = spec.heightPx.coerceIn(1, TiledPageLayout.TILE_SIZE_PX * 2)
-                val bmp = try {
-                    createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888)
-                } catch (_: OutOfMemoryError) {
-                    tileCache.clear()
-                    return@withLock null
-                }
-                bmp.eraseColor(backgroundColor)
+                for ((pageIndex, pageSpecs) in remainingByPage) {
+                    ctx.ensureActive()
+                    if (pageIndex !in 0 until state.pageCount) continue
 
-                val rendered = synchronized(nativeLock) {
-                    if (isClosed || documentState !== state) {
-                        false
-                    } else {
-                        try {
-                            state.document.renderPageRegion(
-                                index = spec.key.pageIndex,
-                                bitmap = bmp,
-                                startX = -spec.srcX,
-                                startY = -spec.srcY,
-                                fullPageWidth = spec.fullPageWidthPx,
-                                fullPageHeight = spec.fullPageHeightPx,
-                                renderAnnot = renderAnnot,
-                                backgroundColor = backgroundColor,
-                            )
-                            true
-                        } catch (t: Throwable) {
-                            android.util.Log.w("PdfDocumentSession", "Tile render failed on page ${spec.key.pageIndex}", t)
-                            false
+                    val renderedForPage = ArrayList<Pair<TileKey, Bitmap>>(pageSpecs.size)
+                    var outOfMemory = false
+                    try {
+                        synchronized(nativeLock) {
+                            if (isClosed || documentState !== state) return@synchronized
+                            val nativePage = try {
+                                state.document.openPageForRegionRendering(pageIndex)
+                            } catch (t: Throwable) {
+                                android.util.Log.w("PdfDocumentSession", "Tile page open failed on page $pageIndex", t)
+                                null
+                            } ?: return@synchronized
+
+                            try {
+                                for (spec in pageSpecs) {
+                                    ctx.ensureActive()
+                                    if (isClosed || documentState !== state) break
+                                    val tileW = spec.widthPx.coerceIn(1, TiledPageLayout.TILE_SIZE_PX * 2)
+                                    val tileH = spec.heightPx.coerceIn(1, TiledPageLayout.TILE_SIZE_PX * 2)
+                                    val bmp = try {
+                                        bitmapFactory(tileW, tileH, backgroundColor)
+                                    } catch (_: OutOfMemoryError) {
+                                        outOfMemory = true
+                                        break
+                                    }
+                                    try {
+                                        nativePage.renderRegion(
+                                            bitmap = bmp,
+                                            startX = -spec.srcX,
+                                            startY = -spec.srcY,
+                                            fullPageWidth = spec.fullPageWidthPx,
+                                            fullPageHeight = spec.fullPageHeightPx,
+                                            renderAnnot = renderAnnot,
+                                            backgroundColor = backgroundColor,
+                                        )
+                                        if (!bmp.isRecycled) {
+                                            renderedForPage.add(spec.key to bmp)
+                                        }
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        recycleUnpublishedBitmap(bmp)
+                                        throw ce
+                                    } catch (_: OutOfMemoryError) {
+                                        recycleUnpublishedBitmap(bmp)
+                                        outOfMemory = true
+                                        break
+                                    } catch (t: Throwable) {
+                                        recycleUnpublishedBitmap(bmp)
+                                        android.util.Log.w(
+                                            "PdfDocumentSession",
+                                            "Tile render failed on page $pageIndex",
+                                            t,
+                                        )
+                                    }
+                                }
+                            } finally {
+                                runCatching { nativePage.close() }
+                            }
+                        }
+                    } finally {
+                        for ((key, bmp) in renderedForPage) {
+                            if (!bmp.isRecycled) {
+                                tileCache.put(key, bmp)
+                                results[key] = bmp
+                            }
                         }
                     }
+                    if (outOfMemory) {
+                        tileCache.clear()
+                        break
+                    }
                 }
-                if (rendered && !bmp.isRecycled) {
-                    tileCache.put(spec.key, bmp)
-                    bmp
-                } else {
-                    if (!bmp.isRecycled) bmp.recycle()
-                    null
-                }
+                results
             }
         }
     }
