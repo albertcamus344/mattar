@@ -1,5 +1,6 @@
 package com.mattar.app.features.viewer.editor
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -92,6 +94,37 @@ import com.mattar.app.model.TextAlignment
 import com.mattar.app.pdf.InlineStyleOp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+@StringRes
+internal fun TextAlignment.labelRes(): Int = when (this) {
+    TextAlignment.Left -> R.string.editor_align_left
+    TextAlignment.Center -> R.string.editor_align_center
+    TextAlignment.Right -> R.string.editor_align_right
+    TextAlignment.Justified -> R.string.editor_align_justify
+}
+
+internal fun TextAlignment.icon(): ImageVector = when (this) {
+    TextAlignment.Left -> MaterialSymbols.FormatAlignLeft
+    TextAlignment.Center -> MaterialSymbols.FormatAlignCenter
+    TextAlignment.Right -> MaterialSymbols.FormatAlignRight
+    TextAlignment.Justified -> MaterialSymbols.FormatAlignJustify
+}
+
+internal data class TextAlignmentControlItem(
+    val alignment: TextAlignment,
+    val icon: ImageVector,
+    val label: String,
+)
+
+@Composable
+internal fun textAlignmentControlItems(): List<TextAlignmentControlItem> =
+    TextAlignment.entries.map { alignment ->
+        TextAlignmentControlItem(
+            alignment = alignment,
+            icon = alignment.icon(),
+            label = stringResource(alignment.labelRes()),
+        )
+    }
 
 /**
  * Text formatting attributes for the contextual format bar and live editing.
@@ -667,24 +700,19 @@ private fun FormatExpandedPanel(
                 }
             }
 
-            val alignmentItems = listOf(
-                Triple(TextAlignment.Left, MaterialSymbols.FormatAlignLeft, "Align left"),
-                Triple(TextAlignment.Center, MaterialSymbols.FormatAlignCenter, "Align center"),
-                Triple(TextAlignment.Right, MaterialSymbols.FormatAlignRight, "Align right"),
-                Triple(TextAlignment.Justified, MaterialSymbols.FormatAlignJustify, "Justify"),
-            )
+            val alignmentItems = textAlignmentControlItems()
             ConnectedButtonGroup(
                 items = alignmentItems,
-                selectedIndex = alignmentItems.indexOfFirst { it.first == formatState.alignment }.coerceAtLeast(0),
+                selectedIndex = alignmentItems.indexOfFirst { it.alignment == formatState.alignment }.coerceAtLeast(0),
                 onSelect = { idx ->
-                    onFormatChange(formatState.copy(alignment = alignmentItems[idx].first))
+                    onFormatChange(formatState.copy(alignment = alignmentItems[idx].alignment))
                 },
                 equalWeight = false,
-                itemLabel = { _, (_, _, label) -> label },
-            ) { _, (_, icon, label), _ ->
+                itemLabel = { _, item -> item.label },
+            ) { _, item, _ ->
                 Icon(
-                    imageVector = icon,
-                    contentDescription = label,
+                    imageVector = item.icon,
+                    contentDescription = item.label,
                     modifier = Modifier.size(18.dp),
                 )
             }

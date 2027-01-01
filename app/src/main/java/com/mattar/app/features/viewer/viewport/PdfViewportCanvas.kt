@@ -138,6 +138,7 @@ fun PdfViewportCanvas(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val controllerImpl = controller as? PdfViewportControllerImpl
 
@@ -226,7 +227,7 @@ fun PdfViewportCanvas(
         }
     }
 
-    DisposableEffect(isHorizontal, isTwoPageSpread, twoPageCoverSeparate, pageCount, controllerImpl, pagerState) {
+    DisposableEffect(isHorizontal, isTwoPageSpread, twoPageCoverSeparate, pageCount, controllerImpl, pagerState, reducedMotion) {
         if (isHorizontal) {
             val suspendJump: suspend (Int, Boolean) -> Unit = { targetPage, animated ->
                 val safePage = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
@@ -235,7 +236,7 @@ fun PdfViewportCanvas(
                 } else {
                     safePage
                 }.coerceIn(0, (pagerItemCount - 1).coerceAtLeast(0))
-                if (animated) {
+                if (animated && !reducedMotion) {
                     pagerState.animateScrollToPage(targetSlot)
                 } else {
                     pagerState.scrollToPage(targetSlot)
@@ -248,7 +249,13 @@ fun PdfViewportCanvas(
             controllerImpl?.pagerTwoFingerStepHandler = { delta ->
                 val targetSlot = (pagerState.currentPage + delta).coerceIn(0, (pagerItemCount - 1).coerceAtLeast(0))
                 if (targetSlot != pagerState.currentPage) {
-                    scope.launch { pagerState.animateScrollToPage(targetSlot) }
+                    scope.launch {
+                        if (reducedMotion) {
+                            pagerState.scrollToPage(targetSlot)
+                        } else {
+                            pagerState.animateScrollToPage(targetSlot)
+                        }
+                    }
                 }
             }
         } else {

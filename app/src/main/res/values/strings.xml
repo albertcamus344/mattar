@@ -1898,4 +1898,13 @@
     <string name="scanner_hint_focusing">Focusing…</string>
     <string name="scanner_hint_hold_phone_steady">Hold phone steady</string>
     <string name="scanner_hint_image_blurry">Image blurry · Hold steady</string>
+    <string name="sign_mark_checkmark">Checkmark</string>
+    <string name="sign_mark_cross">Cross mark</string>
+    <string name="sign_mark_dot">Dot mark</string>
+    <string name="sign_mark_circle">Circle mark</string>
+    <string name="sign_mark_line">Line mark</string>
+    <string name="editor_align_left">Align left</string>
+    <string name="editor_align_center">Align center</string>
+    <string name="editor_align_right">Align right</string>
+    <string name="editor_align_justify">Justify</string>
 </resources>

@@ -2931,20 +2931,22 @@ fun SignStylePopover(
         }
 
         if (isMarkTool) {
-            val markItems = remember {
-                listOf(
-                    Triple(SignTool.Check, "✓", "Checkmark"),
-                    Triple(SignTool.Cross, "✗", "Cross mark"),
-                    Triple(SignTool.Dot, "•", "Dot mark"),
-                    Triple(SignTool.Circle, "○", "Circle mark"),
-                    Triple(SignTool.Line, "—", "Line mark"),
-                )
-            }
+            val markItems = listOf(
+                Triple(SignTool.Check, "✓", stringResource(R.string.sign_mark_checkmark)),
+                Triple(SignTool.Cross, "✗", stringResource(R.string.sign_mark_cross)),
+                Triple(SignTool.Dot, "•", stringResource(R.string.sign_mark_dot)),
+                Triple(SignTool.Circle, "○", stringResource(R.string.sign_mark_circle)),
+                Triple(SignTool.Line, "—", stringResource(R.string.sign_mark_line)),
+            )
             com.mattar.app.designsystem.components.ConnectedButtonGroup(
                 items = markItems,
                 selectedIndex = markItems.indexOfFirst { it.first == signTool }.coerceAtLeast(0),
                 onSelect = { idx -> onSelectSignTool(markItems[idx].first) },
-                itemModifier = { _, (tool, _, _) -> Modifier.testTag("sign_mark_${tool.name.lowercase()}") },
+                itemModifier = { _, (tool, _, desc) ->
+                    Modifier
+                        .testTag("sign_mark_${tool.name.lowercase()}")
+                        .semantics { contentDescription = desc }
+                },
                 itemLabel = { _, (_, _, desc) -> desc },
             ) { _, (_, symbol, _), _ ->
                 Text(

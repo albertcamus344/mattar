@@ -2089,9 +2089,13 @@ internal fun ScanFilmstrip(
     )
 
     val activePageId = pages.getOrNull(currentIdx)?.id
-    LaunchedEffect(currentIdx, pages.size, activePageId, dragState.draggedKey) {
+    LaunchedEffect(currentIdx, pages.size, activePageId, dragState.draggedKey, reducedMotion) {
         if (dragState.draggedKey == null && currentIdx in pages.indices) {
-            listState.animateScrollToItem(currentIdx)
+            if (reducedMotion) {
+                listState.scrollToItem(currentIdx)
+            } else {
+                listState.animateScrollToItem(currentIdx)
+            }
         }
     }
 

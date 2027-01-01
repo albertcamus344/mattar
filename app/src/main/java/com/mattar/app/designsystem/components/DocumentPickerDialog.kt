@@ -155,15 +155,19 @@ fun DocumentPickerDialog(
             activeCategory = currentKey
         }
     }
-    LaunchedEffect(activeCategory, tabItems) {
+    LaunchedEffect(activeCategory, tabItems, reducedMotion) {
         val targetIndex = tabItems.indexOfFirst { it.first == activeCategory }
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(
-                page = targetIndex,
-                animationSpec = pickerPagerScrollSpec,
-            )
-            if (pagerState.currentPageOffsetFraction != 0f) {
+            if (reducedMotion) {
                 pagerState.scrollToPage(targetIndex)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = pickerPagerScrollSpec,
+                )
+                if (pagerState.currentPageOffsetFraction != 0f) {
+                    pagerState.scrollToPage(targetIndex)
+                }
             }
         }
     }

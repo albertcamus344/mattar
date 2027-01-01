@@ -131,6 +131,7 @@ import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.features.tools.PageThumbnailPickerGrid
 import com.mattar.app.features.viewer.editor.TextFormattingState
+import com.mattar.app.features.viewer.editor.textAlignmentControlItems
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.model.PdfBookmark
 import com.mattar.app.model.PdfDocument
@@ -140,7 +141,6 @@ import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.PdfViewLayoutMode
 import com.mattar.app.model.ReflowLineSpacing
-import com.mattar.app.model.TextAlignment
 import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.pdf.PdfDocumentSession
 import kotlinx.coroutines.Dispatchers
@@ -264,12 +264,7 @@ fun TextEditSheet(
                 checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            val alignmentItems = listOf(
-                Triple(TextAlignment.Left, MaterialSymbols.FormatAlignLeft, "Align left"),
-                Triple(TextAlignment.Center, MaterialSymbols.FormatAlignCenter, "Align center"),
-                Triple(TextAlignment.Right, MaterialSymbols.FormatAlignRight, "Align right"),
-                Triple(TextAlignment.Justified, MaterialSymbols.FormatAlignJustify, "Justify"),
-            )
+            val alignmentItems = textAlignmentControlItems()
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
@@ -310,14 +305,14 @@ fun TextEditSheet(
                 Spacer(Modifier.width(6.dp))
                 ConnectedButtonGroup(
                     items = alignmentItems,
-                    selectedIndex = alignmentItems.indexOfFirst { it.first == alignment }.coerceAtLeast(0),
-                    onSelect = { idx -> alignment = alignmentItems[idx].first },
+                    selectedIndex = alignmentItems.indexOfFirst { it.alignment == alignment }.coerceAtLeast(0),
+                    onSelect = { idx -> alignment = alignmentItems[idx].alignment },
                     equalWeight = false,
-                    itemLabel = { _, (_, _, label) -> label },
-                ) { _, (_, icon, label), _ ->
+                    itemLabel = { _, item -> item.label },
+                ) { _, item, _ ->
                     Icon(
-                        imageVector = icon,
-                        contentDescription = label,
+                        imageVector = item.icon,
+                        contentDescription = item.label,
                         modifier = Modifier.size(17.dp),
                     )
                 }

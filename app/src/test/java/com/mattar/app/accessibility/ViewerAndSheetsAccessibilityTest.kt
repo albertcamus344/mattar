@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.viewer.CircularTonalToolbarButton
@@ -46,10 +47,14 @@ import com.mattar.app.features.viewer.FormFieldKeyboardAccessoryBar
 import com.mattar.app.features.viewer.OutlineAndBookmarksSheet
 import com.mattar.app.features.viewer.ProtectDocumentSheetContent
 import com.mattar.app.features.viewer.QuickEditFormFieldDialog
+import com.mattar.app.features.viewer.SignStylePopover
 import com.mattar.app.features.viewer.StickyNoteSheet
 import com.mattar.app.features.viewer.TextEditSheet
 import com.mattar.app.features.viewer.VectorStyleSheet
 import com.mattar.app.features.viewer.ViewSettingsSheet
+import com.mattar.app.features.viewer.editor.TextAlignmentControlItem
+import com.mattar.app.features.viewer.editor.labelRes
+import com.mattar.app.features.viewer.editor.textAlignmentControlItems
 import com.mattar.app.features.viewer.viewport.FastScrollScrubber
 import com.mattar.app.features.viewer.viewport.PageGeometry
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
@@ -63,6 +68,8 @@ import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.PdfViewLayoutMode
+import com.mattar.app.model.SignTool
+import com.mattar.app.model.TextAlignment
 import com.mattar.app.model.TextMarkupType
 import com.mattar.app.testing.MattarA11yTestHost
 import com.mattar.app.testing.assertMinTouchTarget48dp
@@ -842,5 +849,47 @@ class ViewerAndSheetsAccessibilityTest {
         assertEquals(1, prevClicks)
         assertEquals(1, nextClicks)
         assertEquals(1, doneClicks)
+    }
+
+    @Test
+    fun signStylePopoverAndTextAlignmentControls_exposeLocalizedLabelsAndUpdateSelection() {
+        var selectedSignTool by mutableStateOf(SignTool.Check)
+        var resolvedAlignments: List<TextAlignmentControlItem> = emptyList()
+
+        composeRule.setContent {
+            MattarA11yTestHost {
+                resolvedAlignments = textAlignmentControlItems()
+                SignStylePopover(
+                    signTool = selectedSignTool,
+                    signDateFormat = "MM/dd/yyyy",
+                    signMarkColor = 0xFF000000.toInt(),
+                    onSelectSignTool = { selectedSignTool = it },
+                    onSelectDateFormat = {},
+                    onSelectMarkColor = {},
+                    onClose = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Checkmark").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithContentDescription("Cross mark").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(SignTool.Cross, selectedSignTool)
+
+        composeRule.onNodeWithContentDescription("Dot mark").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Circle mark").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Line mark").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(SignTool.Line, selectedSignTool)
+
+        assertEquals(R.string.editor_align_left, TextAlignment.Left.labelRes())
+        assertEquals(R.string.editor_align_center, TextAlignment.Center.labelRes())
+        assertEquals(R.string.editor_align_right, TextAlignment.Right.labelRes())
+        assertEquals(R.string.editor_align_justify, TextAlignment.Justified.labelRes())
+        assertEquals(
+            listOf("Align left", "Align center", "Align right", "Justify"),
+            resolvedAlignments.map { it.label },
+        )
     }
 }

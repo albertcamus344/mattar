@@ -347,7 +347,11 @@ fun HomeScreen(
                                         onAction = {
                                             filter = "Recent"
                                             coroutineScope.launch {
-                                                pagerState.animateScrollToPage(0)
+                                                if (reducedMotion) {
+                                                    pagerState.scrollToPage(0)
+                                                } else {
+                                                    pagerState.animateScrollToPage(0)
+                                                }
                                             }
                                         },
                                     )

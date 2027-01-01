@@ -575,4 +575,51 @@ class ReducedMotionTest {
         assertEquals(EditorMode.Edit, currentMode)
         assertFalse("EditorModeMenuButton should collapse immediately after selecting a mode", expanded)
     }
+
+    @Test
+    fun documentPickerDialog_switchesCategoryTabsImmediatelyUnderReducedMotion() {
+        val docs = listOf(
+            PdfDocument(
+                id = "doc-downloads",
+                name = "Report.pdf",
+                filePath = "/tmp/Report.pdf",
+                sizeBytes = 2048L,
+                pageCount = 2,
+                addedAt = 1_700_000_000_000L,
+                modifiedAt = 1_700_000_000_000L,
+                folderName = "Downloads",
+            ),
+            PdfDocument(
+                id = "doc-invoices",
+                name = "Invoice-2026.pdf",
+                filePath = "/tmp/Invoice-2026.pdf",
+                sizeBytes = 4096L,
+                pageCount = 1,
+                addedAt = 1_700_000_100_000L,
+                modifiedAt = 1_700_000_100_000L,
+                folderName = "Invoices",
+            ),
+        )
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                DocumentPickerDialog(
+                    documents = docs,
+                    title = "Select PDF",
+                    multiSelect = false,
+                    onDismiss = {},
+                    onConfirm = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithText("Invoices").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("picker_tab_invoices").assertIsSelected()
+        composeRule.onNodeWithText("Invoice-2026").assertIsDisplayed()
+    }
 }

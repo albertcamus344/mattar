@@ -186,10 +186,15 @@ internal fun CameraScannerViewfinderScreen(
             }
         }
 
+        val reducedMotion = LocalReducedMotion.current
         val viewfinderFilmstripState = rememberLazyListState()
-        LaunchedEffect(state.pages.size) {
+        LaunchedEffect(state.pages.size, reducedMotion) {
             if (state.pages.isNotEmpty()) {
-                viewfinderFilmstripState.animateScrollToItem(state.pages.lastIndex)
+                if (reducedMotion) {
+                    viewfinderFilmstripState.scrollToItem(state.pages.lastIndex)
+                } else {
+                    viewfinderFilmstripState.animateScrollToItem(state.pages.lastIndex)
+                }
             }
         }
 
