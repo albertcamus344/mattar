@@ -101,23 +101,54 @@ if [[ "$HAS_ANDROID_STRINGS" -eq 1 ]]; then
     fi
 fi
 
-# 5. Run Python unit tests under scripts/ when any scripts/*.py file is staged
+# 5. Check Python syntax and run Python unit tests when scripts/*.py or rust/scripts/*.py are staged
+STAGED_PY_FILES=()
 HAS_SCRIPTS_PY=0
+HAS_RUST_SCRIPTS_PY=0
 while IFS= read -r file; do
     [[ -z "$file" ]] && continue
     if [[ "$file" == scripts/*.py ]]; then
+        STAGED_PY_FILES+=("$file")
         HAS_SCRIPTS_PY=1
-        break
+    elif [[ "$file" == rust/scripts/*.py ]]; then
+        STAGED_PY_FILES+=("$file")
+        HAS_RUST_SCRIPTS_PY=1
     fi
 done <<< "$STAGED_FILES"
+
+if [[ ${#STAGED_PY_FILES[@]} -gt 0 ]]; then
+    require_python3
+    echo "==> Checking Python syntax with py_compile..."
+    PYCACHE_TMP="$(mktemp -d)"
+    PY_COMPILE_RC=0
+    PYTHONPYCACHEPREFIX="$PYCACHE_TMP" python3 -W error -m py_compile "${STAGED_PY_FILES[@]}" || PY_COMPILE_RC=$?
+    rm -rf "$PYCACHE_TMP"
+    if [[ "$PY_COMPILE_RC" -ne 0 ]]; then
+        echo "" >&2
+        echo "ERROR: Python syntax check failed." >&2
+        echo "Run 'PYTHONDONTWRITEBYTECODE=1 python3 -W error -m py_compile scripts/*.py rust/scripts/*.py' to debug." >&2
+        exit 1
+    fi
+fi
 
 if [[ "$HAS_SCRIPTS_PY" -eq 1 ]]; then
     require_python3
     echo "==> Running Python unit tests under scripts/..."
     if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p "test_*.py" -v; then
         echo "" >&2
-        echo "ERROR: Python script unit tests failed." >&2
+        echo "ERROR: Python script unit tests under scripts/ failed." >&2
         echo "Run 'python3 -m unittest discover -s scripts -p \"test_*.py\" -v' to debug." >&2
+        exit 1
+    fi
+fi
+
+if [[ "$HAS_RUST_SCRIPTS_PY" -eq 1 ]]; then
+    require_python3
+    echo "==> Running Python unit tests under rust/scripts/..."
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s rust/scripts -p "test_*.py" -v; then
+        echo "" >&2
+        echo "ERROR: Python script unit tests under rust/scripts/ failed." >&2
+        echo "Run 'python3 -m unittest discover -s rust/scripts -p \"test_*.py\" -v' to debug." >&2
         exit 1
     fi
 fi
@@ -154,6 +185,7 @@ while IFS= read -r file; do
     if [[ "$file" == app/src/main/java/com/mattar/*.kt \
        || "$file" == rust/mattar-core/src/*.rs \
        || "$file" == rust/mattar-ffi-uniffi/src/*.rs \
+       || "$file" == rust/mattar-wasm/src/*.rs \
        || "$file" == "app/src/main/AndroidManifest.xml" \
        || "$file" == "scripts/check_code_guardrails.py" ]]; then
         HAS_CODE_GUARDRAILS=1
@@ -169,5 +201,36 @@ if [[ "$HAS_CODE_GUARDRAILS" -eq 1 ]]; then
         echo "ERROR: Kotlin/Rust code-safety & offline-privacy guardrail check failed." >&2
         echo "Run 'python3 scripts/check_code_guardrails.py' for details and fix before committing." >&2
         exit 1
+    fi
+fi
+
+# 8. Check shell script syntax and ShellCheck when .githooks/pre-commit or rust/scripts/*.sh are staged
+HAS_SHELL_SCRIPTS=0
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    if [[ "$file" == ".githooks/pre-commit" || "$file" == rust/scripts/*.sh ]]; then
+        HAS_SHELL_SCRIPTS=1
+        break
+    fi
+done <<< "$STAGED_FILES"
+
+if [[ "$HAS_SHELL_SCRIPTS" -eq 1 ]]; then
+    echo "==> Checking shell script syntax with bash -n..."
+    if ! bash -n .githooks/pre-commit rust/scripts/*.sh; then
+        echo "" >&2
+        echo "ERROR: Shell script syntax check failed." >&2
+        echo "Run 'bash -n .githooks/pre-commit rust/scripts/*.sh' to debug." >&2
+        exit 1
+    fi
+    if command -v shellcheck >/dev/null 2>&1; then
+        echo "==> Linting shell scripts with ShellCheck..."
+        if ! shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh; then
+            echo "" >&2
+            echo "ERROR: ShellCheck linting failed." >&2
+            echo "Run 'shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh' to debug." >&2
+            exit 1
+        fi
+    else
+        echo "WARNING: shellcheck is not installed locally; skipping ShellCheck lint (CI enforces 'shellcheck --severity=warning .githooks/pre-commit rust/scripts/*.sh')." >&2
     fi
 fi

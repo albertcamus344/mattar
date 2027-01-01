@@ -10,6 +10,7 @@ Checks:
    - `kotlin-silent-throwable-catch`: silent `catch (_: Throwable)` block
    - `todo-marker`: `TODO`, `FIXME`, `HACK`, or `XXX` in comments or code
 2. Rust production safety (`rust/mattar-core/src/**/*.rs`, `rust/mattar-ffi-uniffi/src/**/*.rs`,
+   `rust/mattar-wasm/src/**/*.rs`,
    excluding `tests.rs`, `tests/` directories, and `#[cfg(test)]` modules/items):
    - `rust-unwrap-expect`: `.unwrap(` or `.expect(` calls in non-test production code
    - `rust-todo-unimplemented`: `todo!(` or `unimplemented!(` macros in non-test production code
@@ -32,6 +33,7 @@ DEFAULT_KOTLIN_ROOT = REPO_ROOT / "app/src/main/java/com/mattar"
 DEFAULT_RUST_ROOTS = (
     REPO_ROOT / "rust/mattar-core/src",
     REPO_ROOT / "rust/mattar-ffi-uniffi/src",
+    REPO_ROOT / "rust/mattar-wasm/src",
 )
 DEFAULT_MANIFEST_XML = REPO_ROOT / "app/src/main/AndroidManifest.xml"
 

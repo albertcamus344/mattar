@@ -6,6 +6,7 @@ from __future__ import annotations
 import pathlib
 import sys
 import tempfile
+import tomllib
 import unittest
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
@@ -327,6 +328,18 @@ class AndroidManifestGuardrailsTest(unittest.TestCase):
 
 
 class LiveRepoSmokeTest(unittest.TestCase):
+    def test_default_rust_roots_cover_all_workspace_crates_including_wasm(self) -> None:
+        wasm_src = checker.REPO_ROOT / "rust/mattar-wasm/src"
+        self.assertIn(wasm_src, checker.DEFAULT_RUST_ROOTS)
+
+        cargo_toml_path = checker.REPO_ROOT / "rust/Cargo.toml"
+        with cargo_toml_path.open("rb") as fh:
+            manifest = tomllib.load(fh)
+        members = manifest.get("workspace", {}).get("members", [])
+        self.assertTrue(members, "Expected workspace.members in rust/Cargo.toml")
+        expected_roots = tuple(checker.REPO_ROOT / "rust" / member / "src" for member in members)
+        self.assertEqual(checker.DEFAULT_RUST_ROOTS, expected_roots)
+
     def test_repository_passes_all_guardrails(self) -> None:
         violations, kt_count, rs_count, manifest_checks = checker.check_all()
         self.assertEqual(violations, [], "\n".join(violations))

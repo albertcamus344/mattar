@@ -110,14 +110,10 @@ jobs:
       - name: Verify cargo-ndk version
         run: cargo ndk --version
 
-      - name: Restore Gradle packages cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-android-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-android-${{ runner.os }}-
+          cache-read-only: true
 
       - name: Cross-compile libmattar_ffi.so (16KB aligned) and generate UniFFI Kotlin
         run: |

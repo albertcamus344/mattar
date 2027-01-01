@@ -106,6 +106,7 @@ MATTAR_REQUIRE_NATIVE_E2E=1 ./gradlew :app:testDebugUnitTest
 ### Python & Shell Scripts
 
 ```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -W error -m py_compile scripts/*.py rust/scripts/*.py
 python3 -m unittest discover -s rust/scripts -p "test_*.py" -v
 python3 -m unittest discover -s scripts -p "test_*.py" -v
 python3 scripts/check_android_strings.py
@@ -127,25 +128,27 @@ Enable `.githooks/pre-commit` with:
 ./gradlew installGitHooks
 ```
 
-The hook blocks staged keystores, `local.properties`, `jniLibs/*.so`, and `uniffi/*`, runs `:app:spotlessCheck` on staged `.kt` files and `cargo fmt --all -- --check` on staged `rust/**/*.rs` files, and runs `scripts/check_android_strings.py` (when app Kotlin, `strings.xml`, or the checker is staged), `scripts/check_code_guardrails.py` (when Kotlin production sources, `rust/mattar-core/src/*.rs`, `rust/mattar-ffi-uniffi/src/*.rs`, `AndroidManifest.xml`, or the checker is staged), `python3 -m unittest discover -s scripts -p "test_*.py" -v` (when `scripts/*.py` is staged), and `scripts/check_workflow_shell.py` (when `.github/workflows/*.yml|yaml`, `.github/actions/*/action.yml|yaml`, or the checker is staged).
+The hook blocks staged keystores, `local.properties`, `jniLibs/*.so`, and `uniffi/*`, runs `:app:spotlessCheck` on staged `.kt` files and `cargo fmt --all -- --check` on staged `rust/**/*.rs` files, and runs `scripts/check_android_strings.py` (when app Kotlin, `strings.xml`, or the checker is staged), `scripts/check_code_guardrails.py` (when Kotlin production sources, `rust/mattar-core/src/*.rs`, `rust/mattar-ffi-uniffi/src/*.rs`, `rust/mattar-wasm/src/*.rs`, `AndroidManifest.xml`, or the checker is staged), `python3 -W error -m py_compile` (with a temporary `PYTHONPYCACHEPREFIX`) plus `unittest` suites under `scripts/` and/or `rust/scripts/` (when `scripts/*.py` or `rust/scripts/*.py` are staged), `scripts/check_workflow_shell.py` (when `.github/workflows/*.yml|yaml`, `.github/actions/*/action.yml|yaml`, or the checker is staged), and `bash -n` plus optional `shellcheck --severity=warning` (when `.githooks/pre-commit` or `rust/scripts/*.sh` are staged; warns to stderr if `shellcheck` is not installed locally).
 
 ## CI and release workflows
 
 - **CI (`.github/workflows/mattar-ci.yml`)** runs on pushes/PRs to `main`/`master`, weekly cron (`0 6 * * 1`), `workflow_dispatch`, and as a reusable workflow (`workflow_call`) invoked by `mattar-release.yml` (tag pushes run CI once through the release gate rather than duplicating runs):
   1. `rust-lint` (verifies pinned 40-char Action SHAs across `.github/workflows/` and `.github/actions/`, enforces `fallback: none` on `taiki-e/install-action` steps, verifies `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`, `cargo fmt --check`, `cargo clippy --locked -- -D warnings`).
-  2. `kotlin-format-check` (`:app:spotlessCheck`).
-  3. `scripts-check` (runs Python `unittest` suites under `rust/scripts/` and `scripts/`, `scripts/check_android_strings.py`, `scripts/check_code_guardrails.py`, `scripts/check_workflow_shell.py`, `bash -n`, and `shellcheck --severity=warning` on `.githooks/pre-commit` and `rust/scripts/*.sh`).
+  2. `kotlin-format-check` (`gradle/actions/setup-gradle`, `:app:spotlessCheck`).
+  3. `scripts-check` (runs `python3 -W error -m py_compile` on `scripts/*.py` and `rust/scripts/*.py`, Python `unittest` suites under `rust/scripts/` and `scripts/`, `scripts/check_android_strings.py`, `scripts/check_code_guardrails.py`, `scripts/check_workflow_shell.py`, `bash -n`, and `shellcheck --severity=warning` on `.githooks/pre-commit` and `rust/scripts/*.sh`).
   4. `rust-visual-rendering` (targeted Clippy, pinned `pdfium-linux-x64.tgz` `chromium/7543`, `test_editing_engine.sh`, publishes `visual_report.md` and `benchmark_trend.json`).
   5. `corpus-benchmark` (runs `run_corpus_benchmark.py` on cached 1,000-PDF corpus on `schedule` and direct `workflow_dispatch`, excluded on `workflow_call`; verifies tarball SHA-256 and archive members; compares correctness counts and perf/RSS/size against baseline).
   6. `wasm-compile-check` (`build_wasm.sh` with `-- --locked` and verifies outputs in `rust/pkg/web`).
-  7. `android-ndk-and-unit-tests` (`build_android.sh`, unit tests with `MATTAR_REQUIRE_NATIVE_E2E=1`, `lintDebug`, debug/release/androidTest APKs, 16 KB alignment checks).
-  8. `android-editor-tests` (emulator instrumentation on API 26 4 KB and API 35 16 KB page-size targets, checks `p95_ms typing_to_bitmap=` in logcat).
-  9. `apple-xcframework-check` (`cargo check` for 5 Apple targets and Swift binding generation).
-  10. `apple-xcframework-package` (`macos-15`, runs on schedule, dispatch, or `v*` tags via `workflow_call`).
+  7. `android-native-and-debug-apks` (producer job: `gradle/actions/setup-gradle`, `build_android.sh` preserving `cache-shared-key: android-ndk-and-unit-tests`, `:app:assembleDebug :app:assembleDebugAndroidTest`, debug APK 16 KB alignment check, uploads `android-debug-apks` and `android-native-outputs`).
+  8. `android-editor-tests` (parallel downstream of `android-native-and-debug-apks`: emulator instrumentation on API 26 4 KB and API 35 16 KB page-size targets, checks `p95_ms typing_to_bitmap=` in logcat).
+  9. `android-unit-tests-and-lint` (parallel downstream of `android-native-and-debug-apks`: restores `android-native-outputs`, runs `:app:testDebugUnitTest` with `MATTAR_REQUIRE_NATIVE_E2E=1` and `:app:lintDebug` with `--continue`, uploads unit test and lint reports on `always()`).
+  10. `android-release-verify` (parallel downstream of `android-native-and-debug-apks`: restores `android-native-outputs`, runs `:app:assembleRelease :app:bundleRelease`, verifies 16 KB alignment for both `app-release-unsigned.apk` and `app-release.aab`).
+  11. `apple-xcframework-check` (`cargo check` for 5 Apple targets and Swift binding generation).
+  12. `apple-xcframework-package` (`macos-15`, runs on `schedule` or whenever `inputs.run-apple-xcframework-package == true` — defaults to `true` on `workflow_dispatch` and `false` on `workflow_call`, enabled by `mattar-release.yml` on `v*` tag pushes).
 - **Release (`.github/workflows/mattar-release.yml`)** runs on `v*` tags or `workflow_dispatch`:
   1. `validate-release-tag` verifies that `github.ref_name` matches `v${versionName}` in `app/build.gradle.kts` on tag pushes (skipped on `workflow_dispatch`) and validates required release signing secrets on both `push` and `workflow_dispatch` before CI runs.
-  2. `verify-ci` calls `./.github/workflows/mattar-ci.yml` so every release must pass the full CI verification suite (excluding `corpus-benchmark`) before signing secrets are decoded.
-  3. `build-and-verify-release` (gated on `validate-release-tag` and `verify-ci`) shares the warm CI Android Rust cache, builds native libs, builds signed APK/AAB, and verifies 16 KB alignment, `apksigner verify`, and `jarsigner -verify`.
+  2. `verify-ci` calls `./.github/workflows/mattar-ci.yml` so every release must pass the full CI verification suite before signing secrets are decoded; `workflow_dispatch` dry-runs skip both `corpus-benchmark` and `apple-xcframework-package` (while `v*` tag pushes run `apple-xcframework-package` and skip `corpus-benchmark`).
+  3. `build-and-verify-release` (gated on `validate-release-tag` and `verify-ci`) uses `gradle/actions/setup-gradle` (`cache-read-only: true`), shares the warm CI Android Rust cache, builds native libs, builds signed APK/AAB, and verifies 16 KB alignment, `apksigner verify`, and `jarsigner -verify`.
   4. `publish-github-release` (on `v*` tag pushes only) publishes GitHub Release assets with `SHA256SUMS.txt` and SLSA build provenance attestations.
 
 ## Conventions
