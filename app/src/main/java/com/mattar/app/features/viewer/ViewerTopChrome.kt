@@ -55,6 +55,7 @@ import com.mattar.app.features.viewer.viewport.commitPendingAndSave
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.UiText
 import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.pdf.printPdfDocument
 import kotlinx.coroutines.CoroutineScope
@@ -263,7 +264,7 @@ internal fun BoxScope.ViewerTopChrome(
                                         uiState.pendingExportIsFallback = false
                                         actions.launchExport(defaultExportFileName(doc.name))
                                     } else {
-                                        vm.notify("Couldn't apply pending edits before exporting")
+                                        vm.notify(UiText.StringResource(R.string.viewer_export_pending_edits_failed))
                                     }
                                 }
                             }
@@ -277,14 +278,14 @@ internal fun BoxScope.ViewerTopChrome(
                                     val draftOk = commitNewTextDraftIfPresentAwait()
                                     val editOk = contentEditingCoordinator.finishEditing().await()
                                     if (!formOk || !draftOk || !editOk) {
-                                        vm.notify("Couldn't apply pending edits before printing")
+                                        vm.notify(UiText.StringResource(R.string.viewer_print_pending_edits_failed))
                                         return@withLock
                                     }
                                     val prepared = withContext(Dispatchers.IO) {
                                         runCatching { vm.preparePrintFile() }.getOrNull()
                                     }
                                     if (prepared == null) {
-                                        vm.notify("Couldn't prepare this PDF for printing")
+                                        vm.notify(UiText.StringResource(R.string.viewer_print_prepare_failed))
                                         return@withLock
                                     }
                                     val launched = runCatching { printPdfDocument(context, prepared) }.getOrDefault(false)
@@ -292,7 +293,7 @@ internal fun BoxScope.ViewerTopChrome(
                                         if (prepared.isTemporary && prepared.file.exists()) {
                                             runCatching { prepared.file.delete() }
                                         }
-                                        vm.notify("Printing is unavailable on this device")
+                                        vm.notify(UiText.StringResource(R.string.viewer_print_unavailable))
                                     }
                                 }
                             }
@@ -319,7 +320,7 @@ internal fun BoxScope.ViewerTopChrome(
                                         if (saved == OrderedSaveResult.Saved || saved == OrderedSaveResult.NothingToSave) {
                                             viewerToolboxHostState.openCrop(doc)
                                         } else {
-                                            vm.notify("Save your pending edits before cropping")
+                                            vm.notify(UiText.StringResource(R.string.viewer_crop_save_pending_edits))
                                         }
                                     }
                                 }

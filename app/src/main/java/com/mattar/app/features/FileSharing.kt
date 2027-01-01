@@ -16,7 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.FileProvider
+import com.mattar.app.R
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,7 +88,7 @@ suspend fun exportTextFileAndShare(
         .ifEmpty { "annotations" }
     val cleanExt = extension.trimStart('.').ifEmpty { "txt" }
     val file = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
             File(sharedDir, "${sanitizedBase}_annotations.$cleanExt").apply {
                 writeText(content, Charsets.UTF_8)
@@ -110,9 +113,13 @@ fun shareMultiplePdfs(
     val existingFiles = docs.map { it.file }.filter { it.exists() }
     if (existingFiles.isEmpty()) return
     val chooserTitle = if (docs.size == 1) {
-        "Share ${docs.first().name}"
+        context.getString(R.string.file_sharing_share_single, docs.first().name)
     } else {
-        "Share ${existingFiles.size} PDFs"
+        context.resources.getQuantityString(
+            R.plurals.file_sharing_share_multiple_pdfs,
+            existingFiles.size,
+            existingFiles.size,
+        )
     }
     shareFiles(
         context = context,
@@ -167,6 +174,7 @@ fun rememberConvertedFilesSaver(
     onError: (String) -> Unit,
 ): (files: List<File>, mimeType: String) -> Unit {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val latestOnSaved by rememberUpdatedState(onSaved)
     val latestOnError by rememberUpdatedState(onError)
@@ -187,7 +195,7 @@ fun rememberConvertedFilesSaver(
                 if (ok) {
                     latestOnSaved(1)
                 } else {
-                    latestOnError("Couldn't save file to storage")
+                    latestOnError(resources.getString(R.string.file_sharing_save_file_failed))
                 }
             }
         }
@@ -206,7 +214,7 @@ fun rememberConvertedFilesSaver(
                 if (savedCount > 0) {
                     latestOnSaved(savedCount)
                 } else {
-                    latestOnError("Couldn't save files to selected folder")
+                    latestOnError(resources.getString(R.string.file_sharing_save_folder_failed))
                 }
             }
         }

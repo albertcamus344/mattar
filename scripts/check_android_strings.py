@@ -8,7 +8,7 @@ Checks:
 2. All Compose UI Kotlin files do not introduce hardcoded English literals in
    contentDescription or named UI parameters (title, subtitle, placeholder, actionLabel).
 3. All Kotlin files do not introduce hardcoded English literals in showSnackbar(...)
-   calls (message or actionLabel).
+   (message or actionLabel) or notify(...) / onError(...) / latestOnError(...) calls.
 4. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
    English plural branches (e.g. `if (count == 1) "" else "s"`) or `(s)` / `(es)`
    plural suffixes inside string literals (including `stroke`).
@@ -43,6 +43,9 @@ TEXT_CALL_RE = re.compile(r"(?<![.\w])Text\s*\(")
 
 # Matches `showSnackbar(` calls (e.g. `snackbarHostState.showSnackbar(...)`).
 SNACKBAR_CALL_RE = re.compile(r"\bshowSnackbar\s*\(")
+
+# Matches `notify(`, `onError(`, or `latestOnError(` calls (e.g. `vm.notify(...)`).
+NOTIFY_OR_ERROR_CALL_RE = re.compile(r"\b(notify|onError|latestOnError)\s*\(")
 
 # Matches named UI parameters or semantics assignments:
 #   contentDescription = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ...
@@ -488,6 +491,47 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                     errors.append(
                         f'{rel_path}:{line_no}: Hardcoded showSnackbar {param_name} literal "{preview}" — '
                         "use string resources (context.getString(...) / stringResource(...))"
+                    )
+
+    # 2b. Hardcoded notify(...) / onError(...) / latestOnError(...) literals.
+    for match in NOTIFY_OR_ERROR_CALL_RE.finditer(cleaned):
+        prefix = cleaned[max(0, match.start() - 16) : match.start()]
+        if re.search(r"\bfun\s+$", prefix):
+            continue
+        call_name = match.group(1)
+        open_paren = match.end() - 1
+        extracted = _extract_balanced_parens(cleaned, open_paren)
+        if extracted is None:
+            continue
+        args_src, close_paren = extracted
+        snackbar_spans.append((open_paren, close_paren))
+        args_base = open_paren + 1
+        args = _split_top_level_args(args_src)
+        for idx, (arg_text, arg_off) in enumerate(args):
+            stripped_arg = arg_text.lstrip()
+            named_match = re.match(
+                r"^(message|actionLabel|postSystemNotificationTitle|error)\s*=",
+                stripped_arg,
+            )
+            if named_match:
+                param_name = named_match.group(1)
+                eq_idx = arg_text.index("=")
+                expr_text = arg_text[eq_idx + 1 :]
+                expr_base = args_base + arg_off + eq_idx + 1
+            elif idx == 0 and not re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", arg_text):
+                param_name = "message"
+                expr_text = arg_text
+                expr_base = args_base + arg_off
+            else:
+                continue
+
+            for literal, lit_off in _find_top_level_string_literals(expr_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded {call_name} {param_name} literal "{preview}" — '
+                        "use string resources (UiText.StringResource(...) / context.getString(...) / stringResource(...))"
                     )
 
     # 3. Hardcoded contentDescription and named UI parameters (title, subtitle, placeholder, actionLabel)

@@ -5591,7 +5591,7 @@ class AppViewModel internal constructor(
         var externalError: String? = null
         val sourceUriString = updated.sourceUri
         if (!sourceUriString.isNullOrBlank() && updated.sourceWritable) {
-            val writeOutcome = runCatching {
+            val writeOutcome = runSuspendCatching {
                 val targetUri = sourceUriString.toUri()
                 if (!ImportUriValidator.isAllowedExternalUri(app, targetUri)) {
                     throw SecurityException("Disallowed source URI for write-back")

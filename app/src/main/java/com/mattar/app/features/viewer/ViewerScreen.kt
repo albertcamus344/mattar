@@ -1218,7 +1218,7 @@ fun ViewerScreen(
                 val textToCopy = if (live.isNotEmpty()) live else editingBlock.text
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PDF text", textToCopy)))
-                    vm.notify("Copied text")
+                    vm.notify(UiText.StringResource(R.string.viewer_copied_text))
                 }
             },
             "Text editor" to { showAccessibleEditor = true },

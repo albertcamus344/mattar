@@ -1,14 +1,18 @@
 package com.mattar.app.features
 
 import android.app.Activity
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,5 +150,85 @@ class FileSharingTest {
         assertEquals(2, clipData!!.itemCount)
         assertTrue(clipData.getItemAt(0).uri.toString().endsWith("/doc_a.pdf"))
         assertTrue(clipData.getItemAt(1).uri.toString().endsWith("/doc_b.pdf"))
+    }
+
+    @Test
+    fun shareMultiplePdfs_singleDocumentUsesLocalizedSingleTitle() {
+        val f1 = createDocumentFile("quarterly_report.pdf")
+        val doc = com.mattar.app.model.PdfDocument(
+            id = "single",
+            name = "quarterly_report.pdf",
+            filePath = f1.absolutePath,
+            sizeBytes = f1.length(),
+            pageCount = 1,
+            addedAt = 1000L,
+            modifiedAt = 1000L,
+        )
+
+        shareMultiplePdfs(activity, listOf(doc))
+
+        val chooserIntent = shadowOf(activity).nextStartedActivity
+        assertNotNull(chooserIntent)
+        assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
+        assertEquals("Share quarterly_report.pdf", chooserIntent.getCharSequenceExtra(Intent.EXTRA_TITLE))
+
+        val targetIntent = extractTargetIntent(chooserIntent)
+        assertNotNull(targetIntent)
+        assertEquals(Intent.ACTION_SEND, targetIntent!!.action)
+    }
+
+    @Test
+    fun shareMultiplePdfs_pluralTitleHandlesSingleExistingFile() {
+        val f1 = createDocumentFile("existing.pdf")
+        val missing = File(documentsDir, "missing.pdf")
+        val docs = listOf(
+            com.mattar.app.model.PdfDocument(
+                id = "a",
+                name = "existing.pdf",
+                filePath = f1.absolutePath,
+                sizeBytes = f1.length(),
+                pageCount = 1,
+                addedAt = 1000L,
+                modifiedAt = 1000L,
+            ),
+            com.mattar.app.model.PdfDocument(
+                id = "b",
+                name = "missing.pdf",
+                filePath = missing.absolutePath,
+                sizeBytes = 0L,
+                pageCount = 1,
+                addedAt = 1000L,
+                modifiedAt = 1000L,
+            ),
+        )
+
+        shareMultiplePdfs(activity, docs)
+
+        val chooserIntent = shadowOf(activity).nextStartedActivity
+        assertNotNull(chooserIntent)
+        assertEquals("Share 1 PDF", chooserIntent.getCharSequenceExtra(Intent.EXTRA_TITLE))
+    }
+
+    @Test
+    fun exportTextFileAndShare_propagatesCancellationException() = runBlocking {
+        val cancellingContext = object : ContextWrapper(activity) {
+            override fun getCacheDir(): File {
+                throw CancellationException("cancelled during text export")
+            }
+        }
+
+        try {
+            exportTextFileAndShare(
+                context = cancellingContext,
+                baseName = "notes.pdf",
+                extension = "txt",
+                mimeType = "text/plain",
+                content = "Sample annotation",
+                chooserTitle = "Share notes",
+            )
+            fail("Expected CancellationException to propagate")
+        } catch (expected: CancellationException) {
+            assertEquals("cancelled during text export", expected.message)
+        }
     }
 }

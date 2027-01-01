@@ -235,6 +235,65 @@ class CheckAndroidStringsTest(unittest.TestCase):
         """
         self.assertEqual(guardrail.check_kotlin_source("SnackGood.kt", good_src), [])
 
+    def test_catches_hardcoded_notify_and_error_callbacks_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+
+        @Composable
+        fun Demo(vm: Any, ok: Boolean, onError: (String) -> Unit, latestOnError: (String) -> Unit) {
+            vm.notify("Copied text")
+            vm.notify(
+                message = "Couldn't print PDF",
+                actionLabel = "Retry",
+                postSystemNotificationTitle = "Print failed",
+            )
+            notify(if (ok) "Saved changes" else "Save failed")
+            onError("Couldn't save file to storage")
+            latestOnError("Couldn't save files to selected folder")
+        }
+        """
+        errors = guardrail.check_kotlin_source("NotifyBad.kt", bad_src)
+        self.assertEqual(len(errors), 8, errors)
+        self.assertTrue(any("notify" in e and "Copied text" in e for e in errors))
+        self.assertTrue(any("notify" in e and "Couldn't print PDF" in e for e in errors))
+        self.assertTrue(any("notify" in e and "Retry" in e for e in errors))
+        self.assertTrue(any("notify" in e and "Print failed" in e for e in errors))
+        self.assertTrue(any("notify" in e and "Saved changes" in e for e in errors))
+        self.assertTrue(any("notify" in e and "Save failed" in e for e in errors))
+        self.assertTrue(any("onError" in e and "Couldn't save file to storage" in e for e in errors))
+        self.assertTrue(
+            any("latestOnError" in e and "Couldn't save files to selected folder" in e for e in errors)
+        )
+
+        good_src = """
+        package com.mattar.app.example
+        import android.content.Context
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.stringResource
+
+        fun notify(message: String = "Default declaration") {}
+
+        @Composable
+        fun Demo(
+            context: Context,
+            vm: Any,
+            lock: Object,
+            onError: (String) -> Unit,
+            latestOnError: (String) -> Unit,
+        ) {
+            vm.notify(UiText.StringResource(R.string.viewer_copied_text))
+            vm.notify(
+                message = context.getString(R.string.viewer_print_prepare_failed),
+                actionLabel = context.getString(R.string.common_retry),
+            )
+            onError(stringResource(R.string.file_sharing_save_file_failed))
+            latestOnError(context.getString(R.string.file_sharing_save_folder_failed))
+            lock.notify()
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("NotifyGood.kt", good_src), [])
+
     def test_catches_inline_stroke_plural_and_paren_s(self) -> None:
         src = """
         package com.mattar.app.example

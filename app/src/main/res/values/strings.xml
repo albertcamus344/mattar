@@ -1690,4 +1690,22 @@
     <string name="viewer_format_custom_color_picker_cd">Custom Color Picker</string>
     <!-- %1$s is highlight color label -->
     <string name="viewer_format_background_highlight_cd">%1$s background highlight</string>
+    <string name="viewer_copied_text">Copied text</string>
+    <string name="viewer_external_link_no_app">No app available to open this link</string>
+    <string name="viewer_export_pending_edits_failed">Couldn\'t apply pending edits before exporting</string>
+    <string name="viewer_print_pending_edits_failed">Couldn\'t apply pending edits before printing</string>
+    <string name="viewer_print_prepare_failed">Couldn\'t prepare this PDF for printing</string>
+    <string name="viewer_print_unavailable">Printing is unavailable on this device</string>
+    <string name="viewer_crop_save_pending_edits">Save your pending edits before cropping</string>
+
+    <!-- File sharing -->
+    <!-- %1$s is the document display name -->
+    <string name="file_sharing_share_single">Share %1$s</string>
+    <!-- %1$d is number of PDFs being shared -->
+    <plurals name="file_sharing_share_multiple_pdfs">
+        <item quantity="one">Share %1$d PDF</item>
+        <item quantity="other">Share %1$d PDFs</item>
+    </plurals>
+    <string name="file_sharing_save_file_failed">Couldn\'t save file to storage</string>
+    <string name="file_sharing_save_folder_failed">Couldn\'t save files to selected folder</string>
 </resources>

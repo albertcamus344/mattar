@@ -316,7 +316,7 @@ internal fun ViewerSheetsHost(
                     }
                     context.startActivity(intent)
                 }.onFailure {
-                    vm.notify("No app available to open this link")
+                    vm.notify(UiText.StringResource(R.string.viewer_external_link_no_app))
                 }
             },
         )
