@@ -2585,24 +2585,25 @@ internal fun EditorModeMenuButton(
     onSelectMode: (EditorMode) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val cornerRadius by animateDpAsState(
         targetValue = if (expanded) 18.dp else 28.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "mode_picker_radius",
     )
     val bgColor by animateColorAsState(
         targetValue = if (expanded) scheme.primaryContainer else scheme.surfaceContainerHigh,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "mode_picker_bg",
     )
     val fgColor by animateColorAsState(
         targetValue = if (expanded) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "mode_picker_fg",
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "mode_picker_chevron_rot",
     )
 

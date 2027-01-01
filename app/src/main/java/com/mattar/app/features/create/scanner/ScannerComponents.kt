@@ -824,9 +824,10 @@ fun ShutterButton(
     enabled: Boolean = true,
     autoScanRingColor: Color = LocalMattarExtendedColors.current.success,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val animatedProgress by animateFloatAsState(
         targetValue = autoScanProgress.coerceIn(0f, 1f),
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "shutterProgress",
     )
     val ringColor = if (autoScanProgress > 0.05f) autoScanRingColor else Color.White.copy(alpha = 0.90f)

@@ -2,6 +2,7 @@ package com.mattar.app.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -138,7 +139,7 @@ private fun MattarNavDestinationItem(
             isSelected -> scheme.secondaryContainer
             else -> Color.Transparent
         },
-        animationSpec = motion.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else motion.fastEffectsSpec(),
         label = "nav_pill_color_${tab.name}",
     )
     val iconTint by animateColorAsState(
@@ -147,12 +148,12 @@ private fun MattarNavDestinationItem(
             isPressed -> scheme.onSurface
             else -> scheme.onSurfaceVariant
         },
-        animationSpec = motion.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else motion.fastEffectsSpec(),
         label = "nav_icon_tint_${tab.name}",
     )
     val labelColor by animateColorAsState(
         targetValue = if (isSelected || isPressed) scheme.onSurface else scheme.onSurfaceVariant,
-        animationSpec = motion.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else motion.fastEffectsSpec(),
         label = "nav_label_color_${tab.name}",
     )
 

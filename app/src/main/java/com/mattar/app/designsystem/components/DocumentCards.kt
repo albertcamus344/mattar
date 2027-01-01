@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -125,6 +126,7 @@ fun DocumentRow(
     trailingActions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val hasMenuActions = hasDocumentMenuActions(
         onToggleFavorite = onToggleFavorite,
         onRename = onRename,
@@ -138,7 +140,7 @@ fun DocumentRow(
     )
     val cardBg by animateColorAsState(
         targetValue = if (isSelected) scheme.secondaryContainer else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "doc_row_bg",
     )
 
@@ -357,7 +359,7 @@ fun DocumentRow(
                         SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
                         SwipeToDismissBoxValue.Settled -> Color.Transparent
                     },
-                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
                     label = "swipe_bg",
                 )
                 val alignment = when (direction) {
@@ -749,9 +751,10 @@ fun DocumentGridCard(
         onDelete = onDelete,
     )
 
+    val reducedMotion = LocalReducedMotion.current
     val cardBg by animateColorAsState(
         targetValue = if (isSelected) scheme.secondaryContainer else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "doc_grid_bg",
     )
     val selectedStateLabel = stringResource(R.string.selected_state)

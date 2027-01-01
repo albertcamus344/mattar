@@ -55,6 +55,7 @@ import com.mattar.app.features.create.scanner.LiveDocumentOverlayCanvas
 import com.mattar.app.features.create.scanner.NormalizedPoint
 import com.mattar.app.features.settings.ProfileSettingsSheet
 import com.mattar.app.features.viewer.AnnotateToolStrip
+import com.mattar.app.features.viewer.EditorModeMenuButton
 import com.mattar.app.features.viewer.EditorViewSplitButton
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.AppTab
@@ -535,5 +536,43 @@ class ReducedMotionTest {
 
         assertTrue("Split button menu should toggle expanded immediately", splitExpanded)
         composeRule.onNodeWithTag("split_menu_edit").assertIsDisplayed()
+    }
+
+    @Test
+    fun editorModeMenuButton_togglesAndSelectsModeImmediatelyUnderReducedMotion() {
+        var currentMode by mutableStateOf(EditorMode.Annotate)
+        var expanded by mutableStateOf(false)
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                EditorModeMenuButton(
+                    currentMode = currentMode,
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                    onDismiss = { expanded = false },
+                    onSelectMode = { mode ->
+                        currentMode = mode
+                        expanded = false
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_mode_switcher").assertIsDisplayed()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("viewer_mode_switcher").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        assertTrue("EditorModeMenuButton should toggle expanded immediately under reduced motion", expanded)
+        composeRule.onNodeWithTag("mode_menu_edit").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mode_menu_edit").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        assertEquals(EditorMode.Edit, currentMode)
+        assertFalse("EditorModeMenuButton should collapse immediately after selecting a mode", expanded)
     }
 }

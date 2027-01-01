@@ -31,6 +31,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -1499,8 +1500,8 @@ fun CameraScannerSheet(
     }
 
     val animatedFlashAlpha by animateFloatAsState(
-        targetValue = scannerState.captureFlashAlpha,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        targetValue = if (reducedMotion) 0f else scannerState.captureFlashAlpha,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "captureFlash",
     )
 
@@ -2079,6 +2080,7 @@ internal fun ScanFilmstrip(
     listState: LazyListState = rememberLazyListState(),
     isVertical: Boolean = false,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val dragState = rememberLazyListDragReorderState(
         listState = listState,
         itemKeys = { pages.map { it.id } },
@@ -2100,7 +2102,7 @@ internal fun ScanFilmstrip(
         val isDragging = dragState.isDragging(item.id)
         val thumbScale by animateFloatAsState(
             targetValue = if (isDragging) 1.08f else 1f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "filmstripDragScale",
         )
         val thumbPageCd = stringResource(R.string.scanner_page_cd, idx + 1)
