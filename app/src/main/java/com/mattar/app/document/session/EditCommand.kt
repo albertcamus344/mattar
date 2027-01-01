@@ -1,7 +1,9 @@
 package com.mattar.app.document.session
 
 import com.mattar.app.data.replaceFileAtomically
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.pdf.EditorRefreshDomain
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -61,7 +63,7 @@ internal class IncrementalPdfEditCommand(
     override val payloadBytes: Long
         get() = revisionFile.length()
 
-    override suspend fun execute(workingPdfFile: File): Boolean = runCatching {
+    override suspend fun execute(workingPdfFile: File): Boolean = runSuspendCatching {
         check(workingPdfFile.length() == baseLength && revisionFile.length() > 0L)
         replacePdfAtomically(workingPdfFile) { output ->
             workingPdfFile.inputStream().use { it.copyTo(output) }
@@ -69,7 +71,7 @@ internal class IncrementalPdfEditCommand(
         }
     }.isSuccess
 
-    override suspend fun undo(workingPdfFile: File): Boolean = runCatching {
+    override suspend fun undo(workingPdfFile: File): Boolean = runSuspendCatching {
         check(revisionFile.length() > 0L && workingPdfFile.length() == baseLength + revisionFile.length())
         FileInputStream(workingPdfFile).use { input ->
             input.channel.position(baseLength)
@@ -92,11 +94,8 @@ internal class IncrementalPdfEditCommand(
         file.inputStream().buffered().use { expected ->
             val bufA = ByteArray(8192)
             val bufB = ByteArray(8192)
-            while (true) {
-                val readA = read(bufA)
-                if (readA == -1) {
-                    return@use expected.read() == -1
-                }
+            var readA = read(bufA)
+            while (readA != -1) {
                 var offset = 0
                 while (offset < readA) {
                     val readB = expected.read(bufB, offset, readA - offset)
@@ -106,9 +105,9 @@ internal class IncrementalPdfEditCommand(
                 for (i in 0 until readA) {
                     if (bufA[i] != bufB[i]) return@use false
                 }
+                readA = read(bufA)
             }
-            @Suppress("UNREACHABLE_CODE")
-            false
+            expected.read() == -1
         }
 
     override fun cleanup() {
@@ -194,7 +193,7 @@ class SnapshotEditCommand(
     override suspend fun execute(workingPdfFile: File): Boolean {
         val redoFile = afterSnapshot
         if (redoFile != null && redoFile.exists()) {
-            return runCatching {
+            return runSuspendCatching {
                 restorePdfSnapshotAtomically(redoFile, workingPdfFile)
                 true
             }.getOrDefault(false)
@@ -202,8 +201,13 @@ class SnapshotEditCommand(
         val mutator = forwardMutation ?: return false
         snapshotDir.mkdirs()
         val beforeFile = File(snapshotDir, "snapshot_before_$id.pdf")
-        runCatching { workingPdfFile.copyTo(beforeFile, overwrite = true) }.getOrElse { return false }
-        val ok = runCatching { mutator(workingPdfFile) }.getOrDefault(false)
+        runSuspendCatching { workingPdfFile.copyTo(beforeFile, overwrite = true) }.getOrElse { return false }
+        val ok = try {
+            runSuspendCatching { mutator(workingPdfFile) }.getOrDefault(false)
+        } catch (e: CancellationException) {
+            runCatching { beforeFile.delete() }
+            throw e
+        }
         if (!ok) {
             runCatching { beforeFile.delete() }
             return false
@@ -216,7 +220,7 @@ class SnapshotEditCommand(
     override suspend fun undo(workingPdfFile: File): Boolean {
         val beforeFile = beforeSnapshot ?: return false
         if (!beforeFile.exists()) return false
-        return runCatching {
+        return runSuspendCatching {
             val afterFile = afterSnapshot ?: File(snapshotDir, "snapshot_after_$id.pdf")
             if (!afterFile.exists()) {
                 linkOrCopyPdfSnapshot(workingPdfFile, afterFile)

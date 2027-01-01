@@ -18,6 +18,7 @@ import com.mattar.app.data.SafeFilePaths
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.data.SignatureStore
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.document.notifications.PdfNotificationHelper
 import com.mattar.app.document.session.CommandUndoRedoJournal
 import com.mattar.app.document.session.IncrementalPdfEditCommand
@@ -1507,7 +1508,7 @@ class AppViewModel internal constructor(
                     }
                 } finally {
                     if (!keepStagedForDialog && staged != null && staged.exists()) {
-                        runCatching { staged.delete() }
+                        runSuspendCatching { staged.delete() }
                     }
                 }
             }
@@ -2322,7 +2323,7 @@ class AppViewModel internal constructor(
             runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
             return@withContext Result.failure(IllegalStateException("Text engine unavailable"))
         }
-        runCatching { rb.extractTextBlocksForPage(sourceFile, pageIndex, readingOrder = true) }
+        runSuspendCatching { rb.extractTextBlocksForPage(sourceFile, pageIndex, readingOrder = true) }
             .onFailure { err ->
                 runCatching {
                     android.util.Log.e("AppViewModel", "loadReflowTextBlocksForPage($pageIndex) failed for ${sourceFile.name}", err)
@@ -2489,7 +2490,7 @@ class AppViewModel internal constructor(
 
     fun switchToTab(docId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { activeDraftCommitHook?.invoke() }
+            runSuspendCatching { activeDraftCommitHook?.invoke() }
             synchronized(lock) {
                 if (_editor.value.doc?.id == docId) return@synchronized
                 val target = openTabSnapshots[docId] ?: return@synchronized
@@ -2506,7 +2507,7 @@ class AppViewModel internal constructor(
         discardDirty: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
         if (_editor.value.doc?.id == docId && !discardDirty) {
-            runCatching { activeDraftCommitHook?.invoke() }
+            runSuspendCatching { activeDraftCommitHook?.invoke() }
         }
         var closed = false
         val closedActiveDocId = synchronized(lock) {
@@ -2549,7 +2550,7 @@ class AppViewModel internal constructor(
                         removed.workingFile != null &&
                         removed.workingFile != removed.doc.file
                     if (shouldDeleteWork) {
-                        removed.workingFile?.let { runCatching { it.delete() } }
+                        removed.workingFile?.let { runSuspendCatching { it.delete() } }
                     }
                     if (!stillDirty || discardDirty) {
                         clearDocUndoJournalLocked(docId)
@@ -2629,7 +2630,7 @@ class AppViewModel internal constructor(
         )
         viewModelScope.launch(Dispatchers.IO) {
             if (previousDocForFlush != null) {
-                runCatching { activeDraftCommitHook?.invoke() }
+                runSuspendCatching { activeDraftCommitHook?.invoke() }
             }
             store.markDocumentOpened(doc.id)?.let {
                 _documents.value = store.documentsFlow.value
@@ -2882,37 +2883,28 @@ class AppViewModel internal constructor(
                 } else {
                     0
                 }
-                _editor.value = EditorUiState(
+                _editor.value = buildInitialEditorUiState(
                     doc = doc,
-                    workingFile = work,
+                    work = work,
                     workingFileOwned = workingFileOwned,
                     isEditorHydrated = false,
                     session = session,
-                    pageCount = session.pageCount,
                     mode = mode,
-                    dirty = markDirty,
-                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
-                    version = initialVersion,
-                    canUndo = docJournal.canUndo,
-                    canRedo = docJournal.canRedo,
-                    isLoading = false,
-                    requiresPassword = false,
-                    passwordError = null,
-                    isUnlocking = false,
-                    initialPage = clampedInitialPage,
+                    markDirty = markDirty,
+                    restoredHasAutoSavedInSession = restoredHasAutoSavedInSession,
+                    initialVersion = initialVersion,
+                    docJournal = docJournal,
+                    clampedInitialPage = clampedInitialPage,
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
-                    openTabs = openTabSnapshots.values.toList(),
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 hydrationJob?.cancel()
                 hydrationJob = viewModelScope.launch(Dispatchers.IO) {
                     if (session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD) {
-                        runCatching {
+                        runSuspendCatching {
                             session.hydratePageDimensions(shouldContinue = { isActive })
-                        }.onFailure { error ->
-                            if (error is CancellationException) throw error
                         }
                     }
                 }
@@ -2940,41 +2932,26 @@ class AppViewModel internal constructor(
             val sigs = sigStore.listSignatures()
             if (session.pageCount <= 3) {
                 val (textBlocks, metadata, vectorBlocks) = loadSmallDocumentEditorDataLocked(work, session.pageCount)
-                _editor.value = EditorUiState(
+                _editor.value = buildInitialEditorUiState(
                     doc = doc,
-                    workingFile = work,
+                    work = work,
                     workingFileOwned = workingFileOwned,
                     isEditorHydrated = true,
                     session = session,
-                    pageCount = session.pageCount,
-                    textBlocks = textBlocks,
-                    imageBlocks = metadata.imageBlocks,
-                    inkAnnotations = metadata.inkAnnotations,
-                    shapeAnnotations = metadata.shapeAnnotations,
-                    stampAnnotations = metadata.stampAnnotations,
-                    noteAnnotations = metadata.noteAnnotations,
-                    markupAnnotations = metadata.markupAnnotations,
-                    formFields = metadata.formFields,
-                    vectorBlocks = vectorBlocks,
-                    outlineItems = metadata.outlineItems,
-                    areAnnotationsHydrated = true,
-                    documentMetadata = metadata.documentMetadata,
-                    savedSignatures = sigs,
                     mode = mode,
-                    dirty = markDirty,
-                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
-                    version = initialVersion,
-                    canUndo = docJournal.canUndo,
-                    canRedo = docJournal.canRedo,
-                    isLoading = false,
-                    requiresPassword = false,
-                    passwordError = null,
-                    isUnlocking = false,
-                    initialPage = clampedInitialPage,
+                    markDirty = markDirty,
+                    restoredHasAutoSavedInSession = restoredHasAutoSavedInSession,
+                    initialVersion = initialVersion,
+                    docJournal = docJournal,
+                    clampedInitialPage = clampedInitialPage,
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
-                    openTabs = openTabSnapshots.values.toList(),
+                    textBlocks = textBlocks,
+                    vectorBlocks = vectorBlocks,
+                    metadata = metadata,
+                    areAnnotationsHydrated = true,
+                    savedSignatures = sigs,
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
             } else {
@@ -2982,31 +2959,24 @@ class AppViewModel internal constructor(
                 // renders without stalling on 50–200 page PDFs, then hydrate remaining pages in IO.
                 val targetPageText = extractTextBlocksForPageUnified(work, clampedInitialPage)
                 val targetPageVectors = rustBackend?.listVectorNodes(work, clampedInitialPage) ?: emptyList()
-                _editor.value = EditorUiState(
+                _editor.value = buildInitialEditorUiState(
                     doc = doc,
-                    workingFile = work,
+                    work = work,
                     workingFileOwned = workingFileOwned,
                     isEditorHydrated = false,
                     session = session,
-                    pageCount = session.pageCount,
-                    textBlocks = targetPageText,
-                    vectorBlocks = targetPageVectors,
-                    savedSignatures = sigs,
                     mode = mode,
-                    dirty = markDirty,
-                    hasAutoSavedInSession = restoredHasAutoSavedInSession,
-                    version = initialVersion,
-                    canUndo = docJournal.canUndo,
-                    canRedo = docJournal.canRedo,
-                    isLoading = false,
-                    requiresPassword = false,
-                    passwordError = null,
-                    isUnlocking = false,
-                    initialPage = clampedInitialPage,
+                    markDirty = markDirty,
+                    restoredHasAutoSavedInSession = restoredHasAutoSavedInSession,
+                    initialVersion = initialVersion,
+                    docJournal = docJournal,
+                    clampedInitialPage = clampedInitialPage,
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
-                    openTabs = openTabSnapshots.values.toList(),
+                    textBlocks = targetPageText,
+                    vectorBlocks = targetPageVectors,
+                    savedSignatures = sigs,
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 launchBackgroundEditorHydrationLocked(
@@ -3036,6 +3006,63 @@ class AppViewModel internal constructor(
             )
         }
     }
+
+    private fun buildInitialEditorUiState(
+        doc: PdfDocument,
+        work: File,
+        workingFileOwned: Boolean,
+        isEditorHydrated: Boolean,
+        session: PdfDocumentSession,
+        mode: EditorMode,
+        markDirty: Boolean,
+        restoredHasAutoSavedInSession: Boolean,
+        initialVersion: Int,
+        docJournal: CommandUndoRedoJournal,
+        clampedInitialPage: Int,
+        restoredScrollOffset: Int,
+        restoredZoom: Float,
+        restoredHorizontalScroll: Int,
+        textBlocks: List<PdfTextBlock> = emptyList(),
+        vectorBlocks: List<PdfVectorBlock> = emptyList(),
+        metadata: EditorMetadataSnapshot? = null,
+        areAnnotationsHydrated: Boolean = false,
+        savedSignatures: List<SavedSignature> = emptyList(),
+    ): EditorUiState = EditorUiState(
+        doc = doc,
+        workingFile = work,
+        workingFileOwned = workingFileOwned,
+        isEditorHydrated = isEditorHydrated,
+        session = session,
+        pageCount = session.pageCount,
+        textBlocks = textBlocks,
+        imageBlocks = metadata?.imageBlocks ?: emptyList(),
+        inkAnnotations = metadata?.inkAnnotations ?: emptyList(),
+        shapeAnnotations = metadata?.shapeAnnotations ?: emptyList(),
+        stampAnnotations = metadata?.stampAnnotations ?: emptyList(),
+        noteAnnotations = metadata?.noteAnnotations ?: emptyList(),
+        markupAnnotations = metadata?.markupAnnotations ?: emptyList(),
+        formFields = metadata?.formFields ?: emptyList(),
+        vectorBlocks = vectorBlocks,
+        outlineItems = metadata?.outlineItems ?: emptyList(),
+        areAnnotationsHydrated = areAnnotationsHydrated,
+        documentMetadata = metadata?.documentMetadata,
+        savedSignatures = savedSignatures,
+        mode = mode,
+        dirty = markDirty,
+        hasAutoSavedInSession = restoredHasAutoSavedInSession,
+        version = initialVersion,
+        canUndo = docJournal.canUndo,
+        canRedo = docJournal.canRedo,
+        isLoading = false,
+        requiresPassword = false,
+        passwordError = null,
+        isUnlocking = false,
+        initialPage = clampedInitialPage,
+        restoredScrollOffset = restoredScrollOffset,
+        restoredZoom = restoredZoom,
+        restoredHorizontalScroll = restoredHorizontalScroll,
+        openTabs = openTabSnapshots.values.toList(),
+    )
 
     private data class FullEditorHydrationData(
         val textBlocks: List<PdfTextBlock>,
@@ -3232,7 +3259,7 @@ class AppViewModel internal constructor(
             if (cur.doc?.id == docId) cur.copy(isOutlineLoading = true) else cur
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val items = runCatching { metadataLoader.loadOutline(sourceFile) }.getOrDefault(emptyList())
+            val items = runSuspendCatching { metadataLoader.loadOutline(sourceFile) }.getOrDefault(emptyList())
             synchronized(lock) {
                 val cur = _editor.value
                 if (cur.doc?.id == docId) {
@@ -3277,7 +3304,7 @@ class AppViewModel internal constructor(
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val loaded = runCatching { metadataLoader.loadAnnotations(sourceFile) }
+            val loaded = runSuspendCatching { metadataLoader.loadAnnotations(sourceFile) }
                 .getOrDefault(com.mattar.app.pdf.AnnotationMetadataSnapshot())
             synchronized(lock) {
                 val cur = _editor.value
@@ -3413,7 +3440,7 @@ class AppViewModel internal constructor(
                         doc
                     }
                     else -> {
-                        runCatching { work.delete() }
+                        runSuspendCatching { work.delete() }
                         return@synchronized false
                     }
                 }
@@ -4953,11 +4980,11 @@ class AppViewModel internal constructor(
 
     suspend fun stageExternalPdfForInsert(uri: Uri): Pair<File, Int>? = withContext(Dispatchers.IO) {
         val staged = store.stageUriToTempFile(uri) ?: return@withContext null
-        val pageCount = runCatching {
+        val pageCount = runSuspendCatching {
             com.mattar.app.pdf.PdfBoxMemory.withDocument(staged, 0) { it.numberOfPages }
         }.getOrDefault(0)
         if (pageCount <= 0) {
-            runCatching { staged.delete() }
+            runSuspendCatching { staged.delete() }
             return@withContext null
         }
         staged to pageCount
@@ -5337,7 +5364,7 @@ class AppViewModel internal constructor(
         doc: PdfDocument,
     ): List<com.mattar.app.model.PdfTextBlock> = withContext(Dispatchers.IO) {
         val password = sessionPasswords[doc.id]
-        runCatching {
+        runSuspendCatching {
             PdfPasswordHelper.withDecryptedTempFile(doc.file, password, workDir) { readableFile ->
                 pdfOps.extractRedactionTextBlocks(readableFile)
             }
@@ -6454,7 +6481,7 @@ class AppViewModel internal constructor(
         val rb = rustBackend ?: return@withContext 0
         val workFile = state.workingFile?.takeIf { it.exists() }
         val blocks = if (!state.isEditorHydrated && workFile != null) {
-            runCatching {
+            runSuspendCatching {
                 rb.extractDocumentTextBlocksIsolated(workFile, readingOrder = false).blocks
             }.getOrDefault(state.textBlocks).ifEmpty { state.textBlocks }
         } else {

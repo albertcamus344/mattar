@@ -113,7 +113,7 @@ class StoragePreflightChecker(
         )
 
         private fun defaultAvailableBytes(dir: File): Long {
-            return runCatching {
+            return runSuspendCatching {
                 if (!dir.exists()) {
                     dir.mkdirs()
                 }
@@ -188,7 +188,7 @@ class StoragePreflightChecker(
                 val children = sub.listFiles() ?: continue
                 for (child in children) {
                     val size = directoryBytes(child)
-                    val deleted = runCatching {
+                    val deleted = runSuspendCatching {
                         if (child.isDirectory) child.deleteRecursively() else child.delete()
                     }.getOrDefault(false)
                     if (deleted) {
@@ -203,7 +203,7 @@ class StoragePreflightChecker(
             } ?: emptyArray()
             for (scanDir in inactiveScanDirs) {
                 val size = directoryBytes(scanDir)
-                if (runCatching { scanDir.deleteRecursively() }.getOrDefault(false)) {
+                if (runSuspendCatching { scanDir.deleteRecursively() }.getOrDefault(false)) {
                     freedBytes += size
                 }
             }

@@ -3,6 +3,7 @@ package com.mattar.app.document.session
 import com.mattar.app.R
 import com.mattar.app.data.AtomicMoveFallback
 import com.mattar.app.data.replaceFileAtomically
+import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.UiText
 import java.io.File
 
@@ -81,7 +82,7 @@ class CommandUndoRedoJournal(
      */
     suspend fun undo(workingPdfFile: File): EditCommand? {
         val cmd = synchronized(this) { undoStack.lastOrNull() } ?: return null
-        val ok = runCatching { cmd.undo(workingPdfFile) }.getOrDefault(false)
+        val ok = runSuspendCatching { cmd.undo(workingPdfFile) }.getOrDefault(false)
         if (!ok) return null
         synchronized(this) {
             if (undoStack.lastOrNull()?.id == cmd.id) {
@@ -100,7 +101,7 @@ class CommandUndoRedoJournal(
      */
     suspend fun redo(workingPdfFile: File): EditCommand? {
         val cmd = synchronized(this) { redoStack.lastOrNull() } ?: return null
-        val ok = runCatching { cmd.execute(workingPdfFile) }.getOrDefault(false)
+        val ok = runSuspendCatching { cmd.execute(workingPdfFile) }.getOrDefault(false)
         if (!ok) return null
         synchronized(this) {
             if (redoStack.lastOrNull()?.id == cmd.id) {

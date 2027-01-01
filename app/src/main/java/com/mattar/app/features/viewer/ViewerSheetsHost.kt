@@ -481,6 +481,33 @@ internal fun ViewerSheetsHost(
         )
     }
 
+    fun placeSignatureBitmap(bitmap: Bitmap, closeSignaturePad: Boolean = false) {
+        val targetField = uiState.pendingSignatureField
+        if (targetField != null) {
+            uiState.pendingSignatureField = null
+            uiState.showFillSignPicker = false
+            if (closeSignaturePad) {
+                uiState.showSignaturePad = false
+            }
+            val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
+            scope.launch {
+                val newId = vm.addSignaturePlacementAwait(
+                    pageIndex = targetField.pageIndex,
+                    bitmap = bitmap,
+                    x = rect.left,
+                    y = rect.top,
+                    width = rect.width(),
+                    height = rect.height(),
+                )
+                if (newId != null) {
+                    uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
+                }
+            }
+        } else {
+            uiState.activePlacedSignature = bitmap
+        }
+    }
+
     if (uiState.showSignaturePad) {
         SignaturePadSheet(
             isInitials = uiState.isDrawingInitials,
@@ -490,28 +517,7 @@ internal fun ViewerSheetsHost(
             },
             onConfirm = { bitmap, save ->
                 if (save) vm.saveSignatureToLibrary(bitmap, uiState.isDrawingInitials)
-                val targetField = uiState.pendingSignatureField
-                if (targetField != null) {
-                    uiState.pendingSignatureField = null
-                    uiState.showFillSignPicker = false
-                    uiState.showSignaturePad = false
-                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
-                    scope.launch {
-                        val newId = vm.addSignaturePlacementAwait(
-                            pageIndex = targetField.pageIndex,
-                            bitmap = bitmap,
-                            x = rect.left,
-                            y = rect.top,
-                            width = rect.width(),
-                            height = rect.height(),
-                        )
-                        if (newId != null) {
-                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
-                        }
-                    }
-                } else {
-                    uiState.activePlacedSignature = bitmap
-                }
+                placeSignatureBitmap(bitmap, closeSignaturePad = true)
             },
         )
     }
@@ -540,27 +546,7 @@ internal fun ViewerSheetsHost(
                 actions.launchImagePicker()
             },
             onSelectSignature = { bitmap ->
-                val targetField = uiState.pendingSignatureField
-                if (targetField != null) {
-                    uiState.pendingSignatureField = null
-                    uiState.showFillSignPicker = false
-                    val rect = computeSignatureFieldPlacementRect(targetField, bitmap.width, bitmap.height)
-                    scope.launch {
-                        val newId = vm.addSignaturePlacementAwait(
-                            pageIndex = targetField.pageIndex,
-                            bitmap = bitmap,
-                            x = rect.left,
-                            y = rect.top,
-                            width = rect.width(),
-                            height = rect.height(),
-                        )
-                        if (newId != null) {
-                            uiState.trackedSignatureImageIds = uiState.trackedSignatureImageIds + newId
-                        }
-                    }
-                } else {
-                    uiState.activePlacedSignature = bitmap
-                }
+                placeSignatureBitmap(bitmap)
             },
             onDeleteSignature = { vm.deleteSignatureFromLibrary(it) },
         )

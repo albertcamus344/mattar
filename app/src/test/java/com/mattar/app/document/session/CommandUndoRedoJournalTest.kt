@@ -1,11 +1,14 @@
 package com.mattar.app.document.session
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -116,5 +119,68 @@ class CommandUndoRedoJournalTest {
         assertEquals(workingPdf.absolutePath, info?.workingPdfPath)
         assertEquals(2, info?.editCount)
         assertEquals("Crop page 2", info?.lastEditLabel)
+    }
+
+    @Test
+    fun undoPropagatesCancellationWithoutCorruptingStacks() = runBlocking {
+        val sessionDir = tempFolder.newFolder("session_cancel_undo")
+        val workingPdf = tempFolder.newFile("working_cancel_undo.pdf")
+        val journal = CommandUndoRedoJournal(sessionDir, maxSteps = 10)
+        val cancellation = CancellationException("undo cancelled")
+        val cmd = object : EditCommand {
+            override val id = "cancel-undo-cmd"
+            override val label = "Cancel undo"
+            override val pageIndex: Int? = 0
+            override val timestamp = 1L
+
+            override suspend fun execute(workingPdfFile: File): Boolean = true
+
+            override suspend fun undo(workingPdfFile: File): Boolean = throw cancellation
+        }
+        journal.pushCommand(cmd)
+
+        try {
+            journal.undo(workingPdf)
+            fail("Expected CancellationException to propagate from undo")
+        } catch (caught: CancellationException) {
+            assertSame(cancellation, caught)
+        }
+
+        assertTrue(journal.canUndo)
+        assertFalse(journal.canRedo)
+        assertEquals(1, journal.undoCount)
+    }
+
+    @Test
+    fun redoPropagatesCancellationWithoutCorruptingStacks() = runBlocking {
+        val sessionDir = tempFolder.newFolder("session_cancel_redo")
+        val workingPdf = tempFolder.newFile("working_cancel_redo.pdf")
+        val journal = CommandUndoRedoJournal(sessionDir, maxSteps = 10)
+        val cancellation = CancellationException("redo cancelled")
+        val cmd = object : EditCommand {
+            override val id = "cancel-redo-cmd"
+            override val label = "Cancel redo"
+            override val pageIndex: Int? = 0
+            override val timestamp = 1L
+
+            override suspend fun execute(workingPdfFile: File): Boolean = throw cancellation
+
+            override suspend fun undo(workingPdfFile: File): Boolean = true
+        }
+        journal.pushCommand(cmd)
+        assertNotNull(journal.undo(workingPdf))
+        assertFalse(journal.canUndo)
+        assertTrue(journal.canRedo)
+
+        try {
+            journal.redo(workingPdf)
+            fail("Expected CancellationException to propagate from redo")
+        } catch (caught: CancellationException) {
+            assertSame(cancellation, caught)
+        }
+
+        assertFalse(journal.canUndo)
+        assertTrue(journal.canRedo)
+        assertEquals(0, journal.undoCount)
     }
 }

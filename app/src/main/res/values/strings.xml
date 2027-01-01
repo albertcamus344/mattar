@@ -1567,7 +1567,7 @@
     <string name="viewer_comments_delete_annotation_cd">Delete annotation</string>
     <string name="viewer_comments_export_default_doc">Document</string>
     <!-- %1$s is document title -->
-    <string name="viewer_comments_export_markdown_heading"># Annotations — %1$s</string>
+    <string name="viewer_comments_export_markdown_heading"># Annotations: %1$s</string>
     <string name="viewer_comments_export_markdown_empty">_No annotations._</string>
     <!-- %1$d is 1-based page number -->
     <string name="viewer_comments_export_markdown_page">## Page %1$d</string>

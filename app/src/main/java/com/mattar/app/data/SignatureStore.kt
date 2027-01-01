@@ -146,7 +146,7 @@ class SignatureStore(
     fun loadBitmap(sig: SavedSignature): Bitmap? {
         val file = File(sig.filePath)
         if (!file.isFile) return null
-        return runCatching {
+        return runSuspendCatching {
             BoundedBitmapDecoder.decodeFile(
                 file = file,
                 maxLongEdge = BoundedBitmapDecoder.SIGNATURE_MAX_LONG_EDGE,

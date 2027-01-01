@@ -396,7 +396,7 @@ class Batch9CompetitorParityTest {
             stamps = listOf(stamp),
             format = AnnotationExportFormat.MARKDOWN,
         )
-        assertTrue(md.contains("# Annotations — Contract.pdf"))
+        assertTrue(md.contains("# Annotations: Contract.pdf"))
         assertTrue(md.contains("## Page 1"))
         assertTrue(md.contains("- **Sticky note:** Check totals"))
         assertTrue(md.contains("- **Highlight:** Important clause"))

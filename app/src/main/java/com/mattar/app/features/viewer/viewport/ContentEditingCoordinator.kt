@@ -812,10 +812,10 @@ class DefaultContentEditingCoordinator(
         updateSelectionState(cur.copy(formatting = formatting))
     }
 
-    override fun undoInSession(): Boolean {
-        val cur = _selectionState.value
-        if (!cur.isEditingInPlace || cur.selectedText == null) return false
-        val restored = inSessionHistory.undo(cur.toEditSnapshot()) ?: return false
+    private fun applyInSessionHistorySnapshot(
+        cur: ContentSelectionState,
+        restored: TextEditSnapshot,
+    ): Boolean {
         val safeCaret = snapUtf16ToCodePointBoundary(restored.text, restored.caretIndex)
         val safeRange = restored.selectionRange?.let { r ->
             val s = snapUtf16ToCodePointBoundary(restored.text, r.first)
@@ -836,28 +836,18 @@ class DefaultContentEditingCoordinator(
         return true
     }
 
+    override fun undoInSession(): Boolean {
+        val cur = _selectionState.value
+        if (!cur.isEditingInPlace || cur.selectedText == null) return false
+        val restored = inSessionHistory.undo(cur.toEditSnapshot()) ?: return false
+        return applyInSessionHistorySnapshot(cur, restored)
+    }
+
     override fun redoInSession(): Boolean {
         val cur = _selectionState.value
         if (!cur.isEditingInPlace || cur.selectedText == null) return false
         val restored = inSessionHistory.redo(cur.toEditSnapshot()) ?: return false
-        val safeCaret = snapUtf16ToCodePointBoundary(restored.text, restored.caretIndex)
-        val safeRange = restored.selectionRange?.let { r ->
-            val s = snapUtf16ToCodePointBoundary(restored.text, r.first)
-            val e = snapUtf16ToCodePointBoundary(restored.text, r.last)
-            minOf(s, e)..maxOf(s, e)
-        } ?: (safeCaret..safeCaret)
-        updateSelectionState(
-            cur.copy(
-                liveText = restored.text,
-                caretIndex = safeCaret,
-                selectionRange = safeRange,
-                formatting = restored.formatting,
-                previousFormatting = restored.formatting,
-                inlineStyleOps = restored.inlineStyleOps,
-                externalEditRevision = cur.externalEditRevision + 1,
-            ),
-        )
-        return true
+        return applyInSessionHistorySnapshot(cur, restored)
     }
 
     override fun selectImage(block: PdfImageBlock?) {
