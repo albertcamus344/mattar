@@ -1,6 +1,7 @@
 package com.mattar.app.features.viewer
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerSelectable
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScope
 
 internal val FloatingToolbarItemSize: Dp = 48.dp
@@ -117,10 +119,11 @@ internal fun CircularTonalToolbarButton(
     innerCircleSize: Dp = FloatingToolbarItemSize,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val labelSuffix = tag ?: contentDescription
     val containerColor by animateColorAsState(
         targetValue = if (selected) scheme.primaryContainer else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "ctb_bg_$labelSuffix",
     )
     val iconColor by animateColorAsState(
@@ -129,7 +132,7 @@ internal fun CircularTonalToolbarButton(
             selected -> scheme.onPrimaryContainer
             else -> scheme.onSurfaceVariant
         },
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "ctb_fg_$labelSuffix",
     )
 

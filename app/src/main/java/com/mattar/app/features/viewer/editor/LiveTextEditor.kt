@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.snapUtf16ToClusterBoundary
@@ -452,6 +453,7 @@ fun InPlaceTextEditor(
     }
     val blocked = collisionReason != null
     val bounds = liveEditPaintBounds(block, liveRightPt, liveBottomPt, blocked)
+    val reducedMotion = LocalReducedMotion.current
     val widthDp = with(density) { (bounds.widthPt * scale).toDp() }
     val heightDp = with(density) { (bounds.heightPt * scale).toDp() }
     LaunchedEffect(
@@ -462,6 +464,7 @@ fun InPlaceTextEditor(
         keyboardRequestNonce,
         formatPanelExpanded,
         formatPanelRequestNonce,
+        reducedMotion,
     ) {
         if (!isEditing) return@LaunchedEffect
         // Let ContentFormatBar's imePadding or FormatExpandedPanel shrink the scrollable PDF viewport before scrolling.
@@ -484,8 +487,10 @@ fun InPlaceTextEditor(
         }
         runCatching { bringIntoViewRequester.bringIntoView(localRect) }
         if (formatPanelExpanded) {
-            // Re-issue after AnimatedVisibility finishes expanding FormatExpandedPanel.
-            delay(220)
+            if (!reducedMotion) {
+                // Re-issue after AnimatedVisibility finishes expanding FormatExpandedPanel.
+                delay(220)
+            }
             runCatching { bringIntoViewRequester.bringIntoView(localRect) }
         }
     }

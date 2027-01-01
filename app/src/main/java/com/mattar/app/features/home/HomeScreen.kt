@@ -1,9 +1,6 @@
 package com.mattar.app.features.home
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +60,8 @@ import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.ViewModeButtonGroup
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.rememberDocumentSelectionState
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
@@ -277,6 +276,7 @@ fun HomeScreen(
         )
 
         DocumentPanel {
+            val reducedMotion = LocalReducedMotion.current
             val viewModeFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             HomeFilterAndViewBar(
                 tabItems = homeTabItems,
@@ -301,8 +301,7 @@ fun HomeScreen(
                 AnimatedContent(
                     targetState = isGridView,
                     transitionSpec = {
-                        fadeIn(animationSpec = viewModeFadeSpec) togetherWith
-                            fadeOut(animationSpec = viewModeFadeSpec)
+                        MattarMotion.fadeContentTransform(reducedMotion, viewModeFadeSpec)
                     },
                     label = "home_view_mode_transition",
                 ) { gridMode ->

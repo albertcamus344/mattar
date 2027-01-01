@@ -1,6 +1,7 @@
 package com.mattar.app.designsystem.theme
 
 import androidx.activity.BackEventCompat
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
@@ -16,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Immutable
@@ -81,6 +83,21 @@ object MattarMotion {
     fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = expressiveScheme.defaultSpatialSpec()
 
     fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = expressiveScheme.fastSpatialSpec()
+
+    fun enter(reducedMotion: Boolean, normal: EnterTransition): EnterTransition =
+        if (reducedMotion) EnterTransition.None else normal
+
+    fun exit(reducedMotion: Boolean, normal: ExitTransition): ExitTransition =
+        if (reducedMotion) ExitTransition.None else normal
+
+    fun fadeContentTransform(
+        reducedMotion: Boolean,
+        fadeSpec: FiniteAnimationSpec<Float>,
+    ): ContentTransform = if (reducedMotion) {
+        EnterTransition.None togetherWith ExitTransition.None
+    } else {
+        fadeIn(animationSpec = fadeSpec) togetherWith fadeOut(animationSpec = fadeSpec)
+    }
 
     /**
      * Standard Android-default predictive back tokens shared across `NavHost` routes,

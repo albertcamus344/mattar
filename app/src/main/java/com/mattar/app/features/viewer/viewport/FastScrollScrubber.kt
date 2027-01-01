@@ -3,6 +3,7 @@ package com.mattar.app.features.viewer.viewport
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -78,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -122,6 +125,7 @@ fun FastScrollScrubber(
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = LocalReducedMotion.current
     val overrideAnimSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
     var isDragging by remember { mutableStateOf(false) }
@@ -150,13 +154,17 @@ fun FastScrollScrubber(
     }
 
     val overrideAnimatable = remember { Animatable(progressOverride?.coerceIn(0f, 1f) ?: 0f) }
-    LaunchedEffect(progressOverride) {
+    LaunchedEffect(progressOverride, reducedMotion) {
         val target = progressOverride?.coerceIn(0f, 1f) ?: return@LaunchedEffect
         if (overrideAnimatable.value != target) {
-            overrideAnimatable.animateTo(
-                targetValue = target,
-                animationSpec = overrideAnimSpec,
-            )
+            if (reducedMotion) {
+                overrideAnimatable.snapTo(target)
+            } else {
+                overrideAnimatable.animateTo(
+                    targetValue = target,
+                    animationSpec = overrideAnimSpec,
+                )
+            }
         }
     }
 
@@ -172,6 +180,7 @@ fun FastScrollScrubber(
 
     val pillScale by animateFloatAsState(
         targetValue = if (isDragging) 1.06f else 1.0f,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "scrubberScale",
     )
 
@@ -943,12 +952,19 @@ private fun FastScrollPageZoomPopover(
     onPageIndicatorClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-            scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
-        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-            scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        enter = MattarMotion.enter(
+            reducedMotion,
+            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        ),
+        exit = MattarMotion.exit(
+            reducedMotion,
+            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        ),
         modifier = modifier,
     ) {
         PageZoomPopover(

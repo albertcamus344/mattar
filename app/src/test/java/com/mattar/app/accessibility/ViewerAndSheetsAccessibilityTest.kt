@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -33,6 +35,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.features.viewer.CircularTonalToolbarButton
 import com.mattar.app.features.viewer.CommentsSheet
 import com.mattar.app.features.viewer.EditableTextMarkupOverlay
 import com.mattar.app.features.viewer.FillAcroFormSheet
@@ -43,6 +48,7 @@ import com.mattar.app.features.viewer.StickyNoteSheet
 import com.mattar.app.features.viewer.TextEditSheet
 import com.mattar.app.features.viewer.VectorStyleSheet
 import com.mattar.app.features.viewer.ViewSettingsSheet
+import com.mattar.app.features.viewer.viewport.FastScrollScrubber
 import com.mattar.app.features.viewer.viewport.PageGeometry
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
 import com.mattar.app.features.viewer.viewport.PageZoomPopover
@@ -730,5 +736,54 @@ class ViewerAndSheetsAccessibilityTest {
             .assertMinTouchTarget48dp()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsNotSelected()
+    }
+
+    @Test
+    fun fastScrollScrubberAndToolbarButton_renderAndToggleCleanlyUnderReducedMotion() {
+        var showPopover by mutableStateOf(false)
+        var toolSelected by mutableStateOf(false)
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                val listState = rememberLazyListState()
+                Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                    CircularTonalToolbarButton(
+                        icon = MaterialSymbols.Tune,
+                        contentDescription = "Customize tool",
+                        selected = toolSelected,
+                        tag = "reduced_motion_toolbar_btn",
+                        onClick = { toolSelected = !toolSelected },
+                    )
+                    FastScrollScrubber(
+                        pageCount = 10,
+                        currentPage = 2,
+                        listState = listState,
+                        onScrubToPage = {},
+                        showPageZoomPopover = showPopover,
+                        onTogglePageZoomPopover = { showPopover = it },
+                        onZoomIn = {},
+                        onZoomOut = {},
+                        onResetZoom = {},
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("reduced_motion_toolbar_btn")
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reduced_motion_toolbar_btn").assertIsSelected()
+
+        composeRule.runOnIdle { showPopover = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("popover_next_page").assertIsDisplayed()
+
+        composeRule.runOnIdle { showPopover = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("popover_next_page").assertDoesNotExist()
     }
 }

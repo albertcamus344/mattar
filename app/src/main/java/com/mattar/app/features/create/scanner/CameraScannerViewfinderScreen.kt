@@ -5,6 +5,12 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,7 +92,9 @@ import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarDarkSurfaceTheme
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.create.ScannedPageItem
 import com.mattar.app.features.create.ScannerCaptureErrorBanner
 import com.mattar.app.features.create.ScannerPageCache
@@ -1036,7 +1044,12 @@ internal fun CameraScannerViewfinderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AnimatedVisibility(visible = state.pages.isNotEmpty()) {
+                        val reducedMotion = LocalReducedMotion.current
+                        AnimatedVisibility(
+                            visible = state.pages.isNotEmpty(),
+                            enter = MattarMotion.enter(reducedMotion, fadeIn() + expandHorizontally()),
+                            exit = MattarMotion.exit(reducedMotion, fadeOut() + shrinkHorizontally()),
+                        ) {
                             Column(
                                 modifier = Modifier
                                     .width(56.dp)
@@ -1112,7 +1125,12 @@ internal fun CameraScannerViewfinderScreen(
                         }
 
                         // Live Scanned Pages Thumbnail Strip + Next (->) Button
-                        AnimatedVisibility(visible = state.pages.isNotEmpty()) {
+                        val reducedMotion = LocalReducedMotion.current
+                        AnimatedVisibility(
+                            visible = state.pages.isNotEmpty(),
+                            enter = MattarMotion.enter(reducedMotion, fadeIn() + expandVertically()),
+                            exit = MattarMotion.exit(reducedMotion, fadeOut() + shrinkVertically()),
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

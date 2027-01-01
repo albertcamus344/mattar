@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.EditorUiState
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
@@ -78,6 +79,9 @@ internal fun BoxScope.ViewerModeChrome(
 ) {
     fun enterMode(targetMode: EditorMode, preservedMarkupId: String? = null) = actions.enterMode(targetMode, preservedMarkupId)
     val commitNewTextDraftIfPresent = actions.commitNewTextDraftIfPresent
+    val reducedMotion = LocalReducedMotion.current
+    val resolvedBottomEnter = MattarMotion.enter(reducedMotion, bottomChromeEnter)
+    val resolvedBottomExit = MattarMotion.exit(reducedMotion, bottomChromeExit)
     // -----------------------------------------------------------------------------------------
     // View Mode: Shared bottom row for optional Fill Form chip and Edit split button
     // -----------------------------------------------------------------------------------------
@@ -103,8 +107,8 @@ internal fun BoxScope.ViewerModeChrome(
             Box(modifier = Modifier.weight(1f, fill = false)) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showFillFormChip,
-                    enter = bottomChromeEnter,
-                    exit = bottomChromeExit,
+                    enter = resolvedBottomEnter,
+                    exit = resolvedBottomExit,
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -147,8 +151,8 @@ internal fun BoxScope.ViewerModeChrome(
 
             AnimatedVisibility(
                 visible = showReadSplitButton,
-                enter = bottomChromeEnter,
-                exit = bottomChromeExit,
+                enter = resolvedBottomEnter,
+                exit = resolvedBottomExit,
             ) {
                 EditorViewSplitButton(
                     primaryMode = uiState.lastEditingMode,
@@ -238,14 +242,20 @@ internal fun BoxScope.ViewerModeChrome(
                 // On-demand Style Popover (ONLY visible when user explicitly taps Tune or re-taps active tool)
                 AnimatedVisibility(
                     visible = uiState.showStylePopover && editor.mode == EditorMode.Annotate,
-                    enter = expandVertically(
-                        expandFrom = Alignment.Bottom,
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = shrinkVertically(
-                        shrinkTowards = Alignment.Bottom,
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = MattarMotion.enter(
+                        reducedMotion,
+                        expandVertically(
+                            expandFrom = Alignment.Bottom,
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
+                    exit = MattarMotion.exit(
+                        reducedMotion,
+                        shrinkVertically(
+                            shrinkTowards = Alignment.Bottom,
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
                 ) {
                     AnnotateStylePopover(
                         tool = editor.annotateTool,
@@ -288,8 +298,14 @@ internal fun BoxScope.ViewerModeChrome(
                     )
                 AnimatedVisibility(
                     visible = showStylusOnlyPill,
-                    enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = MattarMotion.enter(
+                        reducedMotion,
+                        fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
+                    exit = MattarMotion.exit(
+                        reducedMotion,
+                        fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
                 ) {
                     val stylusIndicatorCd = stringResource(R.string.viewer_stylus_only_indicator_cd)
                     Box(
@@ -333,14 +349,20 @@ internal fun BoxScope.ViewerModeChrome(
 
                 AnimatedVisibility(
                     visible = uiState.showStylePopover && editor.mode == EditorMode.Sign,
-                    enter = expandVertically(
-                        expandFrom = Alignment.Bottom,
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = shrinkVertically(
-                        shrinkTowards = Alignment.Bottom,
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = MattarMotion.enter(
+                        reducedMotion,
+                        expandVertically(
+                            expandFrom = Alignment.Bottom,
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
+                    exit = MattarMotion.exit(
+                        reducedMotion,
+                        shrinkVertically(
+                            shrinkTowards = Alignment.Bottom,
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    ),
                 ) {
                     SignStylePopover(
                         signTool = editor.signTool,
@@ -401,8 +423,7 @@ internal fun BoxScope.ViewerModeChrome(
                                 targetState = editor.mode,
                                 modifier = Modifier.weight(1f, fill = false),
                                 transitionSpec = {
-                                    fadeIn(animationSpec = toolbarFadeSpec) togetherWith
-                                        fadeOut(animationSpec = toolbarFadeSpec)
+                                    MattarMotion.fadeContentTransform(reducedMotion, toolbarFadeSpec)
                                 },
                                 label = "editor_floating_toolbar",
                             ) { activeMode ->
@@ -579,12 +600,18 @@ internal fun BoxScope.ViewerModeChrome(
                             // Pinned integrated Style trigger inside the Floating Toolbar
                             AnimatedVisibility(
                                 visible = isAnnotateCustomizable || isSignCustomizable,
-                                enter = expandHorizontally(
-                                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                exit = shrinkHorizontally(
-                                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                enter = MattarMotion.enter(
+                                    reducedMotion,
+                                    expandHorizontally(
+                                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                ),
+                                exit = MattarMotion.exit(
+                                    reducedMotion,
+                                    shrinkHorizontally(
+                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -614,12 +641,18 @@ internal fun BoxScope.ViewerModeChrome(
                             // Pinned integrated AcroForm Fields trigger inside the Floating Toolbar (Sign mode)
                             AnimatedVisibility(
                                 visible = showFormsOrb,
-                                enter = expandHorizontally(
-                                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                exit = shrinkHorizontally(
-                                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                enter = MattarMotion.enter(
+                                    reducedMotion,
+                                    expandHorizontally(
+                                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                ),
+                                exit = MattarMotion.exit(
+                                    reducedMotion,
+                                    shrinkHorizontally(
+                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                                ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

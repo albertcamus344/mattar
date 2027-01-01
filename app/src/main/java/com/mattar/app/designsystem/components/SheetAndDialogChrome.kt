@@ -1,6 +1,7 @@
 package com.mattar.app.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,6 +79,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.mattar.app.R
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarSegmentedGroupDefaults
 import com.mattar.app.designsystem.theme.SegmentedGroupPosition
 import com.mattar.app.designsystem.theme.groupSurface
@@ -1145,13 +1147,14 @@ fun MattarSelectableOptionCard(
     isDestructive: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val containerColor by animateColorAsState(
         targetValue = when {
             selected && isDestructive -> scheme.errorContainer
             selected -> scheme.secondaryContainer
             else -> scheme.surfaceContainerLow
         },
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "mattar_selectable_option_container",
     )
     val titleColor = when {

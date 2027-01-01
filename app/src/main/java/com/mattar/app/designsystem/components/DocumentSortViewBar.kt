@@ -1,6 +1,7 @@
 package com.mattar.app.designsystem.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.model.DocumentSortField
 
 @Composable
@@ -59,9 +61,10 @@ fun DocumentSortViewBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        val reducedMotion = LocalReducedMotion.current
         val arrowRotation by animateFloatAsState(
             targetValue = if (sortAscending) 180f else 0f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
             label = arrowRotationLabel,
         )
         Box(modifier = Modifier.weight(1f, fill = false)) {

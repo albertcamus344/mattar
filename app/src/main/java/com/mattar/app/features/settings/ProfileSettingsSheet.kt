@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +96,7 @@ import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.buildMattarSeedColorScheme
 import com.mattar.app.designsystem.theme.segmentedGroupItemShape
 import com.mattar.app.model.AccentPalette
@@ -1268,13 +1270,14 @@ private fun SettingsTopBar(
     onBackClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val containerColor by animateColorAsState(
         targetValue = if (isScrolled) {
             scheme.surfaceContainerHigh
         } else {
             scheme.surfaceContainer
         },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "settings_top_bar_container",
     )
     Surface(

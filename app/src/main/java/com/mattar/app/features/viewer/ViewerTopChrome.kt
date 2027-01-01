@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.DocumentTabSnapshot
 import com.mattar.app.features.EditorUiState
@@ -95,6 +97,11 @@ internal fun BoxScope.ViewerTopChrome(
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val reducedMotion = LocalReducedMotion.current
+    val resolvedTopEnter = MattarMotion.enter(reducedMotion, topChromeEnter)
+    val resolvedTopExit = MattarMotion.exit(reducedMotion, topChromeExit)
+    val resolvedBottomEnter = MattarMotion.enter(reducedMotion, bottomChromeEnter)
+    val resolvedBottomExit = MattarMotion.exit(reducedMotion, bottomChromeExit)
     val jumpToPage = actions.jumpToPage
     val jumpToPageWithHistory = actions.jumpToPageWithHistory
     val requestClose = actions.requestClose
@@ -121,8 +128,8 @@ internal fun BoxScope.ViewerTopChrome(
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = topBarVisible && !uiState.showInlineSearch,
-                enter = topChromeEnter,
-                exit = topChromeExit,
+                enter = resolvedTopEnter,
+                exit = resolvedTopExit,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     EditorTopBar(
@@ -348,8 +355,8 @@ internal fun BoxScope.ViewerTopChrome(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = uiState.showInlineSearch,
-                enter = topChromeEnter,
-                exit = topChromeExit,
+                enter = resolvedTopEnter,
+                exit = resolvedTopExit,
             ) {
                 val searchThumbRenderer = remember(editor.session) {
                     val activeSession = editor.session
@@ -400,8 +407,8 @@ internal fun BoxScope.ViewerTopChrome(
             !uiState.dismissReadOnlyBanner
         AnimatedVisibility(
             visible = showReadOnlyNotice,
-            enter = topChromeEnter,
-            exit = topChromeExit,
+            enter = resolvedTopEnter,
+            exit = resolvedTopExit,
         ) {
             Surface(
                 modifier = Modifier
@@ -463,8 +470,8 @@ internal fun BoxScope.ViewerTopChrome(
     val jumpBackPage by viewportController.previousPageBeforeJump.collectAsStateWithLifecycle()
     AnimatedVisibility(
         visible = jumpBackPage != null && !isFormattingDocked && (editor.mode != EditorMode.Read || uiState.readChromeVisible),
-        enter = bottomChromeEnter,
-        exit = bottomChromeExit,
+        enter = resolvedBottomEnter,
+        exit = resolvedBottomExit,
         modifier = Modifier
             .align(Alignment.BottomStart)
             .navigationBarsPadding()

@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -125,6 +126,7 @@ import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
 import com.mattar.app.designsystem.components.findGridSwapTarget
 import com.mattar.app.designsystem.components.mattarTextFieldColors
 import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.features.tools.PageThumbnailPickerGrid
@@ -765,6 +767,7 @@ fun PagesSheet(
                             }
                         }
                         val density = LocalDensity.current
+                        val reducedMotion = LocalReducedMotion.current
                         visibleSlots.forEach { (slotIndex, slotOffset, slotSize) ->
                             val displayNumber = slotIndex + 1
                             // Keep stationary slot pills neutral while dragging so highlight stays on the dragged card itself.
@@ -858,7 +861,7 @@ fun PagesSheet(
                                             draggingTileId = null
                                             dragStartSlot = null
                                             preDragOrder = emptyList()
-                                            if (activeTileId != null && startDelta != Offset.Zero) {
+                                            if (activeTileId != null && startDelta != Offset.Zero && !reducedMotion) {
                                                 settlingTileId = activeTileId
                                                 dragScope.launch {
                                                     settleAnim.snapTo(startDelta)
@@ -1283,13 +1286,14 @@ private fun PageThumbCard(
         }
     }
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val cardBorderColor by animateColorAsState(
         targetValue = when {
             isDragging -> scheme.primary
             isSelected -> scheme.primary
             else -> scheme.outlineVariant.copy(alpha = 0.7f)
         },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "page_thumb_border",
     )
     val pageAspect = remember(session, docIndex, renderVersion, bitmap) {

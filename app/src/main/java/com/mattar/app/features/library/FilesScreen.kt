@@ -3,9 +3,6 @@ package com.mattar.app.features.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +74,8 @@ import com.mattar.app.designsystem.components.TrackDocumentGridScrollElevation
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.rememberDocumentPagerScrollElevationState
 import com.mattar.app.designsystem.components.rememberDocumentSelectionState
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
@@ -232,17 +231,22 @@ fun FilesScreen(
     }
 
     // Sync HorizontalPager when filter changes externally
+    val reducedMotion = LocalReducedMotion.current
     val filesPagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val filesFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    LaunchedEffect(filter, tabItems) {
+    LaunchedEffect(filter, tabItems, reducedMotion) {
         val targetIndex = tabItems.indexOfFirst { it.first == filter }
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(
-                page = targetIndex,
-                animationSpec = filesPagerScrollSpec,
-            )
-            if (pagerState.currentPageOffsetFraction != 0f) {
+            if (reducedMotion) {
                 pagerState.scrollToPage(targetIndex)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = filesPagerScrollSpec,
+                )
+                if (pagerState.currentPageOffsetFraction != 0f) {
+                    pagerState.scrollToPage(targetIndex)
+                }
             }
         }
     }
@@ -455,8 +459,7 @@ fun FilesScreen(
                     AnimatedContent(
                         targetState = grid,
                         transitionSpec = {
-                            fadeIn(animationSpec = filesFadeSpec) togetherWith
-                                fadeOut(animationSpec = filesFadeSpec)
+                            MattarMotion.fadeContentTransform(reducedMotion, filesFadeSpec)
                         },
                         label = "files_view_mode_transition",
                     ) { isGrid ->

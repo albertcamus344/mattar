@@ -81,6 +81,8 @@ import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
+import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.designsystem.theme.contrastInkFor
 import com.mattar.app.model.PdfPageColorTheme
@@ -1232,12 +1234,19 @@ private fun ZoomResetPillOverlay(
     modifier: Modifier = Modifier,
 ) {
     val zoom by controller.zoomState.collectAsStateWithLifecycle()
+    val reducedMotion = LocalReducedMotion.current
     AnimatedVisibility(
         visible = zoom < 0.95f || zoom > 1.05f,
-        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-            scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
-        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
-            scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        enter = MattarMotion.enter(
+            reducedMotion,
+            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        ),
+        exit = MattarMotion.exit(
+            reducedMotion,
+            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+        ),
         modifier = modifier.padding(start = 16.dp, top = zoomResetTopInset),
     ) {
         ZoomResetPill(

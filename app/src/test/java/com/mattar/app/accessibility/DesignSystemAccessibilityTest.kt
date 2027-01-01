@@ -32,21 +32,26 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
+import com.mattar.app.designsystem.components.DocumentSortViewBar
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarFilterChip
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
+import com.mattar.app.designsystem.components.MattarSelectableOptionCard
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.model.DocumentSortField
 import com.mattar.app.testing.MattarA11yTestHost
 import com.mattar.app.testing.assertMinTouchTarget48dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -284,5 +289,76 @@ class DesignSystemAccessibilityTest {
         composeRule.onNodeWithContentDescription("Progress 50 percent").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Loading").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Saving changes").assertIsDisplayed()
+    }
+
+    @Test
+    fun documentSortViewBarAndSelectableCard_renderAndToggleCleanlyUnderReducedMotion() {
+        var sortAscending by mutableStateOf(false)
+        var isGridView by mutableStateOf(false)
+        var cardSelected by mutableStateOf(false)
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    DocumentSortViewBar(
+                        sortField = DocumentSortField.NAME,
+                        sortAscending = sortAscending,
+                        isGridView = isGridView,
+                        onSortOrderChange = { _, asc -> sortAscending = asc },
+                        onToggleGridView = { isGridView = it },
+                        listButtonTestTag = "sort_list_btn",
+                        gridButtonTestTag = "sort_grid_btn",
+                    )
+                    MattarSelectableOptionCard(
+                        title = "High quality",
+                        subtitle = "Best for printing",
+                        selected = cardSelected,
+                        onClick = { cardSelected = !cardSelected },
+                        modifier = Modifier.testTag("reduced_motion_option_card"),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("reduced_motion_option_card")
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reduced_motion_option_card").assertIsSelected()
+
+        composeRule.runOnIdle { sortAscending = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sort_grid_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, isGridView)
+    }
+
+    @Test
+    fun animatedUiSourceFiles_honorLocalReducedMotion() {
+        val workingDir = File(System.getProperty("user.dir") ?: ".")
+        val srcRoot = listOf(
+            File(workingDir, "src/main/java/com/mattar/app"),
+            File(workingDir, "app/src/main/java/com/mattar/app"),
+        ).firstOrNull { it.isDirectory }
+        assertTrue("Expected Android main source root under ${workingDir.absolutePath}", srcRoot != null)
+
+        val animationApiRegex = Regex("""\b(animate[A-Z]\w*AsState|AnimatedVisibility|AnimatedContent)\b""")
+        val offendingFiles = srcRoot!!.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { file ->
+                val text = file.readText()
+                animationApiRegex.containsMatchIn(text) && !text.contains("LocalReducedMotion")
+            }
+            .map { it.relativeTo(srcRoot).path }
+            .sorted()
+            .toList()
+
+        assertEquals(
+            "All animated Compose UI files must honor LocalReducedMotion",
+            emptyList<String>(),
+            offendingFiles,
+        )
     }
 }
