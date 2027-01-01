@@ -773,9 +773,15 @@ class LivePdfGlyphSession internal constructor(
                 val safeSelEndUtf16 = selectionRange?.let { range ->
                     snapUtf16ToClusterBoundary(liveText, range.last, roundUp = range.first < range.last)
                 }
-                val validSel = safeSelStartUtf16 != null && safeSelEndUtf16 != null && safeSelStartUtf16 < safeSelEndUtf16
-                val rustSelStart = if (validSel) utf16ToScalarIndex(liveText, safeSelStartUtf16!!) else null
-                val rustSelEnd = if (validSel) utf16ToScalarIndex(liveText, safeSelEndUtf16!!) else null
+                val rustSelStart: Int?
+                val rustSelEnd: Int?
+                if (safeSelStartUtf16 != null && safeSelEndUtf16 != null && safeSelStartUtf16 < safeSelEndUtf16) {
+                    rustSelStart = utf16ToScalarIndex(liveText, safeSelStartUtf16)
+                    rustSelEnd = utf16ToScalarIndex(liveText, safeSelEndUtf16)
+                } else {
+                    rustSelStart = null
+                    rustSelEnd = null
+                }
                 val previousNativeText = lastNativeText ?: block.text
                 val alignmentChanged = (lastNativeAlignment ?: block.alignment) != alignment
                 val textChanged = previousNativeText != liveText

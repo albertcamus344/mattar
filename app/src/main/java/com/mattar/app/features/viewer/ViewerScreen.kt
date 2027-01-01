@@ -1162,7 +1162,8 @@ fun ViewerScreen(
         }
     }
 
-    if (editor.isLoading || (editor.requiresPassword && doc != null) || editor.error != null || doc == null || editor.session == null) {
+    val session = editor.session
+    if (editor.isLoading || (editor.requiresPassword && doc != null) || editor.error != null || doc == null || session == null) {
         ViewerStatusOverlay(
             vm = vm,
             editor = editor,
@@ -1172,7 +1173,6 @@ fun ViewerScreen(
         )
         return
     }
-    val session = editor.session!!
     val pageCount = editor.pageCount
 
     val hasDirtyFormDraft = uiState.activeFormFieldName?.let { activeName ->
@@ -3475,9 +3475,9 @@ internal fun InlineViewerSearchBar(
                         }
                     }
 
-                    if (replaceStatus != null) {
+                    replaceStatus?.let { status ->
                         Text(
-                            text = replaceStatus!!,
+                            text = status,
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.primary,
                             fontWeight = FontWeight.SemiBold,

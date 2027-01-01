@@ -181,16 +181,13 @@ internal fun computeSelectiveTextMarkupRects(
     val allLines = index.sortedLines
     val startItem = findNearestLine(allLines, startPt)
     val endItem = findNearestLine(allLines, endPt)
-    if (startItem == null && endItem == null) return emptyList()
-
-    val singleAnchor = startItem ?: endItem
+    val singleAnchor = startItem ?: endItem ?: return emptyList()
     if (startItem == null || endItem == null || startItem.line === endItem.line) {
-        val item = singleAnchor!!
         val minX = min(startPt.x, endPt.x)
         val maxX = max(startPt.x, endPt.x)
         if (maxX - minX < 2f) return emptyList()
-        val snapped = snapLineRange(item.line, minX, maxX) ?: return emptyList()
-        return listOf(toSpan(item.block.pageIndex, item.line, snapped.first, snapped.second))
+        val snapped = snapLineRange(singleAnchor.line, minX, maxX) ?: return emptyList()
+        return listOf(toSpan(singleAnchor.block.pageIndex, singleAnchor.line, snapped.first, snapped.second))
     }
 
     val baselineDelta = abs(startItem.line.baselinePt - endItem.line.baselinePt)

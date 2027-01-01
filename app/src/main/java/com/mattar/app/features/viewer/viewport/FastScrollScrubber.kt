@@ -619,10 +619,10 @@ fun PageZoomPopover(
 
             // Row 2: Segmented zoom pill (- | 100% | +) or Reflow text-size stepper (- | 18 sp | +)
             val hasZoomControls = onZoomIn != null || onZoomOut != null || onResetZoom != null
-            val hasReflowFontControls = reflowFontSizeSp != null &&
-                (onDecreaseReflowFontSize != null || onIncreaseReflowFontSize != null || onResetReflowFontSize != null)
-            if (hasReflowFontControls && !hasZoomControls) {
-                val clampedSp = com.mattar.app.model.UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp!!)
+            val hasReflowFontAction =
+                onDecreaseReflowFontSize != null || onIncreaseReflowFontSize != null || onResetReflowFontSize != null
+            if (reflowFontSizeSp != null && hasReflowFontAction && !hasZoomControls) {
+                val clampedSp = com.mattar.app.model.UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp)
                 val roundedSp = clampedSp.roundToInt()
                 Row(
                     modifier = Modifier.fillMaxWidth(),

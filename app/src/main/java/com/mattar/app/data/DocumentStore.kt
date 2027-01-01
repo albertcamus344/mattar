@@ -551,8 +551,8 @@ class DocumentStore private constructor(
 
                     val overlaid = overlayReadingPositions(cache.values.toList())
                     if (mergedChanged) {
-                        replaceCacheLocked(overlaid)
-                        persistCacheLocked(metadataCache!!)
+                        val updatedCache = replaceCacheLocked(overlaid)
+                        persistCacheLocked(updatedCache)
                     } else if (!indexLoaded) {
                         publishSnapshotLocked(overlaid)
                         indexLoaded = true
@@ -1096,9 +1096,10 @@ class DocumentStore private constructor(
             isEncrypted = true
         } catch (_: Throwable) {
             // Fallback for file:// URIs or environments where PdfRenderer is unavailable
-            if (uri.scheme == "file" && uri.path != null) {
+            val uriPath = uri.path
+            if (uri.scheme == "file" && uriPath != null) {
                 PdfBoxRuntime.ensureInitialized(context)
-                val file = File(uri.path!!)
+                val file = File(uriPath)
                 when (val res = PdfPasswordHelper.inspectPdf(file)) {
                     is PdfInspectionResult.Unencrypted -> pageCount = res.pageCount
                     PdfInspectionResult.Encrypted -> isEncrypted = true

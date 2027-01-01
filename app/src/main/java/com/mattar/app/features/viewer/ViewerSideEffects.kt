@@ -471,7 +471,7 @@ internal fun ViewerBackNavigationHandler(
             }
             uiState.newTextDraft != null -> {
                 keyboardController?.hide()
-                if (uiState.newTextDraft!!.text.isNotBlank()) {
+                if (uiState.newTextDraft?.text?.isNotBlank() == true) {
                     commitNewTextDraftIfPresent()
                 } else {
                     uiState.newTextDraft = null

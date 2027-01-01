@@ -1365,7 +1365,8 @@ fun EmptyDocuments(
                 textAlign = TextAlign.Center,
             )
         }
-        val hasCustomAction = !actionLabel.isNullOrBlank() && onAction != null
+        val customActionLabel = actionLabel?.takeIf { it.isNotBlank() }
+        val hasCustomAction = customActionLabel != null && onAction != null
         if (onOpenPdf != null || onScanDocument != null || hasCustomAction) {
             Spacer(Modifier.height(20.dp))
             FlowRow(
@@ -1373,12 +1374,12 @@ fun EmptyDocuments(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (hasCustomAction) {
+                if (customActionLabel != null && onAction != null) {
                     androidx.compose.material3.FilledTonalButton(
-                        onClick = onAction!!,
+                        onClick = onAction,
                         modifier = Modifier.testTag("empty_state_action_button"),
                     ) {
-                        Text(actionLabel!!)
+                        Text(customActionLabel)
                     }
                 }
                 if (onOpenPdf != null) {

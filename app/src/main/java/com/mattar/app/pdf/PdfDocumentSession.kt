@@ -774,14 +774,15 @@ class PdfDocumentSession internal constructor(
                 }
             }
 
-            if (existingInFlight != null) {
-                when (val outcome = existingInFlight!!.await()) {
+            val inFlight = existingInFlight
+            if (inFlight != null) {
+                when (val outcome = inFlight.await()) {
                     is InFlightRenderOutcome.Completed -> return outcome.bitmap
                     InFlightRenderOutcome.Retry -> continue
                 }
             }
 
-            val deferred = ownDeferred!!
+            val deferred = ownDeferred ?: continue
             var completedOutcome: InFlightRenderOutcome = InFlightRenderOutcome.Retry
             try {
                 val result = renderPageSuspendExclusive(
@@ -1014,17 +1015,16 @@ class PdfDocumentSession internal constructor(
                 doc.readPageInfo(pageIndex)
             }
             val (renderW, renderH) = computeSafeRenderDimensions(info, alignedWidth)
-            val canReuse = reuseBitmap != null &&
-                !reuseBitmap.isRecycled &&
-                reuseBitmap.isMutable &&
-                reuseBitmap.width == renderW &&
-                reuseBitmap.height == renderH &&
-                reuseBitmap.config == Bitmap.Config.ARGB_8888
-            val bitmap = if (canReuse) {
-                reuseBitmap!!.apply { eraseColor(backgroundColor) }
-            } else {
-                bitmapFactory(renderW, renderH, backgroundColor)
+            val reusableBitmap = reuseBitmap?.takeIf {
+                !it.isRecycled &&
+                    it.isMutable &&
+                    it.width == renderW &&
+                    it.height == renderH &&
+                    it.config == Bitmap.Config.ARGB_8888
             }
+            val canReuse = reusableBitmap != null
+            val bitmap = reusableBitmap?.apply { eraseColor(backgroundColor) }
+                ?: bitmapFactory(renderW, renderH, backgroundColor)
 
             val rendered = try {
                 synchronized(nativeLock) {
@@ -1234,15 +1234,13 @@ class PdfDocumentSession internal constructor(
 
             if (count > 0) {
                 if (canReusePrior) {
-                    val prior = priorState!!
-                    val invalidated = invalidatedPages!!
-                    defaultWidthPt = prior.defaultWidthPt
-                    defaultHeightPt = prior.defaultHeightPt
+                    defaultWidthPt = priorState.defaultWidthPt
+                    defaultHeightPt = priorState.defaultHeightPt
                     for (index in 0 until count) {
-                        if (index in invalidated) {
+                        if (index in invalidatedPages) {
                             infos.set(index, readSafePageInfo(doc, index))
                         } else {
-                            infos.set(index, prior.pageInfos.get(index))
+                            infos.set(index, priorState.pageInfos.get(index))
                         }
                     }
                 } else {

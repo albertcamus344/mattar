@@ -704,10 +704,10 @@ class DefaultContentEditingCoordinator(
         // op so every user-initiated format bar edit is captured in `inlineStyleOps` without
         // relying on any global-style fallback. Diffing against `previousFormatting` keeps
         // attributes inherited from an earlier range selection from leaking to the whole block.
-        val collapsed = range == null || range.first == range.last
-        val opStart = if (collapsed) 0 else range!!.first
-        val opEnd = if (collapsed) Int.MAX_VALUE else range!!.last
-        val previous = cur.previousFormatting ?: block.defaultFormatting(range?.takeIf { !collapsed })
+        val activeRange = range?.takeIf { it.first != it.last }
+        val opStart = activeRange?.first ?: 0
+        val opEnd = activeRange?.last ?: Int.MAX_VALUE
+        val previous = cur.previousFormatting ?: block.defaultFormatting(activeRange)
         val op = InlineStyleOp(
             startChar = opStart,
             endChar = opEnd,

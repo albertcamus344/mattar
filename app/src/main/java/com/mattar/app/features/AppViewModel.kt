@@ -4239,16 +4239,23 @@ class AppViewModel internal constructor(
             val previousPageCount = oldSession?.pageCount ?: state.pageCount
             val preloadTargetPage = scopedPages?.firstOrNull() ?: state.initialPage
             val preloadWindow = computePreloadWindow(preloadTargetPage, previousPageCount)
-            val reused = scopedPages != null &&
+            val reusedSession = if (
+                scopedPages != null &&
                 oldSession != null &&
                 oldSession.reloadDocument(work, invalidatedPages = scopedPages, preloadPages = preloadWindow)
-            val session = if (reused) oldSession!! else createEditorSession(work, preloadWindow)
+            ) {
+                oldSession
+            } else {
+                null
+            }
+            val reused = reusedSession != null
+            val session = reusedSession ?: createEditorSession(work, preloadWindow)
             val canUseScopedRefresh = scopedPages != null &&
                 reused &&
                 session.pageCount == previousPageCount &&
                 (state.isEditorHydrated || session.pageCount > PdfDocumentSession.EAGER_PRELOAD_THRESHOLD)
             val validScopedPages = if (canUseScopedRefresh) {
-                scopedPages!!.filter { it in 0 until session.pageCount }.toSet()
+                scopedPages?.filter { it in 0 until session.pageCount }?.toSet().orEmpty()
             } else {
                 emptySet()
             }
@@ -5219,8 +5226,9 @@ class AppViewModel internal constructor(
         val protectedFile = File(workDir, "protected_${UUID.randomUUID()}_${doc.id}.pdf")
         return try {
             val activeEditor = _editor.value
-            val isOpenInEditor = activeEditor.doc?.id == doc.id && activeEditor.workingFile?.exists() == true
-            val sourceFile = if (isOpenInEditor) activeEditor.workingFile!! else doc.file
+            val activeWorkingFile = activeEditor.workingFile?.takeIf { activeEditor.doc?.id == doc.id && it.exists() }
+            val isOpenInEditor = activeWorkingFile != null
+            val sourceFile = activeWorkingFile ?: doc.file
             val sourcePassword = if (isOpenInEditor) null else sessionPasswords[doc.id]
             val knownPages = if (isOpenInEditor) {
                 activeEditor.session?.pageCount?.takeIf { it > 0 } ?: doc.pageCount.takeIf { it > 0 }
@@ -6759,14 +6767,16 @@ class AppViewModel internal constructor(
         }
         val resolvedOut = outDoc
         val resolvedStats = stats
+        val resolvedAlreadyOptimized = alreadyOptimizedMessage
+        val resolvedFailure = failureMessage
         val outcome: CompressionOutcome = when {
-            alreadyOptimizedMessage != null -> {
-                notify(alreadyOptimizedMessage!!)
-                CompressionOutcome.AlreadyOptimized(alreadyOptimizedMessage!!)
+            resolvedAlreadyOptimized != null -> {
+                notify(resolvedAlreadyOptimized)
+                CompressionOutcome.AlreadyOptimized(resolvedAlreadyOptimized)
             }
-            failureMessage != null -> {
-                notify(failureMessage!!)
-                CompressionOutcome.Failed(failureMessage!!)
+            resolvedFailure != null -> {
+                notify(resolvedFailure)
+                CompressionOutcome.Failed(resolvedFailure)
             }
             resolvedOut != null && resolvedStats != null -> {
                 val savedBytes = (resolvedStats.originalSizeBytes - resolvedStats.compressedSizeBytes).coerceAtLeast(0L)
@@ -7336,9 +7346,10 @@ class AppViewModel internal constructor(
         }
         ensureActive()
         reportProgress(1f)
+        val resolvedFailure = failureMessage
         notify(
             when {
-                failureMessage != null -> failureMessage!!
+                resolvedFailure != null -> resolvedFailure
                 redactedCount > 0 && saveAsCopy -> UiText.PluralResource(
                     R.plurals.vm_redacted_copy_saved,
                     redactedCount,

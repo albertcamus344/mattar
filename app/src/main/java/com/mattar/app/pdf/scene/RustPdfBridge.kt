@@ -1255,8 +1255,9 @@ class RustPdfEditingBackend(
 
     private fun prepareTextEdit(request: TextEditRequest): PreparedTextEdit {
         val block = request.block
-        val hasSelectionRange = request.selectionRange != null && request.selectionRange.first < request.selectionRange.last
-        val range = if (hasSelectionRange) request.selectionRange!! else (0..request.text.length)
+        val selectionRange = request.selectionRange?.takeIf { it.first < it.last }
+        val hasSelectionRange = selectionRange != null
+        val range = selectionRange ?: (0..request.text.length)
         val nonEmptyRuns = block.runs.filter { it.endChar > it.startChar }
         val targetRuns = if (hasSelectionRange) {
             nonEmptyRuns.filter { it.startChar < range.last && it.endChar > range.first }.ifEmpty { nonEmptyRuns }
@@ -1523,8 +1524,9 @@ class RustPdfEditingBackend(
                     outcomes.add(blockOutcome)
                 }
 
-                val saved = if (anyMutated && session != null) {
-                    writeSavePayloadAtomically(file, session!!.compileSaveDelta(SaveMode.INCREMENTAL))
+                val activeSession = session
+                val saved = if (anyMutated && activeSession != null) {
+                    writeSavePayloadAtomically(file, activeSession.compileSaveDelta(SaveMode.INCREMENTAL))
                     true
                 } else {
                     false

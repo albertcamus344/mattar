@@ -133,13 +133,12 @@ class LitertDocumentDetector(
                 return DocumentEdgeDetector.detectFromImageProxy(image)
             }
             val interp = if (inferenceOverride == null) ensureInterpreterLocked() else null
-            if (inferenceOverride != null || interp != null) {
+            if (inferenceOverride != null) {
                 fillInputFromImageProxyLocked(image, srcW, srcH, crop, rotation, uprightW, uprightH)
-                decoded = if (inferenceOverride != null) {
-                    inferenceOverride()
-                } else {
-                    runInferenceLocked(interp!!)
-                }
+                decoded = inferenceOverride()
+            } else if (interp != null) {
+                fillInputFromImageProxyLocked(image, srcW, srcH, crop, rotation, uprightW, uprightH)
+                decoded = runInferenceLocked(interp)
             } else {
                 fillLumaOnlyFromImageProxyLocked(image, srcW, srcH, crop, rotation, uprightW, uprightH)
                 decoded = null
@@ -892,8 +891,8 @@ class LitertDocumentDetector(
                     val cxUOff = cx * uPixelStride
                     val cxVOff = cx * vPixelStride
                     if (hasChroma) {
-                        val uBuf = uBuffer!!
-                        val vBuf = vBuffer!!
+                        val uBuf = uBuffer
+                        val vBuf = vBuffer
                         for (ux in 0 until INPUT_SIZE) {
                             val sy = inputSyLut[ux]
                             val yIdx = sy * yRowStride + sxYOff
@@ -931,8 +930,8 @@ class LitertDocumentDetector(
                     val cyUBase = cy * uRowStride
                     val cyVBase = cy * vRowStride
                     if (hasChroma) {
-                        val uBuf = uBuffer!!
-                        val vBuf = vBuffer!!
+                        val uBuf = uBuffer
+                        val vBuf = vBuffer
                         for (ux in 0 until INPUT_SIZE) {
                             val sx = inputSxLut[ux]
                             val yIdx = syYBase + sx * yPixelStride
