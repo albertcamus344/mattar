@@ -1008,12 +1008,14 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
     ];
 
     assign_column_bounds(
-        &text_lines,
-        &containers,
-        obstacles,
-        footer_ids,
-        page_w,
-        page_h,
+        ColumnAssignmentInput {
+            text_lines: &text_lines,
+            containers: &containers,
+            obstacles,
+            footer_ids,
+            page_w,
+            page_h,
+        },
         &mut line_col_bounds,
         &mut col_regions,
     );
@@ -1148,22 +1150,29 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             }
             let known_open_margin_free_len = open_margin_free_until.saturating_sub(i);
             cached_core_checks.clear();
-            let wrap_bounds = detect_local_narrow_wrap_right(
-                &indices[i..],
-                &consumed,
-                &text_lines,
-                enc_set,
-                c_idx,
+            let detect_merge_ctx = ParagraphMergeContext {
+                enclosing_containers: enc_set,
+                container_idx: c_idx,
                 col_rect,
-                inferred_wrap_right,
-                known_open_margin_free_len,
+                wrap_right: inferred_wrap_right,
                 obstacles,
-                &obstacle_y_index,
-                &non_empty_text_y_index,
-                &mut in_chain_marks,
-                &mut in_chain_stamp,
-                &mut chain_leading,
-                &mut cached_core_checks,
+                obstacle_y_index: &obstacle_y_index,
+            };
+            let wrap_bounds = detect_local_narrow_wrap_right(
+                NarrowWrapLines {
+                    remaining_indices: &indices[i..],
+                    consumed: &consumed,
+                    text_lines: &text_lines,
+                    known_open_margin_free_len,
+                    non_empty_text_y_index: &non_empty_text_y_index,
+                },
+                &detect_merge_ctx,
+                NarrowWrapScratch {
+                    in_chain_marks: &mut in_chain_marks,
+                    in_chain_stamp: &mut in_chain_stamp,
+                    chain_leading: &mut chain_leading,
+                    cached_core_checks: &mut cached_core_checks,
+                },
                 font_atlas,
             );
             if wrap_bounds.open_margin_free_len > 1 {
@@ -1173,6 +1182,10 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             let join_wrap_right = wrap_bounds.join_wrap_right;
             let edit_wrap_right = wrap_bounds.edit_wrap_right;
             let reuse_core_checks = join_wrap_right.to_bits() == inferred_wrap_right.to_bits();
+            let join_merge_ctx = ParagraphMergeContext {
+                wrap_right: join_wrap_right,
+                ..detect_merge_ctx
+            };
             let mut cached_step_cursor = 0usize;
             let mut group_indices = vec![head_idx];
             let mut join_decisions: Vec<LineJoinDecision> = Vec::new();
@@ -1203,18 +1216,15 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 };
 
                 if let Some(decision) = can_merge_paragraph_line(
-                    first_node,
-                    prev_node,
-                    next_node,
-                    group_indices.len(),
-                    group_leading.median(),
+                    ParagraphLineCandidate {
+                        first: first_node,
+                        prev: prev_node,
+                        next: next_node,
+                        cur_group_len: group_indices.len(),
+                        measured_leading: group_leading.median(),
+                    },
                     precomputed_core,
-                    enc_set,
-                    c_idx,
-                    col_rect,
-                    join_wrap_right,
-                    obstacles,
-                    &obstacle_y_index,
+                    &join_merge_ctx,
                     font_atlas,
                 ) {
                     consumed[next_idx] = true;
@@ -1272,15 +1282,17 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             if let Some(mut single) = text_slots[line_idx].1.take() {
                 finalize_single_line_box_metadata(
                     &mut single,
-                    plan.col_rect,
-                    plan.edit_wrap_right,
-                    plan.container_idx.is_some(),
-                    line_idx,
-                    &enclosing_arena[enclosing_ranges[line_idx].clone()],
-                    obstacles,
-                    &obstacle_y_index,
-                    &sibling_y_index,
-                    page_w,
+                    SingleLineBoxContext {
+                        col_rect: plan.col_rect,
+                        inferred_wrap_right: plan.edit_wrap_right,
+                        has_container: plan.container_idx.is_some(),
+                        line_idx,
+                        enclosing_containers: &enclosing_arena[enclosing_ranges[line_idx].clone()],
+                        obstacles,
+                        obstacle_y_index: &obstacle_y_index,
+                        sibling_y_index: &sibling_y_index,
+                        page_w,
+                    },
                 );
                 populate_text_frame_baselines(&mut single);
                 merged_entries.push((plan.min_orig_idx, single));
@@ -1295,15 +1307,17 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
                 let (line_idx, mut single) = owned_lines.into_iter().next().unwrap();
                 finalize_single_line_box_metadata(
                     &mut single,
-                    plan.col_rect,
-                    plan.edit_wrap_right,
-                    plan.container_idx.is_some(),
-                    line_idx,
-                    &enclosing_arena[enclosing_ranges[line_idx].clone()],
-                    obstacles,
-                    &obstacle_y_index,
-                    &sibling_y_index,
-                    page_w,
+                    SingleLineBoxContext {
+                        col_rect: plan.col_rect,
+                        inferred_wrap_right: plan.edit_wrap_right,
+                        has_container: plan.container_idx.is_some(),
+                        line_idx,
+                        enclosing_containers: &enclosing_arena[enclosing_ranges[line_idx].clone()],
+                        obstacles,
+                        obstacle_y_index: &obstacle_y_index,
+                        sibling_y_index: &sibling_y_index,
+                        page_w,
+                    },
                 );
                 populate_text_frame_baselines(&mut single);
                 merged_entries.push((plan.min_orig_idx, single));
@@ -1329,15 +1343,17 @@ pub(crate) fn reconstruct_columns_and_paragraphs_owned(
             let col_rect = line_col_bounds[idx];
             finalize_single_line_box_metadata(
                 &mut tf,
-                col_rect,
-                col_rect.right,
-                containers[idx].is_some(),
-                idx,
-                &enclosing_arena[enclosing_ranges[idx].clone()],
-                obstacles,
-                &obstacle_y_index,
-                &sibling_y_index,
-                page_w,
+                SingleLineBoxContext {
+                    col_rect,
+                    inferred_wrap_right: col_rect.right,
+                    has_container: containers[idx].is_some(),
+                    line_idx: idx,
+                    enclosing_containers: &enclosing_arena[enclosing_ranges[idx].clone()],
+                    obstacles,
+                    obstacle_y_index: &obstacle_y_index,
+                    sibling_y_index: &sibling_y_index,
+                    page_w,
+                },
             );
             populate_text_frame_baselines(&mut tf);
             merged_entries.push((orig_idx, tf));
@@ -1528,19 +1544,30 @@ fn compute_single_line_horizontal_runway(
     safe_right
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finalize_single_line_box_metadata(
-    tf: &mut TextFrameNode,
+struct SingleLineBoxContext<'a> {
     col_rect: PdfRect,
     inferred_wrap_right: f32,
     has_container: bool,
     line_idx: usize,
-    enclosing_containers: &[usize],
-    obstacles: &[PageObstacle],
-    obstacle_y_index: &YIntervalIndex,
-    sibling_y_index: &YIntervalIndex,
+    enclosing_containers: &'a [usize],
+    obstacles: &'a [PageObstacle],
+    obstacle_y_index: &'a YIntervalIndex,
+    sibling_y_index: &'a YIntervalIndex,
     page_w: f32,
-) {
+}
+
+fn finalize_single_line_box_metadata(tf: &mut TextFrameNode, ctx: SingleLineBoxContext<'_>) {
+    let SingleLineBoxContext {
+        col_rect,
+        inferred_wrap_right,
+        has_container,
+        line_idx,
+        enclosing_containers,
+        obstacles,
+        obstacle_y_index,
+        sibling_y_index,
+        page_w,
+    } = ctx;
     if visual_angle_abs(tf) >= 1.5 {
         tf.alignment = TextAlignment::Left;
         tf.original_alignment = TextAlignment::Left;
@@ -1968,17 +1995,28 @@ impl ActiveXSet {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn assign_column_bounds(
-    text_lines: &[(usize, TextFrameNode)],
-    containers: &[Option<usize>],
-    obstacles: &[PageObstacle],
-    footer_ids: &HashSet<String>,
+struct ColumnAssignmentInput<'a> {
+    text_lines: &'a [(usize, TextFrameNode)],
+    containers: &'a [Option<usize>],
+    obstacles: &'a [PageObstacle],
+    footer_ids: &'a HashSet<String>,
     page_w: f32,
     page_h: f32,
+}
+
+fn assign_column_bounds(
+    input: ColumnAssignmentInput<'_>,
     out_col_bounds: &mut [PdfRect],
     out_col_regions: &mut Vec<ColumnRegion>,
 ) {
+    let ColumnAssignmentInput {
+        text_lines,
+        containers,
+        obstacles,
+        footer_ids,
+        page_w,
+        page_h,
+    } = input;
     // Partition vertical Y-zones across full-width horizontal rules and genuine multi-column
     // intervals so a single-column title above a 2-column body does not suppress column detection,
     // while pure single-column sections produce zero per-line Y-splits.
@@ -2750,22 +2788,46 @@ impl RunningMedianLeading {
 
 type CoreMergeInfo = (bool, bool, bool, bool, f32);
 
-/// Checks if `[prev]` and `[next]` belong to the same paragraph structurally/typographically
-/// before testing horizontal wrap-fill against a right edge.
-#[allow(clippy::too_many_arguments)]
-fn can_merge_paragraph_line_core(
-    first: &TextFrameNode,
-    prev: &TextFrameNode,
-    next: &TextFrameNode,
+#[derive(Clone, Copy)]
+struct ParagraphLineCandidate<'a> {
+    first: &'a TextFrameNode,
+    prev: &'a TextFrameNode,
+    next: &'a TextFrameNode,
     cur_group_len: usize,
     measured_leading: Option<f32>,
-    enclosing_containers: &[usize],
+}
+
+#[derive(Clone, Copy)]
+struct ParagraphMergeContext<'a> {
+    enclosing_containers: &'a [usize],
     container_idx: Option<usize>,
     col_rect: PdfRect,
-    inferred_wrap_right: f32,
-    obstacles: &[PageObstacle],
-    obstacle_y_index: &YIntervalIndex,
+    wrap_right: f32,
+    obstacles: &'a [PageObstacle],
+    obstacle_y_index: &'a YIntervalIndex,
+}
+
+/// Checks if `[prev]` and `[next]` belong to the same paragraph structurally/typographically
+/// before testing horizontal wrap-fill against a right edge.
+fn can_merge_paragraph_line_core(
+    candidate: ParagraphLineCandidate<'_>,
+    ctx: &ParagraphMergeContext<'_>,
 ) -> Option<CoreMergeInfo> {
+    let ParagraphLineCandidate {
+        first,
+        prev,
+        next,
+        cur_group_len,
+        measured_leading,
+    } = candidate;
+    let ParagraphMergeContext {
+        enclosing_containers,
+        container_idx,
+        col_rect,
+        wrap_right: inferred_wrap_right,
+        obstacles,
+        obstacle_y_index,
+    } = *ctx;
     if visual_angle_abs(prev) >= 1.5 || visual_angle_abs(next) >= 1.5 {
         return None;
     }
@@ -2989,25 +3051,46 @@ struct LocalWrapBounds {
     open_margin_free_len: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn detect_local_narrow_wrap_right(
-    remaining_indices: &[usize],
-    consumed: &[bool],
-    text_lines: &[(usize, TextFrameNode)],
-    enclosing_containers: &[usize],
-    container_idx: Option<usize>,
-    col_rect: PdfRect,
-    inferred_wrap_right: f32,
+struct NarrowWrapLines<'a> {
+    remaining_indices: &'a [usize],
+    consumed: &'a [bool],
+    text_lines: &'a [(usize, TextFrameNode)],
     known_open_margin_free_len: usize,
-    obstacles: &[PageObstacle],
-    obstacle_y_index: &YIntervalIndex,
-    non_empty_text_y_index: &YIntervalIndex,
-    in_chain_marks: &mut [u32],
-    in_chain_stamp: &mut u32,
-    chain_leading: &mut RunningMedianLeading,
-    cached_core_checks: &mut Vec<(usize, CoreMergeInfo)>,
+    non_empty_text_y_index: &'a YIntervalIndex,
+}
+
+struct NarrowWrapScratch<'a> {
+    in_chain_marks: &'a mut [u32],
+    in_chain_stamp: &'a mut u32,
+    chain_leading: &'a mut RunningMedianLeading,
+    cached_core_checks: &'a mut Vec<(usize, CoreMergeInfo)>,
+}
+
+fn detect_local_narrow_wrap_right(
+    lines: NarrowWrapLines<'_>,
+    ctx: &ParagraphMergeContext<'_>,
+    scratch: NarrowWrapScratch<'_>,
     font_atlas: &FontAtlas,
 ) -> LocalWrapBounds {
+    let NarrowWrapLines {
+        remaining_indices,
+        consumed,
+        text_lines,
+        known_open_margin_free_len,
+        non_empty_text_y_index,
+    } = lines;
+    let ParagraphMergeContext {
+        container_idx,
+        wrap_right: inferred_wrap_right,
+        obstacle_y_index,
+        ..
+    } = *ctx;
+    let NarrowWrapScratch {
+        in_chain_marks,
+        in_chain_stamp,
+        chain_leading,
+        cached_core_checks,
+    } = scratch;
     let fallback = LocalWrapBounds {
         join_wrap_right: inferred_wrap_right,
         edit_wrap_right: inferred_wrap_right,
@@ -3032,17 +3115,14 @@ fn detect_local_narrow_wrap_right(
             break;
         }
         let Some(core_info) = can_merge_paragraph_line_core(
-            head,
-            prev,
-            next,
-            chain.len(),
-            chain_leading.median(),
-            enclosing_containers,
-            container_idx,
-            col_rect,
-            inferred_wrap_right,
-            obstacles,
-            obstacle_y_index,
+            ParagraphLineCandidate {
+                first: head,
+                prev,
+                next,
+                cur_group_len: chain.len(),
+                measured_leading: chain_leading.median(),
+            },
+            ctx,
         ) else {
             break;
         };
@@ -3242,38 +3322,21 @@ fn detect_local_narrow_wrap_right(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn can_merge_paragraph_line(
-    first: &TextFrameNode,
-    prev: &TextFrameNode,
-    next: &TextFrameNode,
-    cur_group_len: usize,
-    measured_leading: Option<f32>,
+    candidate: ParagraphLineCandidate<'_>,
     precomputed_core: Option<CoreMergeInfo>,
-    enclosing_containers: &[usize],
-    container_idx: Option<usize>,
-    col_rect: PdfRect,
-    join_wrap_right: f32,
-    obstacles: &[PageObstacle],
-    obstacle_y_index: &YIntervalIndex,
+    ctx: &ParagraphMergeContext<'_>,
     font_atlas: &FontAtlas,
 ) -> Option<LineJoinDecision> {
     let (same_mcid_block, same_left, same_center, same_right, fs_prev) = match precomputed_core {
         Some(info) => info,
-        None => can_merge_paragraph_line_core(
-            first,
-            prev,
-            next,
-            cur_group_len,
-            measured_leading,
-            enclosing_containers,
-            container_idx,
-            col_rect,
-            join_wrap_right,
-            obstacles,
-            obstacle_y_index,
-        )?,
+        None => can_merge_paragraph_line_core(candidate, ctx)?,
     };
+    let first = candidate.first;
+    let prev = candidate.prev;
+    let next = candidate.next;
+    let col_rect = ctx.col_rect;
+    let join_wrap_right = ctx.wrap_right;
 
     let prev_text = prev.text.trim();
     let space_w = (fs_prev * 0.28).max(2.0);

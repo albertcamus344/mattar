@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.pdf.PdfNativeBackend
+import com.mattar.app.pdf.PdfNativeDocument
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -18,21 +20,25 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -458,5 +464,59 @@ class FormatConverterLifecycleTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun exportToDocx_propagatesCancellationFromRasterizerInsteadOfSwallowing() = runBlocking {
+        val pdfFile = createTextPdf("cancel_word.pdf", pageCount = 1)
+        val outDocx = File(context.cacheDir, "cancel_word_${System.nanoTime()}.docx")
+        val converter = FormatConverter(context, textBackend = null).apply {
+            rasterizerBackendOverride = object : PdfNativeBackend {
+                override fun openDocument(file: File): PdfNativeDocument {
+                    throw CancellationException("cancelled during docx rasterization")
+                }
+
+                override fun openMemoryDocument(pdfBytes: ByteArray): PdfNativeDocument {
+                    throw CancellationException("cancelled during docx rasterization")
+                }
+            }
+        }
+
+        try {
+            try {
+                converter.exportToDocx(pdfFile = pdfFile, outputFile = outDocx)
+                fail("Expected CancellationException to propagate from exportToDocx")
+            } catch (expected: CancellationException) {
+                assertEquals("cancelled during docx rasterization", expected.message)
+            }
+            assertFalse("Cancelled exportToDocx must not produce output docx", outDocx.exists())
+        } finally {
+            outDocx.delete()
+        }
+    }
+
+    @Test
+    fun createPdfFromImageUris_propagatesCancellationFromContentStreamCopy() = runBlocking {
+        val uri = Uri.parse("content://com.example.gallery/cancel_image.jpg")
+        val cancellingStream = object : InputStream() {
+            override fun read(): Int {
+                throw CancellationException("cancelled during image URI stream copy")
+            }
+        }
+        Shadows.shadowOf(context.contentResolver).registerInputStream(uri, cancellingStream)
+
+        val outPdf = File(tempFolder.root, "cancelled_uri_pdf.pdf")
+        val converter = FormatConverter(context, textBackend = null)
+
+        try {
+            converter.createPdfFromImageUris(
+                imageUris = listOf(uri),
+                outputFile = outPdf,
+            )
+            fail("Expected CancellationException to propagate from createPdfFromImageUris")
+        } catch (expected: CancellationException) {
+            assertEquals("cancelled during image URI stream copy", expected.message)
+        }
+        assertFalse("Cancelled createPdfFromImageUris must not leave partial PDF", outPdf.exists())
     }
 }

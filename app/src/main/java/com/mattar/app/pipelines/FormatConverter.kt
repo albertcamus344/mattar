@@ -334,7 +334,7 @@ class FormatConverter(
 
             val tempDir = context?.cacheDir ?: outputFile.parentFile ?: pdfFile.parentFile ?: File(".")
             val extractedText = textBackend?.let { backend ->
-                runCatching {
+                runSuspendCatching {
                     PdfPasswordHelper.withDecryptedTempFile(pdfFile, password, tempDir) { readableFile ->
                         val extracted = backend.extractDocumentTextBlocksIsolated(readableFile, readingOrder = true)
                         val grouped = extracted.blocks
@@ -387,7 +387,7 @@ class FormatConverter(
             val scratchDir = createScratchDir("docx_images", pdfFile.parentFile)
             var rasterizer: PdfPageRasterizer? = null
             try {
-                val loadedPdDoc = runCatching {
+                val loadedPdDoc = runSuspendCatching {
                     PdfBoxMemory.load(pdfFile, password, tempDir = scratchDir)
                 }.getOrNull()
                 if (loadedPdDoc == null && extractedText == null) {
@@ -489,9 +489,9 @@ class FormatConverter(
                             }
                         } else if (pageBlocks.isEmpty() && page != null) {
                             // Scanned or image-only page with no extractable text layer: render full page image
-                            val renderedBitmap = runCatching {
+                            val renderedBitmap = runSuspendCatching {
                                 if (rasterizer == null) {
-                                    rasterizer = runCatching {
+                                    rasterizer = runSuspendCatching {
                                         PdfPageRasterizer.open(
                                             context = context,
                                             file = pdfFile,
@@ -645,7 +645,7 @@ class FormatConverter(
 
             override fun shadingFill(shadingName: COSName?) = Unit
         }
-        runCatching { engine.processPage(page) }
+        runSuspendCatching { engine.processPage(page) }
         return placed
     }
 
@@ -826,7 +826,7 @@ class FormatConverter(
                         coroutineContext.ensureActive()
                         if (!ImportUriValidator.isAllowedExternalUri(ctx, uri)) continue
                         try {
-                            val copiedBytes = runCatching {
+                            val copiedBytes = runSuspendCatching {
                                 ctx.contentResolver.openInputStream(uri)?.use { input ->
                                     FileOutputStream(itemScratchFile).use { output ->
                                         input.copyTo(output)
@@ -1217,7 +1217,7 @@ class FormatConverter(
         val orientation = BoundedBitmapDecoder.readExifOrientation(imgFile)
 
         if (isJpeg && BoundedBitmapDecoder.isUprightExifOrientation(orientation)) {
-            val directImage = runCatching {
+            val directImage = runSuspendCatching {
                 FileInputStream(imgFile).use { fis ->
                     JPEGFactory.createFromStream(doc, fis)
                 }

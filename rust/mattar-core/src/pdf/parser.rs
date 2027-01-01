@@ -468,6 +468,22 @@ const MAX_OPERANDS: usize = 4096;
 
 pub struct PageSceneParser;
 
+struct ParseStreamCtx<'a> {
+    reader: &'a PdfDocumentReader,
+    pdf: &'a [u8],
+    lazy_source: Option<(&'a Arc<PdfDocumentReader>, &'a Arc<dyn ByteSource>)>,
+    font_atlas: &'a mut FontAtlas,
+    ancestors: &'a mut Vec<u32>,
+    count: &'a mut u32,
+    remaining_content_bytes: &'a mut usize,
+}
+
+struct FormXObjectCall<'a> {
+    xobjects: Option<&'a CosValue>,
+    xobj_name: &'a str,
+    op_span: (usize, usize),
+}
+
 impl PageSceneParser {
     pub(crate) fn parse_page_with_source_and_content(
         reader: &Arc<PdfDocumentReader>,
@@ -476,38 +492,43 @@ impl PageSceneParser {
         raw_content: &[u8],
         font_atlas: &mut FontAtlas,
     ) -> PdfResult<PageScene> {
+        let mut ancestors = Vec::new();
+        let mut count = 0;
         let mut remaining_content_bytes = MAX_PAGE_CONTENT_BYTES;
+        let mut ctx = ParseStreamCtx {
+            reader: reader.as_ref(),
+            pdf: source.as_slice(),
+            lazy_source: Some((reader, source)),
+            font_atlas,
+            ancestors: &mut ancestors,
+            count: &mut count,
+            remaining_content_bytes: &mut remaining_content_bytes,
+        };
         Self::parse_stream(
-            reader.as_ref(),
-            source.as_slice(),
-            Some((reader, source)),
+            &mut ctx,
             Some(raw_content),
             page,
-            font_atlas,
             GraphicsState::default(),
             None,
             &format!("p{}", page.page_index),
-            &mut Vec::new(),
-            &mut 0,
-            &mut remaining_content_bytes,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn parse_stream(
-        reader: &PdfDocumentReader,
-        pdf: &[u8],
-        lazy_source: Option<(&Arc<PdfDocumentReader>, &Arc<dyn ByteSource>)>,
+        ctx: &mut ParseStreamCtx<'_>,
         predecoded_stream: Option<&[u8]>,
         page: &ResolvedPage,
-        font_atlas: &mut FontAtlas,
         initial: GraphicsState,
         instance: Option<u32>,
         prefix: &str,
-        ancestors: &mut Vec<u32>,
-        count: &mut u32,
-        remaining_content_bytes: &mut usize,
     ) -> PdfResult<PageScene> {
+        let reader = ctx.reader;
+        let pdf = ctx.pdf;
+        let lazy_source = ctx.lazy_source;
+        let font_atlas = &mut *ctx.font_atlas;
+        let ancestors = &mut *ctx.ancestors;
+        let count = &mut *ctx.count;
+        let remaining_content_bytes = &mut *ctx.remaining_content_bytes;
         let pdf_slice = reader.pdf_slice(pdf);
         let raw_fonts = load_page_fonts(reader, pdf_slice, lazy_source, page, font_atlas, instance);
         let mut page_font_keys: Vec<String> = raw_fonts.values().cloned().collect();
@@ -835,11 +856,13 @@ impl PageSceneParser {
                     }
                     b"sc" | b"scn" => {
                         set_sc_paint(
-                            &mut state.fill_rgb,
-                            &state.fill_cs,
-                            &state.fill_cs_name,
-                            &mut state.fill_paint,
-                            &mut state.fill_requires_source_paint,
+                            ScPaintTarget {
+                                rgb: &mut state.fill_rgb,
+                                cs: &state.fill_cs,
+                                cs_name: &state.fill_cs_name,
+                                paint: &mut state.fill_paint,
+                                requires_source_paint: &mut state.fill_requires_source_paint,
+                            },
                             &operands,
                             false,
                             op == b"scn",
@@ -848,11 +871,13 @@ impl PageSceneParser {
                     }
                     b"SC" | b"SCN" => {
                         set_sc_paint(
-                            &mut state.stroke_rgb,
-                            &state.stroke_cs,
-                            &state.stroke_cs_name,
-                            &mut state.stroke_paint,
-                            &mut state.stroke_requires_source_paint,
+                            ScPaintTarget {
+                                rgb: &mut state.stroke_rgb,
+                                cs: &state.stroke_cs,
+                                cs_name: &state.stroke_cs_name,
+                                paint: &mut state.stroke_paint,
+                                requires_source_paint: &mut state.stroke_requires_source_paint,
+                            },
                             &operands,
                             true,
                             op == b"SCN",
@@ -1334,17 +1359,19 @@ impl PageSceneParser {
                         let horiz_scale = state.horiz_scale_pct / 100.0;
 
                         let text_space_advance = {
-                            let font_handle = state.font_handle.as_deref();
+                            let font_spec = ShowOperandFont {
+                                font: state.font_handle.as_deref(),
+                                font_atlas,
+                                font_key: &state.font_key,
+                                font_size_pt: state.font_size_pt,
+                                horiz_scale,
+                                char_spacing: state.char_spacing,
+                                word_spacing: state.word_spacing,
+                            };
                             decode_show_operands_with_tokens(
                                 op,
                                 &operands,
-                                font_handle,
-                                font_atlas,
-                                &state.font_key,
-                                state.font_size_pt,
-                                horiz_scale,
-                                state.char_spacing,
-                                state.word_spacing,
+                                &font_spec,
                                 &mut decode_text_buf,
                                 &mut decode_tokens_buf,
                             )
@@ -1765,20 +1792,25 @@ impl PageSceneParser {
                         cur_path_ctm_before = None;
                         pending_clip = None;
                         if let Some(xobj_name) = operands.as_name(operands[operands.len() - 1]) {
-                            if let Some((form, obstacles, child_form_fonts)) = Self::parse_form(
+                            let mut form_ctx = ParseStreamCtx {
                                 reader,
                                 pdf,
                                 lazy_source,
-                                page,
                                 font_atlas,
-                                state,
-                                prefix,
                                 ancestors,
                                 count,
                                 remaining_content_bytes,
-                                xobjects.as_ref(),
-                                xobj_name,
-                                (op_start, op_end),
+                            };
+                            if let Some((form, obstacles, child_form_fonts)) = Self::parse_form(
+                                &mut form_ctx,
+                                page,
+                                state,
+                                prefix,
+                                FormXObjectCall {
+                                    xobjects: xobjects.as_ref(),
+                                    xobj_name,
+                                    op_span: (op_start, op_end),
+                                },
                             )? {
                                 children
                                     .push(ParsedRawChild::Other(Arc::new(SceneNode::Group(form))));
@@ -2011,22 +2043,18 @@ impl PageSceneParser {
             form_font_keys: Arc::new(form_font_keys),
         })
     }
-    #[allow(clippy::too_many_arguments)]
     fn parse_form(
-        reader: &PdfDocumentReader,
-        pdf: &[u8],
-        lazy_source: Option<(&Arc<PdfDocumentReader>, &Arc<dyn ByteSource>)>,
+        ctx: &mut ParseStreamCtx<'_>,
         page: &ResolvedPage,
-        font_atlas: &mut FontAtlas,
         state: &GraphicsState,
         prefix: &str,
-        ancestors: &mut Vec<u32>,
-        count: &mut u32,
-        remaining_content_bytes: &mut usize,
-        xobjects: Option<&CosValue>,
-        xobj_name: &str,
-        (op_start, op_end): (usize, usize),
+        call: FormXObjectCall<'_>,
     ) -> PdfResult<Option<FormXObjectResult>> {
+        let FormXObjectCall {
+            xobjects,
+            xobj_name,
+            op_span: (op_start, op_end),
+        } = call;
         let Some((obj, generation)) = xobjects
             .and_then(CosValue::as_dict)
             .and_then(|resources| resources.get(xobj_name))
@@ -2034,14 +2062,14 @@ impl PageSceneParser {
         else {
             return Ok(None);
         };
-        let pdf_slice = reader.pdf_slice(pdf);
-        let Some(CosValue::Stream { dict, .. }) = reader.read_object(pdf_slice, obj) else {
+        let pdf_slice = ctx.reader.pdf_slice(ctx.pdf);
+        let Some(CosValue::Stream { dict, .. }) = ctx.reader.read_object(pdf_slice, obj) else {
             return Ok(None);
         };
         if dict.get("Subtype").and_then(CosValue::as_name) != Some("Form")
-            || ancestors.len() >= 32
-            || *count >= 10000
-            || ancestors.contains(&obj)
+            || ctx.ancestors.len() >= 32
+            || *ctx.count >= 10000
+            || ctx.ancestors.contains(&obj)
         {
             return Ok(None);
         }
@@ -2069,30 +2097,24 @@ impl PageSceneParser {
         form_page.content_streams = vec![CosValue::Ref(obj, generation)];
         if let Some(resources) = dict
             .get("Resources")
-            .and_then(|v| reader.resolve(pdf_slice, v))
+            .and_then(|v| ctx.reader.resolve(pdf_slice, v))
             .and_then(|v| v.into_dict())
         {
             form_page.resources = resources;
         }
-        *count += 1;
-        let child_instance = *count;
+        *ctx.count += 1;
+        let child_instance = *ctx.count;
         let child_prefix = format!("{prefix}_form_{op_start}");
-        ancestors.push(obj);
+        ctx.ancestors.push(obj);
         let inner = Self::parse_stream(
-            reader,
-            pdf,
-            lazy_source,
+            ctx,
             None,
             &form_page,
-            font_atlas,
             inherited,
             Some(child_instance),
             &child_prefix,
-            ancestors,
-            count,
-            remaining_content_bytes,
         )?;
-        ancestors.pop();
+        ctx.ancestors.pop();
         let mut group = inner.root;
         group.id = child_prefix;
         group.form_meta = Some(FormXObjectMeta {
@@ -2515,17 +2537,27 @@ fn set_device_cmyk_paint(
     *rgb = cmyk_to_srgb(c, m, y, k);
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ScPaintTarget<'a> {
+    rgb: &'a mut [f32; 3],
+    cs: &'a ColorSpaceKind,
+    cs_name: &'a Arc<str>,
+    paint: &'a mut Option<Arc<PdfPaint>>,
+    requires_source_paint: &'a mut bool,
+}
+
 fn set_sc_paint(
-    rgb: &mut [f32; 3],
-    cs: &ColorSpaceKind,
-    cs_name: &Arc<str>,
-    paint: &mut Option<Arc<PdfPaint>>,
-    requires_source_paint: &mut bool,
+    target: ScPaintTarget<'_>,
     operands: &ContentOperandArena<'_>,
     is_stroke: bool,
     is_extended: bool,
 ) {
+    let ScPaintTarget {
+        rgb,
+        cs,
+        cs_name,
+        paint,
+        requires_source_paint,
+    } = target;
     let slice = operands.as_slice();
     let all_numeric = !slice.is_empty()
         && slice
@@ -2586,23 +2618,43 @@ fn set_sc_paint(
     }
 }
 
-/// Decodes raw `Tj`/`TJ`/`'`/`"` operands into exact `OriginalGlyphToken`s using the font's
-/// 4-tier PDF width table (`Type0 /W`, `Simple /Widths`, embedded `hmtx`, Standard-14 AFM),
-/// reusing caller-supplied scratch buffers across operators.
-#[allow(clippy::too_many_arguments)]
-fn decode_show_operands_with_tokens(
-    op: &[u8],
-    operands: &ContentOperandArena<'_>,
-    font: Option<&PdfFontHandle>,
-    font_atlas: &FontAtlas,
-    font_key: &str,
+struct ShowOperandFont<'a> {
+    font: Option<&'a PdfFontHandle>,
+    font_atlas: &'a FontAtlas,
+    font_key: &'a str,
     font_size_pt: f32,
     horiz_scale: f32,
     char_spacing: f32,
     word_spacing: f32,
+}
+
+struct TjDecodeState<'a> {
+    out: &'a mut String,
+    tokens: &'a mut Vec<OriginalGlyphToken>,
+    cursor_tx: &'a mut f32,
+    char_cursor: &'a mut usize,
+    pending_vis_deficit_1000: &'a mut f32,
+}
+
+/// Decodes raw `Tj`/`TJ`/`'`/`"` operands into exact `OriginalGlyphToken`s using the font's
+/// 4-tier PDF width table (`Type0 /W`, `Simple /Widths`, embedded `hmtx`, Standard-14 AFM),
+/// reusing caller-supplied scratch buffers across operators.
+fn decode_show_operands_with_tokens(
+    op: &[u8],
+    operands: &ContentOperandArena<'_>,
+    font_spec: &ShowOperandFont<'_>,
     out: &mut String,
     tokens: &mut Vec<OriginalGlyphToken>,
 ) -> f32 {
+    let ShowOperandFont {
+        font,
+        font_atlas,
+        font_key,
+        font_size_pt,
+        horiz_scale,
+        char_spacing,
+        word_spacing,
+    } = *font_spec;
     out.clear();
     tokens.clear();
     let mut cursor_tx = 0.0f32;
@@ -2719,11 +2771,13 @@ fn decode_show_operands_with_tokens(
                                 adj_f,
                                 font_size_pt,
                                 horiz_scale,
-                                out,
-                                tokens,
-                                &mut cursor_tx,
-                                &mut char_cursor,
-                                &mut pending_vis_deficit_1000,
+                                TjDecodeState {
+                                    out,
+                                    tokens,
+                                    cursor_tx: &mut cursor_tx,
+                                    char_cursor: &mut char_cursor,
+                                    pending_vis_deficit_1000: &mut pending_vis_deficit_1000,
+                                },
                             );
                         }
                         ContentOperand::Real(adj) => {
@@ -2732,11 +2786,13 @@ fn decode_show_operands_with_tokens(
                                 adj_f,
                                 font_size_pt,
                                 horiz_scale,
-                                out,
-                                tokens,
-                                &mut cursor_tx,
-                                &mut char_cursor,
-                                &mut pending_vis_deficit_1000,
+                                TjDecodeState {
+                                    out,
+                                    tokens,
+                                    cursor_tx: &mut cursor_tx,
+                                    char_cursor: &mut char_cursor,
+                                    pending_vis_deficit_1000: &mut pending_vis_deficit_1000,
+                                },
                             );
                         }
                         _ => {}
@@ -2761,17 +2817,14 @@ fn decode_show_operands_with_tokens(
     cursor_tx
 }
 
-#[allow(clippy::too_many_arguments)]
-fn apply_tj_adjustment(
-    adj_f: f32,
-    font_size_pt: f32,
-    horiz_scale: f32,
-    out: &mut String,
-    tokens: &mut Vec<OriginalGlyphToken>,
-    cursor_tx: &mut f32,
-    char_cursor: &mut usize,
-    pending_vis_deficit_1000: &mut f32,
-) {
+fn apply_tj_adjustment(adj_f: f32, font_size_pt: f32, horiz_scale: f32, state: TjDecodeState<'_>) {
+    let TjDecodeState {
+        out,
+        tokens,
+        cursor_tx,
+        char_cursor,
+        pending_vis_deficit_1000,
+    } = state;
     // First credit any negative TJ shift needed to finish crossing a zero/understated-width
     // glyph (such as Microsoft Word `/Widths[code] == 0` placeholders) before classifying the
     // remainder as kerning or a synthetic word space.
@@ -2922,18 +2975,30 @@ struct FragmentGeom {
     is_whitespace: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_fragment_geom(
-    ts: &TextStateSnapshot,
+struct FragmentGeomInput<'a> {
+    ts: &'a TextStateSnapshot,
     text_matrix_before: PdfMatrix,
     text_matrix_after: PdfMatrix,
     ctm_before: PdfMatrix,
     page_crop_box: [f32; 4],
     page_rotate_deg: i32,
-    runs: &[StyledTextRun],
+    runs: &'a [StyledTextRun],
     clip_bbox: Option<PdfRect>,
-    text: &str,
-) -> FragmentGeom {
+    text: &'a str,
+}
+
+fn compute_fragment_geom(input: FragmentGeomInput<'_>) -> FragmentGeom {
+    let FragmentGeomInput {
+        ts,
+        text_matrix_before,
+        text_matrix_after,
+        ctm_before,
+        page_crop_box,
+        page_rotate_deg,
+        runs,
+        clip_bbox,
+        text,
+    } = input;
     let horiz_scale = (ts.horiz_scale_pct / 100.0).max(0.05);
     let font_mat = PdfMatrix {
         a: ts.font_size_pt * horiz_scale,
@@ -2982,31 +3047,31 @@ fn compute_fragment_geom(
 }
 
 fn fragment_geom_without_clip(tf: &TextFrameNode) -> FragmentGeom {
-    compute_fragment_geom(
-        &tf.text_state_after,
-        tf.text_matrix_before,
-        tf.text_matrix_after,
-        tf.ctm_before,
-        tf.page_crop_box,
-        tf.page_rotate_deg,
-        &tf.runs,
-        None,
-        &tf.text,
-    )
+    compute_fragment_geom(FragmentGeomInput {
+        ts: &tf.text_state_after,
+        text_matrix_before: tf.text_matrix_before,
+        text_matrix_after: tf.text_matrix_after,
+        ctm_before: tf.ctm_before,
+        page_crop_box: tf.page_crop_box,
+        page_rotate_deg: tf.page_rotate_deg,
+        runs: &tf.runs,
+        clip_bbox: None,
+        text: &tf.text,
+    })
 }
 
 fn raw_fragment_geom(frag: &RawTextFragment) -> FragmentGeom {
-    compute_fragment_geom(
-        &frag.text_state_after,
-        frag.text_matrix_before,
-        frag.text_matrix_after,
-        frag.ctm_before,
-        frag.page_crop_box,
-        frag.page_rotate_deg,
-        &frag.runs,
-        frag.clip_bbox,
-        &frag.text,
-    )
+    compute_fragment_geom(FragmentGeomInput {
+        ts: &frag.text_state_after,
+        text_matrix_before: frag.text_matrix_before,
+        text_matrix_after: frag.text_matrix_after,
+        ctm_before: frag.ctm_before,
+        page_crop_box: frag.page_crop_box,
+        page_rotate_deg: frag.page_rotate_deg,
+        runs: &frag.runs,
+        clip_bbox: frag.clip_bbox,
+        text: &frag.text,
+    })
 }
 
 fn angle_diff_deg(a: f32, b: f32) -> f32 {

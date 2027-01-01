@@ -794,20 +794,30 @@ fn compute_dewarp_cell_ends(dst_w: usize) -> [usize; GRID_N] {
     ends
 }
 
-#[inline]
-#[allow(clippy::too_many_arguments)]
-fn warp_dewarp_scanlines_impl<const IS_AFFINE: bool, F>(
-    out: &mut [MaybeUninit<u8>],
+#[derive(Clone, Copy)]
+struct WarpScanlineTarget {
     dst_w: usize,
     dst_h: usize,
     row_stride: usize,
     src_bounds: (f32, f32),
+}
+
+#[inline]
+fn warp_dewarp_scanlines_impl<const IS_AFFINE: bool, F>(
+    out: &mut [MaybeUninit<u8>],
+    target: WarpScanlineTarget,
     h: &[f32; 8],
     grid: &DewarpGrid,
     sample_px: F,
 ) where
     F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
 {
+    let WarpScanlineTarget {
+        dst_w,
+        dst_h,
+        row_stride,
+        src_bounds,
+    } = target;
     let inv_w = 1.0f32 / (dst_w - 1).max(1) as f32;
     let inv_h = 1.0f32 / (dst_h - 1).max(1) as f32;
     let wf = dst_w as f32;
@@ -928,13 +938,9 @@ fn warp_dewarp_scanlines_impl<const IS_AFFINE: bool, F>(
 /// `h[6].abs() < 1e-9 && h[7].abs() < 1e-9`.
 /// Writes every byte in `out[..dst_h * row_stride]` (when `row_stride == dst_w * 4`).
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn warp_dewarp_scanlines<F>(
     out: &mut [MaybeUninit<u8>],
-    dst_w: usize,
-    dst_h: usize,
-    row_stride: usize,
-    src_bounds: (f32, f32),
+    target: WarpScanlineTarget,
     h: &[f32; 8],
     grid: &DewarpGrid,
     sample_px: F,
@@ -942,13 +948,9 @@ fn warp_dewarp_scanlines<F>(
     F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
 {
     if h[6].abs() < 1e-9 && h[7].abs() < 1e-9 {
-        warp_dewarp_scanlines_impl::<true, F>(
-            out, dst_w, dst_h, row_stride, src_bounds, h, grid, sample_px,
-        );
+        warp_dewarp_scanlines_impl::<true, F>(out, target, h, grid, sample_px);
     } else {
-        warp_dewarp_scanlines_impl::<false, F>(
-            out, dst_w, dst_h, row_stride, src_bounds, h, grid, sample_px,
-        );
+        warp_dewarp_scanlines_impl::<false, F>(out, target, h, grid, sample_px);
     }
 }
 
@@ -996,52 +998,31 @@ pub fn warp_with_optional_dewarp_bicubic(
     unsafe {
         build_uninit_rgba_vec(out_len, |out| {
             if let Some(grid) = dewarp_grid {
+                let target = WarpScanlineTarget {
+                    dst_w,
+                    dst_h,
+                    row_stride,
+                    src_bounds: (max_sx, max_sy),
+                };
                 if let Some(level) = uniform_lvl {
                     if level == 0 {
-                        warp_dewarp_scanlines(
-                            out,
-                            dst_w,
-                            dst_h,
-                            row_stride,
-                            (max_sx, max_sy),
-                            h,
-                            grid,
-                            |sx, sy, _inv_d| src_view.sample_clamped(sx, sy),
-                        );
+                        warp_dewarp_scanlines(out, target, h, grid, |sx, sy, _inv_d| {
+                            src_view.sample_clamped(sx, sy)
+                        });
                     } else {
                         let lvl = &mip.levels[level - 1];
                         let lvl_view = lvl.bicubic_src();
-                        warp_dewarp_scanlines(
-                            out,
-                            dst_w,
-                            dst_h,
-                            row_stride,
-                            (max_sx, max_sy),
-                            h,
-                            grid,
-                            |sx, sy, _inv_d| {
-                                let mx =
-                                    ((sx + 0.5) * lvl.scale_x - 0.5).clamp(0.0, lvl_view.max_xf);
-                                let my =
-                                    ((sy + 0.5) * lvl.scale_y - 0.5).clamp(0.0, lvl_view.max_yf);
-                                lvl_view.sample_clamped(mx, my)
-                            },
-                        );
+                        warp_dewarp_scanlines(out, target, h, grid, |sx, sy, _inv_d| {
+                            let mx = ((sx + 0.5) * lvl.scale_x - 0.5).clamp(0.0, lvl_view.max_xf);
+                            let my = ((sy + 0.5) * lvl.scale_y - 0.5).clamp(0.0, lvl_view.max_yf);
+                            lvl_view.sample_clamped(mx, my)
+                        });
                     }
                 } else {
-                    warp_dewarp_scanlines(
-                        out,
-                        dst_w,
-                        dst_h,
-                        row_stride,
-                        (max_sx, max_sy),
-                        h,
-                        grid,
-                        |sx, sy, inv_d| {
-                            let scale_sq = local_homography_scale_sq_f32(h, sx, sy, inv_d);
-                            mip.sample_bicubic_from_scale_sq(src_view, sx, sy, scale_sq)
-                        },
-                    );
+                    warp_dewarp_scanlines(out, target, h, grid, |sx, sy, inv_d| {
+                        let scale_sq = local_homography_scale_sq_f32(h, sx, sy, inv_d);
+                        mip.sample_bicubic_from_scale_sq(src_view, sx, sy, scale_sq)
+                    });
                 }
             } else if let Some(level) = uniform_lvl {
                 if level == 0 {
@@ -1111,17 +1092,36 @@ pub fn warp_perspective_bicubic(
     (out, prepared.dst_w, prepared.dst_h)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fallback_warp_and_rotate(
-    src: impl RgbaInput,
+#[derive(Clone, Copy)]
+struct WarpFallbackGeometry {
     sw: usize,
     sh: usize,
     quad: ScannerQuad,
     rot: i32,
     max_long_edge: usize,
+}
+
+#[derive(Clone, Copy)]
+struct NeuralGridParams<'a> {
+    grid_xy: &'a [f32],
+    grid_w: usize,
+    grid_h: usize,
+    strength: f32,
+}
+
+fn fallback_warp_and_rotate(
+    src: impl RgbaInput,
+    geom: WarpFallbackGeometry,
     prepared: Option<PreparedWarp>,
     stats: DewarpStats,
 ) -> (Vec<u8>, usize, usize, DewarpStats) {
+    let WarpFallbackGeometry {
+        sw,
+        sh,
+        quad,
+        rot,
+        max_long_edge,
+    } = geom;
     if let Some(prep) = prepared {
         let buf = warp_with_optional_dewarp_bicubic(src, sw, sh, &prep, None);
         (buf, prep.dst_w, prep.dst_h, stats)
@@ -1139,23 +1139,27 @@ fn fallback_warp_and_rotate(
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn warp_neural_fused_scanlines<F>(
     out: &mut [MaybeUninit<u8>],
-    rot_w: usize,
-    rot_h: usize,
-    row_stride: usize,
-    src_bounds: (f32, f32),
+    target: WarpScanlineTarget,
     h_mat: &[f32; 8],
-    grid_xy: &[f32],
-    grid_w: usize,
-    grid_h: usize,
-    strength: f32,
+    grid: NeuralGridParams<'_>,
     sample_px: F,
 ) where
     F: Fn(f32, f32, f32) -> [u8; 3] + Sync,
 {
-    let (max_sx, max_sy) = src_bounds;
+    let WarpScanlineTarget {
+        dst_w: rot_w,
+        dst_h: rot_h,
+        row_stride,
+        src_bounds: (max_sx, max_sy),
+    } = target;
+    let NeuralGridParams {
+        grid_xy,
+        grid_w,
+        grid_h,
+        strength,
+    } = grid;
     let inv_w = 1.0f32 / (rot_w - 1).max(1) as f32;
     let inv_h = 1.0f32 / (rot_h - 1).max(1) as f32;
     let max_gx = (grid_w - 1) as f32;
@@ -1229,17 +1233,16 @@ pub fn warp_rotate_and_dewarp_fused(
     let rot = rotation_deg.rem_euclid(360);
     let prepared = prepare_warp(sw, sh, quad, max_long_edge, rot);
 
+    let fallback_geom = WarpFallbackGeometry {
+        sw,
+        sh,
+        quad,
+        rot,
+        max_long_edge,
+    };
+
     let Some(prep) = prepared else {
-        return fallback_warp_and_rotate(
-            src,
-            sw,
-            sh,
-            quad,
-            rot,
-            max_long_edge,
-            prepared,
-            DewarpStats::default(),
-        );
+        return fallback_warp_and_rotate(src, fallback_geom, prepared, DewarpStats::default());
     };
 
     let rot_w = prep.dst_w;
@@ -1257,30 +1260,12 @@ pub fn warp_rotate_and_dewarp_fused(
     ) {
         Ok(d) => d,
         Err(stats) => {
-            return fallback_warp_and_rotate(
-                src,
-                sw,
-                sh,
-                quad,
-                rot,
-                max_long_edge,
-                prepared,
-                stats,
-            );
+            return fallback_warp_and_rotate(src, fallback_geom, prepared, stats);
         }
     };
     let row_stride = rot_w * 4;
     let Some(out_len) = rot_h.checked_mul(row_stride) else {
-        return fallback_warp_and_rotate(
-            src,
-            sw,
-            sh,
-            quad,
-            rot,
-            max_long_edge,
-            prepared,
-            DewarpStats::default(),
-        );
+        return fallback_warp_and_rotate(src, fallback_geom, prepared, DewarpStats::default());
     };
     let src_slice = src.as_slice();
     let Some(src_view) = BicubicSrc::new(src_slice, sw, sh) else {
@@ -1310,6 +1295,18 @@ pub fn warp_rotate_and_dewarp_fused(
     let uniform_lvl = mip.uniform_level(min_scale, max_scale);
 
     let grid_xy = grid.coords.as_slice();
+    let target = WarpScanlineTarget {
+        dst_w: rot_w,
+        dst_h: rot_h,
+        row_stride,
+        src_bounds: (max_sx, max_sy),
+    };
+    let grid_params = NeuralGridParams {
+        grid_xy,
+        grid_w,
+        grid_h,
+        strength: s,
+    };
 
     // SAFETY: Every branch below writes all `rot_h * row_stride == out_len` bytes via
     // `warp_neural_fused_scanlines` (4 bytes per pixel for every `(x, y)`).
@@ -1319,15 +1316,9 @@ pub fn warp_rotate_and_dewarp_fused(
                 if level == 0 {
                     warp_neural_fused_scanlines(
                         out,
-                        rot_w,
-                        rot_h,
-                        row_stride,
-                        (max_sx, max_sy),
+                        target,
                         &h_mat,
-                        grid_xy,
-                        grid_w,
-                        grid_h,
-                        s,
+                        grid_params,
                         |sx, sy, _inv_d| src_view.sample_clamped(sx, sy),
                     );
                 } else {
@@ -1335,15 +1326,9 @@ pub fn warp_rotate_and_dewarp_fused(
                     let lvl_view = lvl.bicubic_src();
                     warp_neural_fused_scanlines(
                         out,
-                        rot_w,
-                        rot_h,
-                        row_stride,
-                        (max_sx, max_sy),
+                        target,
                         &h_mat,
-                        grid_xy,
-                        grid_w,
-                        grid_h,
-                        s,
+                        grid_params,
                         |sx, sy, _inv_d| {
                             let mx = ((sx + 0.5) * lvl.scale_x - 0.5).clamp(0.0, lvl_view.max_xf);
                             let my = ((sy + 0.5) * lvl.scale_y - 0.5).clamp(0.0, lvl_view.max_yf);
@@ -1352,22 +1337,10 @@ pub fn warp_rotate_and_dewarp_fused(
                     );
                 }
             } else {
-                warp_neural_fused_scanlines(
-                    out,
-                    rot_w,
-                    rot_h,
-                    row_stride,
-                    (max_sx, max_sy),
-                    &h_mat,
-                    grid_xy,
-                    grid_w,
-                    grid_h,
-                    s,
-                    |sx, sy, inv_d| {
-                        let scale_sq = local_homography_scale_sq_f32(&h_mat, sx, sy, inv_d);
-                        mip.sample_bicubic_from_scale_sq(src_view, sx, sy, scale_sq)
-                    },
-                );
+                warp_neural_fused_scanlines(out, target, &h_mat, grid_params, |sx, sy, inv_d| {
+                    let scale_sq = local_homography_scale_sq_f32(&h_mat, sx, sy, inv_d);
+                    mip.sample_bicubic_from_scale_sq(src_view, sx, sy, scale_sq)
+                });
             }
         })
     };
@@ -1645,20 +1618,32 @@ pub(crate) fn warp_mask_with_optional_dewarp(
     out
 }
 
+pub(crate) struct FusedMaskWarpRequest<'a> {
+    pub(crate) mask: &'a [u8],
+    pub(crate) sw: usize,
+    pub(crate) sh: usize,
+    pub(crate) quad: ScannerQuad,
+    pub(crate) rotation_deg: i32,
+    pub(crate) max_long_edge: usize,
+    pub(crate) grid: &'a NeuralDewarpGrid,
+    pub(crate) strength: f32,
+    pub(crate) dewarp_applied: bool,
+}
+
 /// Samples a single-channel mask (`sw x sh`) through the same fused warp + rotation + neural
 /// dewarp grid transform used by [`warp_rotate_and_dewarp_fused`].
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn warp_mask_rotate_and_dewarp_fused(
-    mask: &[u8],
-    sw: usize,
-    sh: usize,
-    quad: ScannerQuad,
-    rotation_deg: i32,
-    max_long_edge: usize,
-    grid: &NeuralDewarpGrid,
-    strength: f32,
-    dewarp_applied: bool,
-) -> Vec<u8> {
+pub(crate) fn warp_mask_rotate_and_dewarp_fused(req: FusedMaskWarpRequest<'_>) -> Vec<u8> {
+    let FusedMaskWarpRequest {
+        mask,
+        sw,
+        sh,
+        quad,
+        rotation_deg,
+        max_long_edge,
+        grid,
+        strength,
+        dewarp_applied,
+    } = req;
     let Some(src_len) = sw.checked_mul(sh) else {
         return Vec::new();
     };
@@ -2678,10 +2663,12 @@ mod tests {
                 build_uninit_rgba_vec(dst_h * row_stride, |out| {
                     warp_dewarp_scanlines(
                         out,
-                        dst_w,
-                        dst_h,
-                        row_stride,
-                        (view.max_xf, view.max_yf),
+                        WarpScanlineTarget {
+                            dst_w,
+                            dst_h,
+                            row_stride,
+                            src_bounds: (view.max_xf, view.max_yf),
+                        },
                         &h,
                         &grid,
                         |sx, sy, _| view.sample_clamped(sx, sy),

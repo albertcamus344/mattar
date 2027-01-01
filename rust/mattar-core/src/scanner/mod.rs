@@ -777,17 +777,17 @@ pub fn process_scan_page(
         let m = external_finger_mask
             .filter(|_| options.remove_fingers)
             .map(|ext| {
-                warp::warp_mask_rotate_and_dewarp_fused(
-                    ext,
-                    w,
-                    h,
-                    options.quad,
-                    rot,
-                    max_edge,
+                warp::warp_mask_rotate_and_dewarp_fused(warp::FusedMaskWarpRequest {
+                    mask: ext,
+                    sw: w,
+                    sh: h,
+                    quad: options.quad,
+                    rotation_deg: rot,
+                    max_long_edge: max_edge,
                     grid,
-                    flatten_strength,
-                    dstats.applied,
-                )
+                    strength: flatten_strength,
+                    dewarp_applied: dstats.applied,
+                })
             });
         (out, cw, ch, dstats, m)
     } else if let Some(prepared) = warp::prepare_warp(w, h, options.quad, max_edge, rot) {

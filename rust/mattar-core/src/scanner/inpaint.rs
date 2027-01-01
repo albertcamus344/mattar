@@ -274,15 +274,15 @@ pub fn remove_border_fingers(
         morph_binary(&mut half_mask, &mut ext_bounds, 3, true);
 
         return inpaint_half_res_mask(
-            rgba,
-            w,
-            h,
+            InpaintImageMut { rgba, w, h },
             half_mask,
             ext_bounds,
-            ROI_PAD,
-            [paper_r, paper_g, paper_b],
-            ink_luma_floor,
-            grain_amp,
+            PaperInpaintStyle {
+                roi_pad: ROI_PAD,
+                paper_rgb: [paper_r, paper_g, paper_b],
+                ink_luma_floor,
+                grain_amp,
+            },
         );
     }
 
@@ -523,20 +523,25 @@ pub fn remove_border_fingers(
         // Reject flat printed border graphics (index tabs, corner badges, callout blocks):
         // they fill a sharp axis-aligned rectangle without inward tapering and have
         // near-uniform interior luminance, whereas real fingers taper and carry 3D shading.
-        let taper_ratio = compute_inward_taper_ratio(
-            &comp,
-            mw,
+        let comp_bounds = MaskBounds {
             min_x,
             max_x,
             min_y,
             max_y,
-            touches_left,
-            touches_right,
-            touches_top,
-            touches_bottom,
+        };
+        let taper_ratio = compute_inward_taper_ratio(
+            &comp,
+            mw,
+            comp_bounds,
+            BorderTouches {
+                left: touches_left,
+                right: touches_right,
+                top: touches_top,
+                bottom: touches_bottom,
+            },
         );
         let shading =
-            compute_interior_luma_std(&comp, &candidate, min_x, max_x, min_y, max_y, rgba, w, h);
+            compute_interior_luma_std(&comp, &candidate, comp_bounds, RgbaImageRef { rgba, w, h });
         let interior_luma_std = shading.luma_std;
         let flat_rect_graphic =
             (fill_ratio >= 0.86 && taper_ratio >= 0.84 && interior_luma_std < 4.5)
@@ -621,32 +626,62 @@ pub fn remove_border_fingers(
     let ink_luma_floor = (paper_y - 42.0).max(55.0);
     let grain_amp = paper_sigma.clamp(0.4, 3.5);
     inpaint_half_res_mask(
-        rgba,
-        w,
-        h,
+        InpaintImageMut { rgba, w, h },
         mask,
         accepted_bounds,
-        ROI_PAD,
-        [paper_r, paper_g, paper_b],
-        ink_luma_floor,
-        grain_amp,
+        PaperInpaintStyle {
+            roi_pad: ROI_PAD,
+            paper_rgb: [paper_r, paper_g, paper_b],
+            ink_luma_floor,
+            grain_amp,
+        },
     )
 }
 
-/// Shared half-resolution connected-component Telea FMM inpainting helper used by both
-/// external-mask and heuristic finger-removal paths.
-#[allow(clippy::too_many_arguments)]
-fn inpaint_half_res_mask(
-    rgba: &mut [u8],
+struct InpaintImageMut<'a> {
+    rgba: &'a mut [u8],
     w: usize,
     h: usize,
-    mask: BitMask,
-    active_bounds: Option<MaskBounds>,
+}
+
+#[derive(Clone, Copy)]
+struct RgbaImageRef<'a> {
+    rgba: &'a [u8],
+    w: usize,
+    h: usize,
+}
+
+#[derive(Clone, Copy)]
+struct PaperInpaintStyle {
     roi_pad: usize,
     paper_rgb: [f32; 3],
     ink_luma_floor: f32,
     grain_amp: f32,
+}
+
+#[derive(Clone, Copy)]
+struct BorderTouches {
+    left: bool,
+    right: bool,
+    top: bool,
+    bottom: bool,
+}
+
+/// Shared half-resolution connected-component Telea FMM inpainting helper used by both
+/// external-mask and heuristic finger-removal paths.
+fn inpaint_half_res_mask(
+    image: InpaintImageMut<'_>,
+    mask: BitMask,
+    active_bounds: Option<MaskBounds>,
+    style: PaperInpaintStyle,
 ) -> FingerRemovalStats {
+    let InpaintImageMut { rgba, w, h } = image;
+    let PaperInpaintStyle {
+        roi_pad,
+        paper_rgb,
+        ink_luma_floor,
+        grain_amp,
+    } = style;
     let n = w * h;
     let mw = mask.w;
     let mh = mask.h;
@@ -956,19 +991,24 @@ fn estimate_paper_model(rgba: &[u8], w: usize, h: usize) -> (f32, f32, f32, f32,
 
 /// Measures inward contour tapering (innermost 20% slice span divided by border-adjacent 30%
 /// base slice span). Sharp axis-aligned rectangles score ~1.0; tapered thumbs/ellipses score <0.75.
-#[allow(clippy::too_many_arguments)]
 fn compute_inward_taper_ratio(
     comp: &[usize],
     mw: usize,
-    min_x: usize,
-    max_x: usize,
-    min_y: usize,
-    max_y: usize,
-    touches_left: bool,
-    touches_right: bool,
-    touches_top: bool,
-    touches_bottom: bool,
+    bounds: MaskBounds,
+    touches: BorderTouches,
 ) -> f32 {
+    let MaskBounds {
+        min_x,
+        max_x,
+        min_y,
+        max_y,
+    } = bounds;
+    let BorderTouches {
+        left: touches_left,
+        right: touches_right,
+        top: touches_top,
+        bottom: touches_bottom,
+    } = touches;
     let bw = max_x - min_x + 1;
     let bh = max_y - min_y + 1;
 
@@ -1041,18 +1081,19 @@ struct InteriorShading {
 /// non-planar residual standard deviation, and plane-detrended core-to-rim dome shading of a
 /// half-resolution component by eroding away every pixel adjacent (8-connected) to a non-component
 /// pixel, so antialiased curved edges on rounded border logos cannot mimic 3D finger shading.
-#[allow(clippy::too_many_arguments)]
 fn compute_interior_luma_std(
     comp: &[usize],
     candidate: &BitMask,
-    min_x: usize,
-    max_x: usize,
-    min_y: usize,
-    max_y: usize,
-    rgba: &[u8],
-    w: usize,
-    h: usize,
+    bounds: MaskBounds,
+    image: RgbaImageRef<'_>,
 ) -> InteriorShading {
+    let MaskBounds {
+        min_x,
+        max_x,
+        min_y,
+        max_y,
+    } = bounds;
+    let RgbaImageRef { rgba, w, h } = image;
     let mw = candidate.w;
     let mh = candidate.h;
     let bw = max_x.saturating_sub(min_x) + 1;
@@ -1711,27 +1752,31 @@ mod tests {
         }
         let mut rgba_no_bounds = rgba_with_bounds.clone();
 
+        let style = PaperInpaintStyle {
+            roi_pad: 4,
+            paper_rgb: [240.0, 240.0, 240.0],
+            ink_luma_floor: 198.0,
+            grain_amp: 0.5,
+        };
         let stats_with = inpaint_half_res_mask(
-            &mut rgba_with_bounds,
-            w,
-            h,
+            InpaintImageMut {
+                rgba: &mut rgba_with_bounds,
+                w,
+                h,
+            },
             mask.clone(),
             bounds,
-            4,
-            [240.0, 240.0, 240.0],
-            198.0,
-            0.5,
+            style,
         );
         let stats_none = inpaint_half_res_mask(
-            &mut rgba_no_bounds,
-            w,
-            h,
+            InpaintImageMut {
+                rgba: &mut rgba_no_bounds,
+                w,
+                h,
+            },
             mask,
             None,
-            4,
-            [240.0, 240.0, 240.0],
-            198.0,
-            0.5,
+            style,
         );
         assert!(stats_with.fingers_detected);
         assert_eq!(stats_with.fingers_detected, stats_none.fingers_detected);
@@ -1877,7 +1922,17 @@ mod tests {
                 comp_small.push(y * mw + x);
             }
         }
-        let s_small = compute_interior_luma_std(&comp_small, &mask_small, 4, 7, 4, 7, &rgba, w, h);
+        let s_small = compute_interior_luma_std(
+            &comp_small,
+            &mask_small,
+            MaskBounds {
+                min_x: 4,
+                max_x: 7,
+                min_y: 4,
+                max_y: 7,
+            },
+            RgbaImageRef { rgba: &rgba, w, h },
+        );
         assert_eq!(s_small.count, 4);
         assert!(s_small.luma_std.is_finite());
         assert!(s_small.plane_r2.is_finite());
@@ -1902,7 +1957,17 @@ mod tests {
                 rgba[off + 2] = val;
             }
         }
-        let s_line = compute_interior_luma_std(&comp_line, &mask_line, 4, 25, 10, 12, &rgba, w, h);
+        let s_line = compute_interior_luma_std(
+            &comp_line,
+            &mask_line,
+            MaskBounds {
+                min_x: 4,
+                max_x: 25,
+                min_y: 10,
+                max_y: 12,
+            },
+            RgbaImageRef { rgba: &rgba, w, h },
+        );
         assert_eq!(s_line.count, 20);
         assert!(s_line.luma_std.is_finite());
         assert!(s_line.plane_r2.is_finite());

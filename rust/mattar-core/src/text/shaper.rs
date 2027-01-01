@@ -409,13 +409,15 @@ impl PdfTextShaper {
                 advance_decoration_run(
                     &mut ul_active,
                     run.is_underline,
-                    ul_sx + dx,
-                    ul_sy + dy,
-                    ul_ex + dx,
-                    ul_ey + dy,
-                    (tok_eff_size * 0.06).max(0.5),
-                    run.color_argb,
-                    false,
+                    DecorationSpan {
+                        sx: ul_sx + dx,
+                        sy: ul_sy + dy,
+                        ex: ul_ex + dx,
+                        ey: ul_ey + dy,
+                        stroke_width_pt: (tok_eff_size * 0.06).max(0.5),
+                        color_argb: run.color_argb,
+                        is_strikethrough: false,
+                    },
                     &mut underlines,
                 );
 
@@ -426,13 +428,15 @@ impl PdfTextShaper {
                 advance_decoration_run(
                     &mut st_active,
                     run.is_strikethrough,
-                    st_sx + dx,
-                    st_sy + dy,
-                    st_ex + dx,
-                    st_ey + dy,
-                    (tok_eff_size * 0.06).max(0.5),
-                    run.color_argb,
-                    true,
+                    DecorationSpan {
+                        sx: st_sx + dx,
+                        sy: st_sy + dy,
+                        ex: st_ex + dx,
+                        ey: st_ey + dy,
+                        stroke_width_pt: (tok_eff_size * 0.06).max(0.5),
+                        color_argb: run.color_argb,
+                        is_strikethrough: true,
+                    },
                     &mut underlines,
                 );
 
@@ -579,15 +583,17 @@ impl PdfTextShaper {
         flush_active_decorations(&mut ul_active, &mut st_active, &mut underlines);
         assemble_shaped_text_layout(
             node,
-            outlines,
-            glyphs,
-            caret_stops,
-            underlines,
-            selection_range,
-            Arc::clone(&node.clip_paths),
-            linear_pdf,
-            emitted_horiz_scale_pct,
-            node.leading_pt,
+            ShapedLayoutParts {
+                outlines,
+                glyphs,
+                caret_stops,
+                underlines,
+                selection_range,
+                clip_paths: Arc::clone(&node.clip_paths),
+                pdf_text_linear: linear_pdf,
+                horiz_scale_pct: emitted_horiz_scale_pct,
+                leading_pt: node.leading_pt,
+            },
         )
     }
 
@@ -764,13 +770,15 @@ impl PdfTextShaper {
                 .collect();
             let mut shaped_items = shape_line_runs(
                 &para_chars,
-                &node.runs,
-                fallback_run,
-                &original_encodings,
+                &LineRunShapingCtx {
+                    runs: &node.runs,
+                    fallback_run,
+                    original_encodings: &original_encodings,
+                    base_graphics: &base_graphics,
+                    scale_x,
+                    scale_y,
+                },
                 atlas,
-                &base_graphics,
-                scale_x,
-                scale_y,
             );
 
             let mut wrapped_lines = Vec::new();
@@ -1165,13 +1173,15 @@ impl PdfTextShaper {
                     advance_decoration_run(
                         &mut ul_active,
                         item.is_underline,
-                        ul_sx + dx,
-                        ul_sy + dy,
-                        ul_ex + dx,
-                        ul_ey + dy,
-                        (item.font_size_pt * 0.06).max(0.5),
-                        item.color_argb,
-                        false,
+                        DecorationSpan {
+                            sx: ul_sx + dx,
+                            sy: ul_sy + dy,
+                            ex: ul_ex + dx,
+                            ey: ul_ey + dy,
+                            stroke_width_pt: (item.font_size_pt * 0.06).max(0.5),
+                            color_argb: item.color_argb,
+                            is_strikethrough: false,
+                        },
                         &mut underlines,
                     );
 
@@ -1182,13 +1192,15 @@ impl PdfTextShaper {
                     advance_decoration_run(
                         &mut st_active,
                         item.is_strikethrough,
-                        st_sx + dx,
-                        st_sy + dy,
-                        st_ex + dx,
-                        st_ey + dy,
-                        (item.font_size_pt * 0.06).max(0.5),
-                        item.color_argb,
-                        true,
+                        DecorationSpan {
+                            sx: st_sx + dx,
+                            sy: st_sy + dy,
+                            ex: st_ex + dx,
+                            ey: st_ey + dy,
+                            stroke_width_pt: (item.font_size_pt * 0.06).max(0.5),
+                            color_argb: item.color_argb,
+                            is_strikethrough: true,
+                        },
                         &mut underlines,
                     );
 
@@ -1257,15 +1269,17 @@ impl PdfTextShaper {
 
         assemble_shaped_text_layout(
             node,
-            outlines,
-            glyphs,
-            caret_stops,
-            underlines,
-            selection_range,
-            clip_paths,
-            linear_pdf,
-            emitted_horiz_scale_pct,
-            line_height_visual,
+            ShapedLayoutParts {
+                outlines,
+                glyphs,
+                caret_stops,
+                underlines,
+                selection_range,
+                clip_paths,
+                pdf_text_linear: linear_pdf,
+                horiz_scale_pct: emitted_horiz_scale_pct,
+                leading_pt: line_height_visual,
+            },
         )
     }
 }
@@ -1640,17 +1654,28 @@ fn runs_share_style(a: &StyledTextRun, b: &StyledTextRun) -> bool {
         && a.highlight_color_argb == b.highlight_color_argb
 }
 
-#[allow(clippy::too_many_arguments)]
-fn shape_line_runs<'a>(
-    line_chars: &[(usize, char)],
+struct LineRunShapingCtx<'a> {
     runs: &'a [StyledTextRun],
     fallback_run: &'a StyledTextRun,
-    original_encodings: &[Option<OriginalGlyphEncoding<'a>>],
-    atlas: &FontAtlas,
+    original_encodings: &'a [Option<OriginalGlyphEncoding<'a>>],
     base_graphics: &'a TextRunGraphics,
     scale_x: f32,
     scale_y: f32,
+}
+
+fn shape_line_runs<'a>(
+    line_chars: &[(usize, char)],
+    ctx: &LineRunShapingCtx<'a>,
+    atlas: &FontAtlas,
 ) -> Vec<ShapedRunItem<'a>> {
+    let LineRunShapingCtx {
+        runs,
+        fallback_run,
+        original_encodings,
+        base_graphics,
+        scale_x,
+        scale_y,
+    } = *ctx;
     let mut out = Vec::with_capacity(line_chars.len());
     if line_chars.is_empty() {
         return out;
@@ -2241,9 +2266,7 @@ fn encode_bundled_fallback(
     (GlyphBytes::empty(), None, false, None)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn assemble_shaped_text_layout(
-    node: &TextFrameNode,
+struct ShapedLayoutParts {
     outlines: Vec<Arc<GlyphOutline>>,
     glyphs: Vec<ShapedGlyph>,
     caret_stops: Vec<CaretStop>,
@@ -2253,7 +2276,20 @@ fn assemble_shaped_text_layout(
     pdf_text_linear: PdfMatrix,
     horiz_scale_pct: f32,
     leading_pt: f32,
-) -> ShapedTextLayout {
+}
+
+fn assemble_shaped_text_layout(node: &TextFrameNode, parts: ShapedLayoutParts) -> ShapedTextLayout {
+    let ShapedLayoutParts {
+        outlines,
+        glyphs,
+        caret_stops,
+        underlines,
+        selection_range,
+        clip_paths,
+        pdf_text_linear,
+        horiz_scale_pct,
+        leading_pt,
+    } = parts;
     let ts = &node.text_state_after;
     let highlight_rects = compute_highlight_rects(&glyphs, node.highlight_color_argb);
     let selection_rects = compute_selection_rects(&glyphs, selection_range);
@@ -2288,10 +2324,8 @@ fn run_for_char<'a>(
         .unwrap_or(fallback)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn advance_decoration_run(
-    active: &mut Option<(f32, f32, f32, f32, f32, u32)>,
-    enabled: bool,
+#[derive(Clone, Copy)]
+struct DecorationSpan {
     sx: f32,
     sy: f32,
     ex: f32,
@@ -2299,8 +2333,23 @@ fn advance_decoration_run(
     stroke_width_pt: f32,
     color_argb: u32,
     is_strikethrough: bool,
+}
+
+fn advance_decoration_run(
+    active: &mut Option<(f32, f32, f32, f32, f32, u32)>,
+    enabled: bool,
+    span: DecorationSpan,
     out: &mut Vec<UnderlineSegment>,
 ) {
+    let DecorationSpan {
+        sx,
+        sy,
+        ex,
+        ey,
+        stroke_width_pt,
+        color_argb,
+        is_strikethrough,
+    } = span;
     if enabled {
         match *active {
             Some((_, _, _, _, _, col)) if col == color_argb => {
