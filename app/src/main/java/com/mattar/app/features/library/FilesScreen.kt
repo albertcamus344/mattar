@@ -337,12 +337,6 @@ fun FilesScreen(
             onRegisterFabAction?.invoke(null)
         }
     }
-    val docsByTab = remember(documents, tabItems, sortField, sortAscending) {
-        tabItems.associate { (tabKey, _) ->
-            tabKey to filterAndSortDocuments(documents, tabKey, sortField, sortAscending)
-        }
-    }
-    val visible = docsByTab[filter].orEmpty()
 
     Box(
         modifier = modifier
@@ -355,6 +349,9 @@ fun FilesScreen(
                 .statusBarsPadding(),
         ) {
             if (isSelectMode) {
+                val visible = remember(documents, filter, sortField, sortAscending) {
+                    filterAndSortDocuments(documents, filter, sortField, sortAscending)
+                }
                 val selectedDocs = remember(documents, selectionState.selectedIds) {
                     selectionState.selectedDocuments(documents)
                 }
@@ -468,7 +465,9 @@ fun FilesScreen(
                         )
                         return@HorizontalPager
                     }
-                    val pageDocs = docsByTab[pageTabKey].orEmpty()
+                    val pageDocs = remember(documents, pageTabKey, sortField, sortAscending) {
+                        filterAndSortDocuments(documents, pageTabKey, sortField, sortAscending)
+                    }
                     AnimatedContent(
                         targetState = grid,
                         transitionSpec = {

@@ -161,7 +161,7 @@ fun InPlaceAcroFormFieldOverlay(
     hostScope: PageOverlayHostScope,
     pageColorTheme: PdfPageColorTheme,
     isActive: Boolean,
-    draftText: String,
+    draftTextProvider: () -> String,
     onDraftTextChange: (String) -> Unit,
     onActivateField: (AcroFormFieldInfo) -> Unit,
     onCommitValue: (AcroFormFieldInfo, String) -> Unit,
@@ -345,42 +345,70 @@ fun InPlaceAcroFormFieldOverlay(
                 )
             }
             isActive -> {
-                val targetFontSp = (field.height * hostScope.scaleFactor * 0.56f)
-                    .coerceIn(9f, 18f)
-                    .sp
-                BasicTextField(
-                    value = draftText,
-                    onValueChange = onDraftTextChange,
-                    singleLine = !(field.height > 28f || field.value.contains("\n")),
-                    textStyle = TextStyle(
-                        color = fieldInkColor,
-                        fontSize = targetFontSp,
-                        lineHeight = (targetFontSp.value * 1.2f).sp,
-                    ),
-                    cursorBrush = SolidColor(primaryColor),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (field.fieldKind == AcroFormFieldKind.DATE) KeyboardType.Number else KeyboardType.Text,
-                        imeAction = if ((field.height > 28f || field.value.contains("\n"))) ImeAction.Default else ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = {
-                            onCommitValue(field, draftText)
-                            onAdvanceNext()
-                        },
-                        onDone = {
-                            onCommitValue(field, draftText)
-                            onDismissActive()
-                        },
-                    ),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .focusRequester(focusRequester)
-                        .background(Color.Transparent)
-                        .testTag("acroform_inline_input_${field.fullyQualifiedName}"),
+                InPlaceAcroFormInlineTextField(
+                    field = field,
+                    hostScope = hostScope,
+                    fieldInkColor = fieldInkColor,
+                    primaryColor = primaryColor,
+                    focusRequester = focusRequester,
+                    draftTextProvider = draftTextProvider,
+                    onDraftTextChange = onDraftTextChange,
+                    onCommitValue = onCommitValue,
+                    onAdvanceNext = onAdvanceNext,
+                    onDismissActive = onDismissActive,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun InPlaceAcroFormInlineTextField(
+    field: AcroFormFieldInfo,
+    hostScope: PageOverlayHostScope,
+    fieldInkColor: Color,
+    primaryColor: Color,
+    focusRequester: FocusRequester,
+    draftTextProvider: () -> String,
+    onDraftTextChange: (String) -> Unit,
+    onCommitValue: (AcroFormFieldInfo, String) -> Unit,
+    onAdvanceNext: () -> Unit,
+    onDismissActive: () -> Unit,
+) {
+    val draftText = draftTextProvider()
+    val targetFontSp = (field.height * hostScope.scaleFactor * 0.56f)
+        .coerceIn(9f, 18f)
+        .sp
+    BasicTextField(
+        value = draftText,
+        onValueChange = onDraftTextChange,
+        singleLine = !(field.height > 28f || field.value.contains("\n")),
+        textStyle = TextStyle(
+            color = fieldInkColor,
+            fontSize = targetFontSp,
+            lineHeight = (targetFontSp.value * 1.2f).sp,
+        ),
+        cursorBrush = SolidColor(primaryColor),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (field.fieldKind == AcroFormFieldKind.DATE) KeyboardType.Number else KeyboardType.Text,
+            imeAction = if ((field.height > 28f || field.value.contains("\n"))) ImeAction.Default else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = {
+                onCommitValue(field, draftTextProvider())
+                onAdvanceNext()
+            },
+            onDone = {
+                onCommitValue(field, draftTextProvider())
+                onDismissActive()
+            },
+        ),
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .background(Color.Transparent)
+            .testTag("acroform_inline_input_${field.fullyQualifiedName}"),
+    )
 }
 
 /**

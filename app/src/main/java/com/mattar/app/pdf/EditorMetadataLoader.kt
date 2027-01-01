@@ -4,6 +4,7 @@ import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
+import com.mattar.app.model.PdfLinkAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
 import com.mattar.app.model.PdfOutlineItem
 import com.mattar.app.model.PdfShapeAnnotation
@@ -47,6 +48,7 @@ data class EditorMetadataSnapshot(
     val formFields: List<AcroFormFieldInfo> = emptyList(),
     val outlineItems: List<PdfOutlineItem> = emptyList(),
     val documentMetadata: DocumentMetadata = DocumentMetadata(),
+    val linkAnnotations: List<PdfLinkAnnotation> = emptyList(),
 )
 
 /**
@@ -131,6 +133,7 @@ class EditorMetadataLoader internal constructor(
     },
     private val extractOutline: (PDDocument) -> List<PdfOutlineItem> = { emptyList() },
     private val extractDocumentMetadata: (PDDocument) -> DocumentMetadata = { DocumentMetadata() },
+    private val extractLinks: (PDDocument) -> List<PdfLinkAnnotation> = { emptyList() },
 ) {
     constructor(
         contentEngine: PdfBoxContentEngine,
@@ -154,6 +157,7 @@ class EditorMetadataLoader internal constructor(
         extractMarkupsForPages = { doc, pages -> advancedEngine.extractTextMarkupAnnotations(doc, pages) },
         extractOutline = { doc -> advancedEngine.extractOutline(doc) },
         extractDocumentMetadata = { doc -> advancedEngine.getMetadata(doc) },
+        extractLinks = { doc -> advancedEngine.extractLinkAnnotations(doc) },
     )
 
     fun load(file: File): EditorMetadataSnapshot {
@@ -209,6 +213,7 @@ class EditorMetadataLoader internal constructor(
             formFields = runCatching { extractFormFields(doc) }.getOrDefault(emptyList()),
             outlineItems = runCatching { extractOutline(doc) }.getOrDefault(emptyList()),
             documentMetadata = runCatching { extractDocumentMetadata(doc) }.getOrDefault(DocumentMetadata()),
+            linkAnnotations = runCatching { extractLinks(doc) }.getOrDefault(emptyList()),
         )
     }
 

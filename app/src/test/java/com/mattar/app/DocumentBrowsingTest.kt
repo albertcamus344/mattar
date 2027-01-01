@@ -221,4 +221,41 @@ class DocumentBrowsingTest {
             filterAndSortDocuments(docs, DocumentBrowseTabKey.All, DocumentSortField.PAGES, false).map { it.id },
         )
     }
+
+    @Test
+    fun filterAndSortDocuments_trashTabShortCircuitsToEmptyAndUnknownStorageKeyFallsBackToAll() {
+        assertTrue(
+            "Trash tab should short-circuit to emptyList() for active documents",
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.Trash, DocumentSortField.DATE, false).isEmpty(),
+        )
+        assertTrue(
+            "Trash tab should short-circuit even with a matching search query",
+            filterAndSortDocuments(docs, DocumentBrowseTabKey.Trash, DocumentSortField.NAME, true, "alpha").isEmpty(),
+        )
+
+        val unknownKey = DocumentBrowseTabKey.fromStorageKey("CustomUnknownTab")
+        assertEquals(DocumentBrowseTabKey.All, unknownKey)
+        assertEquals(
+            listOf("1", "4", "3", "2"),
+            filterAndSortDocuments(docs, unknownKey, DocumentSortField.DATE, false).map { it.id },
+        )
+    }
+
+    @Test
+    fun filterAndSortDocuments_nameSortUsesCaseInsensitiveOrderAcrossMixedCase() {
+        val mixedCaseDocs = listOf(
+            docs[0].copy(id = "a", name = "delta.pdf"),
+            docs[0].copy(id = "b", name = "Alpha.pdf"),
+            docs[0].copy(id = "c", name = "beta.pdf"),
+            docs[0].copy(id = "d", name = "CHARLIE.pdf"),
+        )
+        assertEquals(
+            listOf("b", "c", "d", "a"),
+            filterAndSortDocuments(mixedCaseDocs, DocumentBrowseTabKey.All, DocumentSortField.NAME, true).map { it.id },
+        )
+        assertEquals(
+            listOf("a", "d", "c", "b"),
+            filterAndSortDocuments(mixedCaseDocs, DocumentBrowseTabKey.All, DocumentSortField.NAME, false).map { it.id },
+        )
+    }
 }

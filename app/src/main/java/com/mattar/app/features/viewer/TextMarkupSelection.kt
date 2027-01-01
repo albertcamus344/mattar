@@ -80,23 +80,32 @@ internal fun computeSelectiveTextSelection(
     if (hypot(endPt.x - startPt.x, endPt.y - startPt.y) < 3.5f) {
         return SelectiveTextSelectionResult(emptyList(), "")
     }
-    val allLines = flattenLines(blocks)
-    if (allLines.isEmpty()) return SelectiveTextSelectionResult(emptyList(), "")
+    return computeSelectiveTextSelection(buildTextMarkupLineIndex(blocks), startPt, endPt)
+}
 
-    val spans = computeSelectiveTextMarkupRects(blocks, startPt, endPt)
-    if (spans.isEmpty()) return SelectiveTextSelectionResult(emptyList(), "")
-
-    val linesText = ArrayList<String>(spans.size)
-    for (span in spans) {
-        val matchingLine = allLines.minByOrNull { item ->
-            abs(item.line.baselinePt - span.baselinePt) +
-                if (item.line.bounds.right >= span.rectPt.left && item.line.bounds.left <= span.rectPt.right) 0f else 100f
-        }?.line ?: continue
-        val extracted = extractTextInXRange(matchingLine, span.rectPt.left, span.rectPt.right)
+/**
+ * Indexed overload of [computeSelectiveTextSelection] that avoids per-drag-event flattening,
+ * sorting, and reverse line lookups.
+ */
+internal fun computeSelectiveTextSelection(
+    index: TextMarkupLineIndex,
+    startPt: Offset,
+    endPt: Offset,
+): SelectiveTextSelectionResult {
+    if (index.isEmpty) return SelectiveTextSelectionResult(emptyList(), "")
+    if (hypot(endPt.x - startPt.x, endPt.y - startPt.y) < 3.5f) {
+        return SelectiveTextSelectionResult(emptyList(), "")
+    }
+    val spans = ArrayList<SelectiveMarkupSpan>()
+    val linesText = ArrayList<String>()
+    forEachSelectiveMarkupSpan(index, startPt, endPt) { line, span ->
+        spans += span
+        val extracted = extractTextInXRange(line, span.rectPt.left, span.rectPt.right)
         if (extracted.isNotEmpty()) {
             linesText += extracted
         }
     }
+    if (spans.isEmpty()) return SelectiveTextSelectionResult(emptyList(), "")
     return SelectiveTextSelectionResult(
         spans = spans,
         selectedText = linesText.joinToString("\n").trim(),
@@ -177,17 +186,33 @@ internal fun computeSelectiveTextMarkupRects(
 ): List<SelectiveMarkupSpan> {
     if (index.isEmpty) return emptyList()
     if (hypot(endPt.x - startPt.x, endPt.y - startPt.y) < 3.5f) return emptyList()
+    val spans = ArrayList<SelectiveMarkupSpan>()
+    forEachSelectiveMarkupSpan(index, startPt, endPt) { _, span ->
+        spans += span
+    }
+    return spans
+}
+
+private inline fun forEachSelectiveMarkupSpan(
+    index: TextMarkupLineIndex,
+    startPt: Offset,
+    endPt: Offset,
+    onSpan: (PdfTextLine, SelectiveMarkupSpan) -> Unit,
+) {
+    if (index.isEmpty) return
+    if (hypot(endPt.x - startPt.x, endPt.y - startPt.y) < 3.5f) return
 
     val allLines = index.sortedLines
     val startItem = findNearestLine(allLines, startPt)
     val endItem = findNearestLine(allLines, endPt)
-    val singleAnchor = startItem ?: endItem ?: return emptyList()
+    val singleAnchor = startItem ?: endItem ?: return
     if (startItem == null || endItem == null || startItem.line === endItem.line) {
         val minX = min(startPt.x, endPt.x)
         val maxX = max(startPt.x, endPt.x)
-        if (maxX - minX < 2f) return emptyList()
-        val snapped = snapLineRange(singleAnchor.line, minX, maxX) ?: return emptyList()
-        return listOf(toSpan(singleAnchor.block.pageIndex, singleAnchor.line, snapped.first, snapped.second))
+        if (maxX - minX < 2f) return
+        val snapped = snapLineRange(singleAnchor.line, minX, maxX) ?: return
+        onSpan(singleAnchor.line, toSpan(singleAnchor.block.pageIndex, singleAnchor.line, snapped.first, snapped.second))
+        return
     }
 
     val baselineDelta = abs(startItem.line.baselinePt - endItem.line.baselinePt)
@@ -195,7 +220,7 @@ internal fun computeSelectiveTextMarkupRects(
     if (baselineDelta < minFontSize * 0.5f) {
         val minX = min(startPt.x, endPt.x)
         val maxX = max(startPt.x, endPt.x)
-        if (maxX - minX < 2f) return emptyList()
+        if (maxX - minX < 2f) return
         val bandY = (startItem.line.baselinePt + endItem.line.baselinePt) / 2f
         val bandHalf = minFontSize * 0.55f
         val lo = lowerBoundBaseline(allLines, bandY - bandHalf)
@@ -211,17 +236,16 @@ internal fun computeSelectiveTextMarkupRects(
             }
             i++
         }
-        if (bandItems.isEmpty()) return emptyList()
+        if (bandItems.isEmpty()) return
         if (bandItems.size > 1) {
             bandItems.sortBy { it.line.bounds.left }
         }
-        val spans = ArrayList<SelectiveMarkupSpan>(bandItems.size)
         for (j in 0 until bandItems.size) {
             val item = bandItems[j]
             val snapped = snapLineRange(item.line, minX, maxX) ?: continue
-            spans += toSpan(item.block.pageIndex, item.line, snapped.first, snapped.second)
+            onSpan(item.line, toSpan(item.block.pageIndex, item.line, snapped.first, snapped.second))
         }
-        return spans
+        return
     }
 
     val startBeforeEnd = startItem.line.baselinePt < endItem.line.baselinePt
@@ -237,7 +261,6 @@ internal fun computeSelectiveTextMarkupRects(
     val maxY = botItem.line.baselinePt + 2f
 
     val startIdx = lowerBoundBaseline(allLines, minY)
-    val spans = ArrayList<SelectiveMarkupSpan>()
     var i = startIdx
     while (i < allLines.size) {
         val item = allLines[i]
@@ -263,10 +286,9 @@ internal fun computeSelectiveTextMarkupRects(
         } ?: continue
 
         if (range.second - range.first >= 2f) {
-            spans += toSpan(item.block.pageIndex, line, range.first, range.second)
+            onSpan(line, toSpan(item.block.pageIndex, line, range.first, range.second))
         }
     }
-    return spans
 }
 
 private fun lowerBoundBaseline(lines: List<IndexedTextLine>, targetBaseline: Float): Int {

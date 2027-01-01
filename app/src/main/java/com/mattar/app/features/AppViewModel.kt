@@ -3248,6 +3248,7 @@ class AppViewModel internal constructor(
                             outlineItems = metadata.outlineItems,
                             documentMetadata = metadata.documentMetadata,
                         )
+                        seedLinkIndex(docId, expectedVersion, metadata.linkAnnotations)
                     }
                 }
             }.onFailure { error ->
@@ -3622,6 +3623,7 @@ class AppViewModel internal constructor(
         autoSaveJob = null
         val preserveDirtyWork = !discardDirty && _editor.value.dirty
         clearPageTextCache()
+        clearLinkIndex()
         hydrationJob?.cancel()
         hydrationJob = null
         rustBackend?.resetSession()
@@ -6224,38 +6226,155 @@ class AppViewModel internal constructor(
         )
     }
 
-    private data class CachedPageLinksKey(
+    private data class DocumentLinksKey(
         val documentKey: String,
         val version: Int,
-        val pageIndex: Int,
     )
 
-    private val pageLinksCache = java.util.concurrent.ConcurrentHashMap<CachedPageLinksKey, List<PdfLinkAnnotation>>()
+    private val linkIndexLock = Any()
+    private var cachedLinkIndexKey: DocumentLinksKey? = null
+    private var cachedLinkIndex: Map<Int, List<PdfLinkAnnotation>>? = null
+    private var inFlightLinkIndexKey: DocumentLinksKey? = null
+    private var inFlightLinkIndex: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>? = null
+    private var inFlightLinkIndexJob: Job? = null
+
+    private fun clearLinkIndex() {
+        val jobToCancel: Job?
+        val deferredToCancel: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>?
+        synchronized(linkIndexLock) {
+            cachedLinkIndexKey = null
+            cachedLinkIndex = null
+            inFlightLinkIndexKey = null
+            jobToCancel = inFlightLinkIndexJob
+            inFlightLinkIndexJob = null
+            deferredToCancel = inFlightLinkIndex
+            inFlightLinkIndex = null
+        }
+        jobToCancel?.cancel()
+        deferredToCancel?.cancel()
+    }
+
+    private fun seedLinkIndex(
+        documentKey: String,
+        version: Int,
+        links: List<PdfLinkAnnotation>,
+    ) {
+        val key = DocumentLinksKey(documentKey, version)
+        val byPage = links.groupBy { it.pageIndex }.filterValues { it.isNotEmpty() }
+        val jobToCancel: Job?
+        val deferredToComplete: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>?
+        synchronized(linkIndexLock) {
+            cachedLinkIndexKey = key
+            cachedLinkIndex = byPage
+            if (inFlightLinkIndexKey == key) {
+                deferredToComplete = inFlightLinkIndex
+                jobToCancel = inFlightLinkIndexJob
+                inFlightLinkIndexKey = null
+                inFlightLinkIndex = null
+                inFlightLinkIndexJob = null
+            } else {
+                deferredToComplete = null
+                jobToCancel = null
+            }
+        }
+        deferredToComplete?.complete(byPage)
+        jobToCancel?.cancel()
+    }
 
     suspend fun loadLinksForPage(pageIndex: Int): List<PdfLinkAnnotation> {
         val state = _editor.value
         val doc = state.doc
         val file = (state.workingFile ?: doc?.file)?.takeIf { it.exists() } ?: return emptyList()
         val docKey = doc?.id ?: file.absolutePath
-        val key = CachedPageLinksKey(docKey, state.version, pageIndex)
-        pageLinksCache[key]?.let { return it }
-        val password = if (state.workingFile == null && doc != null && doc.isEncrypted) {
-            sessionPasswords[doc.id]
-        } else {
-            null
+        val key = DocumentLinksKey(docKey, state.version)
+
+        var supersededJob: Job? = null
+        var supersededDeferred: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>? = null
+        var startedDeferred: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>? = null
+        val deferred: CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>> = synchronized(linkIndexLock) {
+            if (cachedLinkIndexKey == key) {
+                cachedLinkIndex?.let { return it[pageIndex].orEmpty() }
+            }
+            if (inFlightLinkIndexKey == key) {
+                inFlightLinkIndex?.let { return@synchronized it }
+            }
+            if (cachedLinkIndexKey != key) {
+                cachedLinkIndexKey = null
+                cachedLinkIndex = null
+            }
+            if (inFlightLinkIndexKey != null && inFlightLinkIndexKey != key) {
+                supersededJob = inFlightLinkIndexJob
+                supersededDeferred = inFlightLinkIndex
+                inFlightLinkIndexKey = null
+                inFlightLinkIndex = null
+                inFlightLinkIndexJob = null
+            }
+            val newDeferred = CompletableDeferred<Map<Int, List<PdfLinkAnnotation>>>()
+            inFlightLinkIndexKey = key
+            inFlightLinkIndex = newDeferred
+            startedDeferred = newDeferred
+            newDeferred
         }
-        val extracted = withContext(Dispatchers.IO) {
-            pdfOps.extractLinkAnnotations(
-                file = file,
-                pageIndices = setOf(pageIndex),
-                password = password,
-            )
+
+        supersededJob?.cancel()
+        supersededDeferred?.cancel()
+
+        val ownedDeferred = startedDeferred
+        if (ownedDeferred != null) {
+            val password = if (state.workingFile == null && doc != null && doc.isEncrypted) {
+                sessionPasswords[doc.id]
+            } else {
+                null
+            }
+            val job = viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val extracted = pdfOps.extractLinkAnnotations(
+                        file = file,
+                        pageIndices = null,
+                        password = password,
+                    )
+                    val byPage = extracted.groupBy { it.pageIndex }.filterValues { it.isNotEmpty() }
+                    synchronized(linkIndexLock) {
+                        if (inFlightLinkIndex === ownedDeferred) {
+                            cachedLinkIndexKey = key
+                            cachedLinkIndex = byPage
+                            inFlightLinkIndexKey = null
+                            inFlightLinkIndex = null
+                            inFlightLinkIndexJob = null
+                        }
+                    }
+                    ownedDeferred.complete(byPage)
+                } catch (ce: CancellationException) {
+                    synchronized(linkIndexLock) {
+                        if (inFlightLinkIndex === ownedDeferred) {
+                            inFlightLinkIndexKey = null
+                            inFlightLinkIndex = null
+                            inFlightLinkIndexJob = null
+                        }
+                    }
+                    ownedDeferred.cancel(ce)
+                    throw ce
+                } catch (e: Exception) {
+                    android.util.Log.w("AppViewModel", "Failed to extract PDF link annotations", e)
+                    synchronized(linkIndexLock) {
+                        if (inFlightLinkIndex === ownedDeferred) {
+                            inFlightLinkIndexKey = null
+                            inFlightLinkIndex = null
+                            inFlightLinkIndexJob = null
+                        }
+                    }
+                    ownedDeferred.complete(emptyMap())
+                }
+            }
+            synchronized(linkIndexLock) {
+                if (inFlightLinkIndex === ownedDeferred) {
+                    inFlightLinkIndexJob = job
+                }
+            }
         }
-        if (pageLinksCache.size > 64) {
-            pageLinksCache.clear()
-        }
-        pageLinksCache[key] = extracted
-        return extracted
+
+        val index = deferred.await()
+        return index[pageIndex].orEmpty()
     }
 
     fun flattenCurrentDocument(

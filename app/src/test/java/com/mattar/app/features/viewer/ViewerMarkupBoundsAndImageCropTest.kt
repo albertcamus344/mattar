@@ -507,4 +507,134 @@ class ViewerMarkupBoundsAndImageCropTest {
             indexedNs < unindexedNs,
         )
     }
+
+    @Test
+    fun computeSelectiveTextSelection_indexedOverloadMatchesBlocksOverloadAcrossAllGestureKinds() {
+        val leftLine0 = glyphLine(0, "Hello world", left = 40f, top = 100f, charWidth = 10f, height = 14f)
+        val leftLine1 = glyphLine(1, "Second line", left = 40f, top = 120f, charWidth = 10f, height = 14f)
+        val leftLine2 = glyphLine(2, "Third line!", left = 40f, top = 140f, charWidth = 10f, height = 14f)
+        val leftBlock = PdfTextBlock(
+            id = "col_left",
+            pageIndex = 0,
+            text = "Hello world\nSecond line\nThird line!",
+            x = 40f,
+            y = 100f,
+            width = 110f,
+            height = 54f,
+            fontSize = 14f,
+            fontName = "Helvetica",
+            lineCount = 3,
+            baseline = 111.2f,
+            lines = listOf(leftLine0, leftLine1, leftLine2),
+        )
+        val rightLine0 = glyphLine(0, "Right col", left = 220f, top = 100f, charWidth = 10f, height = 14f)
+        val rightBlock = PdfTextBlock(
+            id = "col_right",
+            pageIndex = 0,
+            text = "Right col",
+            x = 220f,
+            y = 100f,
+            width = 90f,
+            height = 14f,
+            fontSize = 14f,
+            fontName = "Helvetica",
+            lineCount = 1,
+            baseline = 111.2f,
+            lines = listOf(rightLine0),
+        )
+        val blocks = listOf(leftBlock, rightBlock)
+        val index = buildTextMarkupLineIndex(blocks)
+
+        val gestures = listOf(
+            // Stationary tap
+            Offset(90f, 107f) to Offset(91f, 107f),
+            // Single-line partial drag
+            Offset(101f, 107f) to Offset(149f, 108f),
+            // Same-baseline horizontal drag spanning two blocks
+            Offset(101f, 107f) to Offset(269f, 107f),
+            // Multi-line top-down drag within left column
+            Offset(101f, 107f) to Offset(89f, 147f),
+            // Multi-line bottom-up drag within left column
+            Offset(89f, 147f) to Offset(101f, 107f),
+        )
+
+        for ((start, end) in gestures) {
+            val fromBlocks = computeSelectiveTextSelection(blocks, start, end)
+            val fromIndex = computeSelectiveTextSelection(index, start, end)
+            assertEquals("Spans must match for $start -> $end", fromBlocks.spans, fromIndex.spans)
+            assertEquals("Selected text must match for $start -> $end", fromBlocks.selectedText, fromIndex.selectedText)
+        }
+    }
+
+    @Test
+    fun computeSelectiveTextSelection_densePage150Lines120StepDragBenchmark() {
+        val lines = (0 until 150).map { i ->
+            glyphLine(
+                lineIndex = i,
+                text = "Line $i selective read text selection benchmark",
+                left = 36f,
+                top = 40f + i * 14f,
+                charWidth = 6f,
+                height = 11f,
+            )
+        }
+        val blocks = lines.chunked(10).mapIndexed { blockIdx, chunk ->
+            val top = chunk.first().bounds.top
+            val bottom = chunk.last().bounds.bottom
+            PdfTextBlock(
+                id = "dense_sel_block_$blockIdx",
+                pageIndex = 0,
+                text = chunk.joinToString("\n") { it.text },
+                x = 36f,
+                y = top,
+                width = 300f,
+                height = bottom - top,
+                fontSize = 11f,
+                fontName = "Helvetica",
+                lineCount = chunk.size,
+                baseline = chunk.first().baselinePt,
+                lines = chunk,
+            )
+        }
+        val index = buildTextMarkupLineIndex(blocks)
+        val start = Offset(48f, 45f)
+
+        // Warmup
+        repeat(15) { step ->
+            val end = Offset(240f, 55f + step * 12f)
+            computeSelectiveTextSelection(index, start, end)
+            computeSelectiveTextSelection(blocks, start, end)
+        }
+
+        var lastIndexed = SelectiveTextSelectionResult(emptyList(), "")
+        var lastUnindexed = SelectiveTextSelectionResult(emptyList(), "")
+        val rounds = 7
+        val indexedSamples = LongArray(rounds)
+        val unindexedSamples = LongArray(rounds)
+        for (r in 0 until rounds) {
+            val t0 = System.nanoTime()
+            for (step in 1..120) {
+                lastIndexed = computeSelectiveTextSelection(index, start, Offset(240f, 50f + step * 14f))
+            }
+            val t1 = System.nanoTime()
+            for (step in 1..120) {
+                lastUnindexed = computeSelectiveTextSelection(blocks, start, Offset(240f, 50f + step * 14f))
+            }
+            val t2 = System.nanoTime()
+            indexedSamples[r] = t1 - t0
+            unindexedSamples[r] = t2 - t1
+        }
+        indexedSamples.sort()
+        unindexedSamples.sort()
+        val indexedNs = indexedSamples[rounds / 2]
+        val unindexedNs = unindexedSamples[rounds / 2]
+
+        assertEquals(lastUnindexed.spans, lastIndexed.spans)
+        assertEquals(lastUnindexed.selectedText, lastIndexed.selectedText)
+        assertTrue(lastIndexed.spans.size >= 100)
+        assertTrue(
+            "Expected indexed 150-line 120-step selection drag median (${indexedNs}ns) to beat per-step rebuild (${unindexedNs}ns)",
+            indexedNs < unindexedNs,
+        )
+    }
 }

@@ -77,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -1221,14 +1222,14 @@ fun ViewerScreen(
     }
 
     val isEditingTextInPlace = contentSelection.isEditingInPlace && activeBlock != null
+    val hasDirtyFormDraft = rememberHasDirtyFormDraft(
+        uiState = uiState,
+        formFields = editor.formFields,
+    )
     val shouldGuardClose = shouldGuardViewerClose(
         dirty = editor.dirty,
         hasUnsavedCoordinatorChanges = contentSelection.hasUnsavedChanges || contentEditingCoordinator.hasUnsavedChanges(),
-        hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true ||
-            uiState.activeFormFieldName?.let { activeName ->
-                val field = editor.formFields.firstOrNull { it.fullyQualifiedName == activeName }
-                field != null && !field.isCheckbox && !field.isRadio && !field.isChoice && uiState.activeFormDraftText != field.value
-            } == true,
+        hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyFormDraft,
         hasDirtyParkedTabs = openTabs.any { it.docId != doc?.id && it.dirty },
     )
     val viewerBackProgress = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1266,11 +1267,6 @@ fun ViewerScreen(
     }
     val pageCount = editor.pageCount
 
-    val hasDirtyFormDraft = uiState.activeFormFieldName?.let { activeName ->
-        val field = editor.formFields.firstOrNull { it.fullyQualifiedName == activeName }
-        field != null && !field.isCheckbox && !field.isRadio && !field.isChoice &&
-            uiState.activeFormDraftText != field.value
-    } == true
     val hasAnyUnsavedChanges = editor.dirty ||
         contentSelection.hasUnsavedChanges ||
         uiState.newTextDraft?.text?.isNotBlank() == true ||
@@ -3910,6 +3906,28 @@ internal fun shouldGuardViewerClose(
     hasUnsavedDraft: Boolean,
     hasDirtyParkedTabs: Boolean = false,
 ): Boolean = dirty || hasUnsavedCoordinatorChanges || hasUnsavedDraft || hasDirtyParkedTabs
+
+@Composable
+internal fun rememberHasDirtyFormDraft(
+    uiState: ViewerUiState,
+    formFields: List<AcroFormFieldInfo>,
+): Boolean {
+    val activeFieldBaseline = remember(uiState.activeFormFieldName, formFields) {
+        val activeName = uiState.activeFormFieldName ?: return@remember null
+        val field = formFields.firstOrNull { it.fullyQualifiedName == activeName }
+        if (field != null && !field.isCheckbox && !field.isRadio && !field.isChoice) {
+            field.value
+        } else {
+            null
+        }
+    }
+    val hasDirty by remember(uiState, activeFieldBaseline) {
+        derivedStateOf {
+            activeFieldBaseline != null && uiState.activeFormDraftText != activeFieldBaseline
+        }
+    }
+    return hasDirty
+}
 
 /**
  * Normalizes and validates an external PDF link URI before opening it in an external browser/app.

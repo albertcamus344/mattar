@@ -102,6 +102,7 @@ import com.mattar.app.features.viewer.viewport.PageOverlayHostScope
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.features.viewer.viewport.detectSingleFingerDragGestures
+import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.DEFAULT_INK_PRESSURE
 import com.mattar.app.model.EditTool
@@ -524,6 +525,12 @@ fun PdfPageItem(
     val readSelectionScope = rememberCoroutineScope()
     var cachedPageLinks by remember(pageIndex, version) { mutableStateOf<List<PdfLinkAnnotation>?>(null) }
     val latestOnLoadPageLinks by rememberUpdatedState(onLoadPageLinks)
+    LaunchedEffect(pageIndex, version, mode) {
+        if (mode == EditorMode.Read && cachedPageLinks == null) {
+            val loader = latestOnLoadPageLinks ?: return@LaunchedEffect
+            cachedPageLinks = runCatching { loader(pageIndex) }.getOrDefault(emptyList())
+        }
+    }
     val latestOnLinkClicked by rememberUpdatedState(onLinkClicked)
     val latestOnReadPageTap by rememberUpdatedState(onReadPageTap)
     val pageColorFilter = remember(pageColorTheme) {
@@ -1535,7 +1542,9 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
     val selectionHighlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
     var onDemandReadBlocks by remember(pageIndex, version) { mutableStateOf<List<PdfTextBlock>>(emptyList()) }
     val effectiveReadBlocks = pageTextBlocks.ifEmpty { onDemandReadBlocks }
+    val readLineIndex = remember(effectiveReadBlocks) { buildTextMarkupLineIndex(effectiveReadBlocks) }
     val latestEffectiveReadBlocks by rememberUpdatedState(effectiveReadBlocks)
+    val latestReadLineIndex by rememberUpdatedState(readLineIndex)
     val latestOnLoadPageTextBlocks by rememberUpdatedState(onLoadPageTextBlocks)
     ComposeCanvas(
         modifier = Modifier
@@ -1586,10 +1595,10 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
                     onDrag = { change, _ ->
                         val anchor = latestReadSelectionAnchorPdf ?: return@detectDragGesturesAfterLongPress
                         change.consume()
-                        val blocks = latestEffectiveReadBlocks
-                        if (blocks.isEmpty()) return@detectDragGesturesAfterLongPress
+                        val lineIndex = latestReadLineIndex
+                        if (lineIndex.isEmpty) return@detectDragGesturesAfterLongPress
                         val currentPdf = latestScope.converter.screenPxToVisualPdf(change.position.x, change.position.y)
-                        val dragSel = computeSelectiveTextSelection(blocks, anchor, currentPdf)
+                        val dragSel = computeSelectiveTextSelection(lineIndex, anchor, currentPdf)
                         if (!dragSel.isEmpty) {
                             onReadSelectionResultChange(dragSel)
                         }
@@ -1640,9 +1649,9 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
             fixedOtherEndPdf = endHandleAnchorPdf,
             currentSelfPdf = startHandleAnchorPdf,
             onDragToPdfPoint = { newPointPdf, fixedEndPdf ->
-                val blocks = latestEffectiveReadBlocks
-                if (blocks.isNotEmpty()) {
-                    val updated = computeSelectiveTextSelection(blocks, newPointPdf, fixedEndPdf)
+                val lineIndex = latestReadLineIndex
+                if (!lineIndex.isEmpty) {
+                    val updated = computeSelectiveTextSelection(lineIndex, newPointPdf, fixedEndPdf)
                     if (!updated.isEmpty) {
                         onReadSelectionResultChange(updated)
                     }
@@ -1657,9 +1666,9 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
             fixedOtherEndPdf = startHandleAnchorPdf,
             currentSelfPdf = endHandleAnchorPdf,
             onDragToPdfPoint = { newPointPdf, fixedStartPdf ->
-                val blocks = latestEffectiveReadBlocks
-                if (blocks.isNotEmpty()) {
-                    val updated = computeSelectiveTextSelection(blocks, fixedStartPdf, newPointPdf)
+                val lineIndex = latestReadLineIndex
+                if (!lineIndex.isEmpty) {
+                    val updated = computeSelectiveTextSelection(lineIndex, fixedStartPdf, newPointPdf)
                     if (!updated.isEmpty) {
                         onReadSelectionResultChange(updated)
                     }
@@ -1822,7 +1831,7 @@ internal fun BoxScope.PdfPageSignOverlays(
     val selectedImageId = selection.selectedImageId
     val pendingSignatureDraft = selection.pendingSignatureDraft
     val activeFormFieldName = selection.activeFormFieldName
-    val activeFormDraftText = selection.activeFormDraftText
+    val activeFormDraftTextProvider = selection.activeFormDraftTextProvider
     val coordinator = editing.coordinator
     val onFormFieldDraftChange = callbacks.onFormFieldDraftChange
     val onFormFieldActivate = callbacks.onFormFieldActivate
@@ -1841,17 +1850,20 @@ internal fun BoxScope.PdfPageSignOverlays(
 
     if ((mode == EditorMode.Read || mode == EditorMode.Sign) && pageFormFields.isNotEmpty()) {
         pageFormFields.forEach { field ->
+            val onActivateField = remember(field.fullyQualifiedName, onFormFieldActivate, onFormFieldTap) {
+                { target: AcroFormFieldInfo ->
+                    onFormFieldActivate(target)
+                    onFormFieldTap(target)
+                }
+            }
             InPlaceAcroFormFieldOverlay(
                 field = field,
                 hostScope = scope,
                 pageColorTheme = pageColorTheme,
                 isActive = activeFormFieldName == field.fullyQualifiedName,
-                draftText = if (activeFormFieldName == field.fullyQualifiedName) activeFormDraftText else field.value,
+                draftTextProvider = activeFormDraftTextProvider,
                 onDraftTextChange = onFormFieldDraftChange,
-                onActivateField = { target ->
-                    onFormFieldActivate(target)
-                    onFormFieldTap(target)
-                },
+                onActivateField = onActivateField,
                 onCommitValue = onFormFieldCommit,
                 onAdvanceNext = onFormFieldAdvanceNext,
                 onDismissActive = onFormFieldDismiss,

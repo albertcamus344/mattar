@@ -136,13 +136,14 @@ fun filterAndSortDocuments(
     sortAscending: Boolean,
     searchQuery: String = "",
 ): List<PdfDocument> {
+    if (tabKey == DocumentBrowseTabKey.Trash) return emptyList()
     val trimmedQuery = searchQuery.trim()
     val filtered = documents.filter { doc ->
         val tabMatch = when (tabKey) {
             DocumentBrowseTabKey.All, DocumentBrowseTabKey.Recent -> true
             DocumentBrowseTabKey.Starred -> doc.isFavorite
             is DocumentBrowseTabKey.Folder -> doc.folderName.equals(tabKey.name, ignoreCase = true)
-            DocumentBrowseTabKey.Trash -> true
+            DocumentBrowseTabKey.Trash -> false
         }
         val queryMatch = if (trimmedQuery.isEmpty()) {
             true
@@ -165,7 +166,11 @@ fun filterAndSortDocuments(
         } else {
             filtered.sortedByDescending { it.modifiedAt }
         }
-        DocumentSortField.NAME -> if (sortAscending) filtered.sortedBy { it.name.lowercase() } else filtered.sortedByDescending { it.name.lowercase() }
+        DocumentSortField.NAME -> if (sortAscending) {
+            filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        } else {
+            filtered.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
         DocumentSortField.SIZE -> if (sortAscending) filtered.sortedBy { it.sizeBytes } else filtered.sortedByDescending { it.sizeBytes }
         DocumentSortField.PAGES -> if (sortAscending) filtered.sortedBy { it.pageCount } else filtered.sortedByDescending { it.pageCount }
     }

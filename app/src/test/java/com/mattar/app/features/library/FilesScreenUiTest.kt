@@ -495,4 +495,43 @@ class FilesScreenUiTest {
         val zebraTopPages = composeRule.onNodeWithText("Zebra").getUnclippedBoundsInRoot().top
         assertTrue("Expected Zebra (10p) above Alpha (2p) in Pages descending", zebraTopPages < alphaTopPages)
     }
+
+    @Test
+    fun filesScreen_lazyTabFiltering_switchesFolderTabsAndSelectAllUsesVisibleTabDocs() {
+        val docs = listOf(
+            sampleDoc("d1", "TaxReturn.pdf").copy(folderName = "Taxes"),
+            sampleDoc("d2", "W2Form.pdf").copy(folderName = "Taxes"),
+            sampleDoc("d3", "Invoice.pdf").copy(folderName = "Work"),
+        )
+        composeRule.setContent {
+            MattarTheme {
+                FilesScreen(
+                    documents = docs,
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially on All tab: all 3 docs are shown.
+        composeRule.onNodeWithText("TaxReturn").assertIsDisplayed()
+        composeRule.onNodeWithText("Invoice").assertIsDisplayed()
+
+        // Switch to Taxes folder tab and verify only Taxes docs are shown.
+        composeRule.onNodeWithText("Taxes").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("TaxReturn").assertIsDisplayed()
+        composeRule.onNodeWithText("W2Form").assertIsDisplayed()
+
+        // Long-press to enter select mode and verify Select All selects only the 2 visible Taxes docs.
+        composeRule.onNodeWithText("TaxReturn").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select all documents").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+    }
 }

@@ -88,7 +88,7 @@ data class PdfPageSelectionState(
     val pendingSignatureDraft: PendingSignatureDraft? = null,
     val newTextDraft: NewTextDraft? = null,
     val activeFormFieldName: String? = null,
-    val activeFormDraftText: String = "",
+    val activeFormDraftTextProvider: () -> String = { "" },
     val imageCropMode: Boolean = false,
     val imageAspectLocked: Boolean = true,
     val imageCropRectPt: RectF? = null,

@@ -2484,6 +2484,9 @@ class PdfDocumentOperations(
         }
     }
 
+    @Volatile
+    internal var onLinkPageIndexMapBuilt: ((Int) -> Unit)? = null
+
     fun extractLinkAnnotations(
         doc: PDDocument,
         pageIndices: Set<Int> = (0 until doc.numberOfPages).toSet(),
@@ -2493,9 +2496,17 @@ class PdfDocumentOperations(
         val validPages = pageIndices.filter { it in 0 until totalPages }.sorted()
         if (validPages.isEmpty()) return emptyList()
 
-        val pageIndexMap = IdentityHashMap<COSDictionary, Int>(totalPages)
-        for (i in 0 until totalPages) {
-            pageIndexMap[doc.getPage(i).cosObject] = i
+        var pageIndexMap: IdentityHashMap<COSDictionary, Int>? = null
+
+        fun getOrBuildPageIndexMap(): IdentityHashMap<COSDictionary, Int> {
+            pageIndexMap?.let { return it }
+            val built = IdentityHashMap<COSDictionary, Int>(totalPages)
+            for (i in 0 until totalPages) {
+                built[doc.getPage(i).cosObject] = i
+            }
+            pageIndexMap = built
+            onLinkPageIndexMapBuilt?.invoke(totalPages)
+            return built
         }
 
         val result = mutableListOf<PdfLinkAnnotation>()
@@ -2508,7 +2519,7 @@ class PdfDocumentOperations(
                 val link = annot as? PDAnnotationLink ?: continue
                 val rect = link.rectangle ?: continue
                 val visualRect = pdfRectToVisualRect(rect, crop, rotation) ?: continue
-                val target = resolveLinkTarget(doc, link, pageIndexMap) ?: continue
+                val target = resolveLinkTarget(doc, link, ::getOrBuildPageIndexMap) ?: continue
                 result.add(
                     PdfLinkAnnotation(
                         pageIndex = pageIndex,
@@ -2558,7 +2569,7 @@ class PdfDocumentOperations(
     private fun resolveLinkTarget(
         doc: PDDocument,
         link: PDAnnotationLink,
-        pageIndexMap: IdentityHashMap<COSDictionary, Int>,
+        getPageIndexMap: () -> IdentityHashMap<COSDictionary, Int>,
     ): PdfLinkTarget? {
         val action = runCatching { link.action }.getOrNull()
         if (action is PDActionURI) {
@@ -2571,12 +2582,12 @@ class PdfDocumentOperations(
             ?: runCatching { link.destination }.getOrNull()
         val resolvedPage = when (dest) {
             is PDPageDestination -> {
-                dest.page?.cosObject?.let { pageIndexMap[it] }
+                dest.page?.cosObject?.let { getPageIndexMap()[it] }
                     ?: dest.pageNumber.takeIf { it in 0 until doc.numberOfPages }
             }
             is PDNamedDestination -> {
                 val named = runCatching { doc.documentCatalog.findNamedDestinationPage(dest) }.getOrNull()
-                named?.page?.cosObject?.let { pageIndexMap[it] }
+                named?.page?.cosObject?.let { getPageIndexMap()[it] }
                     ?: named?.pageNumber?.takeIf { it in 0 until doc.numberOfPages }
             }
             else -> null

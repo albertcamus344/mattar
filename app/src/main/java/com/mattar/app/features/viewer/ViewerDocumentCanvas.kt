@@ -108,25 +108,9 @@ internal fun BoxScope.ViewerDocumentCanvas(
     val inlineHits = inlineSearch.page.hits
     val activeMatch = inlineHits.getOrNull(inlineSearch.activeIndex)
     val pageCount = editor.pageCount
-    val jumpToPage = actions.jumpToPage
-    val jumpToPageWithHistory = actions.jumpToPageWithHistory
-    val commitNewTextDraftIfPresent = actions.commitNewTextDraftIfPresent
-    val commitNewTextDraftIfPresentAwait = actions.commitNewTextDraftIfPresentAwait
 
     suspend fun flushActiveFormFieldAwait(clearSelection: Boolean = true): Boolean = actions.flushActiveFormFieldAwait(clearSelection)
 
-    fun placeNewTextDraft(
-        pageIndex: Int,
-        xPt: Float,
-        yPt: Float,
-        maxWidth: Float = 260f,
-        formatting: TextFormattingState = TextFormattingState(
-            fontSize = 14f,
-            color = 0xFF1A1A1E.toInt(),
-            fontName = "Helvetica",
-            lineSpacingScale = 1.25f,
-        ),
-    ) = actions.placeNewTextDraft(pageIndex, xPt, yPt, maxWidth, formatting)
     Column(Modifier.fillMaxSize()) {
         val canvasObscured = uiState.showSplitMenu || uiState.showStylePopover
         val tiledBitmapCache = remember(session) {
@@ -146,53 +130,71 @@ internal fun BoxScope.ViewerDocumentCanvas(
         val formDensity = LocalDensity.current
         val screenWidthDpForForm = with(formDensity) { formContainerWidthPx.toDp().value }
             .coerceAtLeast(240f)
-        val commitActiveFormFieldIfDirty: () -> Unit = {
-            activeFormField?.let { current ->
-                if (!current.isCheckbox && !current.isRadio && !current.isChoice &&
-                    uiState.activeFormDraftText != current.value
-                ) {
-                    vm.fillAcroFormField(current.fullyQualifiedName, uiState.activeFormDraftText)
+        val latestActiveFormField by rememberUpdatedState(activeFormField)
+        val latestOrderedFormFields by rememberUpdatedState(orderedFormFields)
+        val latestScreenWidthDpForForm by rememberUpdatedState(screenWidthDpForForm)
+        val latestEditor by rememberUpdatedState(editor)
+        val latestActions by rememberUpdatedState(actions)
+        val latestScreenReaderOn by rememberUpdatedState(screenReaderOn)
+        val activeFormDraftTextProvider = remember(uiState) {
+            { uiState.activeFormDraftText }
+        }
+        val commitActiveFormFieldIfDirty = remember(vm, uiState) {
+            {
+                latestActiveFormField?.let { current ->
+                    if (!current.isCheckbox && !current.isRadio && !current.isChoice &&
+                        uiState.activeFormDraftText != current.value
+                    ) {
+                        vm.fillAcroFormField(current.fullyQualifiedName, uiState.activeFormDraftText)
+                    }
                 }
+                Unit
             }
         }
-        val activateInPlaceFormField: (AcroFormFieldInfo) -> Unit = { field ->
-            if (activeFormField != null && activeFormField.fullyQualifiedName != field.fullyQualifiedName) {
-                commitActiveFormFieldIfDirty()
-            }
-            if (field.isSignature) {
-                uiState.activeFormFieldName = null
-                uiState.activeFormDraftText = ""
-                uiState.pendingSignatureField = field
-                uiState.fillSignInitialIsInitials = false
-                uiState.showFillSignPicker = true
-            } else {
-                uiState.activeFormFieldName = field.fullyQualifiedName
-                uiState.activeFormDraftText = field.value
-                if (!field.isCheckbox && !field.isRadio && !field.isChoice) {
-                    val pageWidthPt = session.pageInfo(field.pageIndex)?.widthPt?.coerceAtLeast(1f) ?: 612f
-                    val estHeightDp = field.height * (screenWidthDpForForm / pageWidthPt)
-                    if (shouldAutoZoomForFormField(estHeightDp, viewportController.zoomState.value)) {
-                        viewportController.animateZoom(2.2f)
-                        viewportController.animateScrollToPage(field.pageIndex)
+        val activateInPlaceFormField = remember(vm, uiState, session, viewportController, commitActiveFormFieldIfDirty) {
+            { field: AcroFormFieldInfo ->
+                val currentActive = latestActiveFormField
+                if (currentActive != null && currentActive.fullyQualifiedName != field.fullyQualifiedName) {
+                    commitActiveFormFieldIfDirty()
+                }
+                if (field.isSignature) {
+                    uiState.activeFormFieldName = null
+                    uiState.activeFormDraftText = ""
+                    uiState.pendingSignatureField = field
+                    uiState.fillSignInitialIsInitials = false
+                    uiState.showFillSignPicker = true
+                } else {
+                    uiState.activeFormFieldName = field.fullyQualifiedName
+                    uiState.activeFormDraftText = field.value
+                    if (!field.isCheckbox && !field.isRadio && !field.isChoice) {
+                        val pageWidthPt = session.pageInfo(field.pageIndex)?.widthPt?.coerceAtLeast(1f) ?: 612f
+                        val estHeightDp = field.height * (latestScreenWidthDpForForm / pageWidthPt)
+                        if (shouldAutoZoomForFormField(estHeightDp, viewportController.zoomState.value)) {
+                            viewportController.animateZoom(2.2f)
+                            viewportController.animateScrollToPage(field.pageIndex)
+                        }
                     }
                 }
             }
         }
-        val commitAndAdvanceFormField: (AcroFormFieldInfo, String, Int) -> Unit = { field, newVal, delta ->
-            if (newVal != field.value) {
-                vm.fillAcroFormField(field.fullyQualifiedName, newVal)
-            }
-            val idx = orderedFormFields.indexOfFirst { it.fullyQualifiedName == field.fullyQualifiedName }
-            val nextIdx = idx + delta
-            if (idx >= 0 && nextIdx in orderedFormFields.indices) {
-                val next = orderedFormFields[nextIdx]
-                activateInPlaceFormField(next)
-                if (next.pageIndex != viewportController.currentPageState.value) {
-                    jumpToPage(next.pageIndex)
+        val commitAndAdvanceFormField = remember(vm, uiState, viewportController, activateInPlaceFormField) {
+            { field: AcroFormFieldInfo, newVal: String, delta: Int ->
+                if (newVal != field.value) {
+                    vm.fillAcroFormField(field.fullyQualifiedName, newVal)
                 }
-            } else {
-                uiState.activeFormFieldName = null
-                uiState.activeFormDraftText = ""
+                val ordered = latestOrderedFormFields
+                val idx = ordered.indexOfFirst { it.fullyQualifiedName == field.fullyQualifiedName }
+                val nextIdx = idx + delta
+                if (idx >= 0 && nextIdx in ordered.indices) {
+                    val next = ordered[nextIdx]
+                    activateInPlaceFormField(next)
+                    if (next.pageIndex != viewportController.currentPageState.value) {
+                        latestActions.jumpToPage(next.pageIndex)
+                    }
+                } else {
+                    uiState.activeFormFieldName = null
+                    uiState.activeFormDraftText = ""
+                }
             }
         }
         val pageOverlays = rememberPageIndexedOverlays(
@@ -342,87 +344,24 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         }
                     }
                 }
-                PdfPageItem(
-                    renderConfig = PdfPageRenderConfig(
-                        session = session,
-                        pageIndex = index,
-                        widthDp = pageWidth,
-                        version = editor.version,
-                        mode = editor.mode,
-                        pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
-                        workingFile = editor.workingFile,
-                        rustBackend = vm.rustBackend,
-                        accessibleInputEnabled = screenReaderOn,
-                        zoomBucket = zoomBucket,
-                        zoomProvider = zoomProvider,
-                        visibleNormRectProvider = visibleNormRectProvider,
-                        tiledBitmapCache = tiledBitmapCache,
-                    ),
-                    content = PdfPageContentData(
-                        textBlocks = pageSlice.textBlocks,
-                        imageBlocks = pageSlice.imageBlocks,
-                        inkAnnotations = pageSlice.inkAnnotations,
-                        shapeAnnotations = pageSlice.shapeAnnotations,
-                        stampAnnotations = pageSlice.stampAnnotations,
-                        noteAnnotations = pageSlice.noteAnnotations,
-                        markupAnnotations = pageSlice.markupAnnotations,
-                        searchHighlightRects = pageSearchHighlights,
-                        activeSearchHighlightRects = pageActiveSearchHighlights,
-                        trackedSignatureImageIds = uiState.trackedSignatureImageIds,
-                        vectorBlocks = pageSlice.vectorBlocks,
-                        formFields = pageSlice.formFields,
-                    ),
-                    selection = PdfPageSelectionState(
-                        selectedImageId = uiState.selectedImage?.id ?: contentSelection.selectedImage?.id,
-                        selectedInkId = uiState.selectedInkId,
-                        selectedShapeId = uiState.selectedShapeId,
-                        selectedStampId = uiState.selectedStampId,
-                        selectedMarkupId = uiState.selectedMarkupId,
-                        pendingSignatureDraft = uiState.pendingSignatureDraft,
-                        pendingNotePosition = if (uiState.showStickyNote && uiState.editingNote == null && uiState.pendingNotePage == index) {
-                            uiState.pendingNotePosition
-                        } else {
-                            null
-                        },
-                        readSelectionClearNonce = uiState.readSelectionClearNonce,
-                        readSelectionResult = if (uiState.readSelectionPageIndex == index) uiState.readSelectionResult else null,
-                        readSelectionAnchorPdf = if (uiState.readSelectionPageIndex == index) uiState.readSelectionAnchorPdf else null,
-                        selectedVectorId = uiState.selectedVector?.id,
-                        imageCropMode = uiState.imageCropMode,
-                        imageAspectLocked = uiState.imageAspectLocked,
-                        imageCropRectPt = uiState.imageCropRectPt,
-                        newTextDraft = uiState.newTextDraft,
-                        activeFormFieldName = uiState.activeFormFieldName,
-                        activeFormDraftText = uiState.activeFormDraftText,
-                    ),
-                    tools = PdfPageToolConfig(
-                        editTool = editor.editTool,
-                        annotateTool = editor.annotateTool,
-                        shapeType = editor.shapeType,
-                        signTool = editor.signTool,
-                        penColor = editor.penColor,
-                        penWidth = editor.penStrokeWidth,
-                        penOpacity = editor.penOpacity,
-                        stylusOnlyMode = editor.stylusOnlyMode,
-                        highlighterColor = editor.highlighterColor,
-                        highlighterWidth = editor.highlighterStrokeWidth,
-                        highlighterOpacity = editor.highlighterOpacity,
-                        underlineColor = editor.underlineColor,
-                        strikeoutColor = editor.strikeoutColor,
-                        shapeColor = editor.shapeColor,
-                        shapeStrokeWidth = editor.shapeStrokeWidth,
-                    ),
-                    editing = PdfPageEditingBindings(
-                        hostScope = hostScope,
-                        coordinator = contentEditingCoordinator,
-                        keyboardRequestNonce = uiState.keyboardRequestNonce,
-                        formatPanelExpanded = uiState.formatPanelExpanded,
-                        formatPanelRequestNonce = uiState.formatPanelRequestNonce,
-                        onOpenEditInSheet = { onShowAccessibleEditor() },
-                        onActiveInlineIssueChange = { uiState.activeInlineBannerMessage = it },
-                        inlineBannerPulseNonce = uiState.inlineBannerPulseNonce,
-                    ),
-                    callbacks = PdfPageCallbacks(
+                val pageCallbacks = remember(
+                    index,
+                    vm,
+                    uiState,
+                    scope,
+                    saveMutex,
+                    contentEditingCoordinator,
+                    draftHistory,
+                    context,
+                    readSelCopiedNotice,
+                    readSelShareChooserTitle,
+                    readSelShareUnavailable,
+                    readSelDefineUnavailable,
+                    commitActiveFormFieldIfDirty,
+                    activateInPlaceFormField,
+                    commitAndAdvanceFormField,
+                ) {
+                    PdfPageCallbacks(
                         onPendingSignatureDraftChange = { uiState.pendingSignatureDraft = it },
                         onConfirmSignatureDraft = { draft ->
                             scope.launch {
@@ -532,6 +471,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onSelectiveHighlightWithNote = { spans ->
                             uiState.showStylePopover = false
+                            val curEditor = latestEditor
                             val highlights = spans.map { span ->
                                 PdfHighlightAnnotation(
                                     id = UUID.randomUUID().toString(),
@@ -540,8 +480,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                     y = span.rectPt.top,
                                     width = span.rectPt.width(),
                                     height = span.rectPt.height(),
-                                    color = editor.highlighterColor,
-                                    opacity = editor.highlighterOpacity,
+                                    color = curEditor.highlighterColor,
+                                    opacity = curEditor.highlighterOpacity,
                                 )
                             }
                             if (highlights.isNotEmpty()) {
@@ -569,7 +509,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 }
                                 is PdfLinkTarget.InternalPage -> {
                                     uiState.readChromeVisible = true
-                                    jumpToPageWithHistory(target.pageIndex)
+                                    latestActions.jumpToPageWithHistory(target.pageIndex)
                                 }
                             }
                         },
@@ -617,7 +557,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onTextTap = { block ->
                             uiState.showStylePopover = false
-                            commitNewTextDraftIfPresent()
+                            latestActions.commitNewTextDraftIfPresent()
                             uiState.selectedText = block
                             uiState.selectedImage = null
                             contentEditingCoordinator.selectImage(null)
@@ -629,17 +569,17 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             uiState.selectedMarkupId = null
                             uiState.selectedVector = null
                             uiState.showVectorStyle = false
-                            if (screenReaderOn || editor.mode != EditorMode.Edit) {
+                            if (latestScreenReaderOn || latestEditor.mode != EditorMode.Edit) {
                                 vm.setMode(EditorMode.Edit)
                                 contentEditingCoordinator.selectText(block, startInPlaceEditing = true)
                             }
                         },
                         onImageTap = { block ->
                             uiState.showStylePopover = false
-                            commitNewTextDraftIfPresent()
+                            latestActions.commitNewTextDraftIfPresent()
                             uiState.selectedImage = block
                             uiState.lastImageCounts[block.pageIndex] =
-                                editor.imageBlocks.count { it.pageIndex == block.pageIndex }
+                                latestEditor.imageBlocks.count { it.pageIndex == block.pageIndex }
                             uiState.selectedText = null
                             uiState.selectedInkId = null
                             uiState.selectedShapeId = null
@@ -722,7 +662,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             uiState.selectedStampId = null
                         },
                         onPageTap = {
-                            if (activeFormField != null) {
+                            if (latestActiveFormField != null) {
                                 commitActiveFormFieldIfDirty()
                                 uiState.activeFormFieldName = null
                                 uiState.activeFormDraftText = ""
@@ -732,7 +672,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             uiState.showModePicker = false
                             scope.launch {
                                 saveMutex.withLock {
-                                    val draftOk = commitNewTextDraftIfPresentAwait()
+                                    val draftOk = latestActions.commitNewTextDraftIfPresentAwait()
                                     val editOk = contentEditingCoordinator.finishEditing().await()
                                     if (draftOk && editOk) {
                                         uiState.selectedText = null
@@ -756,6 +696,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onTextMarkup = { block, tool ->
                             uiState.showStylePopover = false
+                            val curEditor = latestEditor
                             when (tool) {
                                 AnnotateTool.Highlight, AnnotateTool.Highlighter -> vm.addHighlight(
                                     PdfHighlightAnnotation(
@@ -765,7 +706,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                         y = block.y,
                                         width = block.width,
                                         height = block.height,
-                                        color = editor.highlighterColor,
+                                        color = curEditor.highlighterColor,
                                     ),
                                 )
                                 AnnotateTool.Underline -> vm.addUnderline(
@@ -776,7 +717,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                         y = block.y,
                                         width = block.width,
                                         height = block.height,
-                                        color = editor.underlineColor,
+                                        color = curEditor.underlineColor,
                                     ),
                                 )
                                 AnnotateTool.Strikeout -> vm.addStrikeout(
@@ -787,7 +728,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                         y = block.y,
                                         width = block.width,
                                         height = block.height,
-                                        color = editor.strikeoutColor,
+                                        color = curEditor.strikeoutColor,
                                     ),
                                 )
                                 else -> Unit
@@ -795,6 +736,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onSelectiveTextMarkup = { spans, tool ->
                             uiState.showStylePopover = false
+                            val curEditor = latestEditor
                             when (tool) {
                                 AnnotateTool.Highlight -> vm.addHighlights(
                                     spans.map { span ->
@@ -805,8 +747,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                             y = span.rectPt.top,
                                             width = span.rectPt.width(),
                                             height = span.rectPt.height(),
-                                            color = editor.highlighterColor,
-                                            opacity = editor.highlighterOpacity,
+                                            color = curEditor.highlighterColor,
+                                            opacity = curEditor.highlighterOpacity,
                                         )
                                     },
                                 )
@@ -821,7 +763,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                             y = span.rectPt.top,
                                             width = span.rectPt.width(),
                                             height = underlineHeight,
-                                            color = editor.underlineColor,
+                                            color = curEditor.underlineColor,
                                         )
                                     },
                                 )
@@ -834,7 +776,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                             y = span.rectPt.top,
                                             width = span.rectPt.width(),
                                             height = span.rectPt.height(),
-                                            color = editor.strikeoutColor,
+                                            color = curEditor.strikeoutColor,
                                         )
                                     },
                                 )
@@ -855,6 +797,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onDropShapeAt = { type, x, y, w, h ->
                             uiState.showStylePopover = false
+                            val curEditor = latestEditor
                             val shapeId = UUID.randomUUID().toString()
                             vm.addShapeAnnotation(
                                 PdfShapeAnnotation(
@@ -865,8 +808,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                     y = y,
                                     width = w,
                                     height = h,
-                                    strokeColor = editor.shapeColor,
-                                    strokeWidth = editor.shapeStrokeWidth,
+                                    strokeColor = curEditor.shapeColor,
+                                    strokeWidth = curEditor.shapeStrokeWidth,
                                 ),
                             )
                             uiState.selectedShapeId = shapeId
@@ -882,12 +825,13 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onSignTapAt = { x, y ->
                             uiState.showStylePopover = false
+                            val curEditor = latestEditor
                             val sig = uiState.activePlacedSignature
                             if (sig != null) {
                                 val aspect = if (sig.height > 0) sig.width.toFloat() / sig.height.toFloat() else 2.1f
                                 val placeW = if (uiState.isDrawingInitials) 76f else 150f
                                 val placeH = (placeW / aspect.coerceIn(0.4f, 5f)).coerceIn(28f, 120f)
-                                val info = editor.session?.pageInfo(index)
+                                val info = curEditor.session?.pageInfo(index)
                                 val clampedX = if (info != null) (x - placeW / 2f).coerceIn(0f, (info.widthPt - placeW).coerceAtLeast(0f)) else (x - placeW / 2f)
                                 val clampedY = if (info != null) (y - placeH / 2f).coerceIn(0f, (info.heightPt - placeH).coerceAtLeast(0f)) else (y - placeH / 2f)
                                 uiState.pendingSignatureDraft = PendingSignatureDraft(
@@ -900,24 +844,24 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 )
                                 uiState.activePlacedSignature = null
                             } else {
-                                when (editor.signTool) {
-                                    SignTool.Check -> vm.addFormMark(index, "check", "✓", x - 9f, y - 9f, color = editor.signMarkColor)
-                                    SignTool.Cross -> vm.addFormMark(index, "cross", "✗", x - 9f, y - 9f, color = editor.signMarkColor)
-                                    SignTool.Dot -> vm.addFormMark(index, "dot", "•", x - 6f, y - 6f, color = editor.signMarkColor)
-                                    SignTool.Circle -> vm.addFormMark(index, "circle", "○", x - 9f, y - 9f, color = editor.signMarkColor)
-                                    SignTool.Line -> vm.addFormMark(index, "line", "—", x - 18f, y - 4f, color = editor.signMarkColor)
+                                when (curEditor.signTool) {
+                                    SignTool.Check -> vm.addFormMark(index, "check", "✓", x - 9f, y - 9f, color = curEditor.signMarkColor)
+                                    SignTool.Cross -> vm.addFormMark(index, "cross", "✗", x - 9f, y - 9f, color = curEditor.signMarkColor)
+                                    SignTool.Dot -> vm.addFormMark(index, "dot", "•", x - 6f, y - 6f, color = curEditor.signMarkColor)
+                                    SignTool.Circle -> vm.addFormMark(index, "circle", "○", x - 9f, y - 9f, color = curEditor.signMarkColor)
+                                    SignTool.Line -> vm.addFormMark(index, "line", "—", x - 18f, y - 4f, color = curEditor.signMarkColor)
                                     SignTool.Date -> {
-                                        vm.addFormMark(index, "date", formatSignDate(editor.signDateFormat), x, y, color = editor.signMarkColor)
+                                        vm.addFormMark(index, "date", formatSignDate(curEditor.signDateFormat), x, y, color = curEditor.signMarkColor)
                                     }
                                     SignTool.Text -> {
-                                        placeNewTextDraft(
+                                        latestActions.placeNewTextDraft(
                                             pageIndex = index,
                                             xPt = x,
                                             yPt = y,
                                             maxWidth = 240f,
                                             formatting = TextFormattingState(
                                                 fontSize = 13f,
-                                                color = editor.signMarkColor,
+                                                color = curEditor.signMarkColor,
                                                 fontName = "Helvetica",
                                                 lineSpacingScale = 1.25f,
                                             ),
@@ -946,7 +890,18 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onAddTextTapAt = { x, y ->
                             uiState.showStylePopover = false
-                            placeNewTextDraft(pageIndex = index, xPt = x, yPt = y)
+                            latestActions.placeNewTextDraft(
+                                pageIndex = index,
+                                xPt = x,
+                                yPt = y,
+                                maxWidth = 260f,
+                                formatting = TextFormattingState(
+                                    fontSize = 14f,
+                                    color = 0xFF1A1A1E.toInt(),
+                                    fontName = "Helvetica",
+                                    lineSpacingScale = 1.25f,
+                                ),
+                            )
                         },
                         onRedactArea = { bounds ->
                             uiState.pendingRedactArea = index to bounds
@@ -969,12 +924,12 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             }
                         },
                         onFormFieldAdvanceNext = {
-                            activeFormField?.let { current ->
+                            latestActiveFormField?.let { current ->
                                 commitAndAdvanceFormField(current, uiState.activeFormDraftText, 1)
                             }
                         },
                         onFormFieldDismiss = {
-                            activeFormField?.let { current ->
+                            latestActiveFormField?.let { current ->
                                 if (!current.isCheckbox && !current.isRadio && !current.isChoice &&
                                     uiState.activeFormDraftText != current.value
                                 ) {
@@ -984,7 +939,89 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             uiState.activeFormFieldName = null
                             uiState.activeFormDraftText = ""
                         },
+                    )
+                }
+                PdfPageItem(
+                    renderConfig = PdfPageRenderConfig(
+                        session = session,
+                        pageIndex = index,
+                        widthDp = pageWidth,
+                        version = editor.version,
+                        mode = editor.mode,
+                        pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
+                        workingFile = editor.workingFile,
+                        rustBackend = vm.rustBackend,
+                        accessibleInputEnabled = screenReaderOn,
+                        zoomBucket = zoomBucket,
+                        zoomProvider = zoomProvider,
+                        visibleNormRectProvider = visibleNormRectProvider,
+                        tiledBitmapCache = tiledBitmapCache,
                     ),
+                    content = PdfPageContentData(
+                        textBlocks = pageSlice.textBlocks,
+                        imageBlocks = pageSlice.imageBlocks,
+                        inkAnnotations = pageSlice.inkAnnotations,
+                        shapeAnnotations = pageSlice.shapeAnnotations,
+                        stampAnnotations = pageSlice.stampAnnotations,
+                        noteAnnotations = pageSlice.noteAnnotations,
+                        markupAnnotations = pageSlice.markupAnnotations,
+                        searchHighlightRects = pageSearchHighlights,
+                        activeSearchHighlightRects = pageActiveSearchHighlights,
+                        trackedSignatureImageIds = uiState.trackedSignatureImageIds,
+                        vectorBlocks = pageSlice.vectorBlocks,
+                        formFields = pageSlice.formFields,
+                    ),
+                    selection = PdfPageSelectionState(
+                        selectedImageId = uiState.selectedImage?.id ?: contentSelection.selectedImage?.id,
+                        selectedInkId = uiState.selectedInkId,
+                        selectedShapeId = uiState.selectedShapeId,
+                        selectedStampId = uiState.selectedStampId,
+                        selectedMarkupId = uiState.selectedMarkupId,
+                        pendingSignatureDraft = uiState.pendingSignatureDraft,
+                        pendingNotePosition = if (uiState.showStickyNote && uiState.editingNote == null && uiState.pendingNotePage == index) {
+                            uiState.pendingNotePosition
+                        } else {
+                            null
+                        },
+                        readSelectionClearNonce = uiState.readSelectionClearNonce,
+                        readSelectionResult = if (uiState.readSelectionPageIndex == index) uiState.readSelectionResult else null,
+                        readSelectionAnchorPdf = if (uiState.readSelectionPageIndex == index) uiState.readSelectionAnchorPdf else null,
+                        selectedVectorId = uiState.selectedVector?.id,
+                        imageCropMode = uiState.imageCropMode,
+                        imageAspectLocked = uiState.imageAspectLocked,
+                        imageCropRectPt = uiState.imageCropRectPt,
+                        newTextDraft = uiState.newTextDraft,
+                        activeFormFieldName = if (index == activeFormField?.pageIndex) activeFormField.fullyQualifiedName else null,
+                        activeFormDraftTextProvider = activeFormDraftTextProvider,
+                    ),
+                    tools = PdfPageToolConfig(
+                        editTool = editor.editTool,
+                        annotateTool = editor.annotateTool,
+                        shapeType = editor.shapeType,
+                        signTool = editor.signTool,
+                        penColor = editor.penColor,
+                        penWidth = editor.penStrokeWidth,
+                        penOpacity = editor.penOpacity,
+                        stylusOnlyMode = editor.stylusOnlyMode,
+                        highlighterColor = editor.highlighterColor,
+                        highlighterWidth = editor.highlighterStrokeWidth,
+                        highlighterOpacity = editor.highlighterOpacity,
+                        underlineColor = editor.underlineColor,
+                        strikeoutColor = editor.strikeoutColor,
+                        shapeColor = editor.shapeColor,
+                        shapeStrokeWidth = editor.shapeStrokeWidth,
+                    ),
+                    editing = PdfPageEditingBindings(
+                        hostScope = hostScope,
+                        coordinator = contentEditingCoordinator,
+                        keyboardRequestNonce = uiState.keyboardRequestNonce,
+                        formatPanelExpanded = uiState.formatPanelExpanded,
+                        formatPanelRequestNonce = uiState.formatPanelRequestNonce,
+                        onOpenEditInSheet = { onShowAccessibleEditor() },
+                        onActiveInlineIssueChange = { uiState.activeInlineBannerMessage = it },
+                        inlineBannerPulseNonce = uiState.inlineBannerPulseNonce,
+                    ),
+                    callbacks = pageCallbacks,
                 )
             }
         }
