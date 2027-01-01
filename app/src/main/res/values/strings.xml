@@ -609,6 +609,7 @@
     </plurals>
     <string name="viewer_comments_empty">No notes or text markups yet</string>
     <string name="viewer_comments_empty_filtered">No annotations match the current filter</string>
+    <string name="viewer_comments_loading">Loading comments…</string>
     <!-- %1$d is 1-based page number -->
     <string name="viewer_comments_page_bullet">· Page %1$d</string>
     <string name="viewer_protect_open_password">Open password</string>
@@ -1140,6 +1141,8 @@
     <string name="viewer_reflow_loading_page">Extracting text…</string>
     <string name="viewer_reflow_scanned_title">Image-only page</string>
     <string name="viewer_reflow_scanned_body">This page has no selectable text to reflow.</string>
+    <string name="viewer_reflow_error_title">Couldn\'t extract text</string>
+    <string name="viewer_reflow_error_body">Something went wrong while reading this page. Retry or view the original page.</string>
     <string name="viewer_reflow_view_original_page">View original page</string>
 
     <!-- Multi-document tab strip -->

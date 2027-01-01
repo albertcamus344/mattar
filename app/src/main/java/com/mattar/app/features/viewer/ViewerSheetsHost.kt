@@ -365,6 +365,9 @@ internal fun ViewerSheetsHost(
     }
 
     if (uiState.showComments) {
+        LaunchedEffect(doc.id, editor.version) {
+            vm.ensureAnnotationsLoaded()
+        }
         val exportChooserTitle = stringResource(R.string.viewer_comments_export_chooser_title, doc.name)
         CommentsSheet(
             notes = editor.noteAnnotations,
@@ -373,6 +376,7 @@ internal fun ViewerSheetsHost(
             shapes = editor.shapeAnnotations,
             stamps = editor.stampAnnotations,
             documentName = doc.name,
+            isLoading = editor.isAnnotationsLoading,
             onJumpToNote = { note ->
                 jumpToPageWithHistory(note.pageIndex)
                 uiState.editingNote = note
@@ -427,16 +431,18 @@ internal fun ViewerSheetsHost(
             onDeleteShape = { shape -> vm.deleteShapeAnnotation(shape.pageIndex, shape.id) },
             onDeleteStamp = { stamp -> vm.deleteStampAnnotation(stamp.pageIndex, stamp.id) },
             onExportAnnotations = { format, content ->
-                val ok = exportTextFileAndShare(
-                    context = context,
-                    baseName = doc.name,
-                    extension = format.extension,
-                    mimeType = format.mimeType,
-                    content = content,
-                    chooserTitle = exportChooserTitle,
-                )
-                if (!ok) {
-                    vm.notify(UiText.StringResource(R.string.viewer_comments_export_failed))
+                scope.launch {
+                    val ok = exportTextFileAndShare(
+                        context = context,
+                        baseName = doc.name,
+                        extension = format.extension,
+                        mimeType = format.mimeType,
+                        content = content,
+                        chooserTitle = exportChooserTitle,
+                    )
+                    if (!ok) {
+                        vm.notify(UiText.StringResource(R.string.viewer_comments_export_failed))
+                    }
                 }
             },
             onDismiss = { uiState.showComments = false },

@@ -205,7 +205,18 @@ internal fun ViewerSideEffects(
 
     // Restore explicit initialPage, parked tab viewport state (page/offset/zoom/scroll),
     // or saved last-read page and vertical scroll offset.
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, initialPage, initialDocId, editor.initialPage, editor.restoredZoom, editor.restoredHorizontalScroll) {
+    LaunchedEffect(
+        doc?.id,
+        editor.isLoading,
+        editor.pageCount,
+        initialPage,
+        initialDocId,
+        editor.initialPage,
+        editor.restoredScrollOffset,
+        editor.restoredZoom,
+        editor.restoredHorizontalScroll,
+        viewportController,
+    ) {
         val targetDoc = doc ?: return@LaunchedEffect
         val targetDocId = targetDoc.id
         if (!editor.isLoading &&
@@ -213,8 +224,8 @@ internal fun ViewerSideEffects(
             editor.pageCount > 0 &&
             uiState.appliedInitialPageDocId != targetDocId
         ) {
-            uiState.appliedInitialPageDocId = targetDocId
-            viewportController.restoreViewportState(
+            uiState.appliedInitialPageDocId = null
+            viewportController.restoreViewportStateSuspend(
                 zoom = editor.restoredZoom,
                 horizontalScrollPx = editor.restoredHorizontalScroll,
             )
@@ -224,41 +235,28 @@ internal fun ViewerSideEffects(
             if (useRouteInitialPage) {
                 uiState.consumedInitialPageRoute = true
             }
-            val targetPage = when {
-                useRouteInitialPage -> initialPage.coerceIn(0, editor.pageCount - 1)
+            val savedPage = targetDoc.lastReadPage
+            val savedOffset = targetDoc.lastReadScrollOffset.coerceAtLeast(0)
+            val (targetPage, targetOffset) = when {
+                useRouteInitialPage -> initialPage.coerceIn(0, editor.pageCount - 1) to 0
                 editor.initialPage > 0 || editor.restoredScrollOffset > 0 ->
-                    editor.initialPage.coerceIn(0, editor.pageCount - 1)
-                else -> -1
-            }
-            if (targetPage >= 0) {
-                val offset = if (useRouteInitialPage) 0 else editor.restoredScrollOffset.coerceAtLeast(0)
-                if (offset > 0) {
-                    listState.scrollToItem(targetPage, offset)
-                } else {
-                    viewportController.scrollToPage(targetPage)
-                }
-            } else {
-                val savedPage = targetDoc.lastReadPage
-                val savedOffset = targetDoc.lastReadScrollOffset.coerceAtLeast(0)
-                if (savedPage in 0 until editor.pageCount && (savedPage > 0 || savedOffset > 0)) {
-                    listState.scrollToItem(savedPage, savedOffset)
-                    if (com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                        com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-                    ) {
-                        viewportController.scrollToPage(savedPage)
+                    editor.initialPage.coerceIn(0, editor.pageCount - 1) to editor.restoredScrollOffset.coerceAtLeast(0)
+                savedPage in 0 until editor.pageCount -> savedPage to savedOffset
+                else -> {
+                    if (savedPage >= editor.pageCount) {
+                        vm.updateReadingPosition(targetDocId, 0, 0)
                     }
-                } else if (savedPage >= editor.pageCount) {
-                    // Gracefully fall back to page 1 (index 0) if page count shrunk
-                    listState.scrollToItem(0, 0)
-                    vm.updateReadingPosition(targetDocId, 0, 0)
+                    0 to 0
                 }
             }
+            viewportController.scrollToPositionSuspend(targetPage, targetOffset)
+            uiState.appliedInitialPageDocId = targetDocId
         }
     }
 
     // Track live viewport state (page, vertical scroll offset, zoom, horizontal scroll) into the
     // active tab snapshot so switching tabs restores the exact reading position and zoom level.
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount) {
+    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, listState, viewportController) {
         val activeDocId = doc?.id ?: return@LaunchedEffect
         if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow {
@@ -290,7 +288,7 @@ internal fun ViewerSideEffects(
 
     // Debounced reading-position persistence as user scrolls
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount) {
+    LaunchedEffect(doc?.id, editor.isLoading, editor.pageCount, listState, viewportController) {
         val activeDocId = doc?.id ?: return@LaunchedEffect
         if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow {
@@ -311,22 +309,28 @@ internal fun ViewerSideEffects(
             }
     }
 
-    // Immediate reading-position persistence when leaving viewer
+    // Immediate reading-position persistence when leaving viewer or switching tabs
     val latestEditorForDispose by androidx.compose.runtime.rememberUpdatedState(editor)
     val latestProfileForDispose by androidx.compose.runtime.rememberUpdatedState(profile)
-    androidx.compose.runtime.DisposableEffect(doc?.id) {
+    androidx.compose.runtime.DisposableEffect(doc?.id, listState, viewportController) {
         val closingDocId = doc?.id
+        val outgoingListState = listState
+        val outgoingViewportController = viewportController
         onDispose {
             val currentEditor = latestEditorForDispose
-            if (closingDocId != null && !currentEditor.isLoading && currentEditor.pageCount > 0) {
+            if (closingDocId != null &&
+                uiState.appliedInitialPageDocId == closingDocId &&
+                !currentEditor.isLoading &&
+                currentEditor.pageCount > 0
+            ) {
                 val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(latestProfileForDispose.pdfViewLayoutMode) ==
                     com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
                 val pageIdx = if (isHorizontal) {
-                    viewportController.currentPageState.value
+                    outgoingViewportController.currentPageState.value
                 } else {
-                    listState.firstVisibleItemIndex
+                    outgoingListState.firstVisibleItemIndex
                 }
-                val scrollOff = if (isHorizontal) 0 else listState.firstVisibleItemScrollOffset
+                val scrollOff = if (isHorizontal) 0 else outgoingListState.firstVisibleItemScrollOffset
                 vm.updateReadingPosition(closingDocId, pageIdx, scrollOff)
             }
         }
@@ -566,6 +570,14 @@ internal fun ViewerStatusOverlay(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val handleOverlayBack: () -> Unit = {
+        if (!vm.cancelPendingOpenAndRestoreTab()) {
+            onBack()
+        }
+    }
+    BackHandler(enabled = !editor.isLoading) {
+        handleOverlayBack()
+    }
     when {
         editor.isLoading -> {
             Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -583,10 +595,7 @@ internal fun ViewerStatusOverlay(
                 errorMessage = editor.passwordError,
                 isUnlocking = editor.isUnlocking,
                 onUnlock = { password -> vm.unlockEditorDocument(password) },
-                onBack = {
-                    vm.closeEditor()
-                    onBack()
-                },
+                onBack = handleOverlayBack,
                 modifier = modifier,
             )
         }
@@ -610,10 +619,7 @@ internal fun ViewerStatusOverlay(
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         FilledTonalButton(
-                            onClick = {
-                                vm.closeEditor()
-                                onBack()
-                            },
+                            onClick = handleOverlayBack,
                             shape = CircleShape,
                         ) {
                             Text(stringResource(R.string.common_go_back))

@@ -412,24 +412,26 @@ class Batch10CompetitorParityTest {
                         reflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
                         contentPadding = PaddingValues(12.dp),
                         onLoadReflowPageBlocks = { pageIndex ->
-                            if (pageIndex == 0) {
-                                listOf(
-                                    PdfTextBlock(
-                                        id = "p0_b0",
-                                        pageIndex = 0,
-                                        x = 36f,
-                                        y = 48f,
-                                        width = 400f,
-                                        height = 20f,
-                                        text = "Reflowable body text on page one.",
-                                        fontName = "Helvetica",
-                                        fontSize = 12f,
-                                        lineCount = 1,
-                                    ),
-                                )
-                            } else {
-                                emptyList()
-                            }
+                            Result.success(
+                                if (pageIndex == 0) {
+                                    listOf(
+                                        PdfTextBlock(
+                                            id = "p0_b0",
+                                            pageIndex = 0,
+                                            x = 36f,
+                                            y = 48f,
+                                            width = 400f,
+                                            height = 20f,
+                                            text = "Reflowable body text on page one.",
+                                            fontName = "Helvetica",
+                                            fontSize = 12f,
+                                            lineCount = 1,
+                                        ),
+                                    )
+                                } else {
+                                    emptyList()
+                                },
+                            )
                         },
                         onViewOriginalPage = { viewedOriginalPage = it },
                     )

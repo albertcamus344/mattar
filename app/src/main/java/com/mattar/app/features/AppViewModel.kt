@@ -1857,9 +1857,71 @@ class AppViewModel internal constructor(
         moveToTrash(doc)
     }
 
+    private fun removeTabsForDeletedDocsLocked(deletedDocIds: Set<String>) {
+        if (deletedDocIds.isEmpty()) return
+        var activeRemoved = false
+        for (docId in deletedDocIds) {
+            if (_editor.value.doc?.id == docId) {
+                activeRemoved = true
+            }
+            val removed = openTabSnapshots.remove(docId)
+            if (removed != null) {
+                val work = removed.workingFile
+                if (removed.workingFileOwned && work != null && work != removed.doc.file) {
+                    runCatching { work.delete() }
+                }
+            }
+            clearDocUndoJournalLocked(docId)
+        }
+        if (activeRemoved) {
+            autoSaveJob?.cancel()
+            autoSaveJob = null
+            hydrationJob?.cancel()
+            hydrationJob = null
+            clearPageTextCache()
+            rustBackend?.resetSession()
+            val activeState = _editor.value
+            val activeWork = activeState.workingFile
+            if (activeState.workingFileOwned && activeWork != null && activeWork != activeState.doc?.file) {
+                runCatching { activeWork.delete() }
+            }
+            val oldSession = activeState.session
+            if (oldSession != null) {
+                _editor.value = activeState.copy(session = null)
+                runCatching { oldSession.close() }
+            }
+            val nextTab = openTabSnapshots.values.maxByOrNull { it.lastAccessedMs }
+            if (nextTab != null) {
+                exitReflowLayoutIfNeeded(nextTab.mode)
+                hydrateTabSnapshotLocked(nextTab)
+            } else {
+                _editor.value = EditorUiState()
+                publishOpenTabsLocked()
+            }
+        } else {
+            publishOpenTabsLocked()
+        }
+    }
+
+    private fun updateRenamedDocInTabsLocked(updatedDoc: PdfDocument) {
+        val existing = openTabSnapshots[updatedDoc.id]
+        if (existing != null) {
+            openTabSnapshots[updatedDoc.id] = existing.copy(doc = updatedDoc)
+        }
+        if (_editor.value.doc?.id == updatedDoc.id) {
+            _editor.value = _editor.value.copy(doc = updatedDoc)
+        }
+        publishOpenTabsLocked()
+    }
+
     fun moveToTrash(doc: PdfDocument) {
         viewModelScope.launch(Dispatchers.IO) {
             val trashed = store.moveToTrash(doc.id)
+            if (trashed != null) {
+                synchronized(lock) {
+                    removeTabsForDeletedDocsLocked(setOf(doc.id))
+                }
+            }
             refresh()
             if (trashed != null) {
                 notify(
@@ -1882,6 +1944,11 @@ class AppViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val ids = docs.map { it.id }
             val count = store.moveToTrash(ids)
+            if (count > 0) {
+                synchronized(lock) {
+                    removeTabsForDeletedDocsLocked(ids.toSet())
+                }
+            }
             refresh()
             if (count > 0) {
                 notify(
@@ -1923,6 +1990,11 @@ class AppViewModel internal constructor(
             trashedIds.forEach { id ->
                 sessionPasswords.remove(id)
                 sessionEncryptionPolicies.remove(id)
+            }
+            if (trashedIds.isNotEmpty()) {
+                synchronized(lock) {
+                    removeTabsForDeletedDocsLocked(trashedIds.toSet())
+                }
             }
             refresh()
             if (count > 0) {
@@ -2040,6 +2112,11 @@ class AppViewModel internal constructor(
             val deleted = store.permanentlyDeleteDocument(doc.id)
             sessionPasswords.remove(doc.id)
             sessionEncryptionPolicies.remove(doc.id)
+            if (deleted) {
+                synchronized(lock) {
+                    removeTabsForDeletedDocsLocked(setOf(doc.id))
+                }
+            }
             refresh()
             notify(
                 if (deleted) {
@@ -2060,6 +2137,11 @@ class AppViewModel internal constructor(
                 sessionPasswords.remove(id)
                 sessionEncryptionPolicies.remove(id)
             }
+            if (count > 0) {
+                synchronized(lock) {
+                    removeTabsForDeletedDocsLocked(ids)
+                }
+            }
             refresh()
             notify(
                 if (count > 0) {
@@ -2074,6 +2156,11 @@ class AppViewModel internal constructor(
     fun renameDocument(doc: PdfDocument, newName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val updated = store.renameDocument(doc.id, newName)
+            if (updated != null) {
+                synchronized(lock) {
+                    updateRenamedDocInTabsLocked(updated)
+                }
+            }
             refresh()
             notify(
                 if (updated != null) {
@@ -2151,13 +2238,26 @@ class AppViewModel internal constructor(
             .getOrDefault(emptyList())
     }
 
-    suspend fun loadReflowTextBlocksForPage(pageIndex: Int): List<PdfTextBlock> = withContext(Dispatchers.IO) {
+    suspend fun loadReflowTextBlocksForPage(pageIndex: Int): Result<List<PdfTextBlock>> = withContext(Dispatchers.IO) {
         val state = _editor.value
-        val sourceFile = state.workingFile ?: state.doc?.file ?: return@withContext emptyList()
         if (pageIndex < 0 || (state.pageCount > 0 && pageIndex >= state.pageCount)) {
-            return@withContext emptyList()
+            return@withContext Result.failure(IndexOutOfBoundsException("Page $pageIndex out of bounds"))
         }
-        extractTextBlocksForPageUnified(sourceFile, pageIndex, readingOrder = true)
+        val sourceFile = state.workingFile ?: state.doc?.file
+        if (sourceFile == null || !sourceFile.exists()) {
+            return@withContext Result.failure(java.io.FileNotFoundException("Document file unavailable"))
+        }
+        val rb = rustBackend
+        if (rb == null) {
+            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            return@withContext Result.failure(IllegalStateException("Text engine unavailable"))
+        }
+        runCatching { rb.extractTextBlocksForPage(sourceFile, pageIndex, readingOrder = true) }
+            .onFailure { err ->
+                runCatching {
+                    android.util.Log.e("AppViewModel", "loadReflowTextBlocksForPage($pageIndex) failed for ${sourceFile.name}", err)
+                }
+            }
     }
 
     private fun exitReflowLayoutIfNeeded(targetMode: EditorMode) {
@@ -2410,6 +2510,45 @@ class AppViewModel internal constructor(
         closed
     }
 
+    /**
+     * Cancels a pending password prompt or open error. If parked tabs exist, restores the
+     * most recently accessed parked tab and returns `true`; otherwise closes the editor
+     * and returns `false` so the caller can exit the viewer.
+     */
+    fun cancelPendingOpenAndRestoreTab(): Boolean {
+        val pendingDocId = _editor.value.doc?.id
+        val hasParkedTab = synchronized(lock) {
+            openTabSnapshots.values.any { it.docId != pendingDocId }
+        }
+        if (!hasParkedTab) {
+            closeEditor()
+            return false
+        }
+        _editor.value = _editor.value.copy(
+            isLoading = true,
+            requiresPassword = false,
+            passwordError = null,
+            isUnlocking = false,
+            error = null,
+            openTabs = _openTabs.value,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(lock) {
+                val target = openTabSnapshots.values
+                    .filter { it.docId != pendingDocId }
+                    .maxByOrNull { it.lastAccessedMs }
+                if (target != null) {
+                    exitReflowLayoutIfNeeded(target.mode)
+                    hydrateTabSnapshotLocked(target)
+                } else {
+                    _editor.value = EditorUiState()
+                    publishOpenTabsLocked()
+                }
+            }
+        }
+        return true
+    }
+
     fun openEditor(doc: PdfDocument, mode: EditorMode = EditorMode.Edit, initialPage: Int = 0) {
         exitReflowLayoutIfNeeded(mode)
         val initialDoc = store.getReadingPosition(doc.id)?.let { pos ->
@@ -2523,6 +2662,7 @@ class AppViewModel internal constructor(
                         requiresPassword = true,
                         passwordError = null,
                         initialPage = requestedPage,
+                        openTabs = openTabSnapshots.values.toList(),
                     )
                     return@synchronized
                 }
@@ -2548,6 +2688,7 @@ class AppViewModel internal constructor(
                         doc = latestDoc,
                         mode = mode,
                         isLoading = false,
+                        openTabs = openTabSnapshots.values.toList(),
                         error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
                             error,
                             com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
@@ -2706,6 +2847,7 @@ class AppViewModel internal constructor(
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
+                    openTabs = openTabSnapshots.values.toList(),
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 hydrationJob?.cancel()
@@ -2759,6 +2901,7 @@ class AppViewModel internal constructor(
                     formFields = metadata.formFields,
                     vectorBlocks = vectorBlocks,
                     outlineItems = metadata.outlineItems,
+                    areAnnotationsHydrated = true,
                     documentMetadata = metadata.documentMetadata,
                     savedSignatures = sigs,
                     mode = mode,
@@ -2775,6 +2918,7 @@ class AppViewModel internal constructor(
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
+                    openTabs = openTabSnapshots.values.toList(),
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
             } else {
@@ -2806,6 +2950,7 @@ class AppViewModel internal constructor(
                     restoredScrollOffset = restoredScrollOffset,
                     restoredZoom = restoredZoom,
                     restoredHorizontalScroll = restoredHorizontalScroll,
+                    openTabs = openTabSnapshots.values.toList(),
                 )
                 syncActiveTabSnapshotLocked(overrideDoc = doc, touchTimestamp = true)
                 launchBackgroundEditorHydrationLocked(
@@ -2827,6 +2972,7 @@ class AppViewModel internal constructor(
                 doc = doc,
                 mode = mode,
                 isLoading = false,
+                openTabs = openTabSnapshots.values.toList(),
                 error = com.mattar.app.features.viewer.ViewerErrorMapper.mapThrowable(
                     error,
                     com.mattar.app.features.viewer.ViewerErrorCode.DOCUMENT_OPEN_FAILED,
@@ -2897,6 +3043,8 @@ class AppViewModel internal constructor(
                     if (cur.doc?.id == docId && cur.workingFile == work && cur.version == expectedVersion) {
                         _editor.value = cur.copy(
                             isEditorHydrated = true,
+                            isAnnotationsLoading = false,
+                            areAnnotationsHydrated = true,
                             textBlocks = allText,
                             imageBlocks = metadata.imageBlocks,
                             inkAnnotations = metadata.inkAnnotations,
@@ -2977,6 +3125,8 @@ class AppViewModel internal constructor(
                     val (textBlocks, metadata, vectorBlocks) = loadSmallDocumentEditorDataLocked(work, session.pageCount)
                     _editor.value = _editor.value.copy(
                         isEditorHydrated = true,
+                        isAnnotationsLoading = false,
+                        areAnnotationsHydrated = true,
                         textBlocks = textBlocks,
                         imageBlocks = metadata.imageBlocks,
                         inkAnnotations = metadata.inkAnnotations,
@@ -3051,6 +3201,49 @@ class AppViewModel internal constructor(
                 val cur = _editor.value
                 if (cur.doc?.id == docId && cur.documentMetadata == null) {
                     _editor.value = cur.copy(documentMetadata = meta)
+                }
+            }
+        }
+    }
+
+    /** Loads all annotation domains on demand in Read mode without running full editor hydration. */
+    fun ensureAnnotationsLoaded() {
+        val snapshot = _editor.value
+        if (snapshot.isEditorHydrated || snapshot.areAnnotationsHydrated || snapshot.isAnnotationsLoading) return
+        val docId = snapshot.doc?.id ?: return
+        val expectedVersion = snapshot.version
+        val sourceFile = (snapshot.workingFile ?: snapshot.doc.file).takeIf { it.exists() } ?: return
+        _editor.update { cur ->
+            if (cur.doc?.id == docId && cur.version == expectedVersion) {
+                cur.copy(isAnnotationsLoading = true)
+            } else {
+                cur
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching { metadataLoader.loadAnnotations(sourceFile) }
+                .getOrDefault(com.mattar.app.pdf.AnnotationMetadataSnapshot())
+            synchronized(lock) {
+                val cur = _editor.value
+                if (cur.doc?.id == docId && cur.version == expectedVersion) {
+                    if (!cur.isEditorHydrated) {
+                        _editor.value = cur.copy(
+                            inkAnnotations = loaded.inkAnnotations,
+                            shapeAnnotations = loaded.shapeAnnotations,
+                            stampAnnotations = loaded.stampAnnotations,
+                            noteAnnotations = loaded.noteAnnotations,
+                            markupAnnotations = loaded.markupAnnotations,
+                            isAnnotationsLoading = false,
+                            areAnnotationsHydrated = true,
+                        )
+                    } else if (cur.isAnnotationsLoading) {
+                        _editor.value = cur.copy(
+                            isAnnotationsLoading = false,
+                            areAnnotationsHydrated = true,
+                        )
+                    }
+                } else if (cur.doc?.id == docId && cur.isAnnotationsLoading) {
+                    _editor.value = cur.copy(isAnnotationsLoading = false)
                 }
             }
         }
@@ -5247,21 +5440,22 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun saveTabSnapshotLocked(
-        snapshot: DocumentTabSnapshot,
+    private data class PersistedSaveOutcome(
+        val updatedDoc: PdfDocument?,
+        val redactedInSession: Boolean = false,
+        val savedExternally: Boolean = false,
+        val needsSaveAsFallback: Boolean = false,
+        val externalError: String? = null,
+    )
+
+    private fun persistDocumentLocked(
+        doc: PdfDocument,
+        work: File,
+        knownPageCount: Int?,
         silent: Boolean,
-    ): SaveEditorResult {
-        val doc = store.getDocument(snapshot.docId) ?: snapshot.doc
-        val work = snapshot.workingFile ?: doc.file
-        if (!work.exists() || work.length() <= 0L) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            if (!silent) notify(errMsg)
-            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
-        }
-        if (!snapshot.workingFileOwned && !snapshot.dirty && work == doc.file) {
-            return SaveEditorResult(savedLocally = true)
-        }
-        val updated = withBusyBlocking("Saving PDF…") {
+        reportReadOnlyExternalFallback: Boolean,
+    ): PersistedSaveOutcome {
+        val doPersist: () -> PdfDocument? = {
             val encryptionConfig = resolveEncryptionConfig(doc)
             if (encryptionConfig != null) {
                 val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
@@ -5275,7 +5469,7 @@ class AppViewModel internal constructor(
                         store.replaceFile(
                             doc = doc,
                             source = reencrypted,
-                            knownPageCount = null,
+                            knownPageCount = knownPageCount,
                             isEncrypted = true,
                         )
                     } else {
@@ -5288,16 +5482,20 @@ class AppViewModel internal constructor(
                 store.replaceFile(
                     doc = doc,
                     source = work,
-                    knownPageCount = null,
+                    knownPageCount = knownPageCount,
                     isEncrypted = false,
                 )
             }
         }
-        if (updated == null) {
-            val errMsg = app.getString(R.string.vm_save_document_failed)
-            notify(errMsg)
-            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
+        val updated = if (silent) {
+            doPersist()
+        } else {
+            withBusyBlocking("Saving PDF…") { doPersist() }
         }
+        if (updated == null) {
+            return PersistedSaveOutcome(updatedDoc = null)
+        }
+
         val docJournal = undoJournalForDoc(doc.id)
         val redactedInSession = redactedDocIds.contains(doc.id)
         if (redactedInSession) {
@@ -5305,6 +5503,7 @@ class AppViewModel internal constructor(
         } else {
             docJournal.clearRecoveryPointer()
         }
+
         var finalDoc = updated
         var savedExternally = false
         var needsSaveAsFallback = false
@@ -5337,6 +5536,46 @@ class AppViewModel internal constructor(
                     sourceDisplayLabel = updated.sourceDisplayLabel,
                 ) ?: updated.copy(sourceWritable = false)
             }
+        } else if (reportReadOnlyExternalFallback && !silent && !sourceUriString.isNullOrBlank() && !updated.sourceWritable) {
+            needsSaveAsFallback = true
+            externalError = app.getString(R.string.vm_readonly_saved_in_library)
+        }
+
+        return PersistedSaveOutcome(
+            updatedDoc = finalDoc,
+            redactedInSession = redactedInSession,
+            savedExternally = savedExternally,
+            needsSaveAsFallback = needsSaveAsFallback,
+            externalError = externalError,
+        )
+    }
+
+    private fun saveTabSnapshotLocked(
+        snapshot: DocumentTabSnapshot,
+        silent: Boolean,
+    ): SaveEditorResult {
+        val doc = store.getDocument(snapshot.docId) ?: snapshot.doc
+        val work = snapshot.workingFile ?: doc.file
+        if (!work.exists() || work.length() <= 0L) {
+            val errMsg = app.getString(R.string.vm_save_document_failed)
+            if (!silent) notify(errMsg)
+            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
+        }
+        if (!snapshot.workingFileOwned && !snapshot.dirty && work == doc.file) {
+            return SaveEditorResult(savedLocally = true)
+        }
+        val outcome = persistDocumentLocked(
+            doc = doc,
+            work = work,
+            knownPageCount = null,
+            silent = silent,
+            reportReadOnlyExternalFallback = false,
+        )
+        val finalDoc = outcome.updatedDoc
+        if (finalDoc == null) {
+            val errMsg = app.getString(R.string.vm_save_document_failed)
+            notify(errMsg)
+            return SaveEditorResult(savedLocally = false, errorMessage = errMsg)
         }
         openTabSnapshots[doc.id] = snapshot.copy(
             doc = finalDoc,
@@ -5350,9 +5589,9 @@ class AppViewModel internal constructor(
         }
         return SaveEditorResult(
             savedLocally = true,
-            savedExternally = savedExternally,
-            needsSaveAsFallback = needsSaveAsFallback,
-            errorMessage = externalError,
+            savedExternally = outcome.savedExternally,
+            needsSaveAsFallback = outcome.needsSaveAsFallback,
+            errorMessage = outcome.externalError,
         )
     }
 
@@ -5382,45 +5621,21 @@ class AppViewModel internal constructor(
         if (silent) {
             _editor.value = _editor.value.copy(isAutoSaving = true)
         }
-        val updated = try {
-            withBusyBlocking("Saving PDF…") {
-                val encryptionConfig = resolveEncryptionConfig(doc)
-                if (encryptionConfig != null) {
-                    val reencrypted = File(workDir, "reenc_${UUID.randomUUID()}_${doc.id}.pdf")
-                    try {
-                        val ok = PdfPasswordHelper.encryptFile(
-                            source = work,
-                            destination = reencrypted,
-                            config = encryptionConfig,
-                        )
-                        if (ok && reencrypted.exists()) {
-                            store.replaceFile(
-                                doc = doc,
-                                source = reencrypted,
-                                knownPageCount = state.session?.pageCount,
-                                isEncrypted = true,
-                            )
-                        } else {
-                            null
-                        }
-                    } finally {
-                        if (reencrypted.exists()) runCatching { reencrypted.delete() }
-                    }
-                } else {
-                    store.replaceFile(
-                        doc = doc,
-                        source = work,
-                        knownPageCount = state.session?.pageCount,
-                        isEncrypted = false,
-                    )
-                }
-            }
+        val outcome = try {
+            persistDocumentLocked(
+                doc = doc,
+                work = work,
+                knownPageCount = state.session?.pageCount,
+                silent = silent,
+                reportReadOnlyExternalFallback = true,
+            )
         } finally {
             if (silent) {
                 _editor.value = _editor.value.copy(isAutoSaving = false)
             }
         }
-        if (updated == null) {
+        val finalDoc = outcome.updatedDoc
+        if (finalDoc == null) {
             val errMsg = app.getString(R.string.vm_save_document_failed)
             notify(errMsg)
             return SaveEditorResult(
@@ -5429,55 +5644,10 @@ class AppViewModel internal constructor(
             )
         }
 
-        val docJournal = undoJournalForDoc(doc.id)
-        val redactedInSession = redactedDocIds.contains(doc.id)
-        if (redactedInSession) {
-            clearDocUndoJournalLocked(doc.id)
-        } else {
-            docJournal.clearRecoveryPointer()
-        }
-        var finalDoc = updated
-        var savedExternally = false
-        var needsSaveAsFallback = false
-        var externalError: String? = null
-
-        val sourceUriString = updated.sourceUri
-        if (!sourceUriString.isNullOrBlank() && updated.sourceWritable) {
-            val writeOutcome = runCatching {
-                val targetUri = sourceUriString.toUri()
-                if (!ImportUriValidator.isAllowedExternalUri(app, targetUri)) {
-                    throw SecurityException("Disallowed source URI for write-back")
-                }
-                val out = app.contentResolver.openOutputStream(targetUri, "wt")
-                    ?: throw java.io.IOException("Unable to open output stream for source URI")
-                out.use { output ->
-                    updated.file.inputStream().use { input ->
-                        input.copyTo(output)
-                    }
-                    output.flush()
-                }
-            }
-            if (writeOutcome.isSuccess) {
-                savedExternally = true
-            } else {
-                needsSaveAsFallback = true
-                externalError = app.getString(R.string.vm_permission_expired_saved_locally)
-                finalDoc = store.updateSourceLink(
-                    docId = updated.id,
-                    sourceUri = sourceUriString,
-                    sourceWritable = false,
-                    sourceDisplayLabel = updated.sourceDisplayLabel,
-                ) ?: updated.copy(sourceWritable = false)
-            }
-        } else if (!silent && !sourceUriString.isNullOrBlank() && !updated.sourceWritable) {
-            needsSaveAsFallback = true
-            externalError = app.getString(R.string.vm_readonly_saved_in_library)
-        }
-
-        if (redactedInSession) {
+        if (outcome.redactedInSession) {
             undoJournalForDoc(finalDoc.id).setSessionContext(finalDoc.id, work.absolutePath)
         }
-        _editor.value = if (redactedInSession) {
+        _editor.value = if (outcome.redactedInSession) {
             _editor.value.copy(
                 doc = finalDoc,
                 dirty = false,
@@ -5497,11 +5667,11 @@ class AppViewModel internal constructor(
         syncActiveTabSnapshotLocked(overrideDoc = finalDoc)
         _documents.value = store.documentsFlow.value
         when {
-            needsSaveAsFallback -> notify(
-                externalError?.let { UiText.DynamicString(it) }
+            outcome.needsSaveAsFallback -> notify(
+                outcome.externalError?.let { UiText.DynamicString(it) }
                     ?: UiText.StringResource(R.string.vm_saved_locally_external_failed),
             )
-            !silent && savedExternally -> notify(
+            !silent && outcome.savedExternally -> notify(
                 UiText.StringResource(
                     R.string.vm_saved_to_external,
                     finalDoc.sourceDisplayLabel ?: finalDoc.name,
@@ -5511,9 +5681,9 @@ class AppViewModel internal constructor(
         }
         return SaveEditorResult(
             savedLocally = true,
-            savedExternally = savedExternally,
-            needsSaveAsFallback = needsSaveAsFallback,
-            errorMessage = externalError,
+            savedExternally = outcome.savedExternally,
+            needsSaveAsFallback = outcome.needsSaveAsFallback,
+            errorMessage = outcome.externalError,
         )
     }
 

@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,7 +122,7 @@ fun PdfViewportCanvas(
     reflowFontSizeSp: Float = UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP,
     reflowLineSpacing: ReflowLineSpacing = ReflowLineSpacing.COMFORTABLE,
     onReflowFontSizeChange: ((Float) -> Unit)? = null,
-    onLoadReflowPageBlocks: (suspend (Int) -> List<PdfTextBlock>)? = null,
+    onLoadReflowPageBlocks: (suspend (Int) -> Result<List<PdfTextBlock>>)? = null,
     onViewOriginalPage: ((Int) -> Unit)? = null,
     searchQuery: String = "",
     searchMatchCase: Boolean = false,
@@ -199,22 +200,26 @@ fun PdfViewportCanvas(
 
     DisposableEffect(isHorizontal, controllerImpl, pagerState) {
         if (isHorizontal) {
-            controllerImpl?.pagerJumpHandler = { target, animated ->
-                scope.launch {
-                    val safe = target.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
-                    if (animated) {
-                        pagerState.animateScrollToPage(safe)
-                    } else {
-                        pagerState.scrollToPage(safe)
-                    }
+            val suspendJump: suspend (Int, Boolean) -> Unit = { target, animated ->
+                val safe = target.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                if (animated) {
+                    pagerState.animateScrollToPage(safe)
+                } else {
+                    pagerState.scrollToPage(safe)
                 }
+            }
+            controllerImpl?.pagerJumpSuspendHandler = suspendJump
+            controllerImpl?.pagerJumpHandler = { target, animated ->
+                scope.launch { suspendJump(target, animated) }
             }
         } else {
             controllerImpl?.pagerJumpHandler = null
+            controllerImpl?.pagerJumpSuspendHandler = null
         }
         onDispose {
             if (isHorizontal) {
                 controllerImpl?.pagerJumpHandler = null
+                controllerImpl?.pagerJumpSuspendHandler = null
             }
         }
     }
@@ -436,7 +441,7 @@ internal fun ReflowPdfPageViewport(
     reflowFontSizeSp: Float,
     reflowLineSpacing: ReflowLineSpacing,
     contentPadding: PaddingValues,
-    onLoadReflowPageBlocks: suspend (Int) -> List<PdfTextBlock>,
+    onLoadReflowPageBlocks: suspend (Int) -> Result<List<PdfTextBlock>>,
     onViewOriginalPage: ((Int) -> Unit)? = null,
     searchQuery: String = "",
     searchMatchCase: Boolean = false,
@@ -476,26 +481,37 @@ internal fun ReflowPdfPageViewport(
                 count = pageCount,
                 key = { idx -> "reflow_page_${idx}_v$version" },
             ) { pageIndex ->
-                var pageContent by remember(session, version, pageIndex) {
-                    mutableStateOf(cache.get(pageIndex))
+                var retryNonce by remember(session, version, pageIndex) { mutableIntStateOf(0) }
+                var pageState by remember(session, version, pageIndex) {
+                    mutableStateOf(cache.get(pageIndex)?.toLoadState() ?: ReflowPageLoadState.Loading)
                 }
-                LaunchedEffect(session, version, pageIndex) {
+                LaunchedEffect(session, version, pageIndex, retryNonce) {
                     val cached = cache.get(pageIndex)
                     if (cached != null) {
-                        pageContent = cached
+                        pageState = cached.toLoadState()
                         return@LaunchedEffect
                     }
+                    pageState = ReflowPageLoadState.Loading
                     val pageWidthPt = runCatching { session.pageInfo(pageIndex).widthPt }.getOrDefault(612f)
-                    val blocks = withContext(Dispatchers.IO) {
-                        runCatching { latestLoader.value(pageIndex) }.getOrDefault(emptyList())
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { latestLoader.value(pageIndex) }
+                            .getOrElse { err -> Result.failure(err) }
                     }
-                    val built = buildReflowPageContent(
-                        pageIndex = pageIndex,
-                        blocks = blocks,
-                        pageWidthPt = pageWidthPt,
+                    result.fold(
+                        onSuccess = { blocks ->
+                            val built = buildReflowPageContent(
+                                pageIndex = pageIndex,
+                                blocks = blocks,
+                                pageWidthPt = pageWidthPt,
+                            )
+                            cache.put(pageIndex, built)
+                            pageState = built.toLoadState()
+                        },
+                        onFailure = { err ->
+                            // Never cache extraction errors so retries and revisit can recover.
+                            pageState = ReflowPageLoadState.Error(err.message)
+                        },
                     )
-                    cache.put(pageIndex, built)
-                    pageContent = built
                 }
 
                 Column(
@@ -528,9 +544,8 @@ internal fun ReflowPdfPageViewport(
                         )
                     }
 
-                    val content = pageContent
-                    when {
-                        content == null -> {
+                    when (val state = pageState) {
+                        ReflowPageLoadState.Loading -> {
                             Text(
                                 text = stringResource(R.string.viewer_reflow_loading_page),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -540,7 +555,61 @@ internal fun ReflowPdfPageViewport(
                                     .testTag("reflow_page_loading_$pageIndex"),
                             )
                         }
-                        content.isScannedFallback -> {
+                        is ReflowPageLoadState.Error -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("reflow_error_card_$pageIndex"),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.viewer_reflow_error_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = inkColor,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.viewer_reflow_error_body),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedInk,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        MattarSheetSecondaryButton(
+                                            onClick = { retryNonce++ },
+                                            fillMaxWidth = false,
+                                            modifier = Modifier.testTag("reflow_retry_button_$pageIndex"),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.common_retry),
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        if (onViewOriginalPage != null) {
+                                            MattarSheetSecondaryButton(
+                                                onClick = { onViewOriginalPage(pageIndex) },
+                                                fillMaxWidth = false,
+                                                modifier = Modifier.testTag("reflow_error_view_original_button_$pageIndex"),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.viewer_reflow_view_original_page),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        is ReflowPageLoadState.ImageOnly -> {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -579,7 +648,8 @@ internal fun ReflowPdfPageViewport(
                                 }
                             }
                         }
-                        else -> {
+                        is ReflowPageLoadState.Ready -> {
+                            val content = state.content
                             val trimmedQuery = searchQuery.trim()
                             val activeOrdinalOnThisPage = if (activeSearchPageIndex == pageIndex) {
                                 activeSearchOrdinalOnPage

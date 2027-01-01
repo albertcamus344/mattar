@@ -69,7 +69,7 @@ fun shareFile(
     )
 }
 
-fun exportTextFileAndShare(
+suspend fun exportTextFileAndShare(
     context: Context,
     baseName: String,
     extension: String,
@@ -84,18 +84,22 @@ fun exportTextFileAndShare(
         .trim('_')
         .ifEmpty { "annotations" }
     val cleanExt = extension.trimStart('.').ifEmpty { "txt" }
-    val file = runCatching {
-        val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
-        File(sharedDir, "${sanitizedBase}_annotations.$cleanExt").apply {
-            writeText(content, Charsets.UTF_8)
-        }
-    }.getOrNull() ?: return false
-    shareFile(
-        context = context,
-        file = file,
-        chooserTitle = chooserTitle,
-        mimeType = mimeType,
-    )
+    val file = withContext(Dispatchers.IO) {
+        runCatching {
+            val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+            File(sharedDir, "${sanitizedBase}_annotations.$cleanExt").apply {
+                writeText(content, Charsets.UTF_8)
+            }
+        }.getOrNull()
+    } ?: return false
+    withContext(Dispatchers.Main) {
+        shareFile(
+            context = context,
+            file = file,
+            chooserTitle = chooserTitle,
+            mimeType = mimeType,
+        )
+    }
     return true
 }
 

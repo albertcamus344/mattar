@@ -58,6 +58,8 @@ data class EditorUiState(
     val vectorBlocks: List<PdfVectorBlock> = emptyList(),
     val outlineItems: List<PdfOutlineItem> = emptyList(),
     val isOutlineLoading: Boolean = false,
+    val isAnnotationsLoading: Boolean = false,
+    val areAnnotationsHydrated: Boolean = false,
     val documentMetadata: DocumentMetadata? = null,
     val savedSignatures: List<SavedSignature> = emptyList(),
     val mode: EditorMode = EditorMode.Edit,

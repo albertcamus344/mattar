@@ -50,6 +50,18 @@ data class EditorMetadataSnapshot(
 )
 
 /**
+ * Lightweight snapshot of all annotation domains (notes, markups, inks, shapes, and stamps)
+ * loaded in a single memory-capped [PDDocument] parse without full editor hydration.
+ */
+data class AnnotationMetadataSnapshot(
+    val inkAnnotations: List<PdfInkAnnotation> = emptyList(),
+    val shapeAnnotations: List<PdfShapeAnnotation> = emptyList(),
+    val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
+    val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
+    val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+)
+
+/**
  * Splices [refreshed] items for [editedPages] into [existing] while preserving ascending page order.
  */
 internal fun <T> splicePageItems(
@@ -166,6 +178,24 @@ class EditorMetadataLoader internal constructor(
                 extractDocumentMetadata(doc)
             }
         }.getOrDefault(DocumentMetadata())
+    }
+
+    fun loadAnnotations(file: File): AnnotationMetadataSnapshot {
+        return runCatching {
+            documentLoader(file).use { doc ->
+                extractAnnotations(doc)
+            }
+        }.getOrDefault(AnnotationMetadataSnapshot())
+    }
+
+    fun extractAnnotations(doc: PDDocument): AnnotationMetadataSnapshot {
+        return AnnotationMetadataSnapshot(
+            inkAnnotations = runCatching { extractInk(doc) }.getOrDefault(emptyList()),
+            shapeAnnotations = runCatching { extractShapes(doc) }.getOrDefault(emptyList()),
+            stampAnnotations = runCatching { extractStamps(doc) }.getOrDefault(emptyList()),
+            noteAnnotations = runCatching { extractNotes(doc) }.getOrDefault(emptyList()),
+            markupAnnotations = runCatching { extractMarkups(doc) }.getOrDefault(emptyList()),
+        )
     }
 
     fun extract(doc: PDDocument): EditorMetadataSnapshot {

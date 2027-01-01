@@ -21,6 +21,22 @@ data class ReflowPageContent(
     val isScannedFallback: Boolean,
 )
 
+sealed interface ReflowPageLoadState {
+    data object Loading : ReflowPageLoadState
+
+    data class Ready(val content: ReflowPageContent) : ReflowPageLoadState
+
+    data class ImageOnly(val content: ReflowPageContent) : ReflowPageLoadState
+
+    data class Error(val message: String? = null) : ReflowPageLoadState
+}
+
+internal fun ReflowPageContent.toLoadState(): ReflowPageLoadState = if (isScannedFallback) {
+    ReflowPageLoadState.ImageOnly(this)
+} else {
+    ReflowPageLoadState.Ready(this)
+}
+
 /**
  * Bounded LRU cache for lazily extracted reflow page content.
  */

@@ -1177,6 +1177,7 @@ fun CommentsSheet(
     onDeleteInk: (PdfInkAnnotation) -> Unit = {},
     onDeleteShape: (PdfShapeAnnotation) -> Unit = {},
     onDeleteStamp: (PdfStampAnnotation) -> Unit = {},
+    isLoading: Boolean = false,
     onExportAnnotations: ((AnnotationExportFormat, String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1225,9 +1226,13 @@ fun CommentsSheet(
         Column(modifier = Modifier.fillMaxWidth()) {
             MattarSheetHeader(
                 title = "Comments",
-                subtitle = pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size),
+                subtitle = if (isLoading && allEntries.isEmpty()) {
+                    stringResource(R.string.viewer_comments_loading)
+                } else {
+                    pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size)
+                },
                 onDismiss = onDismiss,
-                trailingAction = if (allEntries.isNotEmpty() && onExportAnnotations != null) {
+                trailingAction = if (filteredEntries.isNotEmpty() && onExportAnnotations != null) {
                     {
                         TextButton(
                             onClick = { showExportDialog = true },
@@ -1340,7 +1345,32 @@ fun CommentsSheet(
                     }
                 }
 
-                if (filteredEntries.isEmpty()) {
+                if (isLoading && allEntries.isEmpty()) {
+                    item(key = "comments_loading_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .height(120.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(scheme.surfaceContainerLow)
+                                .testTag("comments_loading_state"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                com.mattar.app.designsystem.components.MiniLoader(size = 18.dp)
+                                Text(
+                                    text = stringResource(R.string.viewer_comments_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                } else if (filteredEntries.isEmpty()) {
                     item(key = "comments_empty_state") {
                         Box(
                             modifier = Modifier
@@ -1491,8 +1521,13 @@ fun CommentsSheet(
         }
     }
 
-    if (showExportDialog && onExportAnnotations != null) {
+    if (showExportDialog && onExportAnnotations != null && filteredEntries.isNotEmpty()) {
         val exportTitle = stringResource(R.string.viewer_comments_export_title)
+        val exportedNotes = filteredEntries.filterIsInstance<CommentEntry.Note>().map { it.note }
+        val exportedMarkups = filteredEntries.filterIsInstance<CommentEntry.Markup>().map { it.markup }
+        val exportedInks = filteredEntries.filterIsInstance<CommentEntry.Ink>().map { it.ink }
+        val exportedShapes = filteredEntries.filterIsInstance<CommentEntry.Shape>().map { it.shape }
+        val exportedStamps = filteredEntries.filterIsInstance<CommentEntry.Stamp>().map { it.stamp }
         MattarModalBottomSheet(
             onDismissRequest = { showExportDialog = false },
             paneTitle = exportTitle,
@@ -1508,11 +1543,11 @@ fun CommentsSheet(
                         showExportDialog = false
                         val formatted = formatAnnotationsExport(
                             documentName = documentName,
-                            notes = notes,
-                            markups = markups,
-                            inks = inks,
-                            shapes = shapes,
-                            stamps = stamps,
+                            notes = exportedNotes,
+                            markups = exportedMarkups,
+                            inks = exportedInks,
+                            shapes = exportedShapes,
+                            stamps = exportedStamps,
                             format = AnnotationExportFormat.MARKDOWN,
                         )
                         onExportAnnotations(AnnotationExportFormat.MARKDOWN, formatted)
@@ -1528,11 +1563,11 @@ fun CommentsSheet(
                         showExportDialog = false
                         val formatted = formatAnnotationsExport(
                             documentName = documentName,
-                            notes = notes,
-                            markups = markups,
-                            inks = inks,
-                            shapes = shapes,
-                            stamps = stamps,
+                            notes = exportedNotes,
+                            markups = exportedMarkups,
+                            inks = exportedInks,
+                            shapes = exportedShapes,
+                            stamps = exportedStamps,
                             format = AnnotationExportFormat.PLAIN_TEXT,
                         )
                         onExportAnnotations(AnnotationExportFormat.PLAIN_TEXT, formatted)

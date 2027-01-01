@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +69,14 @@ interface PdfViewportController {
 
     fun restoreViewportState(zoom: Float, horizontalScrollPx: Int) {}
 
+    suspend fun restoreViewportStateSuspend(zoom: Float, horizontalScrollPx: Int) {
+        restoreViewportState(zoom, horizontalScrollPx)
+    }
+
+    suspend fun scrollToPositionSuspend(pageIndex: Int, scrollOffsetPx: Int = 0) {
+        scrollToPage(pageIndex, animated = false)
+    }
+
     fun screenToPdfPoints(pageIndex: Int, screenOffset: Offset): Offset
 
     fun pdfPointsToScreen(pageIndex: Int, pdfOffset: Offset): Offset
@@ -106,6 +115,7 @@ class PdfViewportControllerImpl(
     internal var fitToWidthLocked: Boolean = false
     internal var horizontalPagerActive: Boolean = false
     internal var pagerJumpHandler: ((Int, Boolean) -> Unit)? = null
+    internal var pagerJumpSuspendHandler: (suspend (Int, Boolean) -> Unit)? = null
     internal var activePagerScrollStates: Pair<ScrollState, ScrollState>? = null
 
     override fun recordJumpOrigin(fromPage: Int) {
@@ -300,15 +310,50 @@ class PdfViewportControllerImpl(
         _zoomState.value = clampedZoom
         activeZoomJob?.cancel()
         activeZoomJob = scope.launch {
-            zoomAnimatable.snapTo(clampedZoom)
-            if (horizontalPagerActive) {
-                activePagerScrollStates?.second?.let { pagerH ->
-                    pagerH.scrollTo(safeScrollX.coerceIn(0, pagerH.maxValue.coerceAtLeast(0)))
-                }
-            } else {
-                applyHorizontalScrollTarget(safeScrollX)
-            }
+            restoreViewportStateSuspend(clampedZoom, safeScrollX)
         }
+    }
+
+    override suspend fun restoreViewportStateSuspend(zoom: Float, horizontalScrollPx: Int) {
+        val clampedZoom = zoom.coerceIn(minZoomResting, maxZoomResting)
+        val safeScrollX = if (clampedZoom <= minZoomResting) 0 else horizontalScrollPx.coerceAtLeast(0)
+        activeZoomJob?.cancel()
+        activeZoomJob = null
+        _zoomState.value = clampedZoom
+        zoomAnimatable.snapTo(clampedZoom)
+        if (horizontalPagerActive) {
+            activePagerScrollStates?.second?.let { pagerH ->
+                pagerH.scrollTo(safeScrollX.coerceIn(0, pagerH.maxValue.coerceAtLeast(0)))
+            }
+        } else {
+            applyHorizontalScrollTarget(safeScrollX)
+        }
+    }
+
+    override suspend fun scrollToPositionSuspend(pageIndex: Int, scrollOffsetPx: Int) {
+        val count = pageCountProvider()
+        if (count <= 0) return
+        val target = pageIndex.coerceIn(0, count - 1)
+        val safeOffset = scrollOffsetPx.coerceAtLeast(0)
+        val suspendPagerHandler = pagerJumpSuspendHandler
+        val pagerHandler = pagerJumpHandler
+        if (horizontalPagerActive) {
+            if (suspendPagerHandler != null) {
+                suspendPagerHandler(target, false)
+            } else if (pagerHandler != null) {
+                pagerHandler(target, false)
+            }
+            _currentPageState.value = target
+            return
+        }
+        listState.scrollToItem(target, safeOffset)
+        _currentPageState.value = target
+    }
+
+    internal fun cancelActiveAnimations() {
+        activeZoomJob?.cancel()
+        activeZoomJob = null
+        pendingHorizontalScrollTarget = null
     }
 
     override fun setZoom(scale: Float, pivot: Offset) {
@@ -550,7 +595,7 @@ fun rememberPdfViewportController(
     horizontalScrollState: ScrollState = rememberScrollState(),
 ): PdfViewportController {
     val scope = rememberCoroutineScope()
-    return remember(listState, horizontalScrollState, scope) {
+    val controller = remember(listState, horizontalScrollState, scope) {
         PdfViewportControllerImpl(
             listState = listState,
             horizontalScrollState = horizontalScrollState,
@@ -559,6 +604,12 @@ fun rememberPdfViewportController(
             scope = scope,
         )
     }
+    DisposableEffect(controller) {
+        onDispose {
+            controller.cancelActiveAnimations()
+        }
+    }
+    return controller
 }
 
 /**

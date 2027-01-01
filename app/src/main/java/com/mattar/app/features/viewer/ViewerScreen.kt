@@ -77,6 +77,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -433,14 +434,19 @@ fun ViewerScreen(
     val doc = editor.doc
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val (listState, viewportController) = key(doc?.id) {
+        val tabListState = rememberLazyListState()
+        val tabHorizontalScrollState = rememberScrollState()
+        val tabController = rememberPdfViewportController(
+            sessionProvider = { editor.session },
+            pageCountProvider = { editor.pageCount },
+            listState = tabListState,
+            horizontalScrollState = tabHorizontalScrollState,
+        )
+        tabListState to tabController
+    }
 
     val uiState = remember { ViewerUiState(openOrganizerOnStart) }
-    val viewportController = rememberPdfViewportController(
-        sessionProvider = { editor.session },
-        pageCountProvider = { editor.pageCount },
-        listState = listState,
-    )
     val contentEditingCoordinator = rememberContentEditingCoordinator(
         scope = scope,
         textBlocksProvider = { editor.textBlocks },
@@ -1621,6 +1627,18 @@ internal fun DocumentTabStrip(
 ) {
     if (tabs.size < 2) return
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
+    val tabRowState = rememberLazyListState()
+    LaunchedEffect(activeDocId, tabs.size) {
+        val activeIndex = tabs.indexOfFirst { it.docId == activeDocId }
+        if (activeIndex >= 0) {
+            if (reducedMotion) {
+                tabRowState.scrollToItem(activeIndex)
+            } else {
+                tabRowState.animateScrollToItem(activeIndex)
+            }
+        }
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -1638,6 +1656,7 @@ internal fun DocumentTabStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.lazy.LazyRow(
+                state = tabRowState,
                 modifier = Modifier
                     .weight(1f)
                     .selectableGroup(),
