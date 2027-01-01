@@ -116,6 +116,7 @@ class PdfViewportControllerImpl(
     internal var horizontalPagerActive: Boolean = false
     internal var pagerJumpHandler: ((Int, Boolean) -> Unit)? = null
     internal var pagerJumpSuspendHandler: (suspend (Int, Boolean) -> Unit)? = null
+    internal var pagerTwoFingerStepHandler: ((Int) -> Unit)? = null
     internal var activePagerScrollStates: Pair<ScrollState, ScrollState>? = null
 
     override fun recordJumpOrigin(fromPage: Int) {
@@ -240,13 +241,18 @@ class PdfViewportControllerImpl(
                 pagerTwoFingerSwipeDx += panDelta.x
                 val swipeThresholdPx = (viewportWidthPx * 0.18f).coerceIn(96f, 180f)
                 if (kotlin.math.abs(pagerTwoFingerSwipeDx) >= swipeThresholdPx) {
-                    val count = pageCountProvider()
                     val delta = if (pagerTwoFingerSwipeDx < 0f) 1 else -1
-                    val targetPage = (_currentPageState.value + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
                     pagerTwoFingerTurnedInGesture = true
                     pagerTwoFingerSwipeDx = 0f
-                    if (targetPage != _currentPageState.value) {
-                        pagerJumpHandler?.invoke(targetPage, true)
+                    val stepHandler = pagerTwoFingerStepHandler
+                    if (stepHandler != null) {
+                        stepHandler(delta)
+                    } else {
+                        val count = pageCountProvider()
+                        val targetPage = (_currentPageState.value + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
+                        if (targetPage != _currentPageState.value) {
+                            pagerJumpHandler?.invoke(targetPage, true)
+                        }
                     }
                 }
             }

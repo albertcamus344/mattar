@@ -1,9 +1,58 @@
 package com.mattar.app.features.create.scanner
 
+import android.graphics.Bitmap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
+
+/**
+ * ISO/IEC 7810 ID-1 standard card aspect ratio (85.60 mm / 53.98 mm ≈ 1.586:1).
+ */
+const val ID_CARD_ASPECT_RATIO: Float = 1.586f
+
+enum class ScanCaptureMode {
+    DOCUMENT,
+    BOOK,
+    ID_CARD,
+}
+
+enum class IdCardCaptureStep {
+    CAPTURE_FRONT,
+    CAPTURE_BACK,
+}
+
+data class IdCardCaptureState(
+    val step: IdCardCaptureStep = IdCardCaptureStep.CAPTURE_FRONT,
+    val frontBitmap: Bitmap? = null,
+    val frontThumbnail: Bitmap? = null,
+) {
+    val isCapturingBack: Boolean
+        get() = step == IdCardCaptureStep.CAPTURE_BACK && frontBitmap != null
+
+    fun withFrontCaptured(
+        front: Bitmap,
+        thumbnail: Bitmap = front,
+    ): IdCardCaptureState = IdCardCaptureState(
+        step = IdCardCaptureStep.CAPTURE_BACK,
+        frontBitmap = front,
+        frontThumbnail = thumbnail,
+    )
+
+    fun reset(recycleBitmaps: Boolean = false): IdCardCaptureState {
+        if (recycleBitmaps) {
+            val front = frontBitmap
+            val thumb = frontThumbnail
+            if (thumb != null && thumb !== front && !thumb.isRecycled) {
+                thumb.recycle()
+            }
+            if (front != null && !front.isRecycled) {
+                front.recycle()
+            }
+        }
+        return IdCardCaptureState()
+    }
+}
 
 /**
  * Shared bounded normalized coordinate range allowing slightly off-frame line intersections

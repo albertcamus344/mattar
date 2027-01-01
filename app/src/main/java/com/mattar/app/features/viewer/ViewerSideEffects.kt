@@ -79,7 +79,6 @@ internal fun ViewerSideEffects(
     val inlineHits = inlineSearch.page.hits
     LaunchedEffect(viewportController, editor.mode) {
         viewportController.currentPageState.collect {
-            uiState.readSelectionClearNonce++
             if (editor.mode == EditorMode.Annotate || editor.mode == EditorMode.Edit || editor.mode == EditorMode.Sign) {
                 uiState.lastEditingMode = editor.mode
                 uiState.showSplitMenu = false
@@ -88,7 +87,12 @@ internal fun ViewerSideEffects(
         }
     }
 
+    LaunchedEffect(doc?.id) {
+        uiState.clearReadSelection()
+    }
+
     LaunchedEffect(editor.version) {
+        uiState.clearReadSelection()
         uiState.selectedInkId = null
         uiState.selectedMarkupId = null
         contentEditingCoordinator.onDocumentVersionChanged(editor.textBlocks)
@@ -260,8 +264,7 @@ internal fun ViewerSideEffects(
         val activeDocId = doc?.id ?: return@LaunchedEffect
         if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow {
-            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode).isHorizontalPager
             val pageIdx = if (isHorizontal) {
                 viewportController.currentPageState.value
             } else {
@@ -292,8 +295,7 @@ internal fun ViewerSideEffects(
         val activeDocId = doc?.id ?: return@LaunchedEffect
         if (editor.isLoading || editor.pageCount <= 0) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow {
-            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode) ==
-                com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+            val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode).isHorizontalPager
             if (isHorizontal) {
                 viewportController.currentPageState.value to 0
             } else {
@@ -323,8 +325,7 @@ internal fun ViewerSideEffects(
                 !currentEditor.isLoading &&
                 currentEditor.pageCount > 0
             ) {
-                val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(latestProfileForDispose.pdfViewLayoutMode) ==
-                    com.mattar.app.model.PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+                val isHorizontal = com.mattar.app.model.PdfViewLayoutMode.fromKey(latestProfileForDispose.pdfViewLayoutMode).isHorizontalPager
                 val pageIdx = if (isHorizontal) {
                     outgoingViewportController.currentPageState.value
                 } else {

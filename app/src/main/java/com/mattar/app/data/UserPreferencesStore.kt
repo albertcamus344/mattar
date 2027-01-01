@@ -157,6 +157,7 @@ class UserPreferencesStore(
                     prefs.getString("pdf_view_layout_mode", PdfViewLayoutMode.CONTINUOUS_VERTICAL.key),
                 ),
             ).key,
+            twoPageCoverSeparate = prefs.getBoolean(KEY_TWO_PAGE_COVER_SEPARATE, true),
             reflowFontSizeSp = UserProfilePreferences.clampReflowFontSizeSp(
                 prefs.getFloat(KEY_REFLOW_FONT_SIZE_SP, UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP),
             ),
@@ -221,6 +222,7 @@ class UserPreferencesStore(
             putString("pdf_page_color_theme", trimmed.pdfPageColorTheme)
             putString("pdf_view_layout_mode", trimmed.pdfViewLayoutMode)
             putString(KEY_LAST_FIXED_LAYOUT_MODE, trimmed.lastFixedPdfViewLayoutMode)
+            putBoolean(KEY_TWO_PAGE_COVER_SEPARATE, trimmed.twoPageCoverSeparate)
             putFloat(KEY_REFLOW_FONT_SIZE_SP, trimmed.reflowFontSizeSp)
             putString(KEY_REFLOW_LINE_SPACING, trimmed.reflowLineSpacing)
             putBoolean("fit_to_width_locked", trimmed.fitToWidthLocked)
@@ -336,6 +338,7 @@ class UserPreferencesStore(
         const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
         const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"
         const val KEY_LAST_FIXED_LAYOUT_MODE = "last_fixed_pdf_view_layout_mode"
+        const val KEY_TWO_PAGE_COVER_SEPARATE = "two_page_cover_separate"
         const val KEY_REFLOW_FONT_SIZE_SP = "reflow_font_size_sp"
         const val KEY_REFLOW_LINE_SPACING = "reflow_line_spacing"
     }

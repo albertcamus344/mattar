@@ -52,11 +52,15 @@ enum class PdfPageColorTheme(val key: String, val label: String) {
 enum class PdfViewLayoutMode(val key: String, val label: String) {
     CONTINUOUS_VERTICAL("CONTINUOUS_VERTICAL", "Continuous Vertical"),
     SINGLE_PAGE_HORIZONTAL("SINGLE_PAGE_HORIZONTAL", "Single-Page Horizontal"),
+    TWO_PAGE_SPREAD("TWO_PAGE_SPREAD", "Two-Page Spread"),
     REFLOW("REFLOW", "Reflow"),
     ;
 
     val isFixedLayout: Boolean
         get() = this != REFLOW
+
+    val isHorizontalPager: Boolean
+        get() = this == SINGLE_PAGE_HORIZONTAL || this == TWO_PAGE_SPREAD
 
     companion object {
         fun fromKey(key: String?): PdfViewLayoutMode =
@@ -99,6 +103,7 @@ data class UserProfilePreferences(
     val pdfPageColorTheme: String = PdfPageColorTheme.DAY.key,
     val pdfViewLayoutMode: String = PdfViewLayoutMode.CONTINUOUS_VERTICAL.key,
     val lastFixedPdfViewLayoutMode: String = PdfViewLayoutMode.CONTINUOUS_VERTICAL.key,
+    val twoPageCoverSeparate: Boolean = true,
     val reflowFontSizeSp: Float = DEFAULT_REFLOW_FONT_SIZE_SP,
     val reflowLineSpacing: String = ReflowLineSpacing.COMFORTABLE.key,
     val fitToWidthLocked: Boolean = false,

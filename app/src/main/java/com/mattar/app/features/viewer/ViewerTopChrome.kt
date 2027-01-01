@@ -91,6 +91,7 @@ internal fun BoxScope.ViewerTopChrome(
     topChromeExit: ExitTransition,
     bottomChromeEnter: EnterTransition,
     bottomChromeExit: ExitTransition,
+    onReadAloud: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -242,6 +243,7 @@ internal fun BoxScope.ViewerTopChrome(
                         onOutlineBookmarks = { uiState.showOutlineBookmarks = true },
                         onGoToPage = { uiState.showGoToPageDialog = true },
                         onComments = { uiState.showComments = true },
+                        onReadAloud = onReadAloud,
                         onViewSettings = { uiState.showViewSettings = true },
                         onSearchClick = { uiState.showInlineSearch = !uiState.showInlineSearch },
                         onExport = {

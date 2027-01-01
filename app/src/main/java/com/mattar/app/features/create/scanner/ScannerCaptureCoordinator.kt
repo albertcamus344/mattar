@@ -20,7 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
 internal fun shouldAutoFlattenPage(
     detection: PageDetectionResult,
     liveSpreadHint: Pair<DocumentQuad, DocumentQuad>? = null,
+    captureMode: ScanCaptureMode = ScanCaptureMode.DOCUMENT,
 ): Boolean {
+    if (captureMode == ScanCaptureMode.ID_CARD) return false
     val isDetectedSpread = detection.detected && detection.isDoublePage && detection.secondaryQuad != null
     val hasBookSpine = detection.detected && (detection.isBookPage || detection.spineX != null)
     return isDetectedSpread || liveSpreadHint != null || hasBookSpine
@@ -30,8 +32,12 @@ internal fun shouldAutoFlattenPage(
 internal fun resolveCaptureQuads(
     detection: PageDetectionResult,
     liveSpreadHint: Pair<DocumentQuad, DocumentQuad>?,
+    captureMode: ScanCaptureMode = ScanCaptureMode.DOCUMENT,
     refine: (DocumentQuad) -> DocumentQuad,
 ): List<DocumentQuad> {
+    if (captureMode == ScanCaptureMode.ID_CARD) {
+        return if (detection.detected) listOf(detection.quad) else listOf(DocumentQuad.DEFAULT_INSET)
+    }
     val secondary = detection.secondaryQuad
     return when {
         detection.detected && detection.isDoublePage && secondary != null -> listOf(detection.quad, secondary)

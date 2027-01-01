@@ -1,5 +1,6 @@
 package com.mattar.app.features.viewer
 
+import android.content.Intent
 import android.graphics.RectF
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -22,9 +23,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mattar.app.R
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.EditorUiState
 import com.mattar.app.features.viewer.editor.ContentFormatBar
@@ -51,8 +55,10 @@ import com.mattar.app.model.PdfLinkTarget
 import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStrikeoutAnnotation
 import com.mattar.app.model.PdfTextBlock
+import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.SignTool
+import com.mattar.app.model.TextMarkupType
 import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.model.formatSignDate
 import com.mattar.app.pdf.PdfDocumentSession
@@ -92,6 +98,11 @@ internal fun BoxScope.ViewerDocumentCanvas(
     screenReaderOn: Boolean,
     onShowAccessibleEditor: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val readSelCopiedNotice = stringResource(R.string.read_sel_copied_notice)
+    val readSelShareChooserTitle = stringResource(R.string.read_sel_share_chooser_title)
+    val readSelShareUnavailable = stringResource(R.string.read_sel_share_unavailable)
+    val readSelDefineUnavailable = stringResource(R.string.read_sel_define_unavailable)
     val clipboard = LocalClipboard.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val inlineHits = inlineSearch.page.hits
@@ -216,6 +227,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                 version = editor.version,
                 controller = viewportController,
                 layoutMode = currentLayoutMode,
+                twoPageCoverSeparate = profile.twoPageCoverSeparate,
                 fitToWidthLocked = profile.fitToWidthLocked,
                 isReadMode = editor.mode == EditorMode.Read,
                 pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
@@ -372,6 +384,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             null
                         },
                         readSelectionClearNonce = uiState.readSelectionClearNonce,
+                        readSelectionResult = if (uiState.readSelectionPageIndex == index) uiState.readSelectionResult else null,
+                        readSelectionAnchorPdf = if (uiState.readSelectionPageIndex == index) uiState.readSelectionAnchorPdf else null,
                         selectedVectorId = uiState.selectedVector?.id,
                         imageCropMode = uiState.imageCropMode,
                         imageAspectLocked = uiState.imageAspectLocked,
@@ -460,13 +474,91 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onReadPageTap = {
                             uiState.showSplitMenu = false
-                            uiState.readChromeVisible = !uiState.readChromeVisible
+                            if (uiState.readSelectionResult != null) {
+                                uiState.clearReadSelection()
+                            } else {
+                                uiState.readChromeVisible = !uiState.readChromeVisible
+                            }
                         },
-                        onReadTextCopied = { vm.notify("Copied to clipboard") },
+                        onReadSelectionChange = { sel, anchor ->
+                            if (sel == null && anchor == null) {
+                                if (uiState.readSelectionPageIndex == index) {
+                                    uiState.clearReadSelection()
+                                }
+                            } else {
+                                uiState.readSelectionPageIndex = index
+                                uiState.readSelectionResult = sel
+                                uiState.readSelectionAnchorPdf = anchor
+                            }
+                        },
+                        onReadTextCopied = {
+                            vm.notify(readSelCopiedNotice)
+                        },
+                        onReadTextShare = { selectedText ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, selectedText)
+                            }
+                            val chooser = Intent.createChooser(
+                                shareIntent,
+                                readSelShareChooserTitle,
+                            )
+                            val launched = runCatching { context.startActivity(chooser) }.isSuccess
+                            if (!launched) {
+                                vm.notify(readSelShareUnavailable)
+                            }
+                        },
+                        onReadTextDefine = { selectedText ->
+                            val defineIntent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_PROCESS_TEXT, selectedText)
+                                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                            }
+                            val resolved = defineIntent.resolveActivity(context.packageManager)
+                            if (resolved == null) {
+                                vm.notify(readSelDefineUnavailable)
+                            } else {
+                                val launched = runCatching { context.startActivity(defineIntent) }.isSuccess
+                                if (!launched) {
+                                    vm.notify(readSelDefineUnavailable)
+                                }
+                            }
+                        },
                         onReadTextSearch = { query ->
                             uiState.inlineSearchQuery = query
                             uiState.showInlineSearch = true
                             uiState.readChromeVisible = true
+                        },
+                        onSelectiveHighlightWithNote = { spans ->
+                            uiState.showStylePopover = false
+                            val highlights = spans.map { span ->
+                                PdfHighlightAnnotation(
+                                    id = UUID.randomUUID().toString(),
+                                    pageIndex = span.pageIndex,
+                                    x = span.rectPt.left,
+                                    y = span.rectPt.top,
+                                    width = span.rectPt.width(),
+                                    height = span.rectPt.height(),
+                                    color = editor.highlighterColor,
+                                    opacity = editor.highlighterOpacity,
+                                )
+                            }
+                            if (highlights.isNotEmpty()) {
+                                vm.addHighlights(highlights)
+                                val primary = highlights.first()
+                                uiState.editingMarkupForNote = PdfTextMarkupAnnotation(
+                                    id = primary.id,
+                                    pageIndex = primary.pageIndex,
+                                    type = TextMarkupType.HIGHLIGHT,
+                                    x = primary.x,
+                                    y = primary.y,
+                                    width = primary.width,
+                                    height = primary.height,
+                                    color = primary.color,
+                                    opacity = primary.opacity,
+                                    contents = "",
+                                )
+                            }
                         },
                         onLoadPageLinks = vm::loadLinksForPage,
                         onLinkClicked = { link ->

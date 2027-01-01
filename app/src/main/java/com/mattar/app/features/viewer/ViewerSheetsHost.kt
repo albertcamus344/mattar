@@ -356,6 +356,10 @@ internal fun ViewerSheetsHost(
             pageColorTheme = com.mattar.app.model.PdfPageColorTheme.fromKey(profile.pdfPageColorTheme),
             layoutMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode),
             reflowAvailable = editor.mode == EditorMode.Read && !uiState.showPages,
+            twoPageCoverSeparate = profile.twoPageCoverSeparate,
+            onTwoPageCoverSeparateChange = { separate ->
+                vm.prefsStore.updateProfile { it.copy(twoPageCoverSeparate = separate) }
+            },
             fitToWidthLocked = profile.fitToWidthLocked,
             keepScreenOnWhileReading = profile.keepScreenOnWhileReading,
             reflowFontSizeSp = profile.reflowFontSizeSp,

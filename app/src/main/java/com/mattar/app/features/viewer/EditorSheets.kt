@@ -2034,6 +2034,8 @@ fun ViewSettingsSheet(
     onReflowFontSizeChange: ((Float) -> Unit)? = null,
     onReflowLineSpacingChange: ((ReflowLineSpacing) -> Unit)? = null,
     reflowAvailable: Boolean = true,
+    twoPageCoverSeparate: Boolean = true,
+    onTwoPageCoverSeparateChange: ((Boolean) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     MattarModalBottomSheet(
@@ -2119,30 +2121,49 @@ fun ViewSettingsSheet(
                 options = listOf(
                     stringResource(R.string.editor_layout_continuous),
                     stringResource(R.string.editor_layout_horizontal),
-                    stringResource(R.string.editor_layout_reflow),
                 ),
                 selectedIndex = when (layoutMode) {
                     PdfViewLayoutMode.CONTINUOUS_VERTICAL -> 0
                     PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL -> 1
-                    PdfViewLayoutMode.REFLOW -> 2
+                    else -> -1
                 },
                 onSelect = { idx ->
                     onLayoutModeChange(
-                        when (idx) {
-                            1 -> PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-                            2 -> PdfViewLayoutMode.REFLOW
-                            else -> PdfViewLayoutMode.CONTINUOUS_VERTICAL
+                        if (idx == 1) {
+                            PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+                        } else {
+                            PdfViewLayoutMode.CONTINUOUS_VERTICAL
                         },
                     )
                 },
                 itemTestTag = { idx, _ ->
-                    when (idx) {
-                        1 -> "view_layout_horizontal"
-                        2 -> "view_layout_reflow"
-                        else -> "view_layout_continuous"
-                    }
+                    if (idx == 1) "view_layout_horizontal" else "view_layout_continuous"
                 },
-                itemEnabled = { idx, _ -> idx != 2 || reflowAvailable },
+            )
+            Spacer(Modifier.height(6.dp))
+            ConnectedButtonGroup(
+                options = listOf(
+                    stringResource(R.string.editor_layout_two_page_spread),
+                    stringResource(R.string.editor_layout_reflow),
+                ),
+                selectedIndex = when (layoutMode) {
+                    PdfViewLayoutMode.TWO_PAGE_SPREAD -> 0
+                    PdfViewLayoutMode.REFLOW -> 1
+                    else -> -1
+                },
+                onSelect = { idx ->
+                    onLayoutModeChange(
+                        if (idx == 1) {
+                            PdfViewLayoutMode.REFLOW
+                        } else {
+                            PdfViewLayoutMode.TWO_PAGE_SPREAD
+                        },
+                    )
+                },
+                itemTestTag = { idx, _ ->
+                    if (idx == 1) "view_layout_reflow" else "view_layout_two_page_spread"
+                },
+                itemEnabled = { idx, _ -> idx != 1 || reflowAvailable },
             )
             if (!reflowAvailable) {
                 Spacer(Modifier.height(6.dp))
@@ -2151,6 +2172,20 @@ fun ViewSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.testTag("view_layout_reflow_unavailable_caption"),
+                )
+            }
+
+            if (layoutMode == PdfViewLayoutMode.TWO_PAGE_SPREAD && onTwoPageCoverSeparateChange != null) {
+                Spacer(Modifier.height(8.dp))
+                MattarSwitchRow(
+                    title = stringResource(R.string.editor_two_page_cover_separate_title),
+                    subtitle = stringResource(R.string.editor_two_page_cover_separate_subtitle),
+                    checked = twoPageCoverSeparate,
+                    onCheckedChange = onTwoPageCoverSeparateChange,
+                    modifier = Modifier.testTag("view_two_page_cover_separate_switch"),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
+                    titleFontWeight = FontWeight.SemiBold,
+                    contentPadding = PaddingValues(vertical = 8.dp),
                 )
             }
 

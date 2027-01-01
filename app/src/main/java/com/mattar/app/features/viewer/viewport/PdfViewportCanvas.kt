@@ -116,6 +116,7 @@ fun PdfViewportCanvas(
     onShowPageZoomPopoverChange: ((Boolean) -> Unit)? = null,
     onPageIndicatorClick: (() -> Unit)? = null,
     layoutMode: PdfViewLayoutMode = PdfViewLayoutMode.CONTINUOUS_VERTICAL,
+    twoPageCoverSeparate: Boolean = true,
     fitToWidthLocked: Boolean = false,
     isReadMode: Boolean = true,
     pageColorTheme: PdfPageColorTheme = PdfPageColorTheme.DAY,
@@ -171,10 +172,24 @@ fun PdfViewportCanvas(
             R.string.page_and_zoom_controls_cd
         },
     )
-    val isHorizontal = !isReflow && layoutMode == PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+    val isTwoPageSpread = !isReflow && layoutMode == PdfViewLayoutMode.TWO_PAGE_SPREAD
+    val isHorizontal = !isReflow && layoutMode.isHorizontalPager
+    val pagerItemCount = if (isTwoPageSpread) {
+        TwoPageSpreadMapping.spreadCountFor(pageCount, twoPageCoverSeparate).coerceAtLeast(1)
+    } else {
+        pageCount.coerceAtLeast(1)
+    }
     val pagerState = rememberPagerState(
-        initialPage = initialPagerPage(controller, pageCount),
-        pageCount = { pageCount.coerceAtLeast(1) },
+        initialPage = if (isTwoPageSpread) {
+            TwoPageSpreadMapping.spreadIndexForPage(
+                pageIndex = initialPagerPage(controller, pageCount),
+                pageCount = pageCount,
+                coverSeparate = twoPageCoverSeparate,
+            )
+        } else {
+            initialPagerPage(controller, pageCount)
+        },
+        pageCount = { pagerItemCount },
     )
 
     SideEffect {
@@ -182,44 +197,67 @@ fun PdfViewportCanvas(
         controllerImpl?.horizontalPagerActive = isHorizontal
     }
 
-    LaunchedEffect(isHorizontal, pageCount) {
+    LaunchedEffect(isHorizontal, isTwoPageSpread, twoPageCoverSeparate, pageCount) {
         if (isHorizontal && pageCount > 0) {
-            val target = controller.currentPageState.value.coerceIn(0, pageCount - 1)
-            if (pagerState.currentPage != target) {
-                pagerState.scrollToPage(target)
+            val canonicalPage = controller.currentPageState.value.coerceIn(0, pageCount - 1)
+            val targetSlot = if (isTwoPageSpread) {
+                TwoPageSpreadMapping.spreadIndexForPage(canonicalPage, pageCount, twoPageCoverSeparate)
+            } else {
+                canonicalPage
+            }
+            if (pagerState.currentPage != targetSlot) {
+                pagerState.scrollToPage(targetSlot)
             }
         }
     }
 
-    LaunchedEffect(isHorizontal, pagerState) {
+    LaunchedEffect(isHorizontal, isTwoPageSpread, twoPageCoverSeparate, pageCount, pagerState) {
         if (!isHorizontal) return@LaunchedEffect
-        snapshotFlow { pagerState.currentPage }.collect { page ->
-            controllerImpl?.updateCurrentPageFromPager(page)
+        snapshotFlow { pagerState.currentPage }.collect { slot ->
+            val canonicalPage = if (isTwoPageSpread) {
+                TwoPageSpreadMapping.canonicalPageForSpread(slot, pageCount, twoPageCoverSeparate)
+            } else {
+                slot
+            }
+            controllerImpl?.updateCurrentPageFromPager(canonicalPage)
         }
     }
 
-    DisposableEffect(isHorizontal, controllerImpl, pagerState) {
+    DisposableEffect(isHorizontal, isTwoPageSpread, twoPageCoverSeparate, pageCount, controllerImpl, pagerState) {
         if (isHorizontal) {
-            val suspendJump: suspend (Int, Boolean) -> Unit = { target, animated ->
-                val safe = target.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
-                if (animated) {
-                    pagerState.animateScrollToPage(safe)
+            val suspendJump: suspend (Int, Boolean) -> Unit = { targetPage, animated ->
+                val safePage = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                val targetSlot = if (isTwoPageSpread) {
+                    TwoPageSpreadMapping.spreadIndexForPage(safePage, pageCount, twoPageCoverSeparate)
                 } else {
-                    pagerState.scrollToPage(safe)
+                    safePage
+                }.coerceIn(0, (pagerItemCount - 1).coerceAtLeast(0))
+                if (animated) {
+                    pagerState.animateScrollToPage(targetSlot)
+                } else {
+                    pagerState.scrollToPage(targetSlot)
                 }
             }
             controllerImpl?.pagerJumpSuspendHandler = suspendJump
             controllerImpl?.pagerJumpHandler = { target, animated ->
                 scope.launch { suspendJump(target, animated) }
             }
+            controllerImpl?.pagerTwoFingerStepHandler = { delta ->
+                val targetSlot = (pagerState.currentPage + delta).coerceIn(0, (pagerItemCount - 1).coerceAtLeast(0))
+                if (targetSlot != pagerState.currentPage) {
+                    scope.launch { pagerState.animateScrollToPage(targetSlot) }
+                }
+            }
         } else {
             controllerImpl?.pagerJumpHandler = null
             controllerImpl?.pagerJumpSuspendHandler = null
+            controllerImpl?.pagerTwoFingerStepHandler = null
         }
         onDispose {
             if (isHorizontal) {
                 controllerImpl?.pagerJumpHandler = null
                 controllerImpl?.pagerJumpSuspendHandler = null
+                controllerImpl?.pagerTwoFingerStepHandler = null
             }
         }
     }
@@ -322,6 +360,24 @@ fun PdfViewportCanvas(
                 activeSearchPageIndex = activeSearchPageIndex,
                 activeSearchOrdinalOnPage = activeSearchOrdinalOnPage,
                 onPageTap = onPageTap,
+            )
+        } else if (isTwoPageSpread) {
+            TwoPageHorizontalPdfViewport(
+                session = session,
+                pageCount = pageCount,
+                version = version,
+                coverSeparate = twoPageCoverSeparate,
+                controller = controller,
+                controllerImpl = controllerImpl,
+                pagerState = pagerState,
+                availableWidth = availableWidth,
+                horizontalMarginDp = horizontalMarginDp,
+                viewportWidthDp = viewportWidthDp,
+                viewportHeightDp = viewportHeightDp,
+                contentPadding = contentPadding,
+                onPageTap = onPageTap,
+                onDoubleTap = onDoubleTap,
+                pageItemContent = pageItemContent,
             )
         } else if (isHorizontal) {
             HorizontalPdfPageViewport(
@@ -698,6 +754,169 @@ internal fun ReflowPdfPageViewport(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoPageHorizontalPdfViewport(
+    session: PdfDocumentSession,
+    pageCount: Int,
+    version: Int,
+    coverSeparate: Boolean,
+    controller: PdfViewportController,
+    controllerImpl: PdfViewportControllerImpl?,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    availableWidth: Dp,
+    horizontalMarginDp: Dp,
+    viewportWidthDp: Dp,
+    viewportHeightDp: Dp,
+    contentPadding: PaddingValues,
+    onPageTap: ((Int) -> Unit)?,
+    onDoubleTap: ((Int) -> Unit)?,
+    pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
+) {
+    val zoom by controller.zoomState.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val pageInfoVersion by session.pageInfoVersion.collectAsStateWithLifecycle()
+    val gutterDp = 10.dp
+    val latestOnPageTap = rememberUpdatedState(onPageTap)
+    val latestOnDoubleTap = rememberUpdatedState(onDoubleTap)
+
+    HorizontalPager(
+        state = pagerState,
+        userScrollEnabled = true,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("pdf_two_page_spread_pager"),
+        beyondViewportPageCount = 1,
+    ) { spreadIndex ->
+        if (pageCount <= 0) return@HorizontalPager
+        val (leftPageIndex, rightPageIndex) = TwoPageSpreadMapping.spreadPagesFor(
+            spreadIndex = spreadIndex,
+            pageCount = pageCount,
+            coverSeparate = coverSeparate,
+        )
+        val hasTwoPages = rightPageIndex != null
+        val singleSlotWidthDp = if (hasTwoPages) {
+            ((availableWidth - gutterDp) / 2f).coerceAtLeast(80.dp) * zoom
+        } else {
+            // Single cover or trailing odd page uses the same half-spread width on wide screens
+            // or full available width on compact screens so cover pages stay crisp and centered.
+            val baseSlot = if (availableWidth >= 520.dp) {
+                ((availableWidth - gutterDp) / 2f).coerceAtLeast(220.dp)
+            } else {
+                availableWidth
+            }
+            baseSlot * zoom
+        }
+
+        val spreadVerticalScroll = rememberScrollState()
+        val spreadHorizontalScroll = rememberScrollState()
+        val isZoomedIn = zoom > 1.01f
+        LaunchedEffect(isZoomedIn) {
+            if (!isZoomedIn && spreadHorizontalScroll.value != 0) {
+                spreadHorizontalScroll.scrollTo(0)
+            }
+        }
+        DisposableEffect(spreadIndex, pagerState.currentPage, controllerImpl, spreadVerticalScroll, spreadHorizontalScroll) {
+            if (spreadIndex == pagerState.currentPage) {
+                controllerImpl?.activePagerScrollStates = spreadVerticalScroll to spreadHorizontalScroll
+            }
+            onDispose {
+                if (controllerImpl?.activePagerScrollStates?.first === spreadVerticalScroll) {
+                    controllerImpl.activePagerScrollStates = null
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(spreadVerticalScroll)
+                .horizontalScroll(
+                    state = spreadHorizontalScroll,
+                    enabled = isZoomedIn,
+                )
+                .padding(contentPadding)
+                .padding(horizontal = horizontalMarginDp)
+                .testTag("pdf_spread_slot_$spreadIndex"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gutterDp),
+            ) {
+                val pagesInSpread = listOfNotNull(leftPageIndex, rightPageIndex)
+                pagesInSpread.forEach { pageIndex ->
+                    val info = remember(session, pageIndex, version, pageInfoVersion) {
+                        session.pageInfo(pageIndex)
+                    }
+                    val pageHeightDp = singleSlotWidthDp * (info.heightPt / info.widthPt)
+                    val exactWidthPx = with(density) { singleSlotWidthDp.toPx() }.coerceAtLeast(80f)
+                    val scaleFactor = exactWidthPx / info.widthPt
+                    val geometry = remember(pageIndex, info) {
+                        PageGeometry(
+                            pageIndex = pageIndex,
+                            widthPt = info.widthPt,
+                            heightPt = info.heightPt,
+                        )
+                    }
+                    val visibleBoundsState = remember(
+                        singleSlotWidthDp,
+                        pageHeightDp,
+                        viewportWidthDp,
+                        viewportHeightDp,
+                        contentPadding,
+                        spreadVerticalScroll,
+                        spreadHorizontalScroll,
+                        density,
+                    ) {
+                        derivedStateOf {
+                            val safePageW = singleSlotWidthDp.value.coerceAtLeast(1f)
+                            val safePageH = pageHeightDp.value.coerceAtLeast(1f)
+                            val topClearanceDp = contentPadding.calculateTopPadding().value
+                            val bottomClearanceDp = contentPadding.calculateBottomPadding().value
+                            val scrollYDp = with(density) { spreadVerticalScroll.value.toDp().value }
+                            val visTop = (scrollYDp + topClearanceDp).coerceIn(0f, safePageH)
+                            val minBot = (visTop + 48f).coerceAtMost(safePageH)
+                            val visBottom = (scrollYDp + viewportHeightDp.value - bottomClearanceDp).coerceIn(minBot, safePageH)
+                            Rect(0f, visTop, safePageW, visBottom)
+                        }
+                    }
+                    val latestVisibleBoundsState = rememberUpdatedState(visibleBoundsState)
+                    val hostScope = remember(pageIndex, singleSlotWidthDp, pageHeightDp, scaleFactor, zoom, density, geometry) {
+                        PageOverlayHostScopeImpl(
+                            pageIndex = pageIndex,
+                            pageWidthDp = singleSlotWidthDp,
+                            pageHeightDp = pageHeightDp,
+                            scaleFactor = scaleFactor,
+                            zoom = zoom,
+                            density = density,
+                            geometry = geometry,
+                            visiblePageBoundsDpProvider = { latestVisibleBoundsState.value.value },
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .pointerInput(pageIndex, controller) {
+                                detectTapGestures(
+                                    onTap = { latestOnPageTap.value?.invoke(pageIndex) },
+                                    onDoubleTap = { tapOffset ->
+                                        val customDoubleTap = latestOnDoubleTap.value
+                                        if (customDoubleTap != null) {
+                                            customDoubleTap(pageIndex)
+                                        } else {
+                                            controller.toggleZoom(tapOffset)
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                        pageItemContent(pageIndex, singleSlotWidthDp, hostScope)
                     }
                 }
             }

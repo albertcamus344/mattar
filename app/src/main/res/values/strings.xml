@@ -1270,4 +1270,43 @@
     <string name="error_insufficient_storage">Not enough free storage space to complete this operation. Free up space on your device and try again.</string>
     <!-- %1$s is required space, %2$s is available space -->
     <string name="error_insufficient_storage_detail">Not enough free storage space (need about %1$s, %2$s available). Free up space and try again.</string>
+
+    <!-- Batch 21: Read-mode text selection, ID card scanner, Read Aloud, Two-Page Spread -->
+    <string name="read_sel_copy">Copy</string>
+    <string name="read_sel_share">Share</string>
+    <string name="read_sel_define">Define</string>
+    <string name="read_sel_highlight">Highlight</string>
+    <string name="read_sel_highlight_note">Note</string>
+    <string name="read_sel_underline">Underline</string>
+    <string name="read_sel_strikeout">Strikethrough</string>
+    <string name="read_sel_search">Search</string>
+    <string name="read_sel_handle_start_cd">Selection start handle</string>
+    <string name="read_sel_handle_end_cd">Selection end handle</string>
+    <string name="read_sel_copied_notice">Copied to clipboard</string>
+    <string name="read_sel_share_chooser_title">Share selected text</string>
+    <string name="read_sel_share_unavailable">Couldn\'t share selected text</string>
+    <string name="read_sel_define_unavailable">No offline dictionary app is installed to define text</string>
+
+    <string name="scanner_capture_mode_document">Document</string>
+    <string name="scanner_capture_mode_book">Book</string>
+    <string name="scanner_capture_mode_id_card">ID Card</string>
+    <string name="scanner_id_card_prompt_front">Position front of ID card in frame</string>
+    <string name="scanner_id_card_prompt_back">Flip ID card and capture back side</string>
+    <string name="scanner_id_card_front_thumb_cd">Captured front of ID card</string>
+    <string name="scanner_id_card_cancel">Cancel</string>
+
+    <string name="viewer_menu_read_aloud">Read aloud</string>
+    <string name="viewer_read_aloud_play_cd">Play read aloud</string>
+    <string name="viewer_read_aloud_pause_cd">Pause read aloud</string>
+    <string name="viewer_read_aloud_prev_cd">Previous paragraph</string>
+    <string name="viewer_read_aloud_next_cd">Next paragraph</string>
+    <string name="viewer_read_aloud_stop_cd">Stop read aloud</string>
+    <!-- %1$s is formatted speech speed such as 1.25x -->
+    <string name="viewer_read_aloud_speed_cd">Playback speed %1$s</string>
+    <string name="viewer_read_aloud_no_text">No readable text found on the remaining pages</string>
+    <string name="viewer_read_aloud_tts_unavailable">Text-to-speech is unavailable on this device</string>
+
+    <string name="editor_layout_two_page_spread">Two-Page</string>
+    <string name="editor_two_page_cover_separate_title">Show cover page separately</string>
+    <string name="editor_two_page_cover_separate_subtitle">Display page 1 alone before facing spreads</string>
 </resources>

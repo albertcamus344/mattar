@@ -390,12 +390,35 @@ fun PdfPageItem(
         )
     }
 
-    // Read-mode long-press text selection state
-    var readSelectionResult by remember(pageIndex, mode, version, readSelectionClearNonce) {
+    // Read-mode long-press text selection state (hoisted into ViewerUiState when callbacks.onReadSelectionChange is provided)
+    var localReadSelectionResult by remember(pageIndex, mode, version, readSelectionClearNonce) {
         mutableStateOf<SelectiveTextSelectionResult?>(null)
     }
-    var readSelectionAnchorPdf by remember(pageIndex, mode, version, readSelectionClearNonce) {
+    var localReadSelectionAnchorPdf by remember(pageIndex, mode, version, readSelectionClearNonce) {
         mutableStateOf<Offset?>(null)
+    }
+    val onHoistedReadSelectionChange = callbacks.onReadSelectionChange
+    val readSelectionResult = if (onHoistedReadSelectionChange != null) {
+        selection.readSelectionResult
+    } else {
+        localReadSelectionResult
+    }
+    val readSelectionAnchorPdf = if (onHoistedReadSelectionChange != null) {
+        selection.readSelectionAnchorPdf
+    } else {
+        localReadSelectionAnchorPdf
+    }
+    val latestReadSelectionResult by rememberUpdatedState(readSelectionResult)
+    val latestReadSelectionAnchorPdf by rememberUpdatedState(readSelectionAnchorPdf)
+    val latestOnHoistedReadSelectionChange by rememberUpdatedState(onHoistedReadSelectionChange)
+    val updateReadSelection: (SelectiveTextSelectionResult?, Offset?) -> Unit = { nextResult, nextAnchor ->
+        val hoisted = latestOnHoistedReadSelectionChange
+        if (hoisted != null) {
+            hoisted(nextResult, nextAnchor)
+        } else {
+            localReadSelectionResult = nextResult
+            localReadSelectionAnchorPdf = nextAnchor
+        }
     }
     val readSelectionScope = rememberCoroutineScope()
     var cachedPageLinks by remember(pageIndex, version) { mutableStateOf<List<PdfLinkAnnotation>?>(null) }
@@ -735,9 +758,8 @@ fun PdfPageItem(
                             val ptY = pt.y
                             when (mode) {
                                 EditorMode.Read -> {
-                                    if (readSelectionResult != null) {
-                                        readSelectionResult = null
-                                        readSelectionAnchorPdf = null
+                                    if (latestReadSelectionResult != null) {
+                                        updateReadSelection(null, null)
                                     } else {
                                         val loadedLinks = cachedPageLinks
                                         val linkLoader = latestOnLoadPageLinks
@@ -932,9 +954,13 @@ fun PdfPageItem(
                 heightDp = heightDp,
                 scale = scale,
                 readSelectionResult = readSelectionResult,
-                onReadSelectionResultChange = { readSelectionResult = it },
+                onReadSelectionResultChange = { updated ->
+                    updateReadSelection(updated, if (updated == null) null else latestReadSelectionAnchorPdf)
+                },
                 readSelectionAnchorPdf = readSelectionAnchorPdf,
-                onReadSelectionAnchorPdfChange = { readSelectionAnchorPdf = it },
+                onReadSelectionAnchorPdfChange = { updatedAnchor ->
+                    updateReadSelection(latestReadSelectionResult, updatedAnchor)
+                },
             )
         }
 
@@ -1394,7 +1420,10 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
     val version = renderConfig.version
     val onLoadPageTextBlocks = callbacks.onLoadPageTextBlocks
     val onReadTextCopied = callbacks.onReadTextCopied
+    val latestOnReadTextShare by rememberUpdatedState(callbacks.onReadTextShare)
+    val latestOnReadTextDefine by rememberUpdatedState(callbacks.onReadTextDefine)
     val onSelectiveTextMarkup = callbacks.onSelectiveTextMarkup
+    val latestOnSelectiveHighlightWithNote by rememberUpdatedState(callbacks.onSelectiveHighlightWithNote)
     val latestOnReadTextSearch by rememberUpdatedState(callbacks.onReadTextSearch)
     val latestScope by rememberUpdatedState(scope)
     val readSelectionScope = rememberCoroutineScope()
@@ -1549,8 +1578,26 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
                 onReadTextCopied(textToCopy)
                 onReadSelectionResultChange(null)
             },
+            onShare = {
+                val textToShare = activeSel.selectedText.trim()
+                onReadSelectionResultChange(null)
+                if (textToShare.isNotEmpty()) {
+                    latestOnReadTextShare(textToShare)
+                }
+            },
+            onDefine = {
+                val textToDefine = activeSel.selectedText.trim()
+                onReadSelectionResultChange(null)
+                if (textToDefine.isNotEmpty()) {
+                    latestOnReadTextDefine(textToDefine)
+                }
+            },
             onHighlight = {
                 onSelectiveTextMarkup(activeSel.spans, AnnotateTool.Highlight)
+                onReadSelectionResultChange(null)
+            },
+            onHighlightWithNote = {
+                latestOnSelectiveHighlightWithNote(activeSel.spans)
                 onReadSelectionResultChange(null)
             },
             onUnderline = {
@@ -3887,6 +3934,10 @@ internal fun ReadSelectionTeardropHandle(
     val dragAnchorOtherPdf = remember { mutableStateOf(Offset.Zero) }
     val lastBoxOriginPx = remember { mutableStateOf(Offset.Zero) }
 
+    val handleCd = stringResource(
+        if (isStart) R.string.read_sel_handle_start_cd else R.string.read_sel_handle_end_cd,
+    )
+
     Box(
         modifier = Modifier
             .zIndex(33f)
@@ -3894,7 +3945,7 @@ internal fun ReadSelectionTeardropHandle(
             .size(touchTargetDp)
             .testTag(if (isStart) "read_selection_handle_start" else "read_selection_handle_end")
             .semantics {
-                contentDescription = if (isStart) "Selection start handle" else "Selection end handle"
+                contentDescription = handleCd
             }
             .pointerInput(isStart) {
                 detectSingleFingerDragGestures(
@@ -3958,6 +4009,9 @@ internal fun ReadTextSelectionActionBar(
     onUnderline: () -> Unit,
     onStrikeout: () -> Unit,
     onSearch: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onDefine: () -> Unit = {},
+    onHighlightWithNote: () -> Unit = {},
 ) {
     val minLeftPt = selection.spans.minOf { it.rectPt.left }
     val minTopPt = selection.spans.minOf { it.rectPt.top }
@@ -3979,40 +4033,59 @@ internal fun ReadTextSelectionActionBar(
         pageHeightDp = pageHeightDp,
         hostScope = hostScope,
         zIndex = 34f,
-        fallbackWidthDp = 310f,
+        fallbackWidthDp = (pageWidthDp.value - 16f).coerceIn(180f, 340f),
         fallbackHeightDp = 48f,
         anchorBottomClearanceDp = 32.dp,
         sizeKey = selection,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
         testTag = "read_text_selection_action_bar",
     ) {
         PillActionItem(
-            label = "Copy",
+            label = stringResource(R.string.read_sel_copy),
             contentColor = scheme.primary,
             isBold = true,
             testTag = "read_sel_copy",
             onClick = onCopy,
         )
         PillActionItem(
-            label = "Highlight",
+            label = stringResource(R.string.read_sel_share),
+            contentColor = scheme.onSurface,
+            testTag = "read_sel_share",
+            onClick = onShare,
+        )
+        PillActionItem(
+            label = stringResource(R.string.read_sel_define),
+            contentColor = scheme.onSurface,
+            testTag = "read_sel_define",
+            onClick = onDefine,
+        )
+        PillActionItem(
+            label = stringResource(R.string.read_sel_highlight),
             contentColor = scheme.onSurface,
             testTag = "read_sel_highlight",
             onClick = onHighlight,
         )
         PillActionItem(
-            label = "Underline",
+            label = stringResource(R.string.read_sel_highlight_note),
+            contentColor = scheme.onSurface,
+            testTag = "read_sel_highlight_note",
+            onClick = onHighlightWithNote,
+        )
+        PillActionItem(
+            label = stringResource(R.string.read_sel_underline),
             contentColor = scheme.onSurface,
             testTag = "read_sel_underline",
             onClick = onUnderline,
         )
         PillActionItem(
-            label = "Strikethrough",
+            label = stringResource(R.string.read_sel_strikeout),
             contentColor = scheme.onSurface,
             testTag = "read_sel_strikeout",
             onClick = onStrikeout,
         )
         PillActionItem(
-            label = "Search",
+            label = stringResource(R.string.read_sel_search),
             contentColor = scheme.onSurface,
             testTag = "read_sel_search",
             onClick = onSearch,

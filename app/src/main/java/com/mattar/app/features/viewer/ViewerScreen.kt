@@ -91,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -240,7 +241,17 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var showComments by mutableStateOf(false)
     var readChromeVisible by mutableStateOf(true)
     var readSelectionClearNonce by mutableIntStateOf(0)
+    var readSelectionPageIndex by mutableStateOf<Int?>(null)
+    var readSelectionResult by mutableStateOf<SelectiveTextSelectionResult?>(null)
+    var readSelectionAnchorPdf by mutableStateOf<Offset?>(null)
     var editingNote by mutableStateOf<PdfNoteAnnotation?>(null)
+
+    fun clearReadSelection() {
+        readSelectionPageIndex = null
+        readSelectionResult = null
+        readSelectionAnchorPdf = null
+    }
+
     var editingMarkupForNote by mutableStateOf<PdfTextMarkupAnnotation?>(null)
     var selectedMarkupId by mutableStateOf<String?>(null)
     var pendingSignatureDraft by mutableStateOf<PendingSignatureDraft?>(null)
@@ -506,6 +517,37 @@ fun ViewerScreen(
     val viewerToolboxHostState = rememberToolboxSheetHostState()
     val draftHistory = remember(uiState.newTextDraft?.id) { InSessionTextHistory() }
     val saveMutex = remember { Mutex() }
+    val noReadableTextMsg = stringResource(R.string.viewer_read_aloud_no_text)
+    val ttsUnavailableMsg = stringResource(R.string.viewer_read_aloud_tts_unavailable)
+    val latestViewportController by androidx.compose.runtime.rememberUpdatedState(viewportController)
+    val readAloudController = remember(context) {
+        ReadAloudController(
+            scope = scope,
+            speechEngine = AndroidTextToSpeechEngine(context),
+            loadPageBlocks = { pageIdx -> vm.loadReflowTextBlocksForPage(pageIdx) },
+            extractPageText = { pageIdx ->
+                vm.editor.value.session?.extractText(pageIdx).orEmpty()
+            },
+            getPageWidthPt = { pageIdx ->
+                runCatching { vm.editor.value.session?.pageInfo(pageIdx)?.widthPt }.getOrNull() ?: 612f
+            },
+            onNavigateToPage = { pageIdx ->
+                latestViewportController.scrollToPage(pageIdx)
+            },
+            onNotify = { message -> vm.notify(message) },
+            noReadableTextMessage = noReadableTextMsg,
+            ttsUnavailableMessage = ttsUnavailableMsg,
+        )
+    }
+    val readAloudState by readAloudController.state.collectAsStateWithLifecycle()
+    LaunchedEffect(doc?.id, editor.mode) {
+        if (editor.mode != EditorMode.Read) {
+            readAloudController.stop()
+        }
+    }
+    LaunchedEffect(doc?.id) {
+        readAloudController.stop()
+    }
 
     suspend fun commitNewTextDraftIfPresentAwait(): Boolean {
         val draft = uiState.newTextDraft ?: return true
@@ -1105,6 +1147,7 @@ fun ViewerScreen(
     )
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
+            readAloudController.shutdown()
             vm.closeEditor()
         }
     }
@@ -1343,6 +1386,17 @@ fun ViewerScreen(
             topChromeExit = topChromeExit,
             bottomChromeEnter = bottomChromeEnter,
             bottomChromeExit = bottomChromeExit,
+            onReadAloud = if (editor.mode == EditorMode.Read) {
+                {
+                    uiState.clearReadSelection()
+                    readAloudController.start(
+                        startPageIndex = viewportController.currentPageState.value,
+                        pageCount = pageCount,
+                    )
+                }
+            } else {
+                null
+            },
         )
 
         ViewerModeChrome(
@@ -1356,6 +1410,24 @@ fun ViewerScreen(
             bottomChromeEnter = bottomChromeEnter,
             bottomChromeExit = bottomChromeExit,
         )
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = readAloudState.isActive && editor.mode == EditorMode.Read,
+            enter = bottomChromeEnter,
+            exit = bottomChromeExit,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 84.dp + navBarBottomPadding),
+        ) {
+            ReadAloudMiniPlayer(
+                state = readAloudState,
+                onPrevious = { readAloudController.previousParagraph() },
+                onTogglePlayPause = { readAloudController.togglePlayPause() },
+                onNext = { readAloudController.nextParagraph() },
+                onCycleSpeed = { readAloudController.cycleSpeed() },
+                onStop = { readAloudController.stop() },
+            )
+        }
     }
 
     ViewerSheetsHost(
@@ -1778,6 +1850,7 @@ internal fun EditorTopBar(
     onOutlineBookmarks: () -> Unit,
     onGoToPage: () -> Unit = {},
     onComments: () -> Unit,
+    onReadAloud: (() -> Unit)? = null,
     onViewSettings: () -> Unit,
     onSearchClick: () -> Unit,
     onExport: () -> Unit,
@@ -1871,6 +1944,24 @@ internal fun EditorTopBar(
                 MenuActionItem("Go to page", onClick = onGoToPage)
                 MenuActionItem("Bookmarks", onClick = onOutlineBookmarks)
                 MenuActionItem("Comments", onClick = onComments)
+                if (onReadAloud != null && mode == EditorMode.Read) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.viewer_menu_read_aloud),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        onClick = {
+                            onMoreDismiss()
+                            onReadAloud()
+                        },
+                        modifier = Modifier.testTag("viewer_menu_read_aloud"),
+                    )
+                }
                 MenuActionItem("View", onClick = onViewSettings)
                 if (onOpenInNewTab != null) {
                     DropdownMenuItem(
@@ -3474,6 +3565,7 @@ internal fun applyViewerModeTransitionState(
     uiState.activeFormFieldName = null
     uiState.activeFormDraftText = ""
     uiState.readChromeVisible = true
+    uiState.clearReadSelection()
     uiState.readSelectionClearNonce++
     if (targetMode == EditorMode.Annotate || targetMode == EditorMode.Edit || targetMode == EditorMode.Sign) {
         uiState.lastEditingMode = targetMode

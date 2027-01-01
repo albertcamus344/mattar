@@ -3,6 +3,7 @@ package com.mattar.app.features.viewer
 import android.graphics.RectF
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
@@ -81,6 +82,8 @@ data class PdfPageSelectionState(
     val selectedMarkupId: String? = null,
     val selectedVectorId: String? = null,
     val readSelectionClearNonce: Int = 0,
+    val readSelectionResult: SelectiveTextSelectionResult? = null,
+    val readSelectionAnchorPdf: Offset? = null,
     val pendingNotePosition: Pair<Float, Float>? = null,
     val pendingSignatureDraft: PendingSignatureDraft? = null,
     val newTextDraft: NewTextDraft? = null,
@@ -137,8 +140,12 @@ data class PdfPageCallbacks(
     val onConfirmSignatureDraft: (PendingSignatureDraft) -> Unit = {},
     val onCancelSignatureDraft: () -> Unit = {},
     val onReadPageTap: () -> Unit = {},
+    val onReadSelectionChange: ((SelectiveTextSelectionResult?, Offset?) -> Unit)? = null,
     val onReadTextCopied: (String) -> Unit = {},
+    val onReadTextShare: (String) -> Unit = {},
+    val onReadTextDefine: (String) -> Unit = {},
     val onReadTextSearch: (String) -> Unit = {},
+    val onSelectiveHighlightWithNote: (List<SelectiveMarkupSpan>) -> Unit = {},
     val onLoadPageLinks: (suspend (Int) -> List<PdfLinkAnnotation>)? = null,
     val onLinkClicked: (PdfLinkAnnotation) -> Unit = {},
     val onNoteTap: (PdfNoteAnnotation) -> Unit = {},

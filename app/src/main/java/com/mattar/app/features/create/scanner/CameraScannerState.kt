@@ -48,7 +48,14 @@ internal class CameraScannerState(
     var showGrid by mutableStateOf(false)
     var autoScanEnabled by mutableStateOf(true)
     var batchMode by mutableStateOf(true)
+    var captureMode by mutableStateOf(ScanCaptureMode.DOCUMENT)
+    var idCardState by mutableStateOf(IdCardCaptureState())
     var isCapturing by mutableStateOf(false)
+
+    fun clearPendingIdCardFront(recycleBitmaps: Boolean = true) {
+        idCardState = idCardState.reset(recycleBitmaps = recycleBitmaps)
+    }
+
     var isImportingGallery by mutableStateOf(false)
     var galleryImportProgress by mutableStateOf<Pair<Int, Int>?>(null)
     var galleryImportJob by mutableStateOf<Job?>(null)

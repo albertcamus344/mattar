@@ -169,11 +169,13 @@ import com.mattar.app.features.create.scanner.DocumentImageProcessor
 import com.mattar.app.features.create.scanner.DocumentQuad
 import com.mattar.app.features.create.scanner.FilmstripActionDock
 import com.mattar.app.features.create.scanner.GyroStabilityMonitor
+import com.mattar.app.features.create.scanner.IdCardCaptureState
 import com.mattar.app.features.create.scanner.LitertDocumentDetector
 import com.mattar.app.features.create.scanner.LitertUvdocDewarper
 import com.mattar.app.features.create.scanner.LiveDetectionSnapshot
 import com.mattar.app.features.create.scanner.NativeScannerBridge
 import com.mattar.app.features.create.scanner.PageDetectionResult
+import com.mattar.app.features.create.scanner.ScanCaptureMode
 import com.mattar.app.features.create.scanner.ScannerCaptureCoordinator
 import com.mattar.app.features.create.scanner.ScannerCoordinateMapper
 import com.mattar.app.features.create.scanner.rememberCameraScannerState
@@ -505,7 +507,12 @@ fun CameraScannerSheet(
                 if (!isActive) return@enqueue
 
                 var preparedLuma: NativeScannerBridge.PreparedBitmapLuma? = null
-                val quadsToSave = resolveCaptureQuads(detection, liveSpreadHint) { hint ->
+                val activeCaptureMode = scannerState.captureMode
+                val quadsToSave = resolveCaptureQuads(
+                    detection = detection,
+                    liveSpreadHint = liveSpreadHint,
+                    captureMode = activeCaptureMode,
+                ) { hint ->
                     refineQuadHighResWithLumaCache(
                         bitmap = preview,
                         quad = hint,
@@ -514,7 +521,7 @@ fun CameraScannerSheet(
                     )
                 }
 
-                val autoFlatten = shouldAutoFlattenPage(detection, liveSpreadHint)
+                val autoFlatten = shouldAutoFlattenPage(detection, liveSpreadHint, activeCaptureMode)
                 val newItems = quadsToSave.mapIndexed { quadIdx, q ->
                     if (!isActive) return@enqueue
                     val autoFilter = DocumentImageProcessor.recommendFilterPreset(preview, q)
@@ -636,6 +643,134 @@ fun CameraScannerSheet(
         processPendingCapture(pendingItem, preDecodedFullBitmap, recyclePreDecodedFull)
     }
 
+    fun ingestIdCardSideBitmap(
+        rawBitmap: Bitmap,
+        jumpToReview: Boolean,
+        livePrimaryQuadHint: DocumentQuad? = null,
+        recycleInput: Boolean = false,
+    ) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val detection = mlDetector.detectFromBitmap(rawBitmap)
+                val cropQuad = when {
+                    detection.detected -> detection.quad
+                    livePrimaryQuadHint != null -> livePrimaryQuadHint
+                    else -> DocumentQuad.FULL_FRAME
+                }
+                val processedSide = DocumentImageProcessor.processPage(
+                    rawBitmap = rawBitmap,
+                    quad = cropQuad,
+                    rotationDeg = 0,
+                    filter = ScanFilterPreset.ENHANCED_COLOR,
+                    cleanPage = true,
+                    cleanStrength = 0.62f,
+                    flattenPage = false,
+                    flattenStrength = 0f,
+                    removeFingers = false,
+                    maxOutputLongEdge = SCANNER_PREVIEW_RAW_MAX_LONG_EDGE,
+                ).bitmap
+
+                val pendingFront = scannerState.idCardState.frontBitmap?.takeIf { !it.isRecycled }
+                if (!scannerState.idCardState.isCapturingBack || pendingFront == null) {
+                    val frontThumb = createScaledThumbnail(processedSide, 160)
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        scannerState.clearPendingIdCardFront(recycleBitmaps = true)
+                        scannerState.idCardState = scannerState.idCardState.withFrontCaptured(
+                            front = processedSide,
+                            thumbnail = frontThumb,
+                        )
+                        scannerState.showCaptureCheckmark = true
+                        autoScanTracker.clearDuplicateGuard()
+                        autoScanTracker.reset()
+                        latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
+                    }
+                } else {
+                    val composite = DocumentImageProcessor.compositeIdCardSides(
+                        front = pendingFront,
+                        back = processedSide,
+                        maxOutputLongEdge = DocumentImageProcessor.MAX_OUTPUT_LONG_EDGE,
+                    )
+                    if (!processedSide.isRecycled && processedSide !== composite) {
+                        processedSide.recycle()
+                    }
+                    val rawKey = java.util.UUID.randomUUID().toString()
+                    val savedRaw = pageCache.saveRaw(rawKey, composite, keepInMemCache = false)
+                    if (!savedRaw) {
+                        pageCache.cacheRawInMemory(rawKey, composite)
+                    }
+                    val previewBmp = pageCache.cacheRawPreview(
+                        rawKey = rawKey,
+                        sourceBitmap = composite,
+                        maxLongEdge = SCANNER_PREVIEW_RAW_MAX_LONG_EDGE,
+                    )
+                    val compositeThumb = createScaledThumbnail(previewBmp, 480)
+                    val pageId = java.util.UUID.randomUUID().toString()
+                    val finalItem = ScannedPageItem(
+                        id = pageId,
+                        rawBitmap = previewBmp,
+                        thumbnailBitmap = compositeThumb,
+                        quad = DocumentQuad.FULL_FRAME,
+                        filter = ScanFilterPreset.ORIGINAL,
+                        cleanPage = false,
+                        cleanStrength = 0f,
+                        flattenPage = false,
+                        flattenStrength = 0f,
+                        removeFingers = false,
+                        autoCropConfidence = 1f,
+                        rawCacheKey = rawKey,
+                        isPendingProcessing = false,
+                    )
+                    val (cachedItem, _) = processAndCachePage(
+                        rawBitmap = previewBmp,
+                        item = finalItem,
+                        maxLongEdge = SCANNER_PREVIEW_RAW_MAX_LONG_EDGE,
+                    )
+                    if (savedRaw && composite !== previewBmp && !composite.isRecycled) {
+                        composite.recycle()
+                    }
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        scannerState.clearPendingIdCardFront(recycleBitmaps = true)
+                        scannerState.idCardState = IdCardCaptureState()
+                        val activeRetakeId = scannerState.retakeTargetPageId
+                        val retakeIndex = if (activeRetakeId != null) {
+                            scannerState.pages.indexOfFirst { it.id == activeRetakeId }
+                        } else {
+                            -1
+                        }
+                        if (retakeIndex >= 0) {
+                            val replaced = scannerState.pages[retakeIndex]
+                            captureCoordinator.cancelPage(replaced.id)
+                            scannerState.pendingUserOverrides.remove(replaced.id)
+                            sessionResources.evictUvdocGridsForPage(replaced.id)
+                            scannerState.pages[retakeIndex] = cachedItem
+                            scannerState.selectedPageIndex = retakeIndex
+                            scannerState.retakeTargetPageId = null
+                            scannerState.reviewMode = true
+                        } else {
+                            scannerState.retakeTargetPageId = null
+                            scannerState.pages.add(cachedItem)
+                            scannerState.selectedPageIndex = scannerState.pages.lastIndex
+                            if (jumpToReview) {
+                                scannerState.reviewMode = true
+                            } else {
+                                scannerState.showCaptureCheckmark = true
+                                scannerState.flyCardBitmaps = listOf(compositeThumb)
+                                scannerState.flyCardAnimKey += 1
+                            }
+                        }
+                        autoScanTracker.clearDuplicateGuard()
+                        autoScanTracker.reset()
+                        latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)
+                    }
+                }
+            } finally {
+                if (recycleInput && !rawBitmap.isRecycled) {
+                    rawBitmap.recycle()
+                }
+            }
+        }
+    }
+
     fun ingestCapturedBitmap(
         rawBitmap: Bitmap,
         jumpToReview: Boolean,
@@ -643,6 +778,15 @@ fun CameraScannerSheet(
         preSavedRawKey: String? = null,
         livePrimaryQuadHint: DocumentQuad? = null,
     ) {
+        if (scannerState.captureMode == ScanCaptureMode.ID_CARD && preSavedRawKey == null) {
+            ingestIdCardSideBitmap(
+                rawBitmap = rawBitmap,
+                jumpToReview = jumpToReview,
+                livePrimaryQuadHint = livePrimaryQuadHint,
+                recycleInput = true,
+            )
+            return
+        }
         scope.launch(Dispatchers.IO) {
             val rawKey = preSavedRawKey ?: java.util.UUID.randomUUID().toString()
             val savedRaw = if (preSavedRawKey == null) {
@@ -689,8 +833,13 @@ fun CameraScannerSheet(
         scannerState.captureError = null
         val captureReadMs = System.currentTimeMillis()
         val liveSnapshot = latestLiveSnapshot.getAndSet(LiveDetectionSnapshot.EMPTY)
+        val activeCaptureMode = scannerState.captureMode
         val livePrimaryQuadAtCapture = liveSnapshot.freshPrimaryQuadAt(captureReadMs)
-        val liveSpreadAtCapture = liveSnapshot.freshSpreadQuadsAt(captureReadMs)
+        val liveSpreadAtCapture = if (activeCaptureMode == ScanCaptureMode.ID_CARD) {
+            null
+        } else {
+            liveSnapshot.freshSpreadQuadsAt(captureReadMs)
+        }
         val fingerprintAtCapture = liveSnapshot.freshFingerprintCopyAt(captureReadMs)
         val activeCaptureToken = captureToken ?: autoScanTracker.beginInFlightCapture()
         val jumpToReview = !scannerState.batchMode
@@ -753,6 +902,19 @@ fun CameraScannerSheet(
                                 }.getOrNull()
 
                                 if (preview1600 != null) {
+                                    if (activeCaptureMode == ScanCaptureMode.ID_CARD) {
+                                        withContext(NonCancellable + Dispatchers.Main) {
+                                            autoScanTracker.cancelInFlightCapture(activeCaptureToken)
+                                            resolvedCaptureToken = true
+                                        }
+                                        ingestIdCardSideBitmap(
+                                            rawBitmap = preview1600,
+                                            jumpToReview = jumpToReview,
+                                            livePrimaryQuadHint = livePrimaryQuadAtCapture,
+                                            recycleInput = true,
+                                        )
+                                        return@launch
+                                    }
                                     val cachedPreview = pageCache.cacheRawPreview(
                                         rawKey = rawKey,
                                         sourceBitmap = preview1600,
@@ -950,6 +1112,7 @@ fun CameraScannerSheet(
 
     DisposableEffect(Unit) {
         onDispose {
+            scannerState.clearPendingIdCardFront(recycleBitmaps = true)
             scannerState.galleryImportJob?.cancel()
             scannerState.galleryImportJob = null
             latestLiveSnapshot.set(LiveDetectionSnapshot.EMPTY)

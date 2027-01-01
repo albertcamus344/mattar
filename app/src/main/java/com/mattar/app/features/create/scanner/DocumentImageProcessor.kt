@@ -28,7 +28,67 @@ import kotlin.math.sin
  * 6. Document enhancement filters (Enhanced Color, Adaptive B&W Document, Grayscale, Whiteboard, Warm Paper)
  */
 object DocumentImageProcessor {
-    private const val MAX_OUTPUT_LONG_EDGE = 2400
+    internal const val MAX_OUTPUT_LONG_EDGE = 2400
+
+    /**
+     * Composites processed front and back ID card bitmaps vertically onto a single portrait
+     * white-margin canvas within [maxOutputLongEdge], scaling both sides to equal width and
+     * centering them with balanced white margins.
+     */
+    fun compositeIdCardSides(
+        front: Bitmap,
+        back: Bitmap,
+        maxOutputLongEdge: Int = MAX_OUTPUT_LONG_EDGE,
+    ): Bitmap {
+        val safeMaxEdge = maxOutputLongEdge.coerceAtLeast(128)
+        val frontW = front.width.coerceAtLeast(1)
+        val frontH = front.height.coerceAtLeast(1)
+        val backW = back.width.coerceAtLeast(1)
+        val backH = back.height.coerceAtLeast(1)
+
+        val baseCardW = max(frontW, backW).toFloat()
+        val baseFrontH = baseCardW * (frontH.toFloat() / frontW.toFloat())
+        val baseBackH = baseCardW * (backH.toFloat() / backW.toFloat())
+        val baseMarginX = max(baseCardW * 0.12f, 16f)
+        val baseGapY = max(baseCardW * 0.08f, 16f)
+        val rawW = baseCardW + 2f * baseMarginX
+        val minMarginY = max(baseCardW * 0.14f, 24f)
+        val contentH = baseFrontH + baseGapY + baseBackH
+        val desiredPortraitH = max(contentH + 2f * minMarginY, rawW * 1.28f)
+
+        val longEdge = max(rawW, desiredPortraitH).coerceAtLeast(1f)
+        val scale = if (longEdge > safeMaxEdge) safeMaxEdge.toFloat() / longEdge else 1f
+
+        val outW = (rawW * scale).roundToInt().coerceIn(1, safeMaxEdge)
+        val outH = (desiredPortraitH * scale).roundToInt().coerceIn(1, safeMaxEdge)
+        val scaledCardW = (baseCardW * scale).roundToInt().coerceIn(1, outW)
+        val scaledFrontH = (baseFrontH * scale).roundToInt().coerceAtLeast(1)
+        val scaledBackH = (baseBackH * scale).roundToInt().coerceAtLeast(1)
+        val scaledGapY = (baseGapY * scale).roundToInt().coerceAtLeast(4)
+
+        val totalStackH = scaledFrontH + scaledGapY + scaledBackH
+        val left = ((outW - scaledCardW) / 2).coerceAtLeast(0)
+        val topFront = ((outH - totalStackH) / 2).coerceAtLeast(0)
+        val topBack = (topFront + scaledFrontH + scaledGapY).coerceAtMost((outH - scaledBackH).coerceAtLeast(0))
+
+        val output = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            front,
+            null,
+            android.graphics.Rect(left, topFront, left + scaledCardW, topFront + scaledFrontH),
+            paint,
+        )
+        canvas.drawBitmap(
+            back,
+            null,
+            android.graphics.Rect(left, topBack, left + scaledCardW, topBack + scaledBackH),
+            paint,
+        )
+        return output
+    }
 
     data class ProcessOutput(
         val bitmap: Bitmap,

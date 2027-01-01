@@ -153,7 +153,14 @@ internal fun CameraScannerViewfinderScreen(
 
         var announcedHint by remember { mutableStateOf(state.liveHint) }
         var lastHintAnnouncementMs by remember { mutableLongStateOf(0L) }
-        val displayedHint = if (state.showCaptureCheckmark) "Page scanned" else state.liveHint
+        val idCardFrontPrompt = stringResource(R.string.scanner_id_card_prompt_front)
+        val idCardBackPrompt = stringResource(R.string.scanner_id_card_prompt_back)
+        val displayedHint = when {
+            state.captureMode == ScanCaptureMode.ID_CARD && state.idCardState.isCapturingBack -> idCardBackPrompt
+            state.captureMode == ScanCaptureMode.ID_CARD -> idCardFrontPrompt
+            state.showCaptureCheckmark -> "Page scanned"
+            else -> state.liveHint
+        }
         LaunchedEffect(displayedHint, state.showCaptureCheckmark) {
             if (state.showCaptureCheckmark) {
                 announcedHint = displayedHint
@@ -241,14 +248,16 @@ internal fun CameraScannerViewfinderScreen(
                                 )
 
                                 // Live detected quad(s) with theme-accent animated wash & capture checkmarks
+                                val isIdCardMode = state.captureMode == ScanCaptureMode.ID_CARD
                                 LiveDocumentOverlayCanvas(
                                     quad = state.liveQuad,
-                                    secondaryQuad = state.liveSecondaryQuad,
-                                    spineX = state.liveSpineX,
+                                    secondaryQuad = if (isIdCardMode) null else state.liveSecondaryQuad,
+                                    spineX = if (isIdCardMode) null else state.liveSpineX,
                                     detected = state.liveDetected,
                                     phase = state.livePhase,
                                     showGrid = state.showGrid,
                                     showCheckmark = state.showCaptureCheckmark || state.liveIsDuplicate,
+                                    showIdCardGuide = isIdCardMode,
                                     focusPoint = state.focusTapPoint,
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -706,36 +715,135 @@ internal fun CameraScannerViewfinderScreen(
                         }
 
                         if (state.hasCameraPermission && state.cameraError == null) {
+                            val showIdCardBackState = state.captureMode == ScanCaptureMode.ID_CARD &&
+                                state.idCardState.isCapturingBack
                             Surface(
-                                modifier = Modifier.semantics(mergeDescendants = true) {
-                                    liveRegion = LiveRegionMode.Polite
-                                    contentDescription = announcedHint
-                                },
+                                modifier = Modifier
+                                    .testTag(if (showIdCardBackState) "scanner_id_card_back_prompt" else "scanner_status_pill")
+                                    .semantics(mergeDescendants = true) {
+                                        liveRegion = LiveRegionMode.Polite
+                                        contentDescription = announcedHint
+                                    },
                                 shape = CircleShape,
-                                color = viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+                                color = viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(
+                                        start = if (showIdCardBackState) 10.dp else 16.dp,
+                                        end = if (showIdCardBackState) 6.dp else 16.dp,
+                                        top = if (showIdCardBackState) 4.dp else 9.dp,
+                                        bottom = if (showIdCardBackState) 4.dp else 9.dp,
+                                    ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = if (state.liveIsDuplicate || state.showCaptureCheckmark) MaterialSymbols.Check else MaterialSymbols.DocumentScanner,
-                                        contentDescription = null,
-                                        tint = if (state.liveIsDuplicate || state.showCaptureCheckmark) {
-                                            viewfinderExtended.success
-                                        } else {
-                                            viewfinderScheme.onSurface.copy(alpha = 0.90f)
-                                        },
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    if (showIdCardBackState) {
+                                        val frontThumb = state.idCardState.frontThumbnail
+                                        val frontImg = remember(frontThumb) {
+                                            if (frontThumb != null && !frontThumb.isRecycled) frontThumb.asImageBitmap() else null
+                                        }
+                                        if (frontImg != null) {
+                                            Image(
+                                                bitmap = frontImg,
+                                                contentDescription = stringResource(R.string.scanner_id_card_front_thumb_cd),
+                                                modifier = Modifier
+                                                    .size(width = 36.dp, height = 24.dp)
+                                                    .clip(MaterialTheme.shapes.extraSmall)
+                                                    .border(1.dp, viewfinderScheme.primary, MaterialTheme.shapes.extraSmall),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (state.liveIsDuplicate || state.showCaptureCheckmark) MaterialSymbols.Check else MaterialSymbols.DocumentScanner,
+                                            contentDescription = null,
+                                            tint = if (state.liveIsDuplicate || state.showCaptureCheckmark) {
+                                                viewfinderExtended.success
+                                            } else {
+                                                viewfinderScheme.onSurface.copy(alpha = 0.90f)
+                                            },
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                     Text(
                                         text = displayedHint,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Medium,
                                         color = viewfinderScheme.onSurface,
                                     )
+                                    if (showIdCardBackState) {
+                                        TextButton(
+                                            onClick = {
+                                                state.clearPendingIdCardFront(recycleBitmaps = true)
+                                                autoScanTracker.clearDuplicateGuard()
+                                                autoScanTracker.reset()
+                                            },
+                                            modifier = Modifier.testTag("scanner_id_card_cancel_button"),
+                                        ) {
+                                            Text(stringResource(R.string.scanner_id_card_cancel))
+                                        }
+                                    }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val captureModeSelector: @Composable () -> Unit = {
+                val modeLabels = listOf(
+                    Triple(ScanCaptureMode.DOCUMENT, stringResource(R.string.scanner_capture_mode_document), "scanner_mode_document"),
+                    Triple(ScanCaptureMode.BOOK, stringResource(R.string.scanner_capture_mode_book), "scanner_mode_book"),
+                    Triple(ScanCaptureMode.ID_CARD, stringResource(R.string.scanner_capture_mode_id_card), "scanner_mode_id_card"),
+                )
+                Row(
+                    modifier = Modifier
+                        .testTag("scanner_capture_mode_selector")
+                        .padding(bottom = if (isLandscape) 4.dp else 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    modeLabels.forEach { (mode, label, tag) ->
+                        val selected = state.captureMode == mode
+                        Surface(
+                            modifier = Modifier
+                                .testTag(tag)
+                                .heightIn(min = 36.dp)
+                                .clip(CircleShape)
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.RadioButton
+                                    contentDescription = label
+                                }
+                                .springClick(role = Role.RadioButton) {
+                                    if (state.captureMode != mode) {
+                                        state.clearPendingIdCardFront(recycleBitmaps = true)
+                                        state.captureMode = mode
+                                        autoScanTracker.clearDuplicateGuard()
+                                        autoScanTracker.reset()
+                                    }
+                                },
+                            shape = CircleShape,
+                            color = if (selected) {
+                                viewfinderScheme.primaryContainer
+                            } else {
+                                viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            },
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        viewfinderScheme.onPrimaryContainer
+                                    } else {
+                                        viewfinderScheme.onSurface.copy(alpha = 0.86f)
+                                    },
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
@@ -945,6 +1053,7 @@ internal fun CameraScannerViewfinderScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceEvenly,
                         ) {
+                            captureModeSelector()
                             autoScanControl()
                             shutterControl()
                             importScanControl()
@@ -975,6 +1084,8 @@ internal fun CameraScannerViewfinderScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        captureModeSelector()
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

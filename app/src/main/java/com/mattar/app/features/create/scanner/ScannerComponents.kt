@@ -113,6 +113,7 @@ fun LiveDocumentOverlayCanvas(
     modifier: Modifier = Modifier,
     secondaryQuad: DocumentQuad? = null,
     showCheckmark: Boolean = false,
+    showIdCardGuide: Boolean = false,
     spineX: Float? = null,
     focusPoint: Offset? = null,
     scanPrimaryColor: Color = MaterialTheme.colorScheme.primary,
@@ -193,6 +194,12 @@ fun LiveDocumentOverlayCanvas(
             val focusRingStroke = Stroke(width = 2.dp.toPx())
             val focusDotRadius = 4.dp.toPx()
             val scrimColor = Color.Black.copy(alpha = 0.16f)
+            val idGuideScrimColor = Color.Black.copy(alpha = 0.34f)
+            val idGuideCornerRadius = 14.dp.toPx()
+            val idGuideStroke = Stroke(width = 2.dp.toPx())
+            val idGuideBracketStrokeWidth = 3.5.dp.toPx()
+            val idGuideBracketLen = 22.dp.toPx()
+            val idGuidePath = Path()
 
             onDrawBehind {
                 val w = size.width
@@ -204,6 +211,50 @@ fun LiveDocumentOverlayCanvas(
                     drawLine(gridColor, Offset(w * 2f / 3f, 0f), Offset(w * 2f / 3f, h), gridStrokeWidth)
                     drawLine(gridColor, Offset(0f, h / 3f), Offset(w, h / 3f), gridStrokeWidth)
                     drawLine(gridColor, Offset(0f, h * 2f / 3f), Offset(w, h * 2f / 3f), gridStrokeWidth)
+                }
+
+                if (showIdCardGuide) {
+                    val maxGuideW = w * 0.84f
+                    val maxGuideH = h * 0.56f
+                    val guideW = min(maxGuideW, maxGuideH * ID_CARD_ASPECT_RATIO)
+                    val guideH = guideW / ID_CARD_ASPECT_RATIO
+                    val left = (w - guideW) * 0.5f
+                    val top = (h - guideH) * 0.5f
+                    val right = left + guideW
+                    val bottom = top + guideH
+                    idGuidePath.rewind()
+                    idGuidePath.addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            left = left,
+                            top = top,
+                            right = right,
+                            bottom = bottom,
+                            cornerRadius = CornerRadius(idGuideCornerRadius, idGuideCornerRadius),
+                        ),
+                    )
+                    clipPath(idGuidePath, clipOp = ClipOp.Difference) {
+                        drawRect(color = idGuideScrimColor)
+                    }
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.55f),
+                        topLeft = Offset(left, top),
+                        size = Size(guideW, guideH),
+                        cornerRadius = CornerRadius(idGuideCornerRadius, idGuideCornerRadius),
+                        style = idGuideStroke,
+                    )
+                    val bracketColor = scanPrimaryColor.copy(alpha = 0.95f)
+                    // Top-left bracket
+                    drawLine(bracketColor, Offset(left, top + idGuideBracketLen), Offset(left, top), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    drawLine(bracketColor, Offset(left, top), Offset(left + idGuideBracketLen, top), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    // Top-right bracket
+                    drawLine(bracketColor, Offset(right - idGuideBracketLen, top), Offset(right, top), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    drawLine(bracketColor, Offset(right, top), Offset(right, top + idGuideBracketLen), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    // Bottom-left bracket
+                    drawLine(bracketColor, Offset(left, bottom - idGuideBracketLen), Offset(left, bottom), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    drawLine(bracketColor, Offset(left, bottom), Offset(left + idGuideBracketLen, bottom), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    // Bottom-right bracket
+                    drawLine(bracketColor, Offset(right - idGuideBracketLen, bottom), Offset(right, bottom), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
+                    drawLine(bracketColor, Offset(right, bottom), Offset(right, bottom - idGuideBracketLen), idGuideBracketStrokeWidth, cap = StrokeCap.Round)
                 }
 
                 if (focusPoint != null) {
