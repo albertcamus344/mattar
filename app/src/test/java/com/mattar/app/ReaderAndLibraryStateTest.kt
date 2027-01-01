@@ -91,8 +91,8 @@ class ReaderAndLibraryStateTest {
         assertEquals(doc.id, byHash!!.existingDocument.id)
         assertFalse("Unmodified document must not be flagged as locally edited", byHash.hasLocalEdits)
 
-        // After a local edit (touchDocument), hasLocalEdits becomes true and persists across reload
-        store.touchDocument(doc.id)
+        // After a local edit (replaceFile), hasLocalEdits becomes true and persists across reload
+        assertNotNull(store.replaceFile(doc, doc.file))
         Shadows.shadowOf(context.contentResolver).registerInputStream(
             externalUri,
             ByteArrayInputStream(pdfBytes),

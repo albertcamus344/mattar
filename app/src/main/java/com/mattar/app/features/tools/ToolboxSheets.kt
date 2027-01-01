@@ -1,6 +1,7 @@
 package com.mattar.app.features.tools
 
 import android.content.ClipData
+import android.content.Context
 import android.graphics.RectF
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -8,14 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +66,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,14 +74,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -101,10 +95,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mattar.app.R
+import com.mattar.app.data.ImportUriValidator
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DocumentPickerDialog
@@ -124,11 +118,10 @@ import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
-import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
-import com.mattar.app.designsystem.components.findTightListSwapTarget
+import com.mattar.app.designsystem.components.dragReorderContainer
+import com.mattar.app.designsystem.components.dragReorderItem
 import com.mattar.app.designsystem.components.mattarTextFieldColors
-import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
+import com.mattar.app.designsystem.components.rememberLazyListDragReorderState
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.MattarColorSwatch
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
@@ -137,6 +130,7 @@ import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.WatermarkConfig
 import com.mattar.app.pdf.BatesNumberingConfig
 import com.mattar.app.pdf.BatesPosition
+import com.mattar.app.pdf.BoundedCertificateReadResult
 import com.mattar.app.pdf.CertificateInspection
 import com.mattar.app.pdf.CertificateInspectionResult
 import com.mattar.app.pdf.DigitalCertConfig
@@ -440,92 +434,16 @@ internal fun MergeOrderToolboxSheetContent(
         }
 
         val mergeListState = rememberLazyListState()
-        val haptic = LocalHapticFeedback.current
-        val dragScope = rememberCoroutineScope()
-        val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-        val latestSettleSpec by rememberUpdatedState(settleSpec)
-        val edgeMarginPx = with(LocalDensity.current) { 36.dp.toPx() }
-        val maxAutoScrollPx = with(LocalDensity.current) { 10.dp.toPx() }
-        var draggedUid by remember { mutableStateOf<Long?>(null) }
-        var dragVisualOriginY by remember { mutableFloatStateOf(0f) }
-        var settlingUid by remember { mutableStateOf<Long?>(null) }
-        val settleOffsetY = remember { Animatable(0f) }
-        val latestSubmitting by rememberUpdatedState(isSubmitting)
-        val latestOrdered by rememberUpdatedState(ordered)
-
-        fun evaluateSwap(activeUid: Long) {
-            val queue = latestOrdered
-            val curIdx = queue.indexOfFirst { it.uid == activeUid }
-            if (curIdx < 0) return
-            val visible = mergeListState.layoutInfo.visibleItemsInfo
-            // Wait for layout to settle on curIdx before allowing another swap
-            val currentInfo = visible.firstOrNull { (it.key as? Long) == activeUid } ?: return
-            if (currentInfo.index != curIdx) return
-            val draggedCenterY = dragVisualOriginY + currentInfo.size / 2f
-            val targetInfo = findTightListSwapTarget(
-                visibleItems = visible,
-                currentIndex = curIdx,
-                itemCount = queue.size,
-                draggedCenter = draggedCenterY,
-            )
-            if (targetInfo != null) {
-                val anchorIdx = mergeListState.firstVisibleItemIndex
-                val anchorOffset = mergeListState.firstVisibleItemScrollOffset
-                val moved = queue.removeAt(curIdx)
-                queue.add(targetInfo.index, moved)
-                mergeListState.requestScrollToItem(anchorIdx, anchorOffset)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-        }
-
-        fun settleActiveDrag() {
-            val activeUid = draggedUid ?: return
-            val curInfo = mergeListState.layoutInfo.visibleItemsInfo
-                .firstOrNull { (it.key as? Long) == activeUid }
-            val residualOffset = if (curInfo != null) {
-                computeViewportDragVisualOffset(
-                    currentItemOffset = curInfo.offset.toFloat(),
-                    dragVisualOrigin = dragVisualOriginY,
-                )
-            } else {
-                0f
-            }
-            settlingUid = activeUid
-            draggedUid = null
-            dragScope.launch {
-                settleOffsetY.snapTo(residualOffset)
-                settleOffsetY.animateTo(
-                    targetValue = 0f,
-                    animationSpec = latestSettleSpec,
-                )
-                if (settlingUid == activeUid) {
-                    settlingUid = null
-                }
-            }
-        }
-
-        LaunchedEffect(draggedUid) {
-            val activeUid = draggedUid ?: return@LaunchedEffect
-            runEdgeAutoScrollLoop(
-                isActive = { draggedUid == activeUid && !latestSubmitting },
-                computeScrollDelta = {
-                    val layout = mergeListState.layoutInfo
-                    val curInfo = layout.visibleItemsInfo.firstOrNull { (it.key as? Long) == activeUid }
-                        ?: return@runEdgeAutoScrollLoop 0f
-                    computeEdgeAutoScrollDelta(
-                        draggedStart = dragVisualOriginY,
-                        draggedEnd = dragVisualOriginY + curInfo.size,
-                        viewportStart = layout.viewportStartOffset.toFloat(),
-                        viewportEnd = (layout.viewportEndOffset - layout.afterContentPadding).toFloat(),
-                        edgeMarginPx = edgeMarginPx,
-                        maxAutoScrollPx = maxAutoScrollPx,
-                    )
-                },
-                scrollBy = { delta -> mergeListState.scrollBy(delta) },
-                onScrolled = { /* dragVisualOriginY stays anchored in viewport space */ },
-                onEvaluateSwap = { evaluateSwap(activeUid) },
-            )
-        }
+        val mergeDragState = rememberLazyListDragReorderState(
+            listState = mergeListState,
+            itemKeys = { ordered.map { it.uid } },
+            onMove = { from, to ->
+                val moved = ordered.removeAt(from)
+                ordered.add(to, moved)
+            },
+            isVertical = true,
+            enabled = !isSubmitting,
+        )
 
         LazyColumn(
             state = mergeListState,
@@ -533,68 +451,21 @@ internal fun MergeOrderToolboxSheetContent(
                 .fillMaxWidth()
                 .heightIn(max = 240.dp)
                 .testTag("merge_queue_list")
-                .pointerInput(Unit) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { startOffset ->
-                            val queue = latestOrdered
-                            if (queue.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
-                            val padTop = mergeListState.layoutInfo.beforeContentPadding
-                            val hitY = startOffset.y - padTop
-                            val hit = mergeListState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                hitY >= item.offset && hitY <= item.offset + item.size
-                            }
-                            if (hit != null && hit.index in queue.indices) {
-                                settlingUid = null
-                                draggedUid = queue[hit.index].uid
-                                dragVisualOriginY = hit.offset.toFloat()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
-                        },
-                        onDrag = { change, dragAmount ->
-                            val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
-                            if (latestSubmitting) {
-                                settleActiveDrag()
-                                return@detectDragGesturesAfterLongPress
-                            }
-                            change.consume()
-                            dragVisualOriginY += dragAmount.y
-                            evaluateSwap(activeUid)
-                        },
-                        onDragEnd = { settleActiveDrag() },
-                        onDragCancel = { settleActiveDrag() },
-                    )
-                },
+                .dragReorderContainer(mergeDragState),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(ordered, key = { _, entry -> entry.uid }) { index, entry ->
                 val doc = entry.doc
-                val isDragging = draggedUid == entry.uid
-                val isSettling = settlingUid == entry.uid
+                val isDragging = mergeDragState.isDragging(entry.uid)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .zIndex(if (isDragging || isSettling) 1f else 0f)
-                        .then(
-                            when {
-                                isDragging -> Modifier.graphicsLayer {
-                                    val curOffset = mergeListState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { (it.key as? Long) == entry.uid }
-                                        ?.offset
-                                        ?.toFloat()
-                                    translationY = if (curOffset != null) {
-                                        computeViewportDragVisualOffset(curOffset, dragVisualOriginY)
-                                    } else {
-                                        0f
-                                    }
-                                    shadowElevation = 10f
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
-                                }
-                                isSettling -> Modifier.graphicsLayer {
-                                    translationY = settleOffsetY.value
-                                }
-                                else -> Modifier.animateItem()
-                            },
+                        .dragReorderItem(
+                            lazyItemScope = this,
+                            state = mergeDragState,
+                            key = entry.uid,
+                            dragScale = 1.02f,
+                            shadowElevation = 10f,
                         )
                         .clip(MaterialTheme.shapes.medium)
                         .background(
@@ -2133,91 +2004,16 @@ internal fun ImagePdfToolboxSheetContent(
     }
 
     val stripState = rememberLazyListState()
-    val haptic = LocalHapticFeedback.current
-    val dragScope = rememberCoroutineScope()
-    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val latestSettleSpec by rememberUpdatedState(settleSpec)
-    val edgeMarginPx = with(LocalDensity.current) { 36.dp.toPx() }
-    val maxAutoScrollPx = with(LocalDensity.current) { 10.dp.toPx() }
-    var draggedUid by remember { mutableStateOf<Long?>(null) }
-    var dragVisualOriginX by remember { mutableFloatStateOf(0f) }
-    var settlingUid by remember { mutableStateOf<Long?>(null) }
-    val settleOffsetX = remember { Animatable(0f) }
-    val latestSubmitting by rememberUpdatedState(isSubmitting)
-    val latestEntries by rememberUpdatedState(pickedEntries)
-
-    fun evaluateImageSwap(activeUid: Long) {
-        val entries = latestEntries
-        val curIdx = entries.indexOfFirst { it.uid == activeUid }
-        if (curIdx < 0) return
-        val visible = stripState.layoutInfo.visibleItemsInfo
-        val currentInfo = visible.firstOrNull { (it.key as? Long) == activeUid } ?: return
-        if (currentInfo.index != curIdx) return
-        val draggedCenterX = dragVisualOriginX + currentInfo.size / 2f
-        val targetInfo = findTightListSwapTarget(
-            visibleItems = visible,
-            currentIndex = curIdx,
-            itemCount = entries.size,
-            draggedCenter = draggedCenterX,
-        )
-        if (targetInfo != null) {
-            val anchorIdx = stripState.firstVisibleItemIndex
-            val anchorOffset = stripState.firstVisibleItemScrollOffset
-            val moved = entries.removeAt(curIdx)
-            entries.add(targetInfo.index, moved)
-            stripState.requestScrollToItem(anchorIdx, anchorOffset)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
-    fun settleImageDrag() {
-        val activeUid = draggedUid ?: return
-        val curInfo = stripState.layoutInfo.visibleItemsInfo
-            .firstOrNull { (it.key as? Long) == activeUid }
-        val residual = if (curInfo != null) {
-            computeViewportDragVisualOffset(
-                currentItemOffset = curInfo.offset.toFloat(),
-                dragVisualOrigin = dragVisualOriginX,
-            )
-        } else {
-            0f
-        }
-        settlingUid = activeUid
-        draggedUid = null
-        dragScope.launch {
-            settleOffsetX.snapTo(residual)
-            settleOffsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = latestSettleSpec,
-            )
-            if (settlingUid == activeUid) {
-                settlingUid = null
-            }
-        }
-    }
-
-    LaunchedEffect(draggedUid) {
-        val activeUid = draggedUid ?: return@LaunchedEffect
-        runEdgeAutoScrollLoop(
-            isActive = { draggedUid == activeUid && !latestSubmitting },
-            computeScrollDelta = {
-                val layout = stripState.layoutInfo
-                val curInfo = layout.visibleItemsInfo.firstOrNull { (it.key as? Long) == activeUid }
-                    ?: return@runEdgeAutoScrollLoop 0f
-                computeEdgeAutoScrollDelta(
-                    draggedStart = dragVisualOriginX,
-                    draggedEnd = dragVisualOriginX + curInfo.size,
-                    viewportStart = layout.viewportStartOffset.toFloat(),
-                    viewportEnd = (layout.viewportEndOffset - layout.afterContentPadding).toFloat(),
-                    edgeMarginPx = edgeMarginPx,
-                    maxAutoScrollPx = maxAutoScrollPx,
-                )
-            },
-            scrollBy = { delta -> stripState.scrollBy(delta) },
-            onScrolled = { /* dragVisualOriginX stays anchored in viewport space */ },
-            onEvaluateSwap = { evaluateImageSwap(activeUid) },
-        )
-    }
+    val stripDragState = rememberLazyListDragReorderState(
+        listState = stripState,
+        itemKeys = { pickedEntries.map { it.uid } },
+        onMove = { from, to ->
+            val moved = pickedEntries.removeAt(from)
+            pickedEntries.add(to, moved)
+        },
+        isVertical = false,
+        enabled = !isSubmitting,
+    )
 
     MattarActionSheetContent(
         title = "Images",
@@ -2305,42 +2101,11 @@ internal fun ImagePdfToolboxSheetContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("image_pdf_thumbnail_strip")
-                    .pointerInput(Unit) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { startOffset ->
-                                val entries = latestEntries
-                                if (entries.size <= 1 || latestSubmitting) return@detectDragGesturesAfterLongPress
-                                val padStart = stripState.layoutInfo.beforeContentPadding
-                                val hitX = startOffset.x - padStart
-                                val hit = stripState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                    hitX >= item.offset && hitX <= item.offset + item.size
-                                }
-                                if (hit != null && hit.index in entries.indices) {
-                                    settlingUid = null
-                                    draggedUid = entries[hit.index].uid
-                                    dragVisualOriginX = hit.offset.toFloat()
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                            },
-                            onDrag = { change, dragAmount ->
-                                val activeUid = draggedUid ?: return@detectDragGesturesAfterLongPress
-                                if (latestSubmitting) {
-                                    settleImageDrag()
-                                    return@detectDragGesturesAfterLongPress
-                                }
-                                change.consume()
-                                dragVisualOriginX += dragAmount.x
-                                evaluateImageSwap(activeUid)
-                            },
-                            onDragEnd = { settleImageDrag() },
-                            onDragCancel = { settleImageDrag() },
-                        )
-                    },
+                    .dragReorderContainer(stripDragState),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(pickedEntries, key = { _, entry -> entry.uid }) { index, entry ->
-                    val isDragging = draggedUid == entry.uid
-                    val isSettling = settlingUid == entry.uid
+                    val isDragging = stripDragState.isDragging(entry.uid)
                     val thumbRequest = remember(entry.uri) {
                         ImageRequest.Builder(context)
                             .data(entry.uri)
@@ -2352,28 +2117,12 @@ internal fun ImagePdfToolboxSheetContent(
                         modifier = Modifier
                             .width(104.dp)
                             .height(124.dp)
-                            .zIndex(if (isDragging || isSettling) 1f else 0f)
-                            .then(
-                                when {
-                                    isDragging -> Modifier.graphicsLayer {
-                                        val curOffset = stripState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { (it.key as? Long) == entry.uid }
-                                            ?.offset
-                                            ?.toFloat()
-                                        translationX = if (curOffset != null) {
-                                            computeViewportDragVisualOffset(curOffset, dragVisualOriginX)
-                                        } else {
-                                            0f
-                                        }
-                                        shadowElevation = 10f
-                                        scaleX = 1.04f
-                                        scaleY = 1.04f
-                                    }
-                                    isSettling -> Modifier.graphicsLayer {
-                                        translationX = settleOffsetX.value
-                                    }
-                                    else -> Modifier.animateItem()
-                                },
+                            .dragReorderItem(
+                                lazyItemScope = this,
+                                state = stripDragState,
+                                key = entry.uid,
+                                dragScale = 1.04f,
+                                shadowElevation = 10f,
                             )
                             .clip(RectangleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
@@ -3535,6 +3284,67 @@ fun DigitalSignToolboxSheet(
     }
 }
 
+internal sealed class CertificateUriLoadResult {
+    class Loaded(val displayName: String, val bytes: ByteArray) : CertificateUriLoadResult()
+
+    data class Error(val message: String) : CertificateUriLoadResult()
+}
+
+internal fun loadCertificateFromUri(
+    context: Context,
+    uri: Uri,
+    maxBytes: Int = PdfSigningSupport.MAX_PKCS12_BYTES,
+): CertificateUriLoadResult {
+    if (!ImportUriValidator.isAllowedExternalUri(context, uri)) {
+        return CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_disallowed_uri))
+    }
+    val maxMb = (maxBytes / (1024 * 1024)).coerceAtLeast(1)
+    var displayName: String? = null
+    var reportedSize: Long? = null
+    runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    displayName = cursor.getString(nameIdx)
+                }
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                    reportedSize = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+    }
+    val size = reportedSize
+    if (size != null && size > maxBytes.toLong()) {
+        return CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_too_large, maxMb))
+    }
+    val resolvedName = displayName?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')
+        ?: "Selected certificate"
+    return runCatching {
+        val readResult = context.contentResolver.openInputStream(uri)?.use { stream ->
+            PdfSigningSupport.readPkcs12StreamBounded(stream, maxBytes = maxBytes)
+        }
+        when (readResult) {
+            is BoundedCertificateReadResult.Success -> CertificateUriLoadResult.Loaded(resolvedName, readResult.bytes)
+            BoundedCertificateReadResult.TooLarge ->
+                CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_too_large, maxMb))
+            BoundedCertificateReadResult.Empty ->
+                CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_empty))
+            null -> CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_read_failed))
+        }
+    }.getOrElse {
+        CertificateUriLoadResult.Error(context.getString(R.string.tools_sign_cert_read_failed))
+    }
+}
+
 @Composable
 internal fun DigitalSignSheetContent(
     docName: String,
@@ -3618,28 +3428,19 @@ internal fun DigitalSignSheetContent(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val displayName = context.contentResolver.query(
-                        uri,
-                        arrayOf(OpenableColumns.DISPLAY_NAME),
-                        null,
-                        null,
-                        null,
-                    )?.use { cursor ->
-                        if (cursor.moveToFirst()) cursor.getString(0) else null
-                    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Selected certificate"
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (bytes != null && bytes.isNotEmpty()) displayName to bytes else null
-                }.getOrNull()
+                loadCertificateFromUri(context, uri)
             }
-            if (loaded != null) {
-                pkcs12Bytes?.fill(0)
-                pkcs12FileName = loaded.first
-                pkcs12Bytes = loaded.second
-                certInspection = null
-                certError = null
-            } else {
-                certError = "Unable to read the selected certificate file."
+            when (loaded) {
+                is CertificateUriLoadResult.Loaded -> {
+                    pkcs12Bytes?.fill(0)
+                    pkcs12FileName = loaded.displayName
+                    pkcs12Bytes = loaded.bytes
+                    certInspection = null
+                    certError = null
+                }
+                is CertificateUriLoadResult.Error -> {
+                    certError = loaded.message
+                }
             }
         }
     }

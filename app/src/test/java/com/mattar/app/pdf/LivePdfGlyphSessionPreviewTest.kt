@@ -346,7 +346,13 @@ class LivePdfGlyphSessionPreviewTest {
         )
 
         coordinator.setLiveCompiledCommitHandler(block.id) { _, liveText, fmt, ops ->
-            live.prepareCompiledCommit(liveText, fmt, ops, coordinator.selectionState.value.caretIndex)
+            live.prepareCompiledCommitAwaitingPreview(
+                expectedText = liveText,
+                expectedFormatting = fmt,
+                expectedInlineStyleOps = ops,
+                expectedCaretIndex = coordinator.selectionState.value.caretIndex,
+                timeoutMs = 50L,
+            )
         }
 
         try {
@@ -580,12 +586,13 @@ class LivePdfGlyphSessionPreviewTest {
             coordinator.updateLiveText("Big Hello World")
 
             val state = coordinator.selectionState.value
-            // Trigger fresh catch-up inside prepareCompiledCommit (never called layoutText first).
-            live.prepareCompiledCommit(
+            // Trigger fresh catch-up inside prepareCompiledCommitAwaitingPreview (never called layoutText first).
+            live.prepareCompiledCommitAwaitingPreview(
                 expectedText = state.liveText,
                 expectedFormatting = state.formatting!!,
                 expectedInlineStyleOps = state.inlineStyleOps,
                 expectedCaretIndex = state.caretIndex,
+                timeoutMs = 50L,
             )
             assertEquals("Big Hello World", lastText)
             assertEquals(listOf(Triple(10, 15, true)), appliedStyles)
@@ -932,24 +939,25 @@ class LivePdfGlyphSessionPreviewTest {
             )
             assertEquals(listOf("6..11:bold=true"), activeStyles)
 
-            // Undo in coordinator without calling layoutText first; prepareCompiledCommit must
+            // Undo in coordinator without calling layoutText first; prepareCompiledCommitAwaitingPreview must
             // run catchup reset so the compiled PDF contains zero undone inline styles.
             assertTrue(coordinator.undoInSession())
             val undoneState = coordinator.selectionState.value
             assertTrue(undoneState.inlineStyleOps.isEmpty())
 
-            val firstAttempt = live.prepareCompiledCommit(
+            val firstAttempt = live.prepareCompiledCommitAwaitingPreview(
                 expectedText = undoneState.liveText,
                 expectedFormatting = undoneState.formatting!!,
                 expectedInlineStyleOps = undoneState.inlineStyleOps,
                 expectedCaretIndex = undoneState.caretIndex,
+                timeoutMs = 50L,
             )
             assertTrue(firstAttempt is LiveCommitAttempt.Blocked)
             assertEquals(1, resetCount)
             assertTrue(activeStyles.isEmpty())
 
             live.markPreviewRendered(live.contentRevision.value)
-            val compiled = live.prepareCompiledCommit(
+            val compiled = live.prepareCompiledCommitAwaitingPreview(
                 expectedText = undoneState.liveText,
                 expectedFormatting = undoneState.formatting!!,
                 expectedInlineStyleOps = undoneState.inlineStyleOps,
@@ -1484,7 +1492,7 @@ class LivePdfGlyphSessionPreviewTest {
             assertEquals(2, setSelectionCalls)
             assertEquals(0, applyInlineStyleCalls)
 
-            // 3. syncDraftForCommit via prepareCompiledCommit must not overwrite whole-block style.
+            // 3. syncDraftForCommit via prepareCompiledCommitAwaitingPreview must not overwrite whole-block style.
             val subrangeReadout = TextFormattingState(
                 fontSize = 11f,
                 fontName = "Helvetica",
@@ -1492,12 +1500,15 @@ class LivePdfGlyphSessionPreviewTest {
                 isBold = true,
                 alignment = block.alignment,
             )
-            live.prepareCompiledCommit(
-                expectedText = block.text,
-                expectedFormatting = subrangeReadout,
-                expectedInlineStyleOps = emptyList(),
-                expectedCaretIndex = 2,
-            )
+            runBlocking {
+                live.prepareCompiledCommitAwaitingPreview(
+                    expectedText = block.text,
+                    expectedFormatting = subrangeReadout,
+                    expectedInlineStyleOps = emptyList(),
+                    expectedCaretIndex = 2,
+                    timeoutMs = 50L,
+                )
+            }
             assertEquals(0, applyInlineStyleCalls)
         } finally {
             live.close()

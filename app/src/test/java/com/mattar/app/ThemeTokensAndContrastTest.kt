@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
@@ -73,7 +72,6 @@ class ThemeTokensAndContrastTest {
         assertEquals(RoundedCornerShape(28.dp), MattarM3Shapes.extraLarge)
     }
 
-    @OptIn(ExperimentalTextApi::class)
     @Test
     fun variableFonts_defineWeightVariationSettings() {
         val jakartaFonts = (PlusJakartaSans as FontListFontFamily).fonts.filterIsInstance<ResourceFont>()

@@ -2466,20 +2466,6 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun closeTab(
-        docId: String,
-        flushAutoSave: Boolean = true,
-        discardDirty: Boolean = false,
-    ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            closeTabAwait(
-                docId = docId,
-                flushAutoSave = flushAutoSave,
-                discardDirty = discardDirty,
-            )
-        }
-    }
-
     suspend fun closeTabAwait(
         docId: String,
         flushAutoSave: Boolean = true,
@@ -5188,35 +5174,6 @@ class AppViewModel internal constructor(
             resultDoc
         } finally {
             if (protectedFile.exists()) runCatching { protectedFile.delete() }
-        }
-    }
-
-    fun removePasswordFromCurrentDocument(onComplete: ((PdfDocument?) -> Unit)? = null) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val updated = synchronized(lock) {
-                val state = _editor.value
-                val doc = state.doc ?: return@synchronized null
-                val work = state.workingFile?.takeIf { it.exists() } ?: return@synchronized null
-                val res = withBusyBlocking("Removing password…") {
-                    store.replaceFile(
-                        doc = doc,
-                        source = work,
-                        knownPageCount = state.session?.pageCount ?: doc.pageCount.takeIf { it > 0 },
-                        isEncrypted = false,
-                    )
-                }
-                if (res != null) {
-                    sessionPasswords.remove(doc.id)
-                    sessionEncryptionPolicies.remove(doc.id)
-                    _editor.value = _editor.value.copy(doc = res, dirty = false)
-                    _documents.value = store.documentsFlow.value
-                    notify(UiText.StringResource(R.string.vm_password_removed, res.name))
-                } else {
-                    notify(UiText.StringResource(R.string.vm_password_remove_failed))
-                }
-                res
-            }
-            withContext(Dispatchers.Main) { onComplete?.invoke(updated) }
         }
     }
 

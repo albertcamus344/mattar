@@ -166,7 +166,7 @@ class EditorPersistenceTest {
                 val preview = live.compilePreviewPdf() as LivePdfGlyphSession.PreviewCompileResult.Compiled
                 val bitmap = requireNotNull(viewer.renderMemoryPdfPage(preview.pdfBytes, preview.pageIndex, 720))
                 live.markPreviewRendered(preview.contentRevision)
-                val prepared = live.prepareCompiledCommit(
+                val prepared = live.prepareCompiledCommitAwaitingPreview(
                     expectedText = editedText,
                     expectedFormatting = block.defaultFormatting(),
                     expectedInlineStyleOps = emptyList(),
@@ -223,7 +223,7 @@ class EditorPersistenceTest {
                     val savedText = "Saved paragraph $index"
                     live.layoutText(savedText)
                     live.markPreviewRendered(live.contentRevision.value)
-                    val prepared = live.prepareCompiledCommit(
+                    val prepared = live.prepareCompiledCommitAwaitingPreview(
                         expectedText = savedText,
                         expectedFormatting = currentBlock.defaultFormatting(),
                         expectedInlineStyleOps = emptyList(),

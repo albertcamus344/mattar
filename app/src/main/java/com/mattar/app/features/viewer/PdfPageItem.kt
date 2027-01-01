@@ -196,9 +196,6 @@ internal fun pageColorMatrixFor(theme: PdfPageColorTheme): ColorMatrix? = when (
 private val EmptyContentSelectionSummaryFlow: kotlinx.coroutines.flow.StateFlow<ContentSelectionSummary> =
     MutableStateFlow(ContentSelectionSummary())
 
-internal fun pageContainerColorFor(theme: PdfPageColorTheme): Color =
-    PdfPageThemeTokens.forTheme(theme).pageContainer
-
 /**
  * Applies the active reading color theme matrix to a single [Color], keeping inline text
  * overlays visually consistent with the rendered PDF surface in Night Invert and Sepia modes.

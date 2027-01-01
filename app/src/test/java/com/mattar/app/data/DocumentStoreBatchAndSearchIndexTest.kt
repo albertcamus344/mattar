@@ -138,30 +138,30 @@ class DocumentStoreBatchAndSearchIndexTest {
         // Move d2 and d3 to trash
         assertEquals(2, store.moveToTrash(setOf(d2.id, d3.id)))
         assertEquals(listOf(d1.id), store.listDocuments().map { it.id })
-        assertEquals(setOf(d2.id, d3.id), store.listTrashedDocuments().map { it.id }.toSet())
+        assertEquals(setOf(d2.id, d3.id), store.trashedDocumentsFlow.value.map { it.id }.toSet())
         assertTrue(File(d2.filePath).exists())
 
         // Restore d2
         assertEquals(1, store.restoreFromTrash(setOf(d2.id)))
         assertEquals(setOf(d1.id, d2.id), store.listDocuments().map { it.id }.toSet())
-        assertEquals(listOf(d3.id), store.listTrashedDocuments().map { it.id })
+        assertEquals(listOf(d3.id), store.trashedDocumentsFlow.value.map { it.id })
 
         // Verify persistence & startup reconciliation keeps trashed doc out of active library
         val reloaded = DocumentStore(context, textBackend = null)
         assertEquals(setOf(d1.id, d2.id), reloaded.listDocuments().map { it.id }.toSet())
-        assertEquals(listOf(d3.id), reloaded.listTrashedDocuments().map { it.id })
+        assertEquals(listOf(d3.id), reloaded.trashedDocumentsFlow.value.map { it.id })
 
         // 30-day expiry purge removes expired trashed docs and their files
         val futureNow = System.currentTimeMillis() + DocumentStore.TRASH_RETENTION_MILLIS + 60_000L
         assertEquals(1, reloaded.purgeExpiredTrash(nowMillis = futureNow))
-        assertTrue(reloaded.listTrashedDocuments().isEmpty())
+        assertTrue(reloaded.trashedDocumentsFlow.value.isEmpty())
         assertFalse(File(d3.filePath).exists())
 
         // Empty trash permanently deletes remaining trashed docs
         assertTrue(reloaded.moveToTrash(d2.id) != null)
-        assertEquals(1, reloaded.listTrashedDocuments().size)
+        assertEquals(1, reloaded.trashedDocumentsFlow.value.size)
         assertEquals(1, reloaded.emptyTrash())
-        assertTrue(reloaded.listTrashedDocuments().isEmpty())
+        assertTrue(reloaded.trashedDocumentsFlow.value.isEmpty())
         assertFalse(File(d2.filePath).exists())
         assertEquals(listOf(d1.id), reloaded.listDocuments().map { it.id })
     }

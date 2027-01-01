@@ -499,30 +499,6 @@ class LivePdfGlyphSession internal constructor(
     }
 
     /**
-     * Validates that the live native session is synced to `(expectedText, expectedFormatting,
-     * expectedInlineStyleOps)`, free of collisions and unsupported characters, and compiles the
-     * exact incremental PDF bytes for committing without re-running `commitTextEdit`.
-     */
-    fun prepareCompiledCommit(
-        expectedText: String,
-        expectedFormatting: com.mattar.app.features.viewer.editor.TextFormattingState,
-        expectedInlineStyleOps: List<InlineStyleOp>,
-        expectedCaretIndex: Int,
-    ): com.mattar.app.features.viewer.viewport.LiveCommitAttempt {
-        return when (
-            val sync = syncDraftForCommit(
-                expectedText = expectedText,
-                expectedFormatting = expectedFormatting,
-                expectedInlineStyleOps = expectedInlineStyleOps,
-                expectedCaretIndex = expectedCaretIndex,
-            )
-        ) {
-            is DraftSyncResult.Blocked -> com.mattar.app.features.viewer.viewport.LiveCommitAttempt.Blocked(sync.reason)
-            is DraftSyncResult.Synced -> compilePreparedCommit(expectedRevision = sync.targetRevision)
-        }
-    }
-
-    /**
      * Synchronizes pending draft state, awaits asynchronous preview rendering of the synced
      * revision with a bounded timeout (aborting early on collisions, unsupported input, preview
      * errors, session close, or newer edits), and compiles the incremental PDF save.

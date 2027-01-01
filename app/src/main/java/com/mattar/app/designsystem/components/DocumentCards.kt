@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -34,7 +33,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,7 +101,6 @@ import java.io.File
  * - Swipe end-to-start: Prompt to remove document from library.
  * - Long-press: Enters contextual multi-selection mode.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun DocumentRow(
     doc: PdfDocument,
@@ -710,7 +707,6 @@ fun ViewModeButtonGroup(
 /**
  * Shared big-thumbnail document grid card used in both Home and Files tabs.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DocumentGridCard(
     doc: PdfDocument,

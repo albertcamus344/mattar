@@ -873,6 +873,11 @@
     <string name="tools_sign_signer_name_label">Signer name</string>
     <string name="tools_sign_reason_label">Reason for signing</string>
     <string name="tools_sign_location_label">Location (optional)</string>
+    <string name="tools_sign_cert_disallowed_uri">This certificate file can\'t be imported from its current location. Choose a .p12 or .pfx file from device storage.</string>
+    <!-- %1$d is the maximum allowed certificate file size in megabytes -->
+    <string name="tools_sign_cert_too_large">This certificate file is too large. Choose a .p12 or .pfx file under %1$d MB.</string>
+    <string name="tools_sign_cert_read_failed">Unable to read the selected certificate file.</string>
+    <string name="tools_sign_cert_empty">Certificate file is empty.</string>
 
     <!-- Remaining viewer/editor conditional strings -->
     <string name="viewer_draw_initials_hint">Draw your initials here</string>

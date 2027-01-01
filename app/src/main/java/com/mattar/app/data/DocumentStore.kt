@@ -766,12 +766,6 @@ class DocumentStore private constructor(
             .sortedByDescending { maxOf(it.lastOpenedAt ?: 0L, it.modifiedAt) }
     }
 
-    fun listTrashedDocuments(): List<PdfDocument> = synchronized(metadataLock) {
-        ensureDirectoriesLocked()
-        overlayReadingPositions(ensureCacheLoadedLocked().values.filter { it.isTrashed })
-            .sortedByDescending { it.trashedAt ?: 0L }
-    }
-
     fun getDocument(id: String): PdfDocument? = synchronized(metadataLock) {
         ensureDirectoriesLocked()
         val doc = ensureCacheLoadedLocked()[id] ?: return@synchronized null
@@ -2353,24 +2347,6 @@ class DocumentStore private constructor(
         cache[id] = updated
         persistCacheLocked(cache)
         updated
-    }
-
-    fun touchDocument(id: String): PdfDocument? {
-        val current = getDocument(id) ?: return null
-        val fileSize = File(current.filePath).length()
-        return synchronized(metadataLock) {
-            ensureDirectoriesLocked()
-            val cache = ensureCacheLoadedLocked()
-            val existing = cache[id] ?: return@synchronized null
-            val updated = existing.copy(
-                modifiedAt = System.currentTimeMillis(),
-                sizeBytes = fileSize,
-                hasLocalEdits = true,
-            )
-            cache[id] = updated
-            persistCacheLocked(cache)
-            updated
-        }
     }
 
     fun updateReadingPosition(

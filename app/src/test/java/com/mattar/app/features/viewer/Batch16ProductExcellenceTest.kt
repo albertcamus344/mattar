@@ -583,7 +583,7 @@ class Batch16ProductExcellenceTest {
         waitUntil { vm.editor.value.doc?.id == docA.id && vm.editor.value.error == null }
 
         // Close Tab A -> when no parked tabs remain, cancelPendingOpenAndRestoreTab returns false
-        vm.closeTab(docA.id)
+        assertTrue(runBlocking { vm.closeTabAwait(docA.id) })
         waitUntil { vm.openTabs.value.isEmpty() && vm.editor.value.doc == null }
         assertFalse(vm.cancelPendingOpenAndRestoreTab())
     }

@@ -17,6 +17,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
@@ -78,6 +79,14 @@ sealed class CertificateInspectionResult {
     data class Invalid(val message: String, val isPasswordError: Boolean = false) : CertificateInspectionResult()
 }
 
+sealed class BoundedCertificateReadResult {
+    class Success(val bytes: ByteArray) : BoundedCertificateReadResult()
+
+    data object Empty : BoundedCertificateReadResult()
+
+    data object TooLarge : BoundedCertificateReadResult()
+}
+
 internal class LoadedKeyMaterial(
     val privateKey: PrivateKey,
     val certificateChain: Array<Certificate>,
@@ -99,9 +108,64 @@ internal class LoadedKeyMaterial(
  */
 object PdfSigningSupport {
     /**
+     * Upper bound on accepted PKCS#12 (`.p12` / `.pfx`) certificate bundles to prevent OOM
+     * when reading untrusted user-selected streams into memory.
+     */
+    const val MAX_PKCS12_BYTES: Int = 2 * 1024 * 1024
+
+    private const val STREAM_CHUNK_BYTES: Int = 8 * 1024
+    private const val CERTIFICATE_TOO_LARGE_MESSAGE: String =
+        "This certificate file is too large. Choose a .p12 or .pfx file under 2 MB."
+
+    /**
      * Dedicated BouncyCastle provider instance to avoid Android's stripped built-in `"BC"` provider.
      */
     internal val bcProvider: BouncyCastleProvider by lazy { BouncyCastleProvider() }
+
+    private class ZeroingByteArrayOutputStream : ByteArrayOutputStream() {
+        fun clear() {
+            buf.fill(0)
+            count = 0
+        }
+    }
+
+    /**
+     * Reads at most [maxBytes] + 1 bytes from [input] in fixed chunks, aborting early on overflow
+     * and zeroing all partial/temporary buffers on failure, overflow, or completion.
+     */
+    fun readPkcs12StreamBounded(
+        input: InputStream,
+        maxBytes: Int = MAX_PKCS12_BYTES,
+    ): BoundedCertificateReadResult {
+        require(maxBytes > 0) { "maxBytes must be positive" }
+        val chunk = ByteArray(STREAM_CHUNK_BYTES)
+        val out = ZeroingByteArrayOutputStream()
+        var totalRead = 0
+        return try {
+            while (true) {
+                val maxToRead = minOf(chunk.size, (maxBytes + 1) - totalRead)
+                val read = input.read(chunk, 0, maxToRead)
+                if (read == -1) break
+                totalRead += read
+                if (totalRead > maxBytes) {
+                    out.clear()
+                    return BoundedCertificateReadResult.TooLarge
+                }
+                out.write(chunk, 0, read)
+            }
+            if (totalRead == 0) {
+                BoundedCertificateReadResult.Empty
+            } else {
+                BoundedCertificateReadResult.Success(out.toByteArray())
+            }
+        } catch (t: Throwable) {
+            out.clear()
+            throw t
+        } finally {
+            chunk.fill(0)
+            out.clear()
+        }
+    }
 
     private fun extractCommonName(dn: X500Name, fallback: String): String {
         val cnRdn = dn.getRDNs(BCStyle.CN).firstOrNull()?.first?.value?.let { IETFUtils.valueToString(it) }
@@ -114,6 +178,9 @@ object PdfSigningSupport {
     fun inspectPkcs12(bytes: ByteArray, password: CharArray): CertificateInspectionResult {
         if (bytes.isEmpty()) {
             return CertificateInspectionResult.Invalid("Certificate file is empty.")
+        }
+        if (bytes.size > MAX_PKCS12_BYTES) {
+            return CertificateInspectionResult.Invalid(CERTIFICATE_TOO_LARGE_MESSAGE)
         }
         val pwCopy = password.copyOf()
         return try {
@@ -149,6 +216,7 @@ object PdfSigningSupport {
         UNLOCK_KEY_FAILED,
         MISSING_CERTIFICATE,
         UNSUPPORTED_CERTIFICATE,
+        FILE_TOO_LARGE,
     }
 
     internal class CertificateLoadException(
@@ -177,6 +245,10 @@ object PdfSigningSupport {
                     message = "This certificate file uses an unsupported format. Choose a .p12 or .pfx file.",
                     isPasswordError = false,
                 )
+                CertificateErrorReason.FILE_TOO_LARGE -> CertificateInspectionResult.Invalid(
+                    message = CERTIFICATE_TOO_LARGE_MESSAGE,
+                    isPasswordError = false,
+                )
             }
         }
         val msg = t.message.orEmpty().lowercase(Locale.US)
@@ -199,6 +271,12 @@ object PdfSigningSupport {
     }
 
     internal fun loadPkcs12KeyMaterial(bytes: ByteArray, password: CharArray): LoadedKeyMaterial {
+        if (bytes.size > MAX_PKCS12_BYTES) {
+            throw CertificateLoadException(
+                CertificateErrorReason.FILE_TOO_LARGE,
+                CERTIFICATE_TOO_LARGE_MESSAGE,
+            )
+        }
         val keyStore = KeyStore.getInstance("PKCS12", bcProvider)
         ByteArrayInputStream(bytes).use { input ->
             keyStore.load(input, password)

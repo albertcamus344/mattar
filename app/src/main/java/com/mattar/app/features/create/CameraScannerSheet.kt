@@ -37,8 +37,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,7 +83,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,7 +96,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -107,10 +103,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -129,7 +123,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -157,11 +150,10 @@ import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.computeEdgeAutoScrollDelta
-import com.mattar.app.designsystem.components.computeViewportDragVisualOffset
-import com.mattar.app.designsystem.components.findTightListSwapTarget
+import com.mattar.app.designsystem.components.dragReorderContainer
+import com.mattar.app.designsystem.components.dragReorderItem
 import com.mattar.app.designsystem.components.predictiveBackTransform
-import com.mattar.app.designsystem.components.runEdgeAutoScrollLoop
+import com.mattar.app.designsystem.components.rememberLazyListDragReorderState
 import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
@@ -201,7 +193,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScannerSheet(
     onDismiss: () -> Unit,
@@ -1915,131 +1906,25 @@ internal fun ScanFilmstrip(
     listState: LazyListState = rememberLazyListState(),
     isVertical: Boolean = false,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val dragScope = rememberCoroutineScope()
-    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val latestSettleSpec by rememberUpdatedState(settleSpec)
-    val edgeMarginPx = with(density) { 36.dp.toPx() }
-    val maxAutoScrollPx = with(density) { 10.dp.toPx() }
-    var draggedPageId by remember { mutableStateOf<String?>(null) }
-    var dragVisualOrigin by remember { mutableFloatStateOf(0f) }
-    var settlingPageId by remember { mutableStateOf<String?>(null) }
-    val settleOffset = remember { Animatable(0f) }
-    val latestPages by rememberUpdatedState(pages)
-    val latestOnSwapPage by rememberUpdatedState(onSwapPage)
+    val dragState = rememberLazyListDragReorderState(
+        listState = listState,
+        itemKeys = { pages.map { it.id } },
+        onMove = onSwapPage,
+        isVertical = isVertical,
+    )
 
     val activePageId = pages.getOrNull(currentIdx)?.id
-    LaunchedEffect(currentIdx, pages.size, activePageId, draggedPageId) {
-        if (draggedPageId == null && currentIdx in pages.indices) {
+    LaunchedEffect(currentIdx, pages.size, activePageId, dragState.draggedKey) {
+        if (dragState.draggedKey == null && currentIdx in pages.indices) {
             listState.animateScrollToItem(currentIdx)
         }
     }
 
-    fun evaluateSwap(activeId: String) {
-        val snapshot = latestPages
-        val curIdx = snapshot.indexOfFirst { it.id == activeId }
-        if (curIdx < 0) return
-        val visible = listState.layoutInfo.visibleItemsInfo
-        // Wait for layout to settle on curIdx before allowing another swap
-        val currentInfo = visible.firstOrNull { it.key == activeId } ?: return
-        if (currentInfo.index != curIdx) return
-        val draggedCenter = dragVisualOrigin + currentInfo.size / 2f
-        val targetInfo = findTightListSwapTarget(
-            visibleItems = visible,
-            currentIndex = curIdx,
-            itemCount = snapshot.size,
-            draggedCenter = draggedCenter,
-        )
-        if (targetInfo != null) {
-            val anchorIdx = listState.firstVisibleItemIndex
-            val anchorOffset = listState.firstVisibleItemScrollOffset
-            latestOnSwapPage(curIdx, targetInfo.index)
-            listState.requestScrollToItem(anchorIdx, anchorOffset)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
-    fun settleActiveDrag() {
-        val activeId = draggedPageId ?: return
-        val curInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == activeId }
-        val residual = if (curInfo != null) {
-            computeViewportDragVisualOffset(
-                currentItemOffset = curInfo.offset.toFloat(),
-                dragVisualOrigin = dragVisualOrigin,
-            )
-        } else {
-            0f
-        }
-        settlingPageId = activeId
-        draggedPageId = null
-        dragScope.launch {
-            settleOffset.snapTo(residual)
-            settleOffset.animateTo(
-                targetValue = 0f,
-                animationSpec = latestSettleSpec,
-            )
-            if (settlingPageId == activeId) {
-                settlingPageId = null
-            }
-        }
-    }
-
-    LaunchedEffect(draggedPageId) {
-        val activeId = draggedPageId ?: return@LaunchedEffect
-        runEdgeAutoScrollLoop(
-            isActive = { draggedPageId == activeId && latestPages.any { it.id == activeId } },
-            computeScrollDelta = {
-                val layout = listState.layoutInfo
-                val curInfo = layout.visibleItemsInfo.firstOrNull { it.key == activeId }
-                    ?: return@runEdgeAutoScrollLoop 0f
-                computeEdgeAutoScrollDelta(
-                    draggedStart = dragVisualOrigin,
-                    draggedEnd = dragVisualOrigin + curInfo.size,
-                    viewportStart = layout.viewportStartOffset.toFloat(),
-                    viewportEnd = (layout.viewportEndOffset - layout.afterContentPadding).toFloat(),
-                    edgeMarginPx = edgeMarginPx,
-                    maxAutoScrollPx = maxAutoScrollPx,
-                )
-            },
-            scrollBy = { delta -> listState.scrollBy(delta) },
-            onScrolled = { /* dragVisualOrigin stays anchored in viewport space */ },
-            onEvaluateSwap = { evaluateSwap(activeId) },
-        )
-    }
-
-    val containerDragModifier = Modifier.pointerInput(isVertical) {
-        detectDragGesturesAfterLongPress(
-            onDragStart = { startOffset ->
-                val snapshot = latestPages
-                if (snapshot.size <= 1) return@detectDragGesturesAfterLongPress
-                val padStart = listState.layoutInfo.beforeContentPadding
-                val hitPos = (if (isVertical) startOffset.y else startOffset.x) - padStart
-                val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                    hitPos >= item.offset && hitPos <= item.offset + item.size
-                }
-                if (hit != null && hit.index in snapshot.indices) {
-                    settlingPageId = null
-                    draggedPageId = snapshot[hit.index].id
-                    dragVisualOrigin = hit.offset.toFloat()
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-            },
-            onDrag = { change, dragAmount ->
-                val activeId = draggedPageId ?: return@detectDragGesturesAfterLongPress
-                change.consume()
-                dragVisualOrigin += if (isVertical) dragAmount.y else dragAmount.x
-                evaluateSwap(activeId)
-            },
-            onDragEnd = { settleActiveDrag() },
-            onDragCancel = { settleActiveDrag() },
-        )
-    }
+    val containerDragModifier = Modifier.dragReorderContainer(dragState)
 
     val renderThumbItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int, ScannedPageItem) -> Unit = { idx, item ->
         val isSel = idx == currentIdx
-        val isDragging = draggedPageId == item.id
-        val isSettling = settlingPageId == item.id
+        val isDragging = dragState.isDragging(item.id)
         val thumbScale by animateFloatAsState(
             targetValue = if (isDragging) 1.08f else 1f,
             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -2048,37 +1933,12 @@ internal fun ScanFilmstrip(
         Box(
             modifier = Modifier
                 .size(width = 48.dp, height = 62.dp)
-                .zIndex(if (isDragging || isSettling) 1f else 0f)
-                .then(
-                    when {
-                        isDragging -> Modifier.graphicsLayer {
-                            val curOffset = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == item.id }
-                                ?.offset
-                                ?.toFloat()
-                            val delta = if (curOffset != null) {
-                                computeViewportDragVisualOffset(curOffset, dragVisualOrigin)
-                            } else {
-                                0f
-                            }
-                            if (isVertical) {
-                                translationY = delta
-                            } else {
-                                translationX = delta
-                            }
-                            scaleX = thumbScale
-                            scaleY = thumbScale
-                            shadowElevation = 10f
-                        }
-                        isSettling -> Modifier.graphicsLayer {
-                            if (isVertical) {
-                                translationY = settleOffset.value
-                            } else {
-                                translationX = settleOffset.value
-                            }
-                        }
-                        else -> Modifier.animateItem()
-                    },
+                .dragReorderItem(
+                    lazyItemScope = this,
+                    state = dragState,
+                    key = item.id,
+                    dragScale = thumbScale,
+                    shadowElevation = 10f,
                 )
                 .clip(RectangleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)

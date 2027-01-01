@@ -316,7 +316,7 @@ class PdfPasswordUnlockTest {
         assertTrue(PdfPasswordHelper.verifyPassword(doc.file, "correct-pw") is PdfDecryptResult.Success)
 
         // 5. Removing password writes unencrypted PDF, clears isEncrypted and session cache
-        vm.removePasswordFromCurrentDocument()
+        vm.removePasswordFromDocumentAsync(doc, saveAsCopy = false)
         waitUntil { vm.editor.value.doc?.isEncrypted == false }
         assertFalse("Stored PDF should now be unencrypted", PdfPasswordHelper.isPasswordProtected(doc.file))
         assertNull("Session password cache should be cleared", vm.getCachedPassword(doc.id))

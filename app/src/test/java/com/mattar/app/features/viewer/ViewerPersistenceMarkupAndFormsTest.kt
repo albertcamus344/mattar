@@ -9,6 +9,7 @@ import com.mattar.app.data.DocumentStore
 import com.mattar.app.data.PdfImportResult
 import com.mattar.app.data.SignatureStore
 import com.mattar.app.data.UserPreferencesStore
+import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.document.session.CommandUndoRedoJournal
 import com.mattar.app.document.session.SnapshotEditCommand
 import com.mattar.app.model.PdfHighlightAnnotation
@@ -415,9 +416,9 @@ class ViewerPersistenceMarkupAndFormsTest {
         assertNotNull(pageColorMatrixFor(PdfPageColorTheme.NIGHT_INVERT))
         assertNotNull(pageColorMatrixFor(PdfPageColorTheme.SEPIA))
 
-        val dayColor = pageContainerColorFor(PdfPageColorTheme.DAY)
-        val nightColor = pageContainerColorFor(PdfPageColorTheme.NIGHT_INVERT)
-        val sepiaColor = pageContainerColorFor(PdfPageColorTheme.SEPIA)
+        val dayColor = PdfPageThemeTokens.forTheme(PdfPageColorTheme.DAY).pageContainer
+        val nightColor = PdfPageThemeTokens.forTheme(PdfPageColorTheme.NIGHT_INVERT).pageContainer
+        val sepiaColor = PdfPageThemeTokens.forTheme(PdfPageColorTheme.SEPIA).pageContainer
         assertNotEquals(dayColor, nightColor)
         assertNotEquals(dayColor, sepiaColor)
         assertNotEquals(nightColor, sepiaColor)

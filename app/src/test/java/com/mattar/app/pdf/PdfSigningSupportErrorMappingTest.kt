@@ -1,10 +1,14 @@
 package com.mattar.app.pdf
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.security.KeyStoreException
 import java.security.UnrecoverableKeyException
 import java.security.cert.CertificateException
@@ -115,6 +119,66 @@ class PdfSigningSupportErrorMappingTest {
         val corruptedMsg = (corruptedResult as CertificateInspectionResult.Invalid).message
         assertTrue(corruptedMsg.isNotBlank())
         assertNoTechnicalJargon(corruptedMsg)
+    }
+
+    @Test
+    fun inspectPkcs12_rejectsOversizedByteArrayWithPlainLanguageError() {
+        val oversized = ByteArray(PdfSigningSupport.MAX_PKCS12_BYTES + 1) { 0x42 }
+        val result = PdfSigningSupport.inspectPkcs12(
+            bytes = oversized,
+            password = "secret".toCharArray(),
+        )
+        assertTrue(result is CertificateInspectionResult.Invalid)
+        val invalid = result as CertificateInspectionResult.Invalid
+        assertFalse(invalid.isPasswordError)
+        assertTrue(invalid.message.contains("too large", ignoreCase = true))
+        assertNoTechnicalJargon(invalid.message)
+    }
+
+    @Test
+    fun loadPkcs12KeyMaterial_rejectsOversizedByteArray() {
+        val oversized = ByteArray(PdfSigningSupport.MAX_PKCS12_BYTES + 1) { 0x11 }
+        try {
+            PdfSigningSupport.loadPkcs12KeyMaterial(oversized, "secret".toCharArray())
+            fail("Expected CertificateLoadException for oversized PKCS#12 bytes")
+        } catch (ex: PdfSigningSupport.CertificateLoadException) {
+            assertEquals(PdfSigningSupport.CertificateErrorReason.FILE_TOO_LARGE, ex.reason)
+            assertNoTechnicalJargon(ex.message.orEmpty())
+        }
+    }
+
+    @Test
+    fun readPkcs12StreamBounded_readsValidAndEmptyAndAbortsEarlyOnOverflow() {
+        assertEquals(
+            BoundedCertificateReadResult.Empty,
+            PdfSigningSupport.readPkcs12StreamBounded(ByteArrayInputStream(ByteArray(0)), maxBytes = 64),
+        )
+
+        val exactPayload = ByteArray(64) { (it + 1).toByte() }
+        val validResult = PdfSigningSupport.readPkcs12StreamBounded(
+            ByteArrayInputStream(exactPayload),
+            maxBytes = 64,
+        )
+        assertTrue(validResult is BoundedCertificateReadResult.Success)
+        assertArrayEquals(exactPayload, (validResult as BoundedCertificateReadResult.Success).bytes)
+
+        var totalBytesPulled = 0
+        val infiniteStream = object : InputStream() {
+            override fun read(): Int {
+                totalBytesPulled++
+                return 0x5A
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = minOf(len, 16)
+                for (i in 0 until n) b[off + i] = 0x5A
+                totalBytesPulled += n
+                return n
+            }
+        }
+        val overflowResult = PdfSigningSupport.readPkcs12StreamBounded(infiniteStream, maxBytes = 64)
+        assertEquals(BoundedCertificateReadResult.TooLarge, overflowResult)
+        assertEquals("Bounded reader must abort immediately at maxBytes + 1", 65, totalBytesPulled)
     }
 
     private fun assertNoTechnicalJargon(message: String) {

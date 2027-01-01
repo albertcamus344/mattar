@@ -2,7 +2,6 @@ package com.mattar.app.features.tools
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -130,7 +129,6 @@ class BoundedPageThumbnailCache(
  * - Tap any tile to toggle selection.
  * - Long-press any tile to open a larger full-page preview overlay.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PageThumbnailPickerGrid(
     pdfFile: File?,
@@ -257,7 +255,6 @@ fun PageThumbnailPickerGrid(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PageThumbnailPickerTile(
     pageIndex: Int,

@@ -509,14 +509,14 @@ class Batch10CompetitorParityTest {
         waitUntil { vm.editor.value.noteAnnotations.any { it.contents == "Unsaved edit in tab A" } }
 
         // Close active tab docA -> should automatically switch to remaining tab docB
-        vm.closeTab(docA.id)
+        assertTrue(runBlocking { vm.closeTabAwait(docA.id) })
         waitUntil { vm.editor.value.doc?.id == docB.id && !vm.editor.value.isLoading }
         assertEquals(1, vm.openTabs.value.size)
         assertEquals(docB.id, vm.openTabs.value.single().docId)
         assertEquals(1, backend.liveSessions.get())
 
         // Close last tab -> editor clears and liveSessions drops to 0
-        vm.closeTab(docB.id)
+        assertTrue(runBlocking { vm.closeTabAwait(docB.id) })
         waitUntil { vm.editor.value.doc == null && vm.openTabs.value.isEmpty() }
         assertEquals(0, backend.liveSessions.get())
     }
