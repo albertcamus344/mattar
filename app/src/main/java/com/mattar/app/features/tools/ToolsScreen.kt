@@ -111,13 +111,6 @@ internal object ToolsCatalog {
                 category = CATEGORY_CONVERT,
             ),
             ToolItem(
-                key = "image_pdf",
-                title = "Images",
-                subtitle = "Turn photos into a PDF",
-                icon = MaterialSymbols.Image,
-                category = CATEGORY_CONVERT,
-            ),
-            ToolItem(
                 key = "ocr",
                 title = "Scan text",
                 subtitle = "Extract text or make searchable",

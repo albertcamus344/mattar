@@ -198,6 +198,7 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var showInlineSearch by mutableStateOf(false)
     var inlineSearchQuery by mutableStateOf("")
     var inlineSearchMatchCase by mutableStateOf(false)
+    var inlineSearchMatchWholeWord by mutableStateOf(false)
     var appliedInitialPageDocId by mutableStateOf<String?>(null)
     var consumedInitialPageRoute by mutableStateOf(false)
     var consumedInitialSearchRoute by mutableStateOf(false)
@@ -751,6 +752,7 @@ fun ViewerScreen(
         query = if (uiState.showInlineSearch) uiState.inlineSearchQuery else "",
         matchCase = uiState.inlineSearchMatchCase,
         version = editor.version,
+        matchWholeWord = uiState.inlineSearchMatchWholeWord,
         search = vm::searchPage,
         isReady = !editor.isLoading && editor.pageCount > 0,
         hydrationRevision = if (editor.isEditorHydrated) 1 else 0,
@@ -786,12 +788,14 @@ fun ViewerScreen(
     fun applyModeTransition(
         targetMode: EditorMode,
         preservedMarkupId: String? = null,
+        preserveActiveFormDraft: Boolean = false,
     ) {
         applyViewerModeTransitionState(
             uiState = uiState,
             targetMode = targetMode,
             preservedMarkupId = preservedMarkupId,
             coordinator = contentEditingCoordinator,
+            preserveActiveFormDraft = preserveActiveFormDraft,
         )
         vm.setMode(targetMode, currentPage = viewportController.currentPageState.value)
     }
@@ -970,7 +974,10 @@ fun ViewerScreen(
                                     batchResult.failedDocErrors.keys.filter { it.isNotEmpty() }
                                 }
                                 if (vm.editor.value.mode == EditorMode.Read && activeId in remainingDirty) {
-                                    applyModeTransition(EditorMode.Edit)
+                                    applyModeTransition(
+                                        targetMode = EditorMode.Edit,
+                                        preserveActiveFormDraft = hasDirtyActiveFormDraft(),
+                                    )
                                 }
                                 uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(remainingDirty)
                                 uiState.showUnsaved = true
@@ -982,7 +989,10 @@ fun ViewerScreen(
                 }
             } else {
                 if (vm.editor.value.mode == EditorMode.Read && activeId in dirtyIds) {
-                    applyModeTransition(EditorMode.Edit)
+                    applyModeTransition(
+                        targetMode = EditorMode.Edit,
+                        preserveActiveFormDraft = hasDirtyActiveFormDraft(),
+                    )
                 }
                 uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(dirtyIds)
                 uiState.showUnsaved = true
@@ -2881,9 +2891,11 @@ internal fun InlineViewerSearchBar(
     onToggleMatchCase: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    matchWholeWord: Boolean = false,
+    onToggleMatchWholeWord: () -> Unit = {},
     onOpenReplace: (() -> Unit)? = null,
     applyStatusBarPadding: Boolean = false,
-    onReplaceAll: (suspend (query: String, replacement: String, matchCase: Boolean) -> Int)? = null,
+    onReplaceAll: (suspend (query: String, replacement: String, matchCase: Boolean, matchWholeWord: Boolean) -> Int)? = null,
     onJumpToPage: ((Int) -> Unit)? = null,
     renderThumbnail: (suspend (Int) -> Bitmap?)? = null,
     documentVersion: Int = 0,
@@ -2905,7 +2917,7 @@ internal fun InlineViewerSearchBar(
     var replaceStatus by remember { mutableStateOf<String?>(null) }
     var showResultsList by remember { mutableStateOf(false) }
 
-    LaunchedEffect(query, matchCase) {
+    LaunchedEffect(query, matchCase, matchWholeWord) {
         replaceStatus = null
         if (query.isBlank()) showResultsList = false
     }
@@ -3065,7 +3077,9 @@ internal fun InlineViewerSearchBar(
                 }
             }
 
-            // Secondary row: Match case + inline Replace toggle on the left, connected prev/next capsule on the right
+            // Secondary row: Match case + Whole word + inline Replace toggle on the left, connected prev/next capsule on the right
+            val matchCaseCd = stringResource(R.string.viewer_match_case_cd)
+            val matchWholeWordCd = stringResource(R.string.viewer_match_whole_word_cd)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3076,7 +3090,7 @@ internal fun InlineViewerSearchBar(
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Surface(
                         modifier = Modifier
@@ -3084,7 +3098,7 @@ internal fun InlineViewerSearchBar(
                             .clip(CircleShape)
                             .clickable(role = Role.Button, onClick = onToggleMatchCase)
                             .semantics {
-                                contentDescription = "Match case"
+                                contentDescription = matchCaseCd
                                 selected = matchCase
                             }
                             .testTag("viewer_inline_search_match_case"),
@@ -3095,13 +3109,43 @@ internal fun InlineViewerSearchBar(
                         Box(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = stringResource(R.string.viewer_match_case_short),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onToggleMatchWholeWord)
+                            .semantics {
+                                contentDescription = matchWholeWordCd
+                                selected = matchWholeWord
+                            }
+                            .testTag("viewer_inline_search_whole_word"),
+                        shape = CircleShape,
+                        color = if (matchWholeWord) scheme.secondaryContainer else scheme.surfaceContainerLowest,
+                        contentColor = if (matchWholeWord) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.viewer_match_whole_word_short),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
                                 maxLines = 1,
                             )
                         }
@@ -3265,7 +3309,7 @@ internal fun InlineViewerSearchBar(
                                 if (query.isNotBlank() && !replacing && onReplaceAll != null) {
                                     scope.launch {
                                         replacing = true
-                                        val replacedCount = onReplaceAll(query, replaceText, matchCase)
+                                        val replacedCount = onReplaceAll(query, replaceText, matchCase, matchWholeWord)
                                         replaceStatus = if (replacedCount > 0) {
                                             resources.getQuantityString(
                                                 R.plurals.viewer_replaced_occurrences,
@@ -3547,6 +3591,7 @@ internal fun applyViewerModeTransitionState(
     targetMode: EditorMode,
     preservedMarkupId: String? = null,
     coordinator: ContentEditingCoordinator? = null,
+    preserveActiveFormDraft: Boolean = false,
 ) {
     uiState.showSplitMenu = false
     uiState.showModePicker = false
@@ -3562,8 +3607,10 @@ internal fun applyViewerModeTransitionState(
     uiState.selectedMarkupId = preservedMarkupId
     uiState.activePlacedSignature = null
     uiState.pendingSignatureDraft = null
-    uiState.activeFormFieldName = null
-    uiState.activeFormDraftText = ""
+    if (!preserveActiveFormDraft) {
+        uiState.activeFormFieldName = null
+        uiState.activeFormDraftText = ""
+    }
     uiState.readChromeVisible = true
     uiState.clearReadSelection()
     uiState.readSelectionClearNonce++

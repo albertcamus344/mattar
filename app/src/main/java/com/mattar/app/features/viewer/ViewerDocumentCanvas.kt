@@ -238,6 +238,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                 },
                 searchQuery = if (uiState.showInlineSearch) uiState.inlineSearchQuery else "",
                 searchMatchCase = uiState.inlineSearchMatchCase,
+                searchMatchWholeWord = uiState.inlineSearchMatchWholeWord,
                 activeSearchPageIndex = activeMatch?.pageIndex ?: -1,
                 activeSearchOrdinalOnPage = if (activeMatch != null) {
                     inlineHits.take(inlineSearch.activeIndex).count { it.pageIndex == activeMatch.pageIndex }

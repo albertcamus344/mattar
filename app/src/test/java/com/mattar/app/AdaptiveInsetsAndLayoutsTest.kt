@@ -201,15 +201,11 @@ class AdaptiveInsetsAndLayoutsTest {
     }
 
     @Test
-    fun createScreen_adaptsToFourColumnsAndCentersMaxWidthOnTablet() {
+    fun createScreen_balancesTwoQuickActionsAndCentersMaxWidthOnTablet() {
         composeRule.setContent {
             MattarTheme {
                 Box(modifier = Modifier.size(width = 1000.dp, height = 800.dp)) {
                     CreateScreen(
-                        documents = listOf(sampleDoc),
-                        onMakeCopy = {},
-                        onMergeDocuments = {},
-                        onImportExternalUris = { _, _ -> },
                         onBlankPage = {},
                         onImages = {},
                         onOpenScanner = {},
@@ -219,22 +215,23 @@ class AdaptiveInsetsAndLayoutsTest {
         }
 
         val scanBounds = composeRule.onNodeWithText("Scan").getUnclippedBoundsInRoot()
-        val convertBounds = composeRule.onNodeWithText("Convert").getUnclippedBoundsInRoot()
         val imagesBounds = composeRule.onNodeWithText("Images").getUnclippedBoundsInRoot()
-        val mergeBounds = composeRule.onNodeWithText("Merge").getUnclippedBoundsInRoot()
 
         assertTrue(
-            "Expected all 4 quick actions on a single row at tablet width",
-            abs(scanBounds.top.value - mergeBounds.top.value) < 4f &&
-                abs(convertBounds.top.value - imagesBounds.top.value) < 4f,
+            "Expected Scan and Images on a single balanced row at tablet width",
+            abs(scanBounds.top.value - imagesBounds.top.value) < 4f,
+        )
+        assertTrue(
+            "Expected Scan and Images to share balanced widths on tablet (scan=${scanBounds.right - scanBounds.left}, images=${imagesBounds.right - imagesBounds.left})",
+            abs((scanBounds.right - scanBounds.left).value - (imagesBounds.right - imagesBounds.left).value) < 4f,
         )
         assertTrue(
             "Expected CreateScreen content to be horizontally centered within max width (left=${scanBounds.left})",
             scanBounds.left > 100.dp,
         )
         assertTrue(
-            "Expected CreateScreen content to be capped below full tablet width (right=${mergeBounds.right})",
-            mergeBounds.right < 900.dp,
+            "Expected CreateScreen content to be capped below full tablet width (right=${imagesBounds.right})",
+            imagesBounds.right < 900.dp,
         )
     }
 
@@ -244,10 +241,6 @@ class AdaptiveInsetsAndLayoutsTest {
             MattarTheme {
                 Box(modifier = Modifier.size(width = 411.dp, height = 800.dp)) {
                     CreateScreen(
-                        documents = listOf(sampleDoc),
-                        onMakeCopy = {},
-                        onMergeDocuments = {},
-                        onImportExternalUris = { _, _ -> },
                         onBlankPage = {},
                         onImages = {},
                         onOpenScanner = {},
@@ -257,17 +250,18 @@ class AdaptiveInsetsAndLayoutsTest {
         }
 
         val scanBounds = composeRule.onNodeWithText("Scan").getUnclippedBoundsInRoot()
-        val convertBounds = composeRule.onNodeWithText("Convert").getUnclippedBoundsInRoot()
         val imagesBounds = composeRule.onNodeWithText("Images").getUnclippedBoundsInRoot()
 
         assertTrue(
-            "Expected first two tiles on the same row on compact width",
-            abs(scanBounds.top.value - convertBounds.top.value) < 4f,
+            "Expected Scan and Images on the same balanced row on compact width",
+            abs(scanBounds.top.value - imagesBounds.top.value) < 4f,
         )
         assertTrue(
-            "Expected third tile on the second row on compact width",
-            imagesBounds.top > scanBounds.bottom,
+            "Expected Images to sit to the right of Scan on compact width",
+            imagesBounds.left > scanBounds.right,
         )
+        composeRule.onNodeWithText("Convert").assertDoesNotExist()
+        composeRule.onNodeWithText("Merge").assertDoesNotExist()
     }
 
     @Test

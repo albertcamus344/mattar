@@ -365,12 +365,16 @@ internal fun BoxScope.ViewerTopChrome(
                 InlineViewerSearchBar(
                     query = uiState.inlineSearchQuery,
                     matchCase = uiState.inlineSearchMatchCase,
+                    matchWholeWord = uiState.inlineSearchMatchWholeWord,
                     search = inlineSearch,
                     onQueryChange = { uiState.inlineSearchQuery = it },
                     onToggleMatchCase = { uiState.inlineSearchMatchCase = !uiState.inlineSearchMatchCase },
+                    onToggleMatchWholeWord = {
+                        uiState.inlineSearchMatchWholeWord = !uiState.inlineSearchMatchWholeWord
+                    },
                     onReplaceAll = if (editor.mode != EditorMode.Read) {
-                        { query, replacement, matchCase ->
-                            vm.replaceTextInDocument(query, replacement, matchCase)
+                        { query, replacement, matchCase, matchWholeWord ->
+                            vm.replaceTextInDocument(query, replacement, matchCase, matchWholeWord)
                         }
                     } else {
                         null

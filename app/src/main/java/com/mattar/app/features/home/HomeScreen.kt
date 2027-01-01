@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -32,8 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,20 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
-import com.mattar.app.designsystem.components.ActionTile
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCard
@@ -72,28 +62,23 @@ import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.MoveToFolderSheet
 import com.mattar.app.designsystem.components.RemoveDocumentsDialog
 import com.mattar.app.designsystem.components.RenameDocumentDialog
-import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.ViewModeButtonGroup
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.rememberDocumentSelectionState
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.shareFile
 import com.mattar.app.features.shareMultiplePdfs
-import com.mattar.app.features.tools.ToolDocumentPickerHost
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 internal interface HomeRecompositionObserver {
     fun onRootCompose() {}
 
     fun onTopBarCompose(isScrolled: Boolean) {}
-
-    fun onQuickToolsHeaderCompose() {}
 
     fun onDocumentListCompose() {}
 }
@@ -160,63 +145,24 @@ fun HomeScreen(
     val isSelectMode = selectionState.isSelectMode
     val context = LocalContext.current
 
-    // Collapsible Quick Tools header offset driven smoothly by nested vertical scrolling in the lazy document list
-    var quickToolsHeightPx by remember { mutableIntStateOf(0) }
-    var quickToolsOffsetPx by remember { mutableFloatStateOf(0f) }
-    val isTopBarScrolled = remember {
-        derivedStateOf { quickToolsOffsetPx < -4f }
-    }
-
-    val quickToolsNestedScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val maxCollapse = quickToolsHeightPx.toFloat()
-                if (maxCollapse <= 0f) return Offset.Zero
-                val dy = available.y
-                // Scrolling down (dy < 0): collapse Quick Tools before scrolling the lazy list
-                if (dy < 0f && quickToolsOffsetPx > -maxCollapse) {
-                    val newOffset = (quickToolsOffsetPx + dy).coerceIn(-maxCollapse, 0f)
-                    val consumedY = newOffset - quickToolsOffsetPx
-                    quickToolsOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                val maxCollapse = quickToolsHeightPx.toFloat()
-                if (maxCollapse <= 0f) return Offset.Zero
-                val dy = available.y
-                // Scrolling up past top of lazy list (dy > 0): expand Quick Tools smoothly back into view
-                if (dy > 0f && quickToolsOffsetPx < 0f) {
-                    val newOffset = (quickToolsOffsetPx + dy).coerceIn(-maxCollapse, 0f)
-                    val consumedY = newOffset - quickToolsOffsetPx
-                    quickToolsOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
+    val recentGridState = rememberLazyGridState()
+    val starredGridState = rememberLazyGridState()
+    val isTopBarScrolled = remember(pagerState, recentGridState, starredGridState) {
+        derivedStateOf {
+            val activeState = if (pagerState.currentPage == 1) starredGridState else recentGridState
+            activeState.firstVisibleItemIndex > 0 || activeState.firstVisibleItemScrollOffset > 8
         }
     }
 
-    // Keep filter synced when user swipes HorizontalPager and clear selection, without snapping Quick Tools open when switching to Starred
-    LaunchedEffect(pagerState.currentPage, documents.size) {
+    // Keep filter synced when user swipes HorizontalPager and clear selection
+    LaunchedEffect(pagerState.currentPage) {
         val currentTab = homeTabs.getOrElse(pagerState.currentPage) { "Recent" }
         if (filter != currentTab) {
             filter = currentTab
             selectionState.clear()
         }
-        if (documents.isEmpty()) {
-            quickToolsOffsetPx = 0f
-        }
     }
 
-    // Modal pickers encapsulated inside HomeScreen when rendered standalone
-    var activePicker by remember { mutableStateOf<String?>(null) }
     var pendingRemoveDocs by remember { mutableStateOf<List<PdfDocument>?>(null) }
     val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
     val documentRowActions = remember(
@@ -284,8 +230,7 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .statusBarsPadding()
-            .nestedScroll(quickToolsNestedScroll),
+            .statusBarsPadding(),
     ) {
         HomeTopBar(
             isSelectMode = isSelectMode,
@@ -333,31 +278,6 @@ fun HomeScreen(
             onProfileClick = onProfileClick,
         )
 
-        CollapsibleQuickToolsHeader(
-            offsetPxProvider = { quickToolsOffsetPx },
-            onHeightMeasured = { measuredHeight ->
-                if (quickToolsHeightPx != measuredHeight) {
-                    quickToolsHeightPx = measuredHeight
-                }
-            },
-            onQuickToolClick = { key ->
-                if (onLaunchTool != null) {
-                    onLaunchTool(key)
-                } else {
-                    if (key != "scan") {
-                        vm?.prefsStore?.recordToolUsed(key)
-                    }
-                    when (key) {
-                        "scan" -> onTool("scan")
-                        "merge", "compress", "sign" -> {
-                            activePicker = key
-                        }
-                        else -> onTool(key)
-                    }
-                }
-            },
-        )
-
         DocumentPanel {
             val viewModeFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             HomeFilterAndViewBar(
@@ -391,14 +311,14 @@ fun HomeScreen(
                     if (recompositionObserver != null) {
                         SideEffect { recompositionObserver.onDocumentListCompose() }
                     }
-                    val gridState = rememberLazyGridState()
+                    val gridState = if (currentFilter == "Starred") starredGridState else recentGridState
                     LazyVerticalGrid(
                         state = gridState,
                         columns = if (gridMode) DocumentGridDefaults.Columns else GridCells.Fixed(1),
                         modifier = Modifier
                             .fillMaxSize()
                             .alwaysVerticalStretchOverscroll {
-                                gridState.canScrollForward || gridState.canScrollBackward || quickToolsOffsetPx < 0f
+                                gridState.canScrollForward || gridState.canScrollBackward
                             }
                             .testTag("home_document_list_$currentFilter"),
                         contentPadding = if (gridMode) {
@@ -483,20 +403,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-
-    // Standalone fallback hosts when HomeScreen is rendered outside AppNavigation
-    if (onLaunchTool == null) {
-        ToolDocumentPickerHost(
-            activeToolKey = activePicker,
-            onDismiss = { activePicker = null },
-            toolboxHostState = resolvedToolboxHostState,
-            vm = vm,
-            documents = documents,
-            onOpenDocumentWithMode = onOpenDocumentWithMode,
-            onMergeDocuments = onMergeDocuments,
-            onCompressDocument = onCompressDocument,
-        )
     }
 
     if (toolboxHostState == null) {
@@ -603,73 +509,6 @@ private fun HomeTopBar(
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
         )
-    }
-}
-
-@Composable
-private fun CollapsibleQuickToolsHeader(
-    offsetPxProvider: () -> Float,
-    onHeightMeasured: (Int) -> Unit,
-    onQuickToolClick: (String) -> Unit,
-) {
-    val recompositionObserver = LocalHomeRecompositionObserver.current
-    if (recompositionObserver != null) {
-        SideEffect { recompositionObserver.onQuickToolsHeaderCompose() }
-    }
-    // Collapsible 2-row x 2-column Quick Tools block (4 top tools so documents appear immediately above the fold)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_quick_tools_header")
-            .clipToBounds()
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                val fullHeight = placeable.height
-                onHeightMeasured(fullHeight)
-                val clampedOffset = offsetPxProvider().roundToInt().coerceIn(-fullHeight, 0)
-                val visibleHeight = (fullHeight + clampedOffset).coerceIn(0, fullHeight)
-                layout(placeable.width, visibleHeight) {
-                    placeable.placeRelative(0, clampedOffset)
-                }
-            },
-    ) {
-        Spacer(Modifier.height(4.dp))
-        SectionHeader(
-            title = "Quick tools",
-            grouped = true,
-            topPadding = 12.dp,
-            bottomPadding = 14.dp,
-        )
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val quickTools = remember {
-                listOf(
-                    Triple(MaterialSymbols.DocumentScanner, "Scan", "scan"),
-                    Triple(MaterialSymbols.CallMerge, "Merge", "merge"),
-                    Triple(MaterialSymbols.InkPen, "Sign", "sign"),
-                    Triple(MaterialSymbols.Compress, "Compress", "compress"),
-                )
-            }
-
-            quickTools.chunked(2).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    row.forEach { (icon, label, key) ->
-                        ActionTile(
-                            icon = icon,
-                            label = label,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onQuickToolClick(key) },
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
     }
 }
 

@@ -384,7 +384,9 @@ internal fun ViewerSideEffects(
                 com.mattar.app.model.PdfViewLayoutMode.REFLOW &&
                 editor.mode == EditorMode.Read
             if (isReflow) {
-                viewportController.scrollToPage(hit.pageIndex)
+                if (shouldScrollReflowSearchToPage(hit.pageIndex, viewportController.currentPageState.value)) {
+                    viewportController.scrollToPage(hit.pageIndex)
+                }
                 return@let
             }
             val firstRect = hit.matchBounds.firstOrNull()
@@ -406,6 +408,11 @@ internal fun ViewerSideEffects(
         }
     }
 }
+
+internal fun shouldScrollReflowSearchToPage(
+    hitPageIndex: Int,
+    currentPageIndex: Int,
+): Boolean = hitPageIndex != currentPageIndex
 
 @Composable
 internal fun ViewerBackNavigationHandler(

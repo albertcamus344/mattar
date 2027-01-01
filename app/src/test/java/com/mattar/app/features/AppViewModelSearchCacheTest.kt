@@ -410,4 +410,36 @@ class AppViewModelSearchCacheTest {
         awaitCondition { viewModel.editor.value.session == null }
         assertEquals(0, viewModel.cachedPageTextCountForTesting())
     }
+
+    @Test
+    fun wholeWordSearch_excludesPartialSubstringsAndCombinesWithMatchCaseAndUnicode() = runBlocking(Dispatchers.IO) {
+        val viewModel = openDocumentInViewModel("whole_word_search.pdf", pageCount = 2)
+        viewModel.searchPageTextExtractor = { _, _, page ->
+            when (page) {
+                0 -> "A cat sat on the catalog while Cat. watched scatter and _cat_."
+                else -> "Un café! Mais pas des cafés ni décaféiné."
+            }
+        }
+
+        // Substring search matches all occurrences of "cat" regardless of boundaries.
+        val substringHits = viewModel.search("cat", matchCase = false, matchWholeWord = false)
+        assertEquals(5, substringHits.size)
+
+        // Whole-word case-insensitive search matches "cat" and "Cat." only (excludes "catalog", "scatter", "_cat_").
+        val wholeWordHits = viewModel.search("cat", matchCase = false, matchWholeWord = true)
+        assertEquals(listOf(2, 31), wholeWordHits.map { it.matchStart })
+
+        // Combined whole-word + case-sensitive search matches only lowercase "cat" (not "Cat.").
+        val wholeWordCaseHits = viewModel.search("cat", matchCase = true, matchWholeWord = true)
+        assertEquals(listOf(2), wholeWordCaseHits.map { it.matchStart })
+
+        val upperWholeWordHits = viewModel.searchPage("Cat", matchCase = true, matchWholeWord = true, offset = 0)
+        assertEquals(listOf(31), upperWholeWordHits.hits.map { it.matchStart })
+
+        // Unicode-aware word boundaries: "café" matches "café!" but not "cafés" or "décaféiné".
+        val unicodeWholeWordHits = viewModel.search("café", matchCase = false, matchWholeWord = true)
+        assertEquals(listOf(1 to 3), unicodeWholeWordHits.map { it.pageIndex to it.matchStart })
+
+        viewModel.closeEditor()
+    }
 }

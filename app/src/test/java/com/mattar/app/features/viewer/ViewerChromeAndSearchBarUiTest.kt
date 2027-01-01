@@ -124,9 +124,11 @@ class ViewerChromeAndSearchBarUiTest {
     @Test
     fun inlineViewerSearchBar_allActionsMeet48dpTouchTargetsAt360dp() {
         var matchCaseToggles = 0
+        var wholeWordToggles = 0
         var replaceClicks = 0
         var closeClicks = 0
         var matchCase by mutableStateOf(false)
+        var matchWholeWord by mutableStateOf(false)
 
         composeRule.setContent {
             val searchState = remember { DocumentSearchState() }
@@ -134,11 +136,16 @@ class ViewerChromeAndSearchBarUiTest {
                 InlineViewerSearchBar(
                     query = "budget",
                     matchCase = matchCase,
+                    matchWholeWord = matchWholeWord,
                     search = searchState,
                     onQueryChange = {},
                     onToggleMatchCase = {
                         matchCase = !matchCase
                         matchCaseToggles++
+                    },
+                    onToggleMatchWholeWord = {
+                        matchWholeWord = !matchWholeWord
+                        wholeWordToggles++
                     },
                     onOpenReplace = { replaceClicks++ },
                     onClose = { closeClicks++ },
@@ -152,6 +159,7 @@ class ViewerChromeAndSearchBarUiTest {
             "viewer_inline_search_next",
             "viewer_inline_search_close",
             "viewer_inline_search_match_case",
+            "viewer_inline_search_whole_word",
             "viewer_inline_search_replace",
         )
         val boundsByTag = actionTags.associateWith { tag ->
@@ -173,9 +181,11 @@ class ViewerChromeAndSearchBarUiTest {
         )
 
         composeRule.onNodeWithTag("viewer_inline_search_match_case").performClick()
+        composeRule.onNodeWithTag("viewer_inline_search_whole_word").performClick()
         composeRule.onNodeWithTag("viewer_inline_search_replace").performClick()
         composeRule.onNodeWithTag("viewer_inline_search_close").performClick()
         assertEquals(1, matchCaseToggles)
+        assertEquals(1, wholeWordToggles)
         assertEquals(1, replaceClicks)
         assertEquals(1, closeClicks)
     }
@@ -193,9 +203,11 @@ class ViewerChromeAndSearchBarUiTest {
                     InlineViewerSearchBar(
                         query = "invoice",
                         matchCase = true,
+                        matchWholeWord = true,
                         search = searchState,
                         onQueryChange = {},
                         onToggleMatchCase = {},
+                        onToggleMatchWholeWord = {},
                         onOpenReplace = {},
                         onClose = {},
                         applyStatusBarPadding = false,
@@ -208,6 +220,7 @@ class ViewerChromeAndSearchBarUiTest {
             "viewer_inline_search_prev",
             "viewer_inline_search_next",
             "viewer_inline_search_match_case",
+            "viewer_inline_search_whole_word",
             "viewer_inline_search_replace",
         ).forEach { tag ->
             val bounds = composeRule.onNodeWithTag(tag)
@@ -219,6 +232,36 @@ class ViewerChromeAndSearchBarUiTest {
             assertTrue("$tag height < 48dp at 1.3x font scale: $height", height >= 48.dp)
             assertTrue("$tag right edge overflowed 360dp at 1.3x font scale: ${bounds.right}", bounds.right <= 360.dp)
         }
+    }
+
+    @Test
+    fun applyViewerModeTransitionState_preservesActiveFormDraftWhenRequested() {
+        val uiState = ViewerUiState(openOrganizerOnStart = false).apply {
+            activeFormFieldName = "applicant.fullName"
+            activeFormDraftText = "Ada Lovelace"
+        }
+
+        applyViewerModeTransitionState(
+            uiState = uiState,
+            targetMode = EditorMode.Edit,
+            preserveActiveFormDraft = true,
+        )
+        assertEquals("applicant.fullName", uiState.activeFormFieldName)
+        assertEquals("Ada Lovelace", uiState.activeFormDraftText)
+
+        applyViewerModeTransitionState(
+            uiState = uiState,
+            targetMode = EditorMode.Read,
+        )
+        assertEquals(null, uiState.activeFormFieldName)
+        assertEquals("", uiState.activeFormDraftText)
+    }
+
+    @Test
+    fun shouldScrollReflowSearchToPage_skipsSamePageAndScrollsCrossPage() {
+        assertFalse(shouldScrollReflowSearchToPage(hitPageIndex = 2, currentPageIndex = 2))
+        assertTrue(shouldScrollReflowSearchToPage(hitPageIndex = 3, currentPageIndex = 2))
+        assertTrue(shouldScrollReflowSearchToPage(hitPageIndex = 0, currentPageIndex = 1))
     }
 
     @Test

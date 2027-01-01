@@ -303,6 +303,39 @@ class Batch11UiUxCoherencyTest {
         assertEquals(1, highlighted[1].annotatedText.spanStyles.size)
     }
 
+    @Test
+    fun buildReflowHighlightedParagraphs_respectsWholeWordAndCaseSensitivity() {
+        val paragraphs = listOf(
+            ReflowParagraph("The cat saw a catalog and scatter"),
+            ReflowParagraph("Another Cat. sat nearby"),
+        )
+        val wholeWordInsensitive = buildReflowHighlightedParagraphs(
+            paragraphs = paragraphs,
+            query = "cat",
+            matchCase = false,
+            activeOrdinalOnPage = 1,
+            pageColorTheme = PdfPageColorTheme.DAY,
+            matchWholeWord = true,
+        )
+        assertEquals(1, wholeWordInsensitive[0].matchCount)
+        assertFalse(wholeWordInsensitive[0].containsActiveMatch)
+        assertEquals(1, wholeWordInsensitive[1].matchCount)
+        assertTrue(wholeWordInsensitive[1].containsActiveMatch)
+
+        val wholeWordSensitive = buildReflowHighlightedParagraphs(
+            paragraphs = paragraphs,
+            query = "cat",
+            matchCase = true,
+            activeOrdinalOnPage = 0,
+            pageColorTheme = PdfPageColorTheme.DAY,
+            matchWholeWord = true,
+        )
+        assertEquals(1, wholeWordSensitive[0].matchCount)
+        assertTrue(wholeWordSensitive[0].containsActiveMatch)
+        assertEquals(0, wholeWordSensitive[1].matchCount)
+        assertFalse(wholeWordSensitive[1].containsActiveMatch)
+    }
+
     // ── Task 4: CommentsSheet, OutlineAndBookmarksSheet, Eraser popover ────────────────────
 
     @Test

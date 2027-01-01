@@ -54,17 +54,13 @@ import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.ActionTile
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
-import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.SectionHeader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.groupSurface
-import com.mattar.app.features.tools.ToolDocumentPickerCatalog
-import com.mattar.app.features.tools.ToolsCatalog
 import com.mattar.app.model.PageTemplate
-import com.mattar.app.model.PdfDocument
 
 private data class QuickCreateAction(
     val icon: ImageVector,
@@ -74,22 +70,12 @@ private data class QuickCreateAction(
 
 private val CreateContentMaxWidth = 760.dp
 
-private enum class CreatePickerAction {
-    Convert,
-    Merge,
-}
-
 @Composable
 fun CreateScreen(
-    documents: List<PdfDocument>,
-    onMakeCopy: (PdfDocument) -> Unit,
-    onMergeDocuments: (List<PdfDocument>) -> Unit,
-    onImportExternalUris: (List<Uri>, (List<PdfDocument>) -> Unit) -> Unit,
     onBlankPage: () -> Unit,
     onImages: (List<Uri>) -> Unit,
     onOpenScanner: () -> Unit,
     modifier: Modifier = Modifier,
-    onConvertDocument: ((PdfDocument) -> Unit)? = null,
     onLaunchTool: ((String) -> Unit)? = null,
     onCreateTemplate: ((PageTemplate) -> Unit)? = null,
     onCreateTemplateWithOptions: ((PageTemplate, TemplateCreationOptions) -> Unit)? = null,
@@ -97,7 +83,6 @@ fun CreateScreen(
     onSearchClick: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
 ) {
-    var activePicker by rememberSaveable { mutableStateOf<CreatePickerAction?>(null) }
     var pendingTemplateKey by rememberSaveable { mutableStateOf<String?>(null) }
     val pendingTemplate = remember(pendingTemplateKey) {
         PageTemplate.entries.firstOrNull { it.key == pendingTemplateKey }
@@ -131,18 +116,11 @@ fun CreateScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            val actionColumns = when {
-                maxWidth >= 740.dp -> 4
-                maxWidth >= 600.dp -> 3
-                else -> 2
-            }
+            val actionColumns = 2
             val templateColumns = if (maxWidth >= 600.dp) 3 else 2
             val contentWidthModifier = Modifier
                 .widthIn(max = CreateContentMaxWidth)
                 .fillMaxWidth()
-            val convertTool = ToolsCatalog.find("convert")
-            val imagesTool = ToolsCatalog.find("image_pdf")
-            val mergeTool = ToolsCatalog.find("merge")
             val quickActions = listOf(
                 QuickCreateAction(
                     icon = MaterialSymbols.DocumentScanner,
@@ -150,19 +128,8 @@ fun CreateScreen(
                     onClick = onOpenScanner,
                 ),
                 QuickCreateAction(
-                    icon = convertTool?.icon ?: MaterialSymbols.SwapHoriz,
-                    label = convertTool?.title ?: "Convert",
-                    onClick = {
-                        if (onLaunchTool != null) {
-                            onLaunchTool("convert")
-                        } else {
-                            activePicker = CreatePickerAction.Convert
-                        }
-                    },
-                ),
-                QuickCreateAction(
-                    icon = imagesTool?.icon ?: MaterialSymbols.Image,
-                    label = imagesTool?.title ?: "Images",
+                    icon = MaterialSymbols.Image,
+                    label = "Images",
                     onClick = {
                         if (onLaunchTool != null) {
                             onLaunchTool("image_pdf")
@@ -170,17 +137,6 @@ fun CreateScreen(
                             imagePicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
-                        }
-                    },
-                ),
-                QuickCreateAction(
-                    icon = mergeTool?.icon ?: MaterialSymbols.CallMerge,
-                    label = mergeTool?.title ?: "Merge",
-                    onClick = {
-                        if (onLaunchTool != null) {
-                            onLaunchTool("merge")
-                        } else {
-                            activePicker = CreatePickerAction.Merge
                         }
                     },
                 ),
@@ -279,30 +235,6 @@ fun CreateScreen(
                 item { Spacer(Modifier.height(96.dp)) }
             }
         }
-    }
-
-    activePicker?.let { action ->
-        val spec = ToolDocumentPickerCatalog.specFor(
-            when (action) {
-                CreatePickerAction.Convert -> "convert"
-                CreatePickerAction.Merge -> "merge"
-            },
-        )
-        DocumentPickerDialog(
-            documents = documents,
-            title = spec.title,
-            multiSelect = spec.multiSelect,
-            onDismiss = { activePicker = null },
-            onImportExternalUris = onImportExternalUris,
-            onConfirm = { selected ->
-                val first = selected.firstOrNull() ?: return@DocumentPickerDialog
-                activePicker = null
-                when (action) {
-                    CreatePickerAction.Convert -> onConvertDocument?.invoke(first) ?: onMakeCopy(first)
-                    CreatePickerAction.Merge -> onMergeDocuments(selected)
-                }
-            },
-        )
     }
 
     pendingTemplate?.let { chosenTemplate ->

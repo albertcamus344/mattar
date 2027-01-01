@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -261,9 +260,8 @@ class ToolboxAndNavigationCoherencyTest {
     }
 
     @Test
-    fun homeScreen_delegatesQuickToolsToOnLaunchToolWhenProvided() {
+    fun homeScreen_omitsStaticQuickToolsAndShowsDocumentsAboveTheFold() {
         val doc = sampleDoc("home-1", "Welcome.pdf")
-        val launchedKeys = mutableListOf<String>()
 
         composeRule.setContent {
             MattarTheme {
@@ -274,21 +272,14 @@ class ToolboxAndNavigationCoherencyTest {
                     onToggleFavorite = {},
                     onDuplicate = {},
                     onDelete = {},
-                    onLaunchTool = { key -> launchedKeys += key },
                     toolboxHostState = rootHost,
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Compress").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(listOf("compress"), launchedKeys)
-        assertEquals(
-            0,
-            composeRule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle, "Select file to compress"))
-                .fetchSemanticsNodes().size,
-        )
+        composeRule.onNodeWithText("Quick tools").assertDoesNotExist()
+        composeRule.onNodeWithText("Compress").assertDoesNotExist()
+        composeRule.onNodeWithText("Welcome").assertIsDisplayed()
     }
 }

@@ -6,16 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.PdfDocument
 import org.junit.Assert.assertEquals
@@ -47,10 +43,9 @@ class HomeScreenRecompositionTest {
         }
 
     @Test
-    fun verticalScrollThroughQuickToolsCollapseRange_doesNotRecomposeHomeRootOrDocumentList() {
+    fun verticalScrollThroughDocumentList_doesNotRecomposeHomeRootOrDocumentList() {
         var rootCompositions = 0
         var topBarCompositions = 0
-        var quickToolsHeaderCompositions = 0
         var documentListCompositions = 0
         val topBarScrolledStates = mutableListOf<Boolean>()
 
@@ -62,10 +57,6 @@ class HomeScreenRecompositionTest {
             override fun onTopBarCompose(isScrolled: Boolean) {
                 topBarCompositions++
                 topBarScrolledStates.add(isScrolled)
-            }
-
-            override fun onQuickToolsHeaderCompose() {
-                quickToolsHeaderCompositions++
             }
 
             override fun onDocumentListCompose() {
@@ -90,17 +81,18 @@ class HomeScreenRecompositionTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("home_quick_tools_header").assertDoesNotExist()
+
         // Reset counters after initial composition settles
         rootCompositions = 0
         topBarCompositions = 0
-        quickToolsHeaderCompositions = 0
         documentListCompositions = 0
         topBarScrolledStates.clear()
 
-        // Scroll down smoothly across multiple frames to collapse Quick Tools past -4f
+        // Scroll down smoothly across multiple frames
         composeRule.onNodeWithTag("home_document_list_Recent").performTouchInput {
             down(center)
-            repeat(12) { step ->
+            repeat(12) {
                 advanceEventTime(16L)
                 moveBy(Offset(0f, -25f))
             }
@@ -110,32 +102,23 @@ class HomeScreenRecompositionTest {
 
         val downRoot = rootCompositions
         val downTopBar = topBarCompositions
-        val downQuickTools = quickToolsHeaderCompositions
         val downDocList = documentListCompositions
         val downScrolledStates = topBarScrolledStates.toList()
 
-        println(
-            "HomeScreen scroll-down recompositions: root=$downRoot, topBar=$downTopBar " +
-                "(states=$downScrolledStates), quickToolsHeader=$downQuickTools, documentList=$downDocList",
-        )
-
-        assertEquals("HomeScreen root must not recompose during vertical scroll collapse", 0, downRoot)
-        assertEquals("Document list must not recompose during vertical scroll collapse", 0, downDocList)
-        assertEquals("QuickTools header must not recompose during vertical scroll collapse", 0, downQuickTools)
+        assertEquals("HomeScreen root must not recompose during vertical scroll", 0, downRoot)
+        assertEquals("Document list must not recompose during vertical scroll", 0, downDocList)
         assertTrue(
-            "Top bar should recompose at most once when crossing -4f downward, got $downTopBar",
+            "Top bar should recompose at most once when crossing scroll threshold downward, got $downTopBar",
             downTopBar <= 1,
         )
         assertEquals(listOf(true), downScrolledStates)
 
-        // Reset counters before scrolling back up to expand Quick Tools
+        // Reset counters before scrolling back up to top
         rootCompositions = 0
         topBarCompositions = 0
-        quickToolsHeaderCompositions = 0
         documentListCompositions = 0
         topBarScrolledStates.clear()
 
-        // Scroll back up past the top of the list to expand Quick Tools back above -4f
         composeRule.onNodeWithTag("home_document_list_Recent").performTouchInput {
             down(center)
             repeat(20) {
@@ -148,48 +131,43 @@ class HomeScreenRecompositionTest {
 
         val upRoot = rootCompositions
         val upTopBar = topBarCompositions
-        val upQuickTools = quickToolsHeaderCompositions
         val upDocList = documentListCompositions
         val upScrolledStates = topBarScrolledStates.toList()
 
-        println(
-            "HomeScreen scroll-up recompositions: root=$upRoot, topBar=$upTopBar " +
-                "(states=$upScrolledStates), quickToolsHeader=$upQuickTools, documentList=$upDocList",
-        )
-
-        assertEquals("HomeScreen root must not recompose during vertical scroll expand", 0, upRoot)
-        assertEquals("Document list must not recompose during vertical scroll expand", 0, upDocList)
-        assertEquals("QuickTools header must not recompose during vertical scroll expand", 0, upQuickTools)
+        assertEquals("HomeScreen root must not recompose during vertical scroll back to top", 0, upRoot)
+        assertEquals("Document list must not recompose during vertical scroll back to top", 0, upDocList)
         assertTrue(
-            "Top bar should recompose at most once when crossing -4f upward, got $upTopBar",
+            "Top bar should recompose at most once when returning to top, got $upTopBar",
             upTopBar <= 1,
         )
         assertEquals(listOf(false), upScrolledStates)
     }
 
     @Test
-    fun homeScreen_preservesSelectionModeQuickToolsTabsGridToggleAndEmptyReset() {
+    fun homeScreen_omitsQuickToolsAndPreservesSelectionTabsGridToggleAndEmptyActions() {
         var docs by mutableStateOf(sampleDocs(16))
-        val triggeredTools = mutableListOf<String>()
+        var openPdfClicks = 0
+        var scanClicks = 0
 
         composeRule.setContent {
             MattarTheme(darkTheme = false) {
                 HomeScreen(
                     documents = docs,
                     onOpenDocument = {},
-                    onTool = { triggeredTools.add(it) },
                     onToggleFavorite = {},
                     onDuplicate = {},
                     onDelete = {},
+                    onOpenPdf = { openPdfClicks++ },
+                    onScanDocument = { scanClicks++ },
                 )
             }
         }
         composeRule.waitForIdle()
 
-        // 1. Quick Tools action triggers callback
-        composeRule.onNodeWithText("Scan").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        assertEquals(listOf("scan"), triggeredTools)
+        // 1. Static Quick Tools header is removed so recent documents appear immediately above the fold
+        composeRule.onNodeWithTag("home_quick_tools_header").assertDoesNotExist()
+        composeRule.onNodeWithText("Quick tools").assertDoesNotExist()
+        composeRule.onNodeWithText("Document 16").assertIsDisplayed()
 
         // 2. Selection mode activates ContextualTopBar on long-press and clears
         composeRule.onNodeWithText("Document 16").performTouchInput { longClick() }
@@ -197,7 +175,7 @@ class HomeScreenRecompositionTest {
         composeRule.onNodeWithText("1 selected").assertIsDisplayed()
         composeRule.onNodeWithText("Mattar").assertDoesNotExist()
 
-        // Exit selection mode by tapping the same item again (or clear button)
+        // Exit selection mode by tapping the same item again
         composeRule.onNodeWithText("Document 16").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Mattar").assertIsDisplayed()
@@ -208,44 +186,18 @@ class HomeScreenRecompositionTest {
         composeRule.onNodeWithTag("home_view_list_button").performClick()
         composeRule.waitForIdle()
 
-        // 4. Collapse Quick Tools via scroll, then switch to Starred tab: Quick Tools stays collapsed
-        val initialHeaderHeight = composeRule.onNodeWithTag("home_quick_tools_header")
-            .getUnclippedBoundsInRoot().height
-        assertTrue("Initial Quick Tools header should be visible", initialHeaderHeight > 50.dp)
-
-        composeRule.onNodeWithTag("home_document_list_Recent").performTouchInput {
-            swipeUp(startY = bottom * 0.8f, endY = top)
-        }
-        composeRule.waitForIdle()
-
-        val collapsedHeight = composeRule.onNodeWithTag("home_quick_tools_header")
-            .getUnclippedBoundsInRoot().height
-        assertTrue(
-            "Quick Tools header should collapse after scrolling down (was $initialHeaderHeight, now $collapsedHeight)",
-            collapsedHeight < initialHeaderHeight,
-        )
-
+        // 4. Tab switching to Starred works cleanly
         composeRule.onNodeWithTag("home_tab_starred").performClick()
         composeRule.waitForIdle()
-
-        val afterTabSwitchHeight = composeRule.onNodeWithTag("home_quick_tools_header")
-            .getUnclippedBoundsInRoot().height
-        assertEquals(
-            "Switching from scrolled-down Recent to Starred must not auto-expand Quick Tools",
-            collapsedHeight,
-            afterTabSwitchHeight,
-        )
-
-        // 5. Clearing all documents resets Quick Tools header to expanded state
-        docs = emptyList()
+        composeRule.onNodeWithTag("home_tab_recent").performClick()
         composeRule.waitForIdle()
 
-        val afterEmptyHeight = composeRule.onNodeWithTag("home_quick_tools_header")
-            .getUnclippedBoundsInRoot().height
-        assertEquals(
-            "Empty documents must reset Quick Tools header back to full height",
-            initialHeaderHeight,
-            afterEmptyHeight,
-        )
+        // 5. Empty state retains Open PDF and Scan document actions
+        docs = emptyList()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Open PDF").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Scan document").assertIsDisplayed().performClick()
+        assertEquals(1, openPdfClicks)
+        assertEquals(1, scanClicks)
     }
 }

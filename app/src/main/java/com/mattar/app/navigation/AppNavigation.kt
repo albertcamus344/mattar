@@ -632,17 +632,6 @@ fun MattarApp(
                                             rootBottomBarPadding = rootBottomBarPad,
                                         ) {
                                             CreateScreen(
-                                                documents = documents,
-                                                onImportExternalUris = { uris, cb ->
-                                                    vm.importExternalUris(uris = uris, onImported = cb)
-                                                },
-                                                onMakeCopy = { original ->
-                                                    scope.launch {
-                                                        val copy = vm.duplicateDocumentNow(original, openAfterSave = true)
-                                                        if (copy != null) openDocument(copy, EditorMode.Edit) else message(resources.getString(R.string.nav_copy_failed))
-                                                    }
-                                                },
-                                                onMergeDocuments = rootToolboxHostState::openMerge,
                                                 onBlankPage = {
                                                     scope.launch {
                                                         val doc = vm.createBlankNow()
@@ -655,7 +644,6 @@ fun MattarApp(
                                                     }
                                                 },
                                                 onOpenScanner = { nav.navigate("scanner") { launchSingleTop = true } },
-                                                onConvertDocument = rootToolboxHostState::openConvert,
                                                 onLaunchTool = ::launchSharedTool,
                                                 defaultPageSize = userProfile.defaultPageSize,
                                                 onCreateTemplateWithOptions = { template, options ->

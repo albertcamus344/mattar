@@ -189,7 +189,7 @@ class SheetAndDialogChromeTest {
         lateinit var state: DocumentSearchState
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            state = rememberDocumentSearch(query, false, 0) { text, _, offset ->
+            state = rememberDocumentSearch(query, false, 0) { text, _, _, offset ->
                 calls.add(text to offset)
                 val count = if (offset == 0) 200 else 1
                 SearchPage(List(count) { SearchHit(0, text, offset + it) }, hasMore = offset == 0)
@@ -223,7 +223,7 @@ class SheetAndDialogChromeTest {
     fun inlineSearchSelectMatchClampsAndUpdatesActiveIndex() {
         lateinit var state: DocumentSearchState
         composeRule.setContent {
-            state = rememberDocumentSearch("Alpha", false, 0) { _, _, _ ->
+            state = rememberDocumentSearch("Alpha", false, 0) { _, _, _, _ ->
                 SearchPage(
                     hits = listOf(
                         SearchHit(0, "Alpha 1", 0),

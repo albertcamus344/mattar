@@ -6201,9 +6201,20 @@ class AppViewModel internal constructor(
         return pageTextCache.snapshot().containsKey(CachedPageTextKey(documentKey, pageIndex))
     }
 
-    suspend fun searchPage(query: String, matchCase: Boolean, offset: Int): SearchPage {
+    suspend fun searchPage(
+        query: String,
+        matchCase: Boolean,
+        offset: Int,
+    ): SearchPage = searchPage(query, matchCase, matchWholeWord = false, offset = offset)
+
+    suspend fun searchPage(
+        query: String,
+        matchCase: Boolean,
+        matchWholeWord: Boolean,
+        offset: Int,
+    ): SearchPage {
         // Look one match ahead so an exact multiple of the page size never offers an empty page.
-        val hits = search(query, matchCase, DEFAULT_MAX_SEARCH_HITS + 1, offset)
+        val hits = search(query, matchCase, DEFAULT_MAX_SEARCH_HITS + 1, offset, matchWholeWord)
         return SearchPage(hits.take(DEFAULT_MAX_SEARCH_HITS), hits.size > DEFAULT_MAX_SEARCH_HITS)
     }
 
@@ -6212,6 +6223,7 @@ class AppViewModel internal constructor(
         matchCase: Boolean = false,
         maxHits: Int = DEFAULT_MAX_SEARCH_HITS,
         offset: Int = 0,
+        matchWholeWord: Boolean = false,
     ): List<SearchHit> = withContext(Dispatchers.IO) {
         val state = _editor.value
         val work = state.workingFile ?: state.doc?.file
@@ -6231,13 +6243,23 @@ class AppViewModel internal constructor(
             val text = cachedText.original
             if (text.isBlank()) continue
             val haystack = if (matchCase) text else cachedText.lowercased
-            var index = haystack.indexOf(needle)
+            var index = com.mattar.app.features.viewer.findNextSearchMatch(
+                haystack = haystack,
+                needle = needle,
+                startIndex = 0,
+                matchWholeWord = matchWholeWord,
+            )
             var skippedOnPage = 0
             while (index >= 0 && remainingSkip > 0) {
                 ensureActive()
                 remainingSkip--
                 skippedOnPage++
-                index = haystack.indexOf(needle, index + needle.length)
+                index = com.mattar.app.features.viewer.findNextSearchMatch(
+                    haystack = haystack,
+                    needle = needle,
+                    startIndex = index + needle.length,
+                    matchWholeWord = matchWholeWord,
+                )
             }
             if (index < 0) continue
 
@@ -6257,7 +6279,14 @@ class AppViewModel internal constructor(
                 extractedSearchBlocks[page] = resolved
                 resolved
             }
-            val pageMatchBounds = computeSearchMatchBounds(pageBlocks, trimmedQuery, matchCase, skippedOnPage, maxHits - hits.size)
+            val pageMatchBounds = computeSearchMatchBounds(
+                blocks = pageBlocks,
+                query = trimmedQuery,
+                matchCase = matchCase,
+                skip = skippedOnPage,
+                limit = maxHits - hits.size,
+                matchWholeWord = matchWholeWord,
+            )
             var pageMatchIdx = 0
             while (index >= 0 && hits.size < maxHits) {
                 ensureActive()
@@ -6274,7 +6303,12 @@ class AppViewModel internal constructor(
                 pageMatchIdx++
                 val nextFrom = index + needle.length
                 index = if (hits.size < maxHits && nextFrom <= haystack.length) {
-                    haystack.indexOf(needle, nextFrom)
+                    com.mattar.app.features.viewer.findNextSearchMatch(
+                        haystack = haystack,
+                        needle = needle,
+                        startIndex = nextFrom,
+                        matchWholeWord = matchWholeWord,
+                    )
                 } else {
                     -1
                 }
@@ -6290,6 +6324,7 @@ class AppViewModel internal constructor(
         matchCase: Boolean,
         skip: Int = 0,
         limit: Int = Int.MAX_VALUE,
+        matchWholeWord: Boolean = false,
     ): List<List<RectF>> {
         val trimmedQuery = query.trim()
         if (blocks.isEmpty() || trimmedQuery.isEmpty()) return emptyList()
@@ -6311,7 +6346,12 @@ class AppViewModel internal constructor(
                 var from = 0
                 var matchedInJoined = false
                 while (true) {
-                    val idx = joinedHaystack.indexOf(needle, from)
+                    val idx = com.mattar.app.features.viewer.findNextSearchMatch(
+                        haystack = joinedHaystack,
+                        needle = needle,
+                        startIndex = from,
+                        matchWholeWord = matchWholeWord,
+                    )
                     if (idx < 0) break
                     matchedInJoined = true
                     val endIdx = (idx + needle.length).coerceAtMost(joined.length)
@@ -6342,7 +6382,12 @@ class AppViewModel internal constructor(
             val blockHaystack = if (matchCase) block.text else block.text.lowercase()
             var from = 0
             while (true) {
-                val idx = blockHaystack.indexOf(needle, from)
+                val idx = com.mattar.app.features.viewer.findNextSearchMatch(
+                    haystack = blockHaystack,
+                    needle = needle,
+                    startIndex = from,
+                    matchWholeWord = matchWholeWord,
+                )
                 if (idx < 0) break
                 from = idx + needle.length
                 if (remainingSkip > 0) {
@@ -6402,6 +6447,7 @@ class AppViewModel internal constructor(
         findQuery: String,
         replaceWith: String,
         matchCase: Boolean = false,
+        matchWholeWord: Boolean = false,
     ): Int = withContext(Dispatchers.IO) {
         if (findQuery.isBlank()) return@withContext 0
         val state = _editor.value
@@ -6415,12 +6461,15 @@ class AppViewModel internal constructor(
             state.textBlocks
         }
         if (blocks.isEmpty()) return@withContext 0
-        val regex = if (matchCase) {
-            Regex(Regex.escape(findQuery))
-        } else {
-            Regex(Regex.escape(findQuery), RegexOption.IGNORE_CASE)
+        val candidates = blocks.filter {
+            com.mattar.app.features.viewer.findNextSearchMatch(
+                haystack = it.text,
+                needle = findQuery,
+                startIndex = 0,
+                matchWholeWord = matchWholeWord,
+                ignoreCase = !matchCase,
+            ) >= 0
         }
-        val candidates = blocks.filter { regex.containsMatchIn(it.text) }
         if (candidates.isEmpty()) return@withContext 0
 
         var replacedOccurrences = 0
@@ -6431,12 +6480,31 @@ class AppViewModel internal constructor(
             silentSuccess = true,
         ) { work ->
             val planned = candidates.mapNotNull { block ->
-                val matches = regex.findAll(block.text).count()
+                val text = block.text
+                val builder = StringBuilder(text.length)
+                var from = 0
+                var matches = 0
+                while (from <= text.length) {
+                    val idx = com.mattar.app.features.viewer.findNextSearchMatch(
+                        haystack = text,
+                        needle = findQuery,
+                        startIndex = from,
+                        matchWholeWord = matchWholeWord,
+                        ignoreCase = !matchCase,
+                    )
+                    if (idx < 0) {
+                        builder.append(text, from, text.length)
+                        break
+                    }
+                    builder.append(text, from, idx)
+                    builder.append(replaceWith)
+                    matches++
+                    from = idx + findQuery.length
+                }
                 if (matches == 0) {
                     null
                 } else {
-                    val updatedText = regex.replace(block.text, Regex.escapeReplacement(replaceWith))
-                    matches to replacementTextEditRequest(block, updatedText)
+                    matches to replacementTextEditRequest(block, builder.toString())
                 }
             }
             if (planned.isEmpty()) return@mutate false

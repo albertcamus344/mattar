@@ -127,6 +127,7 @@ fun PdfViewportCanvas(
     onViewOriginalPage: ((Int) -> Unit)? = null,
     searchQuery: String = "",
     searchMatchCase: Boolean = false,
+    searchMatchWholeWord: Boolean = false,
     activeSearchPageIndex: Int = -1,
     activeSearchOrdinalOnPage: Int = -1,
     onPageTap: ((Int) -> Unit)? = null,
@@ -357,6 +358,7 @@ fun PdfViewportCanvas(
                 onViewOriginalPage = onViewOriginalPage,
                 searchQuery = searchQuery,
                 searchMatchCase = searchMatchCase,
+                searchMatchWholeWord = searchMatchWholeWord,
                 activeSearchPageIndex = activeSearchPageIndex,
                 activeSearchOrdinalOnPage = activeSearchOrdinalOnPage,
                 onPageTap = onPageTap,
@@ -501,6 +503,7 @@ internal fun ReflowPdfPageViewport(
     onViewOriginalPage: ((Int) -> Unit)? = null,
     searchQuery: String = "",
     searchMatchCase: Boolean = false,
+    searchMatchWholeWord: Boolean = false,
     activeSearchPageIndex: Int = -1,
     activeSearchOrdinalOnPage: Int = -1,
     onPageTap: ((Int) -> Unit)? = null,
@@ -716,6 +719,7 @@ internal fun ReflowPdfPageViewport(
                                 content.paragraphs,
                                 trimmedQuery,
                                 searchMatchCase,
+                                searchMatchWholeWord,
                                 activeOrdinalOnThisPage,
                                 pageColorTheme,
                             ) {
@@ -725,6 +729,7 @@ internal fun ReflowPdfPageViewport(
                                     matchCase = searchMatchCase,
                                     activeOrdinalOnPage = activeOrdinalOnThisPage,
                                     pageColorTheme = pageColorTheme,
+                                    matchWholeWord = searchMatchWholeWord,
                                 )
                             }
                             content.paragraphs.forEachIndexed { paraIdx, paragraph ->
@@ -1400,6 +1405,7 @@ internal fun buildReflowHighlightedParagraphs(
     matchCase: Boolean,
     activeOrdinalOnPage: Int,
     pageColorTheme: PdfPageColorTheme,
+    matchWholeWord: Boolean = false,
 ): List<ReflowHighlightedParagraph> {
     if (query.isEmpty() || paragraphs.isEmpty()) {
         return paragraphs.map {
@@ -1442,7 +1448,13 @@ internal fun buildReflowHighlightedParagraphs(
             append(text)
             var searchFrom = 0
             while (searchFrom <= text.length - query.length) {
-                val idx = text.indexOf(query, startIndex = searchFrom, ignoreCase = !matchCase)
+                val idx = com.mattar.app.features.viewer.findNextSearchMatch(
+                    haystack = text,
+                    needle = query,
+                    startIndex = searchFrom,
+                    matchWholeWord = matchWholeWord,
+                    ignoreCase = !matchCase,
+                )
                 if (idx < 0) break
                 val isActive = runningOrdinal == activeOrdinalOnPage
                 if (isActive) hasActive = true

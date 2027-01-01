@@ -230,7 +230,6 @@
     </plurals>
     <string name="nav_file_picker_failed">Couldn\'t open file picker. Saved in library.</string>
     <string name="nav_merge_failed">Couldn\'t merge those documents</string>
-    <string name="nav_copy_failed">Couldn\'t make a copy</string>
     <string name="nav_create_document_failed">Couldn\'t create the document</string>
     <!-- %1$s is the source document name -->
     <string name="nav_extracted_pages_from">Extracted pages from %1$s</string>
@@ -564,6 +563,9 @@
     <string name="viewer_unlock_document">Unlock document</string>
     <string name="viewer_find_in_document_placeholder">Find in document…</string>
     <string name="viewer_match_case_short">Aa</string>
+    <string name="viewer_match_case_cd">Match case</string>
+    <string name="viewer_match_whole_word_short">ab</string>
+    <string name="viewer_match_whole_word_cd">Match whole word</string>
     <string name="viewer_replace">Replace</string>
     <string name="viewer_replace_with_placeholder">Replace with…</string>
     <string name="viewer_replacing">Replacing…</string>

@@ -31,44 +31,42 @@ class CreateAndEditorSheetsUiTest {
     val composeRule = createComposeRule()
 
     private val first = PdfDocument("a", "Notes.pdf", "/tmp/a.pdf", 1024, 3, 1000, 2000)
-    private val second = first.copy(id = "b", name = "Receipt.pdf", filePath = "/tmp/b.pdf")
 
     private fun showCreate(
-        onCopy: (PdfDocument) -> Unit = {},
-        onConvert: (PdfDocument) -> Unit = {},
-        onMerge: (List<PdfDocument>) -> Unit = {},
-        onExtract: (PdfDocument) -> Unit = {},
+        onLaunchTool: ((String) -> Unit)? = null,
         onCreateTemplate: (PageTemplate) -> Unit = {},
+        onOpenScanner: () -> Unit = {},
     ) {
         composeRule.setContent {
             MattarTheme {
                 CreateScreen(
-                    documents = listOf(first, second),
-                    onMakeCopy = onCopy,
-                    onConvertDocument = onConvert,
-                    onMergeDocuments = onMerge,
-                    onImportExternalUris = { _, _ -> },
                     onBlankPage = {},
                     onCreateTemplate = onCreateTemplate,
                     onImages = {},
-                    onOpenScanner = {},
+                    onOpenScanner = onOpenScanner,
+                    onLaunchTool = onLaunchTool,
                 )
             }
         }
     }
 
     @Test
-    fun createScreen_showsCompactQuickActionsAndTemplatesAndConvertsChosenPdf() {
-        var converted: PdfDocument? = null
+    fun createScreen_showsFocusedQuickActionsAndTemplatesWithoutConvertOrMerge() {
         var createdTemplate: PageTemplate? = null
+        val launchedTools = mutableListOf<String>()
+        var scannerOpened = false
         showCreate(
-            onConvert = { converted = it },
+            onLaunchTool = { launchedTools += it },
             onCreateTemplate = { createdTemplate = it },
+            onOpenScanner = { scannerOpened = true },
         )
-        listOf("Scan", "Convert", "Images", "Merge", "Page templates", "Blank", "Lined", "Grid", "Cornell", "Dotted", "Checklist").forEach { label ->
+        listOf("Scan", "Images", "Page templates", "Blank", "Lined", "Grid", "Cornell", "Dotted", "Checklist").forEach { label ->
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
             composeRule.onNodeWithText(label).assertIsDisplayed()
         }
+        composeRule.onNodeWithText("Convert").assertDoesNotExist()
+        composeRule.onNodeWithText("Merge").assertDoesNotExist()
+
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Cornell"))
         composeRule.onNodeWithText("Cornell").performClick()
         composeRule.waitForIdle()
@@ -76,21 +74,13 @@ class CreateAndEditorSheetsUiTest {
         composeRule.onNodeWithTag("template_create_confirm").performClick()
         composeRule.runOnIdle { assertEquals(PageTemplate.CORNELL, createdTemplate) }
 
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Convert"))
-        composeRule.onNodeWithText("Convert").performClick()
-        composeRule.onNodeWithText("Receipt").performClick()
-        composeRule.runOnIdle { assertEquals(second, converted) }
-    }
-
-    @Test
-    fun createScreen_mergeConfirmsMultiplePdfs() {
-        var chosen = emptyList<PdfDocument>()
-        showCreate(onMerge = { chosen = it })
-        composeRule.onNodeWithText("Merge").performClick()
-        composeRule.onNodeWithText("Notes").performClick()
-        composeRule.onNodeWithText("Receipt").performClick()
-        composeRule.onNodeWithContentDescription("Confirm selection").performClick()
-        composeRule.runOnIdle { assertEquals(listOf(first, second), chosen) }
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Images"))
+        composeRule.onNodeWithText("Images").performClick()
+        composeRule.onNodeWithText("Scan").performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("image_pdf"), launchedTools)
+            assertEquals(true, scannerOpened)
+        }
     }
 
     @Test
