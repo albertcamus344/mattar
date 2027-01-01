@@ -1236,7 +1236,7 @@ internal fun CropToolFullScreenContent(
     if (showDiscardConfirm) {
         MattarAlertDialog(
             onDismissRequest = { setShowDiscardConfirm(false) },
-            paneTitle = "Discard crop changes",
+            paneTitle = stringResource(R.string.crop_discard_pane_title),
             title = { Text(stringResource(R.string.crop_discard_title)) },
             text = {
                 Text(stringResource(R.string.crop_discard_body, doc.name))

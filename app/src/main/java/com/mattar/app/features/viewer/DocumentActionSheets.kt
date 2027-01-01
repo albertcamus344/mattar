@@ -178,7 +178,7 @@ fun SignaturePadSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = if (isInitials) "Create Initials" else "Create Signature",
+        paneTitle = stringResource(if (isInitials) R.string.viewer_create_initials_title else R.string.viewer_create_signature_title),
         scrollable = true,
     ) {
         Column(
@@ -194,7 +194,10 @@ fun SignaturePadSheet(
             Spacer(Modifier.height(12.dp))
 
             ConnectedButtonGroup(
-                options = listOf("Draw", "Type"),
+                options = listOf(
+                    stringResource(R.string.viewer_signature_mode_draw),
+                    stringResource(R.string.viewer_signature_mode_type),
+                ),
                 selectedIndex = inputMode,
                 onSelect = { inputMode = it },
             )
@@ -576,7 +579,7 @@ fun FillAndSignPickerSheet(
     MattarModalBottomSheet(
         onDismissRequest = dismissSheet,
         scrollable = true,
-        paneTitle = "Signatures",
+        paneTitle = stringResource(R.string.viewer_signatures_title),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -590,7 +593,10 @@ fun FillAndSignPickerSheet(
             Spacer(Modifier.height(10.dp))
 
             ConnectedButtonGroup(
-                options = listOf("Signatures (${sigsOnly.size})", "Initials (${initialsOnly.size})"),
+                options = listOf(
+                    stringResource(R.string.viewer_tab_signatures_count, sigsOnly.size),
+                    stringResource(R.string.viewer_tab_initials_count, initialsOnly.size),
+                ),
                 selectedIndex = selectedTab,
                 onSelect = {
                     selectedTab = it
@@ -752,7 +758,7 @@ fun StampPickerSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
-        paneTitle = "Rubber Stamps",
+        paneTitle = stringResource(R.string.viewer_rubber_stamps_title),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -766,7 +772,10 @@ fun StampPickerSheet(
             Spacer(Modifier.height(12.dp))
 
             ConnectedButtonGroup(
-                options = listOf("Presets", "Custom stamp"),
+                options = listOf(
+                    stringResource(R.string.viewer_stamp_tab_presets),
+                    stringResource(R.string.viewer_stamp_tab_custom),
+                ),
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it },
             )
@@ -923,7 +932,7 @@ fun StickyNoteSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
-        paneTitle = "Sticky Note",
+        paneTitle = stringResource(R.string.viewer_sticky_note_title),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1233,7 +1242,7 @@ fun CommentsSheet(
         onDismissRequest = onDismiss,
         scrollable = false,
         bottomPadding = 16.dp,
-        paneTitle = "Comments",
+        paneTitle = stringResource(R.string.viewer_comments_title),
     ) {
         val commentsListState = rememberLazyListState()
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1696,7 +1705,7 @@ fun ProtectDocumentSheet(
     MattarModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         scrollable = false,
-        paneTitle = "Protect PDF",
+        paneTitle = stringResource(R.string.viewer_protect_pdf_title),
     ) {
         ProtectDocumentSheetContent(
             onDismiss = onDismiss,
@@ -2005,7 +2014,7 @@ internal fun ProtectDocumentSheetContent(
     if (showRemovePasswordConfirm && onRemovePassword != null) {
         MattarAlertDialog(
             onDismissRequest = { showRemovePasswordConfirm = false },
-            paneTitle = "Remove password?",
+            paneTitle = stringResource(R.string.viewer_protect_remove_password_title),
             title = { Text(stringResource(R.string.viewer_protect_remove_password_title), fontWeight = FontWeight.Bold) },
             text = { Text(stringResource(R.string.viewer_protect_remove_password_body)) },
             confirmButton = {
@@ -2069,7 +2078,7 @@ fun DocumentMetadataSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
-        paneTitle = "Document Properties",
+        paneTitle = stringResource(R.string.viewer_document_properties_title),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -2196,7 +2205,7 @@ fun FillAcroFormSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = false,
-        paneTitle = "Form fields",
+        paneTitle = stringResource(R.string.viewer_form_fields_title),
     ) {
         val formFieldsListState = rememberLazyListState()
         Column(
@@ -2402,7 +2411,7 @@ fun QuickEditFormFieldDialog(
 
     MattarAlertDialog(
         onDismissRequest = onDismiss,
-        paneTitle = "Edit form field",
+        paneTitle = stringResource(R.string.viewer_form_edit_field_title),
         scrollable = true,
         title = {
             Row(
@@ -2667,7 +2676,7 @@ fun RedactConfirmDialog(
 ) {
     MattarAlertDialog(
         onDismissRequest = onDismiss,
-        paneTitle = "Confirm redaction",
+        paneTitle = stringResource(R.string.viewer_redact_confirm_pane_title),
         scrollable = true,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

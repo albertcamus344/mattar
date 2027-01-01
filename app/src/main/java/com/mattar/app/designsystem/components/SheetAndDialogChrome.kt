@@ -495,7 +495,7 @@ fun RenameDocumentDialog(
     MattarAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        paneTitle = "Rename document",
+        paneTitle = stringResource(R.string.components_rename_document_title),
         scrollable = true,
         title = {
             Text(
@@ -554,7 +554,11 @@ fun RemoveDocumentsDialog(
     MattarAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        paneTitle = if (isSingle) "Remove document" else "Remove ${documents.size} documents",
+        paneTitle = pluralStringResource(
+            R.plurals.components_remove_documents_pane_title,
+            documents.size,
+            documents.size,
+        ),
         title = {
             Text(
                 text = pluralStringResource(

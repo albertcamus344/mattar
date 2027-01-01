@@ -1205,7 +1205,7 @@ fun ViewerScreen(
     }
     val contextualTextActions: List<Pair<String, () -> Unit>> = when {
         editingBlock != null -> listOf(
-            "Done editing block" to {
+            stringResource(R.string.viewer_text_action_done_editing) to {
                 keyboardController?.hide()
                 scope.launch {
                     if (contentEditingCoordinator.finishEditing().await()) {
@@ -1213,7 +1213,7 @@ fun ViewerScreen(
                     }
                 }
             },
-            "Copy text" to {
+            stringResource(R.string.tools_ocr_copy_text_cd) to {
                 val live = contentEditingCoordinator.selectionState.value.liveText
                 val textToCopy = if (live.isNotEmpty()) live else editingBlock.text
                 scope.launch {
@@ -1221,21 +1221,21 @@ fun ViewerScreen(
                     vm.notify(UiText.StringResource(R.string.viewer_copied_text))
                 }
             },
-            "Text editor" to { showAccessibleEditor = true },
-            "Delete text block" to {
+            stringResource(R.string.viewer_text_action_text_editor) to { showAccessibleEditor = true },
+            stringResource(R.string.viewer_text_action_delete_block) to {
                 keyboardController?.hide()
                 vm.deleteTextBlock(editingBlock)
                 contentEditingCoordinator.cancelEditing()
                 uiState.selectedText = null
             },
-            "Discard text changes" to {
+            stringResource(R.string.viewer_text_action_discard_changes) to {
                 keyboardController?.hide()
                 contentEditingCoordinator.discardEditing()
                 uiState.selectedText = null
             },
         )
         activeNewTextDraft != null -> listOf(
-            "Place text" to {
+            stringResource(R.string.viewer_text_action_place_text) to {
                 keyboardController?.hide()
                 scope.launch {
                     val ok = saveMutex.withLock { commitNewTextDraftIfPresentAwait() }
@@ -1244,7 +1244,7 @@ fun ViewerScreen(
                     }
                 }
             },
-            "Discard text" to {
+            stringResource(R.string.viewer_text_action_discard_text) to {
                 keyboardController?.hide()
                 uiState.newTextDraft = null
             },
@@ -3531,7 +3531,7 @@ internal fun GoToPageDialog(
 
     MattarAlertDialog(
         onDismissRequest = onDismiss,
-        paneTitle = "Go to page",
+        paneTitle = stringResource(R.string.viewer_go_to_page_title),
         scrollable = false,
         title = {
             Text(
@@ -3674,7 +3674,7 @@ internal fun ExternalLinkConfirmDialog(
     val scheme = MaterialTheme.colorScheme
     MattarAlertDialog(
         onDismissRequest = onDismiss,
-        paneTitle = "Open external link",
+        paneTitle = stringResource(R.string.viewer_external_link_pane_title),
         scrollable = false,
         modifier = Modifier.testTag("external_link_confirm_dialog"),
         title = {

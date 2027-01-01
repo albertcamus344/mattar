@@ -327,10 +327,11 @@ fun GlobalSearchSheet(
         }
     }
 
+    val searchPaneTitle = stringResource(R.string.open_search_cd)
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .semantics { paneTitle = "Search" }
+            .semantics { paneTitle = searchPaneTitle }
             .testTag("global_search_page"),
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,

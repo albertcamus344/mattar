@@ -466,7 +466,7 @@ internal fun TemplateCreationSetupSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
         bottomPadding = 20.dp,
-        paneTitle = "New ${template.label} document",
+        paneTitle = stringResource(R.string.create_new_template_pane_title, template.label),
     ) {
         Column(
             modifier = Modifier
@@ -486,7 +486,10 @@ internal fun TemplateCreationSetupSheet(
                     color = scheme.onSurfaceVariant,
                 )
                 ConnectedButtonGroup(
-                    options = listOf("A4", "US Letter"),
+                    options = listOf(
+                        stringResource(R.string.settings_page_size_a4),
+                        stringResource(R.string.settings_page_size_us_letter),
+                    ),
                     selectedIndex = if (selectedPageSize == "US Letter") 1 else 0,
                     onSelect = { idx -> selectedPageSize = if (idx == 1) "US Letter" else "A4" },
                     itemTestTag = { idx, _ -> if (idx == 1) "template_size_letter" else "template_size_a4" },
@@ -500,7 +503,10 @@ internal fun TemplateCreationSetupSheet(
                     color = scheme.onSurfaceVariant,
                 )
                 ConnectedButtonGroup(
-                    options = listOf("Portrait", "Landscape"),
+                    options = listOf(
+                        stringResource(R.string.create_orientation_portrait),
+                        stringResource(R.string.create_orientation_landscape),
+                    ),
                     selectedIndex = if (isLandscape) 1 else 0,
                     onSelect = { idx -> isLandscape = idx == 1 },
                     itemTestTag = { idx, _ -> if (idx == 1) "template_orient_landscape" else "template_orient_portrait" },

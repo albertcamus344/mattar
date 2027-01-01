@@ -6,11 +6,13 @@ Checks:
    hardcoded English Text("...") / Text(text = "...") literals (single-line, multiline,
    or conditional).
 2. All Compose UI Kotlin files do not introduce hardcoded English literals in
-   contentDescription / this.contentDescription, stateDescription, onClickLabel,
+   contentDescription / this.contentDescription, stateDescription /
+   this.stateDescription, paneTitle / this.paneTitle, onClickLabel,
    onClick(label = ...), CustomAccessibilityAction(...) labels, named UI
-   parameters (title, subtitle, placeholder, actionLabel), or user-facing UI
+   parameters (title, subtitle, placeholder, actionLabel), user-facing UI
    composable `label = "..."` arguments (while allowing Compose animation debug
-   labels such as `animate*AsState(..., label = "...")`).
+   labels such as `animate*AsState(..., label = "...")`), or
+   `ConnectedButtonGroup(options = listOf(...))` option lists.
 3. All Kotlin files do not introduce hardcoded English literals in showSnackbar(...)
    (message or actionLabel) or notify(...) / onError(...) / latestOnError(...) calls.
 4. All Kotlin files under app/src/main/java/com/mattar/app do not introduce inline
@@ -54,9 +56,10 @@ NOTIFY_OR_ERROR_CALL_RE = re.compile(r"\b(notify|onError|latestOnError)\s*\(")
 # Matches named UI parameters or semantics assignments:
 #   contentDescription = ..., this.contentDescription = ...,
 #   stateDescription = ..., this.stateDescription = ...,
+#   paneTitle = ..., this.paneTitle = ...,
 #   onClickLabel = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ...
 NAMED_UI_PARAM_RE = re.compile(
-    r"(?<![.\w])(?:(?:this\.)?(contentDescription|stateDescription)|"
+    r"(?<![.\w])(?:(?:this\.)?(contentDescription|stateDescription|paneTitle)|"
     r"(onClickLabel|title|subtitle|placeholder|actionLabel))\s*=\s*"
 )
 
@@ -91,6 +94,10 @@ UI_LABEL_COMPOSABLES = (
     "ElevatedSuggestionChip"
 )
 UI_LABEL_CALL_RE = re.compile(rf"(?<![.\w])({UI_LABEL_COMPOSABLES})\s*\(")
+
+# Matches `ConnectedButtonGroup(...)` calls whose `options = listOf(...)` contains hardcoded labels.
+CONNECTED_BUTTON_GROUP_CALL_RE = re.compile(r"(?<![.\w])ConnectedButtonGroup\s*\(")
+LIST_OF_CALL_RE = re.compile(r"(?<![.\w])listOf\s*\(")
 
 # Matches Kotlin string interpolations: ${...} or $identifier
 INTERPOLATION_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
@@ -682,6 +689,51 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                                 "use stringResource(...) or @StringRes"
                             )
                     break
+
+        for match in CONNECTED_BUTTON_GROUP_CALL_RE.finditer(cleaned):
+            prefix = cleaned[max(0, match.start() - 16) : match.start()]
+            if re.search(r"\bfun\s+$", prefix):
+                continue
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            args = _split_top_level_args(args_src)
+            if not args:
+                continue
+            options_arg: tuple[str, int] | None = None
+            for arg_text, arg_off in args:
+                stripped_arg = arg_text.lstrip()
+                if re.match(r"^options\s*=", stripped_arg):
+                    eq_idx = arg_text.index("=")
+                    options_arg = (arg_text[eq_idx + 1 :], args_base + arg_off + eq_idx + 1)
+                    break
+            if options_arg is None:
+                first_text, first_off = args[0]
+                if not re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", first_text):
+                    options_arg = (first_text, args_base + first_off)
+            if options_arg is None:
+                continue
+            expr_text, expr_base = options_arg
+            list_match = LIST_OF_CALL_RE.search(expr_text)
+            if list_match is None:
+                continue
+            list_open = list_match.end() - 1
+            list_extracted = _extract_balanced_parens(expr_text, list_open)
+            if list_extracted is None:
+                continue
+            list_args_src, _ = list_extracted
+            list_args_base = expr_base + list_open + 1
+            for literal, lit_off in _find_top_level_string_literals(list_args_src):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(list_args_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded Compose ConnectedButtonGroup(options) literal "{preview}" — '
+                        "use stringResource(...) or @StringRes"
+                    )
 
     # 4. Inline English plural branches.
     for match in INLINE_PLURAL_BRANCH_RE.finditer(cleaned):

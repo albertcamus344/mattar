@@ -379,7 +379,7 @@ private fun PageThumbnailPreviewDialog(
 
     MattarFullScreenDialog(
         onDismissRequest = onDismiss,
-        paneTitle = "Page ${pageIndex + 1} of $pageCount preview",
+        paneTitle = stringResource(R.string.tools_page_preview_pane_title, pageIndex + 1, pageCount),
     ) {
         Box(
             modifier = Modifier

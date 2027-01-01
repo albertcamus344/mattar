@@ -193,7 +193,7 @@ fun TextEditSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
-        paneTitle = "Edit text",
+        paneTitle = stringResource(R.string.viewer_edit_text_title),
     ) {
         Column(
             modifier = Modifier
@@ -651,7 +651,7 @@ fun PagesSheet(
                 onDismiss()
             }
         },
-        paneTitle = "Pages",
+        paneTitle = stringResource(R.string.editor_pages_title),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = scheme.surfaceContainer) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -1728,7 +1728,10 @@ fun OutlineAndBookmarksSheet(
             Spacer(Modifier.height(10.dp))
 
             ConnectedButtonGroup(
-                options = listOf("Contents (${outlineItems.size})", "Bookmarks (${bookmarks.size})"),
+                options = listOf(
+                    stringResource(R.string.editor_tab_contents_count, outlineItems.size),
+                    stringResource(R.string.editor_tab_bookmarks_count, bookmarks.size),
+                ),
                 selectedIndex = selectedTab,
                 onSelect = {
                     userManuallySwitchedTab = true
@@ -1991,7 +1994,7 @@ fun OutlineAndBookmarksSheet(
         var editedTitle by remember(bm.id) { mutableStateOf(bm.title) }
         MattarAlertDialog(
             onDismissRequest = { renamingBookmark = null },
-            paneTitle = "Rename bookmark",
+            paneTitle = stringResource(R.string.editor_rename_bookmark),
             title = { Text(stringResource(R.string.editor_rename_bookmark), fontWeight = FontWeight.Bold) },
             text = {
                 MattarOutlinedTextField(
@@ -2053,7 +2056,7 @@ fun ViewSettingsSheet(
         onDismissRequest = onDismiss,
         scrollable = true,
         bottomPadding = 18.dp,
-        paneTitle = "View settings",
+        paneTitle = stringResource(R.string.viewer_view_settings_title),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MattarSheetHeader(

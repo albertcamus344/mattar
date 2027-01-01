@@ -309,7 +309,7 @@ fun MergeOrderToolboxSheet(
 ) {
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Merge",
+        paneTitle = stringResource(R.string.tools_catalog_merge_title),
     ) {
         MergeOrderToolboxSheetContent(
             initialDocs = initialDocs,
@@ -730,7 +730,11 @@ fun SplitExtractToolboxSheet(
         },
     ) {
         ConnectedButtonGroup(
-            options = listOf("Ranges", "Every N", "Pick pages"),
+            options = listOf(
+                stringResource(R.string.tools_split_tab_ranges),
+                stringResource(R.string.tools_split_tab_every_n),
+                stringResource(R.string.tools_pages_pick),
+            ),
             selectedIndex = selectedTab,
             onSelect = { selectedTab = it },
             enabled = !isSubmitting,
@@ -882,7 +886,7 @@ fun CompressToolboxSheet(
 ) {
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Compress",
+        paneTitle = stringResource(R.string.tools_catalog_compress_title),
     ) {
         CompressToolboxSheetContent(
             doc = doc,
@@ -1138,7 +1142,7 @@ fun OcrToolboxSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Scan text",
+        paneTitle = stringResource(R.string.tools_catalog_ocr_title),
     ) {
         OcrToolboxSheetContent(
             doc = doc,
@@ -1591,7 +1595,7 @@ fun ConvertToolboxSheet(
 ) {
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Convert",
+        paneTitle = stringResource(R.string.tools_catalog_convert_title),
     ) {
         ConvertToolboxSheetContent(
             doc = doc,
@@ -1830,7 +1834,10 @@ internal fun ConvertToolboxSheetContent(
             Spacer(Modifier.height(10.dp))
             val dpiOptions = listOf(150f, 300f)
             ConnectedButtonGroup(
-                options = listOf("Standard", "High"),
+                options = listOf(
+                    stringResource(R.string.settings_scan_quality_standard),
+                    stringResource(R.string.settings_scan_quality_high),
+                ),
                 selectedIndex = dpiOptions.indexOf(selectedDpi).coerceAtLeast(0),
                 onSelect = { idx -> selectedDpi = dpiOptions[idx] },
                 enabled = !isSubmitting,
@@ -1958,7 +1965,7 @@ fun ImagePdfToolboxSheet(
 ) {
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Images",
+        paneTitle = stringResource(R.string.tools_images_title),
     ) {
         ImagePdfToolboxSheetContent(
             initialUris = initialUris,
@@ -2312,7 +2319,7 @@ fun RedactToolboxSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Redact",
+        paneTitle = stringResource(R.string.tools_catalog_redact_title),
     ) {
         RedactToolboxSheetContent(
             docName = doc.name,
@@ -2677,7 +2684,7 @@ internal fun RedactToolboxSheetContent(
     if (showRedactConfirm) {
         MattarAlertDialog(
             onDismissRequest = { showRedactConfirm = false },
-            paneTitle = "Permanently redact matches",
+            paneTitle = stringResource(R.string.tools_redact_confirm_pane_title),
             scrollable = true,
             title = { Text(stringResource(R.string.tools_redact_confirm_title)) },
             text = {
@@ -2758,7 +2765,7 @@ fun WatermarkBatesToolboxSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Watermark",
+        paneTitle = stringResource(R.string.tools_catalog_watermark_title),
     ) {
         WatermarkBatesToolboxSheetContent(
             docName = doc.name,
@@ -2906,7 +2913,10 @@ internal fun WatermarkBatesToolboxSheetContent(
         },
     ) {
         ConnectedButtonGroup(
-            options = listOf("Text watermark", "Page numbering"),
+            options = listOf(
+                stringResource(R.string.tools_watermark_tab_text),
+                stringResource(R.string.tools_watermark_tab_page_numbering),
+            ),
             selectedIndex = selectedTab,
             onSelect = { selectedTab = it },
             enabled = !isSubmitting,
@@ -3268,7 +3278,7 @@ fun DigitalSignToolboxSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitle = "Digital certificate",
+        paneTitle = stringResource(R.string.tools_catalog_digital_sign_title),
     ) {
         DigitalSignSheetContent(
             docName = doc.name,
@@ -3537,7 +3547,10 @@ internal fun DigitalSignSheetContent(
     ) {
         // Two-Segment Switch
         ConnectedButtonGroup(
-            options = listOf("Import certificate", "On-device signature"),
+            options = listOf(
+                stringResource(R.string.tools_sign_tab_import_certificate),
+                stringResource(R.string.tools_sign_tab_on_device_signature),
+            ),
             selectedIndex = selectedMode,
             onSelect = { selectedMode = it },
             enabled = !isSubmitting,

@@ -169,7 +169,7 @@ internal fun ViewerSheetsHost(
         }
         MattarModalBottomSheet(
             onDismissRequest = { uiState.showVectorStyle = false },
-            paneTitle = "Shape style",
+            paneTitle = stringResource(R.string.viewer_shape_style_title),
         ) {
             VectorStyleSheet(
                 vector = activeVector,

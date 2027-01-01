@@ -164,10 +164,11 @@ internal fun CameraScannerViewfinderScreen(
         var lastHintAnnouncementMs by remember { mutableLongStateOf(0L) }
         val idCardFrontPrompt = stringResource(R.string.scanner_id_card_prompt_front)
         val idCardBackPrompt = stringResource(R.string.scanner_id_card_prompt_back)
+        val pageScannedHint = stringResource(R.string.scanner_page_scanned_hint)
         val displayedHint = when {
             state.captureMode == ScanCaptureMode.ID_CARD && state.idCardState.isCapturingBack -> idCardBackPrompt
             state.captureMode == ScanCaptureMode.ID_CARD -> idCardFrontPrompt
-            state.showCaptureCheckmark -> "Page scanned"
+            state.showCaptureCheckmark -> pageScannedHint
             else -> state.liveHint
         }
         LaunchedEffect(displayedHint, state.showCaptureCheckmark) {

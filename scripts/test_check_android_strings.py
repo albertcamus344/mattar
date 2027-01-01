@@ -440,6 +440,124 @@ class CheckAndroidStringsTest(unittest.TestCase):
         """
         self.assertEqual(guardrail.check_kotlin_source("UiLabelGood.kt", good_src), [])
 
+    def test_catches_hardcoded_pane_title_and_allows_resources_and_variables(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.semantics.paneTitle
+        import androidx.compose.ui.semantics.semantics
+
+        @Composable
+        fun Demo(isSingle: Boolean, count: Int) {
+            MattarModalBottomSheet(
+                onDismissRequest = {},
+                paneTitle = "View settings",
+            ) {}
+            MattarAlertDialog(
+                onDismissRequest = {},
+                paneTitle = if (isSingle) "Remove document" else "Remove $count documents",
+            ) {}
+            Modifier.semantics {
+                paneTitle = "Search"
+                this.paneTitle = "Document Properties"
+            }
+        }
+        """
+        errors = guardrail.check_kotlin_source("PaneTitleBad.kt", bad_src)
+        self.assertEqual(len(errors), 5, errors)
+        self.assertTrue(any("paneTitle" in e and "View settings" in e for e in errors))
+        self.assertTrue(any("paneTitle" in e and "Remove document" in e for e in errors))
+        self.assertTrue(any("paneTitle" in e and "Remove $count documents" in e for e in errors))
+        self.assertTrue(any("paneTitle" in e and "Search" in e for e in errors))
+        self.assertTrue(any("paneTitle" in e and "Document Properties" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.Modifier
+        import androidx.compose.ui.res.pluralStringResource
+        import androidx.compose.ui.res.stringResource
+        import androidx.compose.ui.semantics.paneTitle
+        import androidx.compose.ui.semantics.semantics
+
+        @Composable
+        fun Demo(count: Int, sheetTitle: String) {
+            val searchTitle = stringResource(R.string.open_search_cd)
+            MattarModalBottomSheet(
+                onDismissRequest = {},
+                paneTitle = stringResource(R.string.viewer_view_settings_title),
+            ) {}
+            MattarAlertDialog(
+                onDismissRequest = {},
+                paneTitle = pluralStringResource(R.plurals.components_remove_documents_pane_title, count, count),
+            ) {}
+            Modifier.semantics {
+                paneTitle = searchTitle
+                this.paneTitle = sheetTitle
+            }
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("PaneTitleGood.kt", good_src), [])
+
+    def test_catches_hardcoded_connected_button_group_options_and_allows_resources(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+
+        @Composable
+        fun Demo(count: Int) {
+            ConnectedButtonGroup(
+                options = listOf("Portrait", "Landscape"),
+                selectedIndex = 0,
+                onSelect = {},
+            )
+            ConnectedButtonGroup(
+                options = listOf("Contents ($count)", "Bookmarks ($count)"),
+                selectedIndex = 0,
+                onSelect = {},
+            )
+        }
+        """
+        errors = guardrail.check_kotlin_source("ConnectedBad.kt", bad_src)
+        self.assertEqual(len(errors), 4, errors)
+        self.assertTrue(any("ConnectedButtonGroup(options)" in e and "Portrait" in e for e in errors))
+        self.assertTrue(any("ConnectedButtonGroup(options)" in e and "Landscape" in e for e in errors))
+        self.assertTrue(any("ConnectedButtonGroup(options)" in e and "Contents ($count)" in e for e in errors))
+        self.assertTrue(any("ConnectedButtonGroup(options)" in e and "Bookmarks ($count)" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.pluralStringResource
+        import androidx.compose.ui.res.stringResource
+
+        @Composable
+        fun Demo(count: Int, dynamicOptions: List<String>) {
+            ConnectedButtonGroup(
+                options = listOf(
+                    stringResource(R.string.create_orientation_portrait),
+                    stringResource(R.string.create_orientation_landscape),
+                ),
+                selectedIndex = 0,
+                onSelect = {},
+            )
+            ConnectedButtonGroup(
+                options = listOf(
+                    pluralStringResource(R.plurals.components_remove_documents_pane_title, count, count),
+                ),
+                selectedIndex = 0,
+                onSelect = {},
+            )
+            ConnectedButtonGroup(
+                options = dynamicOptions,
+                selectedIndex = 0,
+                onSelect = {},
+            )
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("ConnectedGood.kt", good_src), [])
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"

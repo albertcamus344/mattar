@@ -1786,4 +1786,49 @@
     <string name="sort_field_pages">Pages</string>
     <string name="sort_field_pages_asc">Fewest pages</string>
     <string name="sort_field_pages_desc">Most pages</string>
+
+    <!-- Modal pane titles, segmented button options, and viewer contextual text actions -->
+    <plurals name="components_remove_documents_pane_title">
+        <item quantity="one">Remove document</item>
+        <!-- %1$d is number of documents to remove -->
+        <item quantity="other">Remove %1$d documents</item>
+    </plurals>
+    <!-- %1$s is template name -->
+    <string name="create_new_template_pane_title">New %1$s document</string>
+    <string name="scanner_discard_pane_title">Discard scan</string>
+    <string name="viewer_external_link_pane_title">Open external link</string>
+    <string name="viewer_redact_confirm_pane_title">Confirm redaction</string>
+    <!-- %1$d is 1-based page number, %2$d is total page count -->
+    <string name="tools_page_preview_pane_title" tools:ignore="PluralsCandidate">Page %1$d of %2$d preview</string>
+    <string name="crop_discard_pane_title">Discard crop changes</string>
+    <string name="tools_redact_confirm_pane_title">Permanently redact matches</string>
+
+    <string name="create_orientation_portrait">Portrait</string>
+    <string name="create_orientation_landscape">Landscape</string>
+    <!-- %1$d is number of outline entries -->
+    <string name="editor_tab_contents_count">Contents (%1$d)</string>
+    <!-- %1$d is number of bookmarks -->
+    <string name="editor_tab_bookmarks_count">Bookmarks (%1$d)</string>
+    <string name="viewer_signature_mode_draw">Draw</string>
+    <string name="viewer_signature_mode_type">Type</string>
+    <!-- %1$d is number of saved signatures -->
+    <string name="viewer_tab_signatures_count">Signatures (%1$d)</string>
+    <!-- %1$d is number of saved initials -->
+    <string name="viewer_tab_initials_count">Initials (%1$d)</string>
+    <string name="viewer_stamp_tab_presets">Presets</string>
+    <string name="viewer_stamp_tab_custom">Custom stamp</string>
+    <string name="tools_split_tab_ranges">Ranges</string>
+    <string name="tools_split_tab_every_n">Every N</string>
+    <string name="tools_watermark_tab_text">Text watermark</string>
+    <string name="tools_watermark_tab_page_numbering">Page numbering</string>
+    <string name="tools_sign_tab_import_certificate">Import certificate</string>
+    <string name="tools_sign_tab_on_device_signature">On-device signature</string>
+
+    <string name="viewer_text_action_done_editing">Done editing block</string>
+    <string name="viewer_text_action_text_editor">Text editor</string>
+    <string name="viewer_text_action_delete_block">Delete text block</string>
+    <string name="viewer_text_action_discard_changes">Discard text changes</string>
+    <string name="viewer_text_action_place_text">Place text</string>
+    <string name="viewer_text_action_discard_text">Discard text</string>
+    <string name="scanner_page_scanned_hint">Page scanned</string>
 </resources>

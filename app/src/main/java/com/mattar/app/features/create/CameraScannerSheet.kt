@@ -1441,7 +1441,7 @@ fun CameraScannerSheet(
 
         MattarAlertDialog(
             onDismissRequest = { scannerState.showRenameDialog = false },
-            paneTitle = "Rename scan",
+            paneTitle = stringResource(R.string.scanner_rename_title),
             title = {
                 Text(
                     stringResource(R.string.scanner_rename_title),
@@ -1679,7 +1679,7 @@ internal fun DiscardScanConfirmDialog(
     val pageLabel = pluralStringResource(R.plurals.scanner_captured_pages_count, pageCount, pageCount)
     MattarAlertDialog(
         onDismissRequest = onKeepScanning,
-        paneTitle = "Discard scan",
+        paneTitle = stringResource(R.string.scanner_discard_pane_title),
         title = {
             Text(
                 text = stringResource(R.string.scanner_discard_title),
