@@ -511,44 +511,6 @@ fn assert_type0_subset_font_present(bytes: &[u8], page_index: usize, key_prefix:
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn apply_style_full(
-    session: &mut PdfSession,
-    page_index: usize,
-    node_id: &str,
-    start_char: usize,
-    end_char: usize,
-    bold: Option<bool>,
-    italic: Option<bool>,
-    underline: Option<bool>,
-    strikethrough: Option<bool>,
-    color_argb: Option<u32>,
-    font_size_pt: Option<f32>,
-    font_family: Option<&str>,
-    highlight_color_argb: Option<Option<u32>>,
-    char_spacing_pt: Option<f32>,
-    leading_pt: Option<f32>,
-    timestamp_ms: u64,
-) -> PdfResult<MutationFrame> {
-    session.apply_inline_style(
-        page_index,
-        node_id,
-        start_char,
-        end_char,
-        bold,
-        italic,
-        underline,
-        strikethrough,
-        color_argb,
-        font_size_pt,
-        font_family,
-        highlight_color_argb,
-        char_spacing_pt,
-        leading_pt,
-        timestamp_ms,
-    )
-}
-
 fn make_add_text_req(page_index: usize, text: &str, x_pt: f32, y_pt: f32) -> AddTextRequest {
     AddTextRequest {
         page_index,
@@ -626,25 +588,19 @@ fn switch_helvetica_to_inter_embeds_type0_subset() {
     let nid = nodes[0].id.clone();
     let len = nodes[0].text.chars().count();
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &nid,
-        0,
-        len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some("Inter"),
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("apply Inter");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &nid,
+            0,
+            len,
+            &InlineStylePatch {
+                font_family: Some("Inter"),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("apply Inter");
     let decoded = decode_mtrd(&frame.display_list_bytes);
     assert!(!decoded.glyphs.is_empty());
 
@@ -675,25 +631,19 @@ fn switch_helvetica_to_notosans_and_alias_embeds_type0_subset() {
         let nid = node.id.clone();
         let len = node.text.chars().count();
 
-        apply_style_full(
-            &mut session,
-            0,
-            &nid,
-            0,
-            len,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(family),
-            None,
-            None,
-            None,
-            1000,
-        )
-        .expect("apply NotoSans");
+        session
+            .apply_inline_style(
+                0,
+                &nid,
+                0,
+                len,
+                &InlineStylePatch {
+                    font_family: Some(family),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("apply NotoSans");
 
         let saved = session
             .compile_save(SaveMode::FullOptimize)
@@ -721,25 +671,21 @@ fn inter_bold_italic_distinct_outlines_and_advances() {
         );
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let node = session.list_text_nodes(0).expect("list").remove(0);
-        let frame = apply_style_full(
-            &mut session,
-            0,
-            &node.id,
-            0,
-            node.text.chars().count(),
-            Some(bold),
-            Some(italic),
-            None,
-            None,
-            None,
-            None,
-            Some(family),
-            None,
-            None,
-            None,
-            1000,
-        )
-        .expect("apply style");
+        let frame = session
+            .apply_inline_style(
+                0,
+                &node.id,
+                0,
+                node.text.chars().count(),
+                &InlineStylePatch {
+                    bold: Some(bold),
+                    italic: Some(italic),
+                    font_family: Some(family),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("apply style");
         decode_mtrd(&frame.display_list_bytes)
     };
 
@@ -791,25 +737,21 @@ fn notosans_bold_and_add_text_node_inter_notosans_roundtrip() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let orig = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &orig.id,
-        0,
-        orig.text.chars().count(),
-        Some(true),
-        Some(false),
-        None,
-        None,
-        None,
-        None,
-        Some("NotoSans"),
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("NotoSans Bold");
+    session
+        .apply_inline_style(
+            0,
+            &orig.id,
+            0,
+            orig.text.chars().count(),
+            &InlineStylePatch {
+                bold: Some(true),
+                italic: Some(false),
+                font_family: Some("NotoSans"),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("NotoSans Bold");
 
     let mut req_inter = make_add_text_req(0, "Added Inter Box", 72.0, 220.0);
     req_inter.font_family = "Inter".to_string();
@@ -849,25 +791,19 @@ fn apply_inline_style_font_family_times_roman_persists() {
     let promo = session.promote_node(0, &node.id).expect("promote");
     let helv_decoded = decode_mtrd(&promo.display_list_bytes);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        0,
-        node.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some("Times-Roman"),
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("switch to Times-Roman");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &node.id,
+            0,
+            node.text.chars().count(),
+            &InlineStylePatch {
+                font_family: Some("Times-Roman"),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("switch to Times-Roman");
     let times_decoded = decode_mtrd(&frame.display_list_bytes);
     assert!(
         times_decoded
@@ -900,25 +836,19 @@ fn apply_inline_style_char_spacing_widens_glyphs_and_persists() {
     let base_dec = decode_mtrd(&promo.display_list_bytes);
     let base_span = base_dec.glyphs.last().unwrap().x_pt - base_dec.glyphs.first().unwrap().x_pt;
 
-    let spaced_frame = apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        0,
-        node.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(2.5),
-        None,
-        1000,
-    )
-    .expect("apply char_spacing_pt");
+    let spaced_frame = session
+        .apply_inline_style(
+            0,
+            &node.id,
+            0,
+            node.text.chars().count(),
+            &InlineStylePatch {
+                char_spacing_pt: Some(2.5),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("apply char_spacing_pt");
     let spaced_dec = decode_mtrd(&spaced_frame.display_list_bytes);
     let spaced_span =
         spaced_dec.glyphs.last().unwrap().x_pt - spaced_dec.glyphs.first().unwrap().x_pt;
@@ -942,25 +872,19 @@ fn apply_inline_style_leading_increases_line_delta_and_persists() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let node = session.list_text_nodes(0).expect("list").remove(0);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        0,
-        node.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(24.0),
-        1000,
-    )
-    .expect("apply leading_pt");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &node.id,
+            0,
+            node.text.chars().count(),
+            &InlineStylePatch {
+                leading_pt: Some(24.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("apply leading_pt");
 
     let dec = decode_mtrd(&frame.display_list_bytes);
     let mut baselines: Vec<f32> = dec.glyphs.iter().map(|g| g.baseline_pt).collect();
@@ -989,50 +913,38 @@ fn apply_inline_style_highlight_set_and_clear_persists() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let node = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        0,
-        node.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("set highlight");
+    session
+        .apply_inline_style(
+            0,
+            &node.id,
+            0,
+            node.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("set highlight");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
     let n1 = reopened.list_text_nodes(0).expect("list").remove(0);
     assert_eq!(n1.highlight_color_argb, Some(0xFFFF_F59D));
 
-    apply_style_full(
-        &mut reopened,
-        0,
-        &n1.id,
-        0,
-        n1.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(None),
-        None,
-        None,
-        2000,
-    )
-    .expect("clear highlight");
+    reopened
+        .apply_inline_style(
+            0,
+            &n1.id,
+            0,
+            n1.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
+            2000,
+        )
+        .expect("clear highlight");
 
     let saved2 = reopened.compile_save(SaveMode::Incremental).expect("save2");
     let mut reopened2 = PdfSession::open(Arc::new(saved2), None).expect("reopen2");
@@ -1057,25 +969,20 @@ fn font_size_and_leading_growth_triggers_collision_gated_flow() {
     let sib_id = before[1].id.clone();
     let sib_orig_top = before[1].top_pt;
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &top_id,
-        0,
-        before[0].text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(22.0),
-        None,
-        None,
-        None,
-        Some(28.0),
-        1000,
-    )
-    .expect("grow font_size and leading");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &top_id,
+            0,
+            before[0].text.chars().count(),
+            &InlineStylePatch {
+                font_size_pt: Some(22.0),
+                leading_pt: Some(28.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("grow font_size and leading");
     assert_eq!(frame.dirty_mask & DirtyMask::COLLISION, 0);
     assert!(
         frame.needs_static_rebake,
@@ -1110,25 +1017,20 @@ fn summary_exposes_underline_and_strikethrough_roundtrip() {
     assert!(!n.is_underline);
     assert!(!n.is_strikethrough);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("style");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("style");
 
     let live = session.list_text_nodes(0).expect("list live").remove(0);
     assert!(live.is_underline);
@@ -1153,25 +1055,21 @@ fn summary_exposes_highlight_char_spacing_and_leading_roundtrip() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFF80_CBC4)),
-        Some(1.75),
-        Some(20.0),
-        1000,
-    )
-    .expect("style");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFF80_CBC4)),
+                char_spacing_pt: Some(1.75),
+                leading_pt: Some(20.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("style");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -1189,25 +1087,23 @@ fn detail_exposes_matching_style_fields_roundtrip() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_E082)),
-        Some(1.25),
-        Some(19.0),
-        1000,
-    )
-    .expect("style");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                highlight_color_argb: Some(Some(0xFFFF_E082)),
+                char_spacing_pt: Some(1.25),
+                leading_pt: Some(19.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("style");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -1234,25 +1130,19 @@ fn emitted_highlight_uses_mattar_highlight_bdc_and_reattaches() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("highlight");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("highlight");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let stream_text = read_page_stream_text(&saved, 0);
@@ -1276,25 +1166,20 @@ fn emitted_underline_and_strikeout_use_mattar_decoration_bdc_and_reattach() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("underline + strike");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("underline + strike");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let stream_text = read_page_stream_text(&saved, 0);
@@ -1367,22 +1252,17 @@ fn underlay_suppresses_highlight_decoration_and_delete_leaves_no_orphans() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(true),
+            strikethrough: Some(true),
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style");
@@ -1428,25 +1308,19 @@ fn mtrd_section7_flag_and_highlight_rects_emitted() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("highlight");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("highlight");
 
     let dec = decode_mtrd(&frame.display_list_bytes);
     assert_eq!(dec.revision, frame.revision);
@@ -1482,25 +1356,19 @@ fn mtrd_section7_rects_match_multiline_bounds_and_argb() {
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
     let argb = 0xAA12_3456;
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(argb)),
-        None,
-        None,
-        1000,
-    )
-    .expect("multiline highlight");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(argb)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("multiline highlight");
 
     let dec = decode_mtrd(&frame.display_list_bytes);
     assert!(
@@ -1526,22 +1394,15 @@ fn mtrd_section7_emitted_on_untouched_passthrough_reopened_highlight() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFCC_FF90)),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(Some(0xFFCC_FF90)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("highlight");
@@ -1565,50 +1426,38 @@ fn clearing_highlight_resets_flag_has_highlights_and_section7() {
     let n = session.list_text_nodes(0).expect("list").remove(0);
     let len = n.text.chars().count();
 
-    let f_set = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("set highlight");
+    let f_set = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            len,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("set highlight");
     assert!(
         !decode_mtrd(&f_set.display_list_bytes)
             .highlight_rects
             .is_empty()
     );
 
-    let f_clr = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(None),
-        None,
-        None,
-        2000,
-    )
-    .expect("clear highlight");
+    let f_clr = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            len,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
+            2000,
+        )
+        .expect("clear highlight");
     let dec_clr = decode_mtrd(&f_clr.display_list_bytes);
     assert!(
         (dec_clr.flags & FLAG_HAS_HIGHLIGHTS) == 0 || dec_clr.highlight_rects.is_empty(),
@@ -1914,25 +1763,19 @@ fn unknown_and_empty_font_family_falls_back_without_panic() {
         let pdf = build_minimal_hello_pdf();
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let n = session.list_text_nodes(0).expect("list").remove(0);
-        let frame = apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            n.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(fam),
-            None,
-            None,
-            None,
-            1000,
-        )
-        .expect("fallback font_family must not error");
+        let frame = session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                n.text.chars().count(),
+                &InlineStylePatch {
+                    font_family: Some(fam),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("fallback font_family must not error");
         let dec = decode_mtrd(&frame.display_list_bytes);
         assert!(!dec.glyphs.is_empty());
         let saved = session.compile_save(SaveMode::Incremental).expect("save");
@@ -1957,25 +1800,19 @@ fn font_family_case_and_whitespace_aliases() {
         let pdf = build_minimal_hello_pdf();
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let n = session.list_text_nodes(0).expect("list").remove(0);
-        apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            n.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(fam),
-            None,
-            None,
-            None,
-            1000,
-        )
-        .expect("apply alias");
+        session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                n.text.chars().count(),
+                &InlineStylePatch {
+                    font_family: Some(fam),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("apply alias");
         let saved = session.compile_save(SaveMode::Incremental).expect("save");
         assert_type0_subset_font_present(&saved, 0, expected_prefix);
     }
@@ -2002,25 +1839,19 @@ fn existing_mattar_inter_resource_key_avoids_collision() {
         .unwrap()
         .clone();
 
-    apply_style_full(
-        &mut session,
-        0,
-        &target.id,
-        0,
-        target.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some("Inter"),
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("switch to Inter");
+    session
+        .apply_inline_style(
+            0,
+            &target.id,
+            0,
+            target.text.chars().count(),
+            &InlineStylePatch {
+                font_family: Some("Inter"),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("switch to Inter");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved.clone()), None).expect("reopen");
@@ -2047,25 +1878,19 @@ fn latin_extended_glyphs_in_inter_and_notosans_roundtrip() {
         session
             .replace_text(0, &n.id, text.clone(), text.chars().count(), None, 1000)
             .expect("replace latin-ext");
-        apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(fam),
-            None,
-            None,
-            None,
-            2000,
-        )
-        .expect("apply family");
+        session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                text.chars().count(),
+                &InlineStylePatch {
+                    font_family: Some(fam),
+                    ..Default::default()
+                },
+                2000,
+            )
+            .expect("apply family");
 
         let saved = session.compile_save(SaveMode::Incremental).expect("save");
         let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -2088,25 +1913,19 @@ fn repeated_family_switching_chain_leaves_clean_active_font() {
     let len = n.text.chars().count();
 
     for (ts, fam) in [(1000, "Inter"), (2000, "NotoSans"), (3000, "Times-Roman")] {
-        apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            len,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(fam),
-            None,
-            None,
-            None,
-            ts,
-        )
-        .expect("switch chain");
+        session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                len,
+                &InlineStylePatch {
+                    font_family: Some(fam),
+                    ..Default::default()
+                },
+                ts,
+            )
+            .expect("switch chain");
     }
 
     let saved = session
@@ -2125,22 +1944,17 @@ fn empty_char_range_inline_style_is_safe() {
     let pdf = build_minimal_hello_pdf();
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
-    let res = apply_style_full(
-        &mut session,
+    let res = session.apply_inline_style(
         0,
         &n.id,
         3,
         3,
-        Some(true),
-        None,
-        Some(true),
-        None,
-        Some(0xFFFF_0000),
-        None,
-        None,
-        None,
-        None,
-        None,
+        &InlineStylePatch {
+            bold: Some(true),
+            underline: Some(true),
+            color_argb: Some(0xFFFF_0000),
+            ..Default::default()
+        },
         1000,
     );
     assert!(res.is_ok(), "Empty range must not error/panic: {res:?}");
@@ -2155,25 +1969,19 @@ fn out_of_bounds_end_char_clamps_safely() {
     let pdf = build_minimal_hello_pdf();
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        999_999,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("clamped OOB range");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            999_999,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("clamped OOB range");
     assert!(!decode_mtrd(&frame.display_list_bytes).glyphs.is_empty());
     assert!(session.list_text_nodes(0).expect("list")[0].is_bold);
 }
@@ -2191,25 +1999,20 @@ fn extreme_char_spacing_and_leading_clamp_without_nan() {
         .into_iter()
         .enumerate()
     {
-        let frame = apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            len,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(cs),
-            Some(ld),
-            1000 + idx as u64,
-        )
-        .expect("extreme spacing/leading");
+        let frame = session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                len,
+                &InlineStylePatch {
+                    char_spacing_pt: Some(cs),
+                    leading_pt: Some(ld),
+                    ..Default::default()
+                },
+                1000 + idx as u64,
+            )
+            .expect("extreme spacing/leading");
         let dec = decode_mtrd(&frame.display_list_bytes);
         for g in &dec.glyphs {
             assert!(g.x_pt.is_finite() && g.baseline_pt.is_finite() && g.advance_pt.is_finite());
@@ -2228,71 +2031,53 @@ fn highlight_none_preserves_existing_while_some_none_clears() {
     let n = session.list_text_nodes(0).expect("list").remove(0);
     let len = n.text.chars().count();
 
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("set highlight");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            len,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("set highlight");
 
     // Bold update with highlight_color_argb = None must preserve highlight
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        len,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        2000,
-    )
-    .expect("bold with highlight None");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            len,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            2000,
+        )
+        .expect("bold with highlight None");
     assert_eq!(
         session.list_text_nodes(0).expect("list")[0].highlight_color_argb,
         Some(0xFFFF_F59D)
     );
 
     // Some(None) clears highlight
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(None),
-        None,
-        None,
-        3000,
-    )
-    .expect("clear highlight");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            len,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
+            3000,
+        )
+        .expect("clear highlight");
     assert_eq!(
         session.list_text_nodes(0).expect("list")[0].highlight_color_argb,
         None
@@ -2306,22 +2091,15 @@ fn untouched_reopened_highlight_preserves_bytes_until_edited() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("set highlight");
@@ -2339,22 +2117,15 @@ fn untouched_reopened_highlight_preserves_bytes_until_edited() {
         "Untouched reopened highlight node must save byte-identically"
     );
 
-    apply_style_full(
-        &mut s2,
+    s2.apply_inline_style(
         0,
         &re.id,
         0,
         re.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFF80_DEEA)),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(Some(0xFF80_DEEA)),
+            ..Default::default()
+        },
         2000,
     )
     .expect("edit highlight");
@@ -2370,25 +2141,20 @@ fn mixed_style_runs_summary_and_detail_safe() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        5,
-        Some(true),
-        None,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("subrange style");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            5,
+            &InlineStylePatch {
+                bold: Some(true),
+                underline: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("subrange style");
     let dec = decode_mtrd(&frame.display_list_bytes);
     assert!(!dec.underlines.is_empty());
     let summary = session.list_text_nodes(0).expect("list").remove(0);
@@ -2416,25 +2182,20 @@ fn semi_transparent_and_zero_alpha_argb_roundtrip() {
         let pdf = build_minimal_hello_pdf();
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let n = session.list_text_nodes(0).expect("list").remove(0);
-        apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            n.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            Some(0x8011_2233),
-            None,
-            None,
-            Some(Some(argb)),
-            None,
-            None,
-            1000,
-        )
-        .expect("apply semi-transparent/zero alpha");
+        session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                n.text.chars().count(),
+                &InlineStylePatch {
+                    color_argb: Some(0x8011_2233),
+                    highlight_color_argb: Some(Some(argb)),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("apply semi-transparent/zero alpha");
 
         let saved = session.compile_save(SaveMode::Incremental).expect("save");
         let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -2463,25 +2224,20 @@ fn rotated_cropbox_preserves_summary_and_detail_coords() {
         );
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let n = session.list_text_nodes(0).expect("list").remove(0);
-        apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            n.text.chars().count(),
-            None,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            Some(Some(0xFFFF_F59D)),
-            None,
-            None,
-            1000,
-        )
-        .expect("style rotated");
+        session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                n.text.chars().count(),
+                &InlineStylePatch {
+                    underline: Some(true),
+                    highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("style rotated");
         let before_s = session.list_text_nodes(0).expect("list").remove(0);
         let saved = session.compile_save(SaveMode::Incremental).expect("save");
         let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
@@ -2532,50 +2288,38 @@ fn oob_page_and_missing_node_errors() {
         session.list_text_nodes(99),
         Err(PdfError::PageOutOfBounds(99))
     ));
-    let err = apply_style_full(
-        &mut session,
-        0,
-        "nonexistent_node",
-        0,
-        5,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect_err("missing node must error");
+    let err = session
+        .apply_inline_style(
+            0,
+            "nonexistent_node",
+            0,
+            5,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect_err("missing node must error");
     assert!(matches!(err, PdfError::NodeNotFound(_)));
 
     let arabic_pdf = build_arabic_type0_pdf();
     let mut arabic_sess = PdfSession::open(Arc::new(arabic_pdf), None).expect("open arabic");
     let arabic_det = arabic_sess.list_text_node_details(0).expect("details");
     assert!(arabic_det[0].is_read_only);
-    let ro_err = apply_style_full(
-        &mut arabic_sess,
-        0,
-        &arabic_det[0].id,
-        0,
-        2,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect_err("read-only script node must fail");
+    let ro_err = arabic_sess
+        .apply_inline_style(
+            0,
+            &arabic_det[0].id,
+            0,
+            2,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect_err("read-only script node must fail");
     assert!(matches!(ro_err, PdfError::ReadOnlyScript(_)));
 }
 
@@ -2627,22 +2371,17 @@ fn move_and_replace_highlighted_decorated_node_leaves_single_bdc() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(true),
+            strikethrough: Some(true),
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style");
@@ -2704,25 +2443,20 @@ fn nested_q_and_form_around_mattar_bdcs_parse_and_clean_up() {
     );
 
     // Clear highlight & underline, save, and verify q/Q remain balanced and BDCs removed
-    apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        Some(false),
-        None,
-        None,
-        None,
-        None,
-        Some(None),
-        None,
-        None,
-        1000,
-    )
-    .expect("clear nested decorations");
+    session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                underline: Some(false),
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("clear nested decorations");
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let after_stream = read_page_stream_text(&saved, 0);
     assert!(!after_stream.contains("/MattarHighlight"));
@@ -2748,22 +2482,15 @@ fn recolor_highlight_yellow_to_cyan_replaces_cleanly() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_EB3B)),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(Some(0xFFFF_EB3B)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("yellow");
@@ -2771,22 +2498,15 @@ fn recolor_highlight_yellow_to_cyan_replaces_cleanly() {
 
     let mut s2 = PdfSession::open(Arc::new(yellow_pdf), None).expect("reopen");
     let re = s2.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s2,
+    s2.apply_inline_style(
         0,
         &re.id,
         0,
         re.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFF00_BCD4)),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(Some(0xFF00_BCD4)),
+            ..Default::default()
+        },
         2000,
     )
     .expect("cyan");
@@ -2863,25 +2583,19 @@ fn mtrd_truncated_section7_detected_cleanly_by_decoder() {
     let pdf = build_minimal_hello_pdf();
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("highlight");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("highlight");
     let full = &frame.display_list_bytes;
     assert!(decode_mtrd_result(full).is_ok());
     let truncated = &full[..full.len() - 5];
@@ -2898,25 +2612,19 @@ fn mtrd_high_bit_argb_colors_survive_section7() {
         let pdf = build_minimal_hello_pdf();
         let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
         let n = session.list_text_nodes(0).expect("list").remove(0);
-        let frame = apply_style_full(
-            &mut session,
-            0,
-            &n.id,
-            0,
-            n.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(argb)),
-            None,
-            None,
-            1000,
-        )
-        .expect("highlight");
+        let frame = session
+            .apply_inline_style(
+                0,
+                &n.id,
+                0,
+                n.text.chars().count(),
+                &InlineStylePatch {
+                    highlight_color_argb: Some(Some(argb)),
+                    ..Default::default()
+                },
+                1000,
+            )
+            .expect("highlight");
         let dec = decode_mtrd(&frame.display_list_bytes);
         assert_eq!(dec.highlight_rects[0].color_argb, argb);
     }
@@ -2963,22 +2671,17 @@ fn mattar_highlight_and_decoration_paths_excluded_from_vectors() {
     let pdf = build_minimal_hello_pdf();
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = s1.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &n.id,
         0,
         n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(true),
+            strikethrough: Some(true),
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style");
@@ -3192,25 +2895,22 @@ fn inter_spacing_leading_triggers_flow_and_summary_detail_persist() {
     let sib_id = nodes[1].id.clone();
     let sib_orig_top = nodes[1].top_pt;
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &head_id,
-        0,
-        nodes[0].text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(16.0),
-        Some("Inter"),
-        None,
-        Some(2.0),
-        Some(26.0),
-        1000,
-    )
-    .expect("Inter + spacing + leading");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &head_id,
+            0,
+            nodes[0].text.chars().count(),
+            &InlineStylePatch {
+                font_size_pt: Some(16.0),
+                font_family: Some("Inter"),
+                char_spacing_pt: Some(2.0),
+                leading_pt: Some(26.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("Inter + spacing + leading");
     assert!(frame.needs_static_rebake);
 
     let live_sib = session
@@ -3252,25 +2952,22 @@ fn notosans_highlight_underline_strike_mtrd_and_bdc_roundtrip() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let n = session.list_text_nodes(0).expect("list").remove(0);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &n.id,
-        0,
-        n.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        Some("NotoSans"),
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("NotoSans + highlight + underline + strike");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &n.id,
+            0,
+            n.text.chars().count(),
+            &InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                font_family: Some("NotoSans"),
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("NotoSans + highlight + underline + strike");
 
     let dec = decode_mtrd(&frame.display_list_bytes);
     assert_ne!(dec.flags & FLAG_HAS_HIGHLIGHTS, 0);
@@ -3329,22 +3026,17 @@ fn highlight_underline_text_isolated_from_nearby_vector_node() {
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let tn = s1.list_text_nodes(0).expect("list text").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &tn.id,
         0,
         tn.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(true),
+            strikethrough: Some(true),
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style text");
@@ -3390,25 +3082,20 @@ fn text_growth_collides_with_vector_obstacle_gates_layout_collision() {
     assert_eq!(session.list_vector_nodes(0).expect("vecs").len(), 1);
     let tn = session.list_text_nodes(0).expect("list").remove(0);
 
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &tn.id,
-        0,
-        tn.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(28.0),
-        None,
-        None,
-        None,
-        Some(40.0),
-        1000,
-    )
-    .expect("grow text into obstacle");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &tn.id,
+            0,
+            tn.text.chars().count(),
+            &InlineStylePatch {
+                font_size_pt: Some(28.0),
+                leading_pt: Some(40.0),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("grow text into obstacle");
 
     assert_ne!(
         frame.dirty_mask & DirtyMask::COLLISION,
@@ -3493,22 +3180,17 @@ fn underlay_3tr_omits_highlight_decoration_and_edited_vector() {
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut s1 = PdfSession::open(Arc::new(pdf), None).expect("open");
     let tn = s1.list_text_nodes(0).expect("text").remove(0);
-    apply_style_full(
-        &mut s1,
+    s1.apply_inline_style(
         0,
         &tn.id,
         0,
         tn.text.chars().count(),
-        None,
-        None,
-        Some(true),
-        Some(true),
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(true),
+            strikethrough: Some(true),
+            highlight_color_argb: Some(Some(0xFFFF_F59D)),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style");
@@ -3604,46 +3286,34 @@ fn third_party_contract_cleanup_toggle_strike_recolor_vector_delete() {
     assert!(strike_clause.is_strikethrough);
 
     // 1. Toggle off strikethrough
-    apply_style_full(
-        &mut session,
-        0,
-        &strike_clause.id,
-        0,
-        strike_clause.text.chars().count(),
-        None,
-        None,
-        None,
-        Some(false),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("toggle off strikethrough");
+    session
+        .apply_inline_style(
+            0,
+            &strike_clause.id,
+            0,
+            strike_clause.text.chars().count(),
+            &InlineStylePatch {
+                strikethrough: Some(false),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("toggle off strikethrough");
 
     // 2. Highlight key clause
-    apply_style_full(
-        &mut session,
-        0,
-        &key_clause.id,
-        0,
-        key_clause.text.chars().count(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        2000,
-    )
-    .expect("highlight key clause");
+    session
+        .apply_inline_style(
+            0,
+            &key_clause.id,
+            0,
+            key_clause.text.chars().count(),
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            2000,
+        )
+        .expect("highlight key clause");
 
     // 3. Recolor callout vector border
     session
@@ -3697,25 +3367,19 @@ fn apply_inline_style_bold_italic_persists_on_standard14() {
     let pdf = build_single_page_pdf(b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (Abc) Tj ET\n");
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let node = session.list_text_nodes(0).expect("list").remove(0);
-    apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        0,
-        node.text.chars().count(),
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("bold");
+    session
+        .apply_inline_style(
+            0,
+            &node.id,
+            0,
+            node.text.chars().count(),
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("bold");
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");
     let after = reopened.list_text_nodes(0).expect("list").remove(0);
@@ -3733,25 +3397,19 @@ fn subrange_highlight_emits_exact_subrange_rect() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let node = session.list_text_nodes(0).expect("list").remove(0);
     // Highlight only chars 2..5 ("llo") of "Hello Mattar World" on the single line.
-    let frame = apply_style_full(
-        &mut session,
-        0,
-        &node.id,
-        2,
-        5,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(Some(0xFFFF_F59D)),
-        None,
-        None,
-        1000,
-    )
-    .expect("subrange highlight");
+    let frame = session
+        .apply_inline_style(
+            0,
+            &node.id,
+            2,
+            5,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFF_F59D)),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("subrange highlight");
     let dec = decode_mtrd(&frame.display_list_bytes);
     assert!(
         !dec.highlight_rects.is_empty(),
@@ -4154,16 +3812,10 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
                     id,
                     0,
                     len,
-                    Some(true),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
+                    &InlineStylePatch {
+                        bold: Some(true),
+                        ..Default::default()
+                    },
                     1000,
                 )
             }),
@@ -4185,16 +3837,10 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
                     id,
                     0,
                     len,
-                    None,
-                    Some(true),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
+                    &InlineStylePatch {
+                        italic: Some(true),
+                        ..Default::default()
+                    },
                     1000,
                 )
             }),
@@ -4216,16 +3862,10 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
                     id,
                     0,
                     len,
-                    None,
-                    None,
-                    Some(true),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
+                    &InlineStylePatch {
+                        underline: Some(true),
+                        ..Default::default()
+                    },
                     1000,
                 )
             }),
@@ -4247,16 +3887,10 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
                     id,
                     0,
                     len,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(0xFF00_00FF),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
+                    &InlineStylePatch {
+                        color_argb: Some(0xFF00_00FF),
+                        ..Default::default()
+                    },
                     1000,
                 )
             }),
@@ -4496,44 +4130,32 @@ fn bold_line1_italic_line2_reopen_intact() {
     let l2 = node_id_by_text(&mut session, 0, "First paragraph line two");
 
     // Bold line 1 (0..24) and italic line 2 (0..24).
-    apply_style_full(
-        &mut session,
-        0,
-        &l1,
-        0,
-        24,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("bold line 1");
-    apply_style_full(
-        &mut session,
-        0,
-        &l2,
-        0,
-        24,
-        None,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        2000,
-    )
-    .expect("italic line 2");
+    session
+        .apply_inline_style(
+            0,
+            &l1,
+            0,
+            24,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("bold line 1");
+    session
+        .apply_inline_style(
+            0,
+            &l2,
+            0,
+            24,
+            &InlineStylePatch {
+                italic: Some(true),
+                ..Default::default()
+            },
+            2000,
+        )
+        .expect("italic line 2");
 
     let live = session.list_text_nodes(0).expect("list live");
     assert!(
@@ -4634,25 +4256,19 @@ fn genuine_bold_subheading_stays_split_from_body() {
     let sub = node_id_by_text(&mut session, 0, "Standalone Bold Subheading");
 
     let sub_len = sub.chars().count();
-    apply_style_full(
-        &mut session,
-        0,
-        &sub,
-        0,
-        sub_len,
-        Some(true),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        1000,
-    )
-    .expect("bold subheading");
+    session
+        .apply_inline_style(
+            0,
+            &sub,
+            0,
+            sub_len,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+            1000,
+        )
+        .expect("bold subheading");
 
     let saved = session.compile_save(SaveMode::Incremental).expect("save");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen");

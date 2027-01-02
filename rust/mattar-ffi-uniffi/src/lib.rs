@@ -5,9 +5,9 @@ use mattar_core::pdf::compiler::LayerPreviewPdfs;
 use mattar_core::scene::{PdfRect, TextAlignment};
 use mattar_core::session::CompiledPagePreview;
 use mattar_core::{
-    AddTextRequest, AddedTextResult, ByteSource, CompiledSaveOutput, MutationFrame, PdfError,
-    PdfSession, SaveMode, TextBlockRecord, TextLineSummary, TextNodeDetail, TextNodeSummary,
-    TextRunSummary, VectorNodeSummary,
+    AddTextRequest, AddedTextResult, ByteSource, CompiledSaveOutput, InlineStylePatch,
+    MutationFrame, PdfError, PdfSession, SaveMode, TextBlockRecord, TextLineSummary,
+    TextNodeDetail, TextNodeSummary, TextRunSummary, VectorNodeSummary,
 };
 use memmap2::Mmap;
 
@@ -765,22 +765,25 @@ impl MattarDocumentHandle {
         } else {
             highlight_color_argb.map(|c| c as u32).map(Some)
         };
+        let patch = InlineStylePatch {
+            bold,
+            italic,
+            underline,
+            strikethrough,
+            color_argb: color_argb.map(|c| c as u32),
+            font_size_pt,
+            font_family: font_family.as_deref(),
+            highlight_color_argb: hl_opt,
+            char_spacing_pt,
+            leading_pt,
+        };
         Ok(session
             .apply_inline_style(
                 page_index.max(0) as usize,
                 &node_id,
                 start_char.max(0) as usize,
                 end_char.max(0) as usize,
-                bold,
-                italic,
-                underline,
-                strikethrough,
-                color_argb.map(|c| c as u32),
-                font_size_pt,
-                font_family.as_deref(),
-                hl_opt,
-                char_spacing_pt,
-                leading_pt,
+                &patch,
                 timestamp_ms.max(0) as u64,
             )?
             .into())

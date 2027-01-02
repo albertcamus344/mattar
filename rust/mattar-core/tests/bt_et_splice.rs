@@ -621,16 +621,12 @@ fn tagged_pdf_edit_with_highlight_and_underline_defers_graphics_outside_bt_et() 
             &target.id,
             0,
             "Tagged edited".len(),
-            None,
-            None,
-            Some(true), // underline
-            None,
-            Some(0xFFCC_0000), // red text
-            None,
-            None,
-            Some(Some(hl_color)), // highlight
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                underline: Some(true),                      // underline
+                color_argb: Some(0xFFCC_0000),              // red text
+                highlight_color_argb: Some(Some(hl_color)), // highlight
+                ..Default::default()
+            },
             1001,
         )
         .expect("apply highlight + underline + red color");

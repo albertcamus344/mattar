@@ -368,16 +368,10 @@ fn nested_form_xobject_shares_subset_font_and_parent_does_not_bind_unused_form_f
             &top_node_id,
             0,
             5,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("Times"),
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                font_family: Some("Times"),
+                ..Default::default()
+            },
             1001,
         )
         .expect("style top text");
@@ -390,16 +384,10 @@ fn nested_form_xobject_shares_subset_font_and_parent_does_not_bind_unused_form_f
             &form_node_id_b,
             0,
             6,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("Times"),
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                font_family: Some("Times"),
+                ..Default::default()
+            },
             1003,
         )
         .expect("style form text");

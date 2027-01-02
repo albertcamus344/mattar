@@ -269,25 +269,14 @@ impl PdfTextShaper {
         };
 
         for tok in original_tokens {
-            let op_span = node.op_spans.get(tok.op_span_index);
+            let token_trm = OriginalTokenTrm::for_token(node, tok, first_run.font_size_pt);
+            let op_span = token_trm.op_span;
             let tok_ts = op_span.map(|s| s.text_state_after.as_ref()).unwrap_or(ts);
             let tok_tm_before = op_span
                 .map(|s| s.text_matrix_before)
                 .unwrap_or(node.text_matrix_before);
             let tok_ctm_before = op_span.map(|s| s.ctm_before).unwrap_or(node.ctm_before);
-            let tok_horiz_scale = (tok_ts.horiz_scale_pct / 100.0).max(0.05);
-            let tok_font_mat = PdfMatrix {
-                a: tok_ts.font_size_pt * tok_horiz_scale,
-                b: 0.0,
-                c: 0.0,
-                d: tok_ts.font_size_pt,
-                e: 0.0,
-                f: tok_ts.text_rise,
-            };
-            let tok_eff_size = op_span
-                .map(|s| s.eff_font_size_pt)
-                .unwrap_or(first_run.font_size_pt)
-                .max(1.0);
+            let tok_eff_size = token_trm.eff_font_size_pt;
             let tok_color = op_span
                 .map(|s| s.color_argb)
                 .unwrap_or(first_run.color_argb);
@@ -318,28 +307,10 @@ impl PdfTextShaper {
                 style_flags_base |= STYLE_MONO;
             }
 
-            let tm_tok = PdfMatrix {
-                a: 1.0,
-                b: 0.0,
-                c: 0.0,
-                d: 1.0,
-                e: tok.tx_before,
-                f: 0.0,
-            }
-            .concat(tok_tm_before);
-            let trm = tok_font_mat.concat(tm_tok.concat(tok_ctm_before));
+            let trm = token_trm.trm;
             let (vx, vy) = pdf_point_to_visual(trm.e, trm.f, crop, rot);
 
-            let tm_end = PdfMatrix {
-                a: 1.0,
-                b: 0.0,
-                c: 0.0,
-                d: 1.0,
-                e: tok.tx_before + tok.tx_advance,
-                f: 0.0,
-            }
-            .concat(tok_tm_before);
-            let trm_end = tok_font_mat.concat(tm_end.concat(tok_ctm_before));
+            let trm_end = token_trm.trm_end;
             let (end_vx, end_vy) = pdf_point_to_visual(trm_end.e, trm_end.f, crop, rot);
             let vis_adv = (end_vx - vx).hypot(end_vy - vy);
 
@@ -379,22 +350,11 @@ impl PdfTextShaper {
                 prev_li = Some(li);
 
                 let f0 = part as f32 / char_count as f32;
-                let f1 = (part + 1) as f32 / char_count as f32;
                 let gx = vx + (end_vx - vx) * f0 + dx;
                 let gy = vy + (end_vy - vy) * f0 + dy;
                 let part_adv = vis_adv / char_count as f32;
-                let part_trm_start = PdfMatrix {
-                    e: trm.e + (trm_end.e - trm.e) * f0,
-                    f: trm.f + (trm_end.f - trm.f) * f0,
-                    ..trm
-                };
-                let part_trm_end = PdfMatrix {
-                    e: trm.e + (trm_end.e - trm.e) * f1,
-                    f: trm.f + (trm_end.f - trm.f) * f1,
-                    ..trm
-                };
-                let glyph_bounds =
-                    rotated_glyph_bounds(part_trm_start, part_trm_end, crop, rot, tok_eff_size);
+                let (part_trm_start, part_trm_end, glyph_bounds) =
+                    token_trm.part_trm_and_bounds(part, char_count, crop, rot);
 
                 let run = run_for_char(&node.runs, ci, first_run);
                 let (ul_x0_pdf, ul_y0_pdf) = part_trm_start.transform_point(0.0, -0.12);
@@ -2133,6 +2093,102 @@ fn shape_whole_run_rustybuzz(
     Some(per_char)
 }
 
+pub(crate) struct OriginalTokenTrm<'a> {
+    pub(crate) op_span: Option<&'a crate::scene::TextOpSpan>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) tok_font_mat: PdfMatrix,
+    pub(crate) trm: PdfMatrix,
+    pub(crate) trm_end: PdfMatrix,
+    pub(crate) eff_font_size_pt: f32,
+}
+
+impl<'a> OriginalTokenTrm<'a> {
+    pub(crate) fn for_token(
+        node: &'a TextFrameNode,
+        tok: &OriginalGlyphToken,
+        fallback_font_size: f32,
+    ) -> Self {
+        let op_span = node.op_spans.get(tok.op_span_index);
+        let tok_ts = op_span
+            .map(|s| s.text_state_after.as_ref())
+            .unwrap_or(&node.text_state_after);
+        let tok_tm_before = op_span
+            .map(|s| s.text_matrix_before)
+            .unwrap_or(node.text_matrix_before);
+        let tok_ctm_before = op_span.map(|s| s.ctm_before).unwrap_or(node.ctm_before);
+        let tok_horiz_scale = (tok_ts.horiz_scale_pct / 100.0).max(0.05);
+        let tok_font_mat = PdfMatrix {
+            a: tok_ts.font_size_pt * tok_horiz_scale,
+            b: 0.0,
+            c: 0.0,
+            d: tok_ts.font_size_pt,
+            e: 0.0,
+            f: tok_ts.text_rise,
+        };
+        let eff_font_size_pt = op_span
+            .map(|s| s.eff_font_size_pt)
+            .unwrap_or(fallback_font_size)
+            .max(1.0);
+        let tm_tok = PdfMatrix {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: tok.tx_before,
+            f: 0.0,
+        }
+        .concat(tok_tm_before);
+        let trm = tok_font_mat.concat(tm_tok.concat(tok_ctm_before));
+        let tm_end = PdfMatrix {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: tok.tx_before + tok.tx_advance,
+            f: 0.0,
+        }
+        .concat(tok_tm_before);
+        let trm_end = tok_font_mat.concat(tm_end.concat(tok_ctm_before));
+        Self {
+            op_span,
+            tok_font_mat,
+            trm,
+            trm_end,
+            eff_font_size_pt,
+        }
+    }
+
+    pub(crate) fn part_trm_and_bounds(
+        &self,
+        part: usize,
+        char_count: usize,
+        crop: [f32; 4],
+        rot: i32,
+    ) -> (PdfMatrix, PdfMatrix, PdfRect) {
+        let denom = char_count.max(1) as f32;
+        let f0 = part as f32 / denom;
+        let f1 = (part + 1) as f32 / denom;
+        let part_trm_start = PdfMatrix {
+            e: self.trm.e + (self.trm_end.e - self.trm.e) * f0,
+            f: self.trm.f + (self.trm_end.f - self.trm.f) * f0,
+            ..self.trm
+        };
+        let part_trm_end = PdfMatrix {
+            e: self.trm.e + (self.trm_end.e - self.trm.e) * f1,
+            f: self.trm.f + (self.trm_end.f - self.trm.f) * f1,
+            ..self.trm
+        };
+        let bounds = rotated_glyph_bounds(
+            part_trm_start,
+            part_trm_end,
+            crop,
+            rot,
+            self.eff_font_size_pt,
+        );
+        (part_trm_start, part_trm_end, bounds)
+    }
+}
+
 pub(crate) fn rotated_glyph_bounds(
     trm: PdfMatrix,
     trm_next: PdfMatrix,
@@ -2935,5 +2991,107 @@ mod tests {
             "cascaded symbol should switch to Inter/Noto fallback key, got {}",
             star_glyph.font_key
         );
+    }
+
+    #[test]
+    fn original_token_trm_handles_single_multi_missing_span_scale_clamp_and_rotation() {
+        use crate::scene::{GlyphBytes, GlyphText};
+
+        let pdf = minimal_std14_pdf("Helvetica");
+        let reader = Arc::new(PdfDocumentReader::parse(&pdf).expect("parse minimal PDF"));
+        let source: Arc<dyn crate::ByteSource> = Arc::new(pdf.clone());
+        let page = reader.page(&pdf, 0).expect("resolve page 0");
+        let raw_content = reader
+            .read_page_content_bytes(&pdf, page)
+            .expect("read page content");
+        let mut atlas = FontAtlas::new(None);
+        let scene = PageSceneParser::parse_page_with_source_and_content(
+            &reader,
+            &source,
+            page,
+            &raw_content,
+            &mut atlas,
+        )
+        .expect("parse page scene");
+        let mut node = scene
+            .root
+            .children
+            .iter()
+            .find_map(|child| match child.as_ref() {
+                SceneNode::TextFrame(tf) => Some((**tf).clone()),
+                _ => None,
+            })
+            .expect("parsed TextFrameNode");
+
+        let crop = [0.0, 0.0, 612.0, 792.0];
+        let mut op_span = node.op_spans[0].clone();
+        let mut span_ts = (*op_span.text_state_after).clone();
+        span_ts.font_size_pt = 20.0;
+        span_ts.horiz_scale_pct = 2.0; // below 5% -> clamped to 0.05
+        span_ts.text_rise = 1.5;
+        op_span.text_state_after = Arc::new(span_ts);
+        op_span.eff_font_size_pt = 0.25; // below 1.0 -> clamped to 1.0
+        node.op_spans = Arc::new(vec![op_span]);
+        node.page_crop_box = crop;
+        node.page_rotate_deg = 0;
+
+        // Single-char token using op_spans[0]: verify 0.05 horiz scale clamp and 1.0 font size clamp.
+        let single_tok = OriginalGlyphToken {
+            char_index: 0,
+            text: GlyphText::from("A"),
+            raw_code: b'A' as u32,
+            raw_bytes: GlyphBytes::from_slice(b"A"),
+            op_span_index: 0,
+            tx_before: 0.0,
+            tx_advance: 10.0,
+            pdf_width_1000: 500.0,
+            tj_adjust_1000: 0.0,
+            display_only: false,
+        };
+        let single = OriginalTokenTrm::for_token(&node, &single_tok, 12.0);
+        assert!(single.op_span.is_some());
+        assert!((single.tok_font_mat.a - 1.0).abs() < 1e-5); // 20.0 * 0.05
+        assert!((single.tok_font_mat.d - 20.0).abs() < 1e-5);
+        assert!((single.tok_font_mat.f - 1.5).abs() < 1e-5);
+        assert!((single.eff_font_size_pt - 1.0).abs() < 1e-5);
+        let (s0, e0, b0) = single.part_trm_and_bounds(0, 1, crop, 0);
+        assert!((s0.e - single.trm.e).abs() < 1e-5);
+        assert!((e0.e - single.trm_end.e).abs() < 1e-5);
+        assert!(b0.right > b0.left && b0.bottom > b0.top);
+
+        // Multi-char token with missing op_span index: verify fallback_font_size and linear split.
+        let multi_tok = OriginalGlyphToken {
+            char_index: 1,
+            text: GlyphText::from("fi"),
+            raw_code: 0xFB01,
+            raw_bytes: GlyphBytes::from_slice(&[0x01]),
+            op_span_index: 99,
+            tx_before: 10.0,
+            tx_advance: 20.0,
+            pdf_width_1000: 1000.0,
+            tj_adjust_1000: 0.0,
+            display_only: false,
+        };
+        let multi = OriginalTokenTrm::for_token(&node, &multi_tok, 16.0);
+        assert!(multi.op_span.is_none());
+        assert!((multi.eff_font_size_pt - 16.0).abs() < 1e-5);
+        let (ms0, me0, mb0) = multi.part_trm_and_bounds(0, 2, crop, 0);
+        let (ms1, me1, mb1) = multi.part_trm_and_bounds(1, 2, crop, 0);
+        assert!((me0.e - ms1.e).abs() < 1e-5);
+        assert!((ms0.e - multi.trm.e).abs() < 1e-5);
+        assert!((me1.e - multi.trm_end.e).abs() < 1e-5);
+        assert!(mb0.right <= mb1.left + 1e-3);
+
+        // Rotated pages (90, 180, 270): verify directional progression of part bounds.
+        for rot in [90, 180, 270] {
+            let (_, _, rb0) = multi.part_trm_and_bounds(0, 2, crop, rot);
+            let (_, _, rb1) = multi.part_trm_and_bounds(1, 2, crop, rot);
+            match rot {
+                90 => assert!(rb0.top < rb1.top, "rot=90 must advance downward"),
+                180 => assert!(rb0.right > rb1.right, "rot=180 must advance leftward"),
+                270 => assert!(rb0.bottom > rb1.bottom, "rot=270 must advance upward"),
+                _ => unreachable!(),
+            }
+        }
     }
 }

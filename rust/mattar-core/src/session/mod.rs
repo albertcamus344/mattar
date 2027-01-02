@@ -10,11 +10,11 @@ use crate::pdf::compiler::{
 use crate::pdf::cos::{CosValue, PdfDocumentReader};
 use crate::pdf::parser::PageSceneParser;
 use crate::scene::{
-    DirtyMask, GroupNode, PageScene, PdfMatrix, PdfRect, SceneHistory, SceneNode, StyledTextRun,
-    TextAlignment, TextFrameNode, TextStateSnapshot, visual_point_to_pdf,
+    DirtyMask, GroupNode, InlineStylePatch, PageScene, PdfMatrix, PdfRect, SceneHistory, SceneNode,
+    StyledTextRun, TextAlignment, TextFrameNode, TextStateSnapshot, visual_point_to_pdf,
 };
 use crate::text::font::FontAtlas;
-use crate::text::shaper::{PdfTextShaper, ShapedTextLayout};
+use crate::text::shaper::{OriginalTokenTrm, PdfTextShaper, ShapedTextLayout};
 use crate::text::subset_font::SubsetFontCache;
 
 #[derive(Debug, Error)]
@@ -1305,28 +1305,18 @@ impl PdfSession {
 
     /// Applies rich inline formatting to a character sub-range inside `node_id` without flattening
     /// adjacent runs in the paragraph.
-    #[allow(clippy::too_many_arguments)]
     pub fn apply_inline_style(
         &mut self,
         page_index: usize,
         node_id: &str,
         start_char: usize,
         end_char: usize,
-        bold: Option<bool>,
-        italic: Option<bool>,
-        underline: Option<bool>,
-        strikethrough: Option<bool>,
-        color_argb: Option<u32>,
-        font_size_pt: Option<f32>,
-        font_family: Option<&str>,
-        highlight_color_argb: Option<Option<u32>>,
-        char_spacing_pt: Option<f32>,
-        leading_pt: Option<f32>,
+        patch: &InlineStylePatch<'_>,
         timestamp_ms: u64,
     ) -> PdfResult<MutationFrame> {
-        if font_size_pt.is_some_and(|v| !v.is_finite())
-            || char_spacing_pt.is_some_and(|v| !v.is_finite())
-            || leading_pt.is_some_and(|v| !v.is_finite())
+        if patch.font_size_pt.is_some_and(|v| !v.is_finite())
+            || patch.char_spacing_pt.is_some_and(|v| !v.is_finite())
+            || patch.leading_pt.is_some_and(|v| !v.is_finite())
         {
             return Err(PdfError::InvalidPdf(
                 "Inline style font size, character spacing, and leading must be finite".to_string(),
@@ -1340,19 +1330,10 @@ impl PdfSession {
             node_id,
             start_char,
             end_char,
-            bold,
-            italic,
-            underline,
-            strikethrough,
-            color_argb,
-            font_size_pt,
-            font_family,
-            highlight_color_argb,
-            char_spacing_pt,
-            leading_pt,
+            patch,
         )?;
         let mut dirty_mask = DirtyMask::GLYPHS | DirtyMask::LAYOUT;
-        if highlight_color_argb.is_some() {
+        if patch.highlight_color_argb.is_some() {
             dirty_mask |= DirtyMask::APPEARANCE;
         }
         self.finalize_text_mutation(
@@ -2392,75 +2373,14 @@ fn compute_original_char_bounds(
     let crop = tf.page_crop_box;
     let rot = tf.page_rotate_deg;
     for tok in tf.original_tokens.iter() {
-        let op_span = tf.op_spans.get(tok.op_span_index);
-        let tok_ts = op_span
-            .map(|s| s.text_state_after.as_ref())
-            .unwrap_or(&tf.text_state_after);
-        let tok_tm_before = op_span
-            .map(|s| s.text_matrix_before)
-            .unwrap_or(tf.text_matrix_before);
-        let tok_ctm_before = op_span.map(|s| s.ctm_before).unwrap_or(tf.ctm_before);
-        let tok_horiz_scale = (tok_ts.horiz_scale_pct / 100.0).max(0.05);
-        let tok_font_mat = PdfMatrix {
-            a: tok_ts.font_size_pt * tok_horiz_scale,
-            b: 0.0,
-            c: 0.0,
-            d: tok_ts.font_size_pt,
-            e: 0.0,
-            f: tok_ts.text_rise,
-        };
-        let tok_eff_size = op_span
-            .map(|s| s.eff_font_size_pt)
-            .unwrap_or(fallback_font_size)
-            .max(1.0);
-
-        let tm_tok = PdfMatrix {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: 1.0,
-            e: tok.tx_before,
-            f: 0.0,
-        }
-        .concat(tok_tm_before);
-        let trm = tok_font_mat.concat(tm_tok.concat(tok_ctm_before));
-
-        let tm_end = PdfMatrix {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: 1.0,
-            e: tok.tx_before + tok.tx_advance,
-            f: 0.0,
-        }
-        .concat(tok_tm_before);
-        let trm_end = tok_font_mat.concat(tm_end.concat(tok_ctm_before));
-
+        let token_trm = OriginalTokenTrm::for_token(tf, tok, fallback_font_size);
         let char_count = tok.text.chars().count().max(1);
         for part in 0..char_count {
             let ci = tok.char_index + part;
             if ci >= total_chars {
                 break;
             }
-            let f0 = part as f32 / char_count as f32;
-            let f1 = (part + 1) as f32 / char_count as f32;
-            let part_trm_start = PdfMatrix {
-                e: trm.e + (trm_end.e - trm.e) * f0,
-                f: trm.f + (trm_end.f - trm.f) * f0,
-                ..trm
-            };
-            let part_trm_end = PdfMatrix {
-                e: trm.e + (trm_end.e - trm.e) * f1,
-                f: trm.f + (trm_end.f - trm.f) * f1,
-                ..trm
-            };
-            let glyph_bounds = crate::text::shaper::rotated_glyph_bounds(
-                part_trm_start,
-                part_trm_end,
-                crop,
-                rot,
-                tok_eff_size,
-            );
+            let (_, _, glyph_bounds) = token_trm.part_trm_and_bounds(part, char_count, crop, rot);
             char_boxes[ci] = Some(glyph_bounds);
         }
     }
@@ -2880,6 +2800,103 @@ mod char_bounds_tests {
                     assert!(rect.right >= rect.left);
                     assert!(rect.bottom >= rect.top);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn compute_original_char_bounds_matches_shaper_trm_across_edge_cases() {
+        use crate::scene::{GlyphBytes, GlyphText, OriginalGlyphToken};
+        use crate::text::shaper::OriginalTokenTrm;
+
+        let crop = [0.0, 0.0, 612.0, 792.0];
+        let stream = b"BT /F1 12 Tf 100 650 Td (Afi) Tj ET";
+        let base_pdf = build_pdf_with_crop_and_rotate(crop, 0, stream);
+        let mut session = PdfSession::open(Arc::new(base_pdf), None).expect("open pdf");
+        let scene = session.ensure_page_scene(0).expect("scene");
+        let base_tf = scene
+            .root
+            .children
+            .iter()
+            .find_map(|n| match n.as_ref() {
+                SceneNode::TextFrame(tf) => Some((**tf).clone()),
+                _ => None,
+            })
+            .expect("parsed TextFrameNode");
+
+        let make_frame = |rot: i32, horiz_scale_pct: f32, with_span: bool| -> TextFrameNode {
+            let mut tf = base_tf.clone();
+            tf.page_crop_box = crop;
+            tf.page_rotate_deg = rot;
+            tf.text_state_after.horiz_scale_pct = horiz_scale_pct;
+            if with_span {
+                let mut span = tf.op_spans[0].clone();
+                let mut ts = (*span.text_state_after).clone();
+                ts.horiz_scale_pct = horiz_scale_pct;
+                span.text_state_after = Arc::new(ts);
+                tf.op_spans = Arc::new(vec![span]);
+            } else {
+                tf.op_spans = Arc::new(Vec::new());
+            }
+            tf.original_tokens = Arc::new(vec![
+                OriginalGlyphToken {
+                    char_index: 0,
+                    text: GlyphText::from("A"),
+                    raw_code: b'A' as u32,
+                    raw_bytes: GlyphBytes::from_slice(b"A"),
+                    op_span_index: 0,
+                    tx_before: 0.0,
+                    tx_advance: 8.0,
+                    pdf_width_1000: 667.0,
+                    tj_adjust_1000: 0.0,
+                    display_only: false,
+                },
+                OriginalGlyphToken {
+                    char_index: 1,
+                    text: GlyphText::from("fi"),
+                    raw_code: 0xFB01,
+                    raw_bytes: GlyphBytes::from_slice(&[0x01]),
+                    op_span_index: 0,
+                    tx_before: 8.0,
+                    tx_advance: 16.0,
+                    pdf_width_1000: 1333.0,
+                    tj_adjust_1000: 0.0,
+                    display_only: false,
+                },
+            ]);
+            tf
+        };
+
+        for (rot, horiz_scale_pct, with_span) in [
+            (0, 100.0, true),
+            (0, 2.0, true),     // below 5% horizontal scale clamp
+            (0, 100.0, false),  // missing op_spans fallback
+            (90, 100.0, true),  // rotated page
+            (180, 100.0, true), // rotated page
+            (270, 1.0, false),  // rotated + clamped + missing op_spans
+        ] {
+            let tf = make_frame(rot, horiz_scale_pct, with_span);
+            let boxes = compute_original_char_bounds(&tf, 3, 0.5);
+            assert_eq!(boxes.len(), 3);
+            let single_trm = OriginalTokenTrm::for_token(&tf, &tf.original_tokens[0], 0.5);
+            let (_, _, expected_0) =
+                single_trm.part_trm_and_bounds(0, 1, tf.page_crop_box, tf.page_rotate_deg);
+            assert_eq!(boxes[0], Some(expected_0));
+
+            let multi_trm = OriginalTokenTrm::for_token(&tf, &tf.original_tokens[1], 0.5);
+            let (_, _, expected_1) =
+                multi_trm.part_trm_and_bounds(0, 2, tf.page_crop_box, tf.page_rotate_deg);
+            let (_, _, expected_2) =
+                multi_trm.part_trm_and_bounds(1, 2, tf.page_crop_box, tf.page_rotate_deg);
+            assert_eq!(boxes[1], Some(expected_1));
+            assert_eq!(boxes[2], Some(expected_2));
+            if horiz_scale_pct < 5.0 {
+                let expected_a = tf.text_state_after.font_size_pt * 0.05;
+                assert!((single_trm.tok_font_mat.a - expected_a).abs() < 1e-5);
+            }
+            if !with_span {
+                // Fallback font size 0.5 must be clamped to 1.0.
+                assert!((single_trm.eff_font_size_pt - 1.0).abs() < 1e-5);
             }
         }
     }

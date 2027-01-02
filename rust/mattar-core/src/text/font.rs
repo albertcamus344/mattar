@@ -6976,16 +6976,10 @@ mod tests {
                 &node_id,
                 0,
                 5,
-                Some(true),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
+                &crate::scene::InlineStylePatch {
+                    bold: Some(true),
+                    ..Default::default()
+                },
             )
             .expect("apply inline bold");
         let styled_tf = styled

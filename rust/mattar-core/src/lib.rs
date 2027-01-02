@@ -6,6 +6,7 @@ pub mod session;
 pub mod text;
 
 pub use pdf::compiler::CompiledSaveOutput;
+pub use scene::InlineStylePatch;
 pub use session::{
     AddTextRequest, AddedTextResult, ByteSource, MutationFrame, PdfError, PdfResult, PdfSession,
     SaveMode, SystemFontProvider, TextBlockRecord, TextLineSummary, TextNodeDetail,

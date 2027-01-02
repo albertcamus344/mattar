@@ -61,16 +61,12 @@ fn reset_text_node_restores_baseline_and_preserves_promoted_underlay_suppression
             &node_id,
             0,
             5,
-            Some(true),
-            None,
-            Some(true),
-            None,
-            Some(0xFFFF_0000),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                bold: Some(true),
+                underline: Some(true),
+                color_argb: Some(0xFFFF_0000),
+                ..Default::default()
+            },
             30,
         )
         .expect("apply inline style");
@@ -136,16 +132,10 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
             &node_id,
             0,
             5,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             10,
         )
         .expect("bold Alpha");
@@ -155,16 +145,10 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
             &node_id,
             6,
             10,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                italic: Some(true),
+                ..Default::default()
+            },
             20,
         )
         .expect("italic Beta");
@@ -177,16 +161,10 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
             &node_id,
             0,
             5,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             31,
         )
         .expect("replay bold Alpha");
@@ -245,16 +223,10 @@ fn partial_inline_style_undo_and_redo_clears_only_undone_range_in_layout_and_sav
             &node_id,
             6,
             10,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                italic: Some(true),
+                ..Default::default()
+            },
             40,
         )
         .expect("redo italic Beta");
@@ -288,16 +260,10 @@ fn undo_final_inline_style_on_multi_run_paragraph_restores_original_colors() {
             &node_id,
             6,
             10,
-            None,
-            None,
-            None,
-            None,
-            Some(0xFFFF_0000),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                color_argb: Some(0xFFFF_0000),
+                ..Default::default()
+            },
             10,
         )
         .expect("apply red to Blue");

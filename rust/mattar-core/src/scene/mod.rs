@@ -1526,51 +1526,10 @@ impl PageScene {
     /// joining the subpath back to its most recent `MoveTo`).
     fn point_on_stroke(vp: &VectorPathNode, x_pt: f32, y_pt: f32, tol: f32) -> bool {
         let mut min_dist = f32::INFINITY;
-        let mut subpath_start: Option<(f32, f32)> = None;
-        let mut cur: Option<(f32, f32)> = None;
-        for seg in &vp.segments {
-            match seg {
-                VectorPathSegment::MoveTo { x, y } => {
-                    subpath_start = Some((*x, *y));
-                    cur = Some((*x, *y));
-                }
-                VectorPathSegment::LineTo { x, y } => {
-                    if let Some((cx, cy)) = cur {
-                        min_dist =
-                            min_dist.min(Self::pt_to_segment_dist(x_pt, y_pt, cx, cy, *x, *y));
-                    }
-                    cur = Some((*x, *y));
-                }
-                VectorPathSegment::CubicTo {
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    x3,
-                    y3,
-                } => {
-                    if let Some((cx, cy)) = cur {
-                        // Approximate the cubic by sampling its control polygon.
-                        let pts = [(cx, cy), (*x1, *y1), (*x2, *y2), (*x3, *y3)];
-                        for w in pts.windows(2) {
-                            min_dist = min_dist.min(Self::pt_to_segment_dist(
-                                x_pt, y_pt, w[0].0, w[0].1, w[1].0, w[1].1,
-                            ));
-                        }
-                    }
-                    cur = Some((*x3, *y3));
-                }
-                VectorPathSegment::Close => {
-                    if let Some((cx, cy)) = cur
-                        && let Some((sx, sy)) = subpath_start
-                    {
-                        min_dist =
-                            min_dist.min(Self::pt_to_segment_dist(x_pt, y_pt, cx, cy, sx, sy));
-                    }
-                    cur = subpath_start;
-                }
-            }
-        }
+        let _ = visit_path_edges(&vp.segments, |x0, y0, x1, y1| {
+            min_dist = min_dist.min(Self::pt_to_segment_dist(x_pt, y_pt, x0, y0, x1, y1));
+            std::ops::ControlFlow::Continue(())
+        });
         min_dist <= tol
     }
 
@@ -1788,24 +1747,26 @@ impl PageScene {
 
     /// Applies a rich inline style patch (bold/italic/underline/strikethrough/color/size/font_family/highlight/spacing)
     /// to `[start_char..end_char)` while preserving all surrounding runs inside the paragraph.
-    #[allow(clippy::too_many_arguments)]
     pub fn with_inline_style(
         &self,
         atlas: &FontAtlas,
         node_id: &str,
         start_char: usize,
         end_char: usize,
-        bold: Option<bool>,
-        italic: Option<bool>,
-        underline: Option<bool>,
-        strikethrough: Option<bool>,
-        color_argb: Option<u32>,
-        font_size_pt: Option<f32>,
-        font_family: Option<&str>,
-        highlight_color_argb: Option<Option<u32>>,
-        char_spacing_pt: Option<f32>,
-        leading_pt: Option<f32>,
+        patch: &InlineStylePatch<'_>,
     ) -> PdfResult<Self> {
+        let InlineStylePatch {
+            bold,
+            italic,
+            underline,
+            strikethrough,
+            color_argb,
+            font_size_pt,
+            font_family,
+            highlight_color_argb,
+            char_spacing_pt,
+            leading_pt,
+        } = *patch;
         let mut updated = false;
         let new_root = Self::update_text_frame_in_group(&self.root, node_id, &mut updated, |tf| {
             let mut next_tf = tf.clone();
@@ -3171,11 +3132,28 @@ fn rect_shifted(rect: PdfRect, dx: f32, dy: f32) -> PdfRect {
     }
 }
 
-fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32) -> bool {
-    let local_rect = rect_shifted(rect, -vp.transform.e, -vp.transform.f);
+/// Patch of optional inline text formatting properties applied to a character sub-range.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InlineStylePatch<'a> {
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strikethrough: Option<bool>,
+    pub color_argb: Option<u32>,
+    pub font_size_pt: Option<f32>,
+    pub font_family: Option<&'a str>,
+    pub highlight_color_argb: Option<Option<u32>>,
+    pub char_spacing_pt: Option<f32>,
+    pub leading_pt: Option<f32>,
+}
+
+fn visit_path_edges(
+    segments: &[VectorPathSegment],
+    mut visitor: impl FnMut(f32, f32, f32, f32) -> std::ops::ControlFlow<()>,
+) -> std::ops::ControlFlow<()> {
     let mut subpath_start: Option<(f32, f32)> = None;
     let mut cur: Option<(f32, f32)> = None;
-    for seg in &vp.segments {
+    for seg in segments {
         match seg {
             VectorPathSegment::MoveTo { x, y } => {
                 subpath_start = Some((*x, *y));
@@ -3183,9 +3161,9 @@ fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32)
             }
             VectorPathSegment::LineTo { x, y } => {
                 if let Some((cx, cy)) = cur
-                    && segment_intersects_rect(cx, cy, *x, *y, local_rect, tol)
+                    && visitor(cx, cy, *x, *y).is_break()
                 {
-                    return true;
+                    return std::ops::ControlFlow::Break(());
                 }
                 cur = Some((*x, *y));
             }
@@ -3198,11 +3176,11 @@ fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32)
                 y3,
             } => {
                 if let Some((cx, cy)) = cur {
+                    // Approximate the cubic by sampling its control polygon.
                     let pts = [(cx, cy), (*x1, *y1), (*x2, *y2), (*x3, *y3)];
                     for w in pts.windows(2) {
-                        if segment_intersects_rect(w[0].0, w[0].1, w[1].0, w[1].1, local_rect, tol)
-                        {
-                            return true;
+                        if visitor(w[0].0, w[0].1, w[1].0, w[1].1).is_break() {
+                            return std::ops::ControlFlow::Break(());
                         }
                     }
                 }
@@ -3210,23 +3188,33 @@ fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32)
             }
             VectorPathSegment::Close => {
                 if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start)
-                    && segment_intersects_rect(cx, cy, sx, sy, local_rect, tol)
+                    && visitor(cx, cy, sx, sy).is_break()
                 {
-                    return true;
+                    return std::ops::ControlFlow::Break(());
                 }
                 cur = subpath_start;
             }
         }
     }
-    false
+    std::ops::ControlFlow::Continue(())
+}
+
+fn stroke_intersects_rect_with_tol(vp: &VectorPathNode, rect: PdfRect, tol: f32) -> bool {
+    let local_rect = rect_shifted(rect, -vp.transform.e, -vp.transform.f);
+    visit_path_edges(&vp.segments, |x0, y0, x1, y1| {
+        if segment_intersects_rect(x0, y0, x1, y1, local_rect, tol) {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
+        }
+    })
+    .is_break()
 }
 
 fn point_in_path_edges(px: f32, py: f32, vp: &VectorPathNode) -> bool {
     // Ray-cast along +X across flattened segments to test whether (px, py) lies inside vp.
     let mut inside = false;
-    let mut subpath_start: Option<(f32, f32)> = None;
-    let mut cur: Option<(f32, f32)> = None;
-    let mut toggle_edge = |x0: f32, y0: f32, x1: f32, y1: f32| {
+    let _ = visit_path_edges(&vp.segments, |x0, y0, x1, y1| {
         let crosses_y = (y0 > py) != (y1 > py);
         if crosses_y {
             let x_int = x0 + (py - y0) * (x1 - x0) / (y1 - y0);
@@ -3234,43 +3222,8 @@ fn point_in_path_edges(px: f32, py: f32, vp: &VectorPathNode) -> bool {
                 inside = !inside;
             }
         }
-    };
-    for seg in &vp.segments {
-        match seg {
-            VectorPathSegment::MoveTo { x, y } => {
-                subpath_start = Some((*x, *y));
-                cur = Some((*x, *y));
-            }
-            VectorPathSegment::LineTo { x, y } => {
-                if let Some((cx, cy)) = cur {
-                    toggle_edge(cx, cy, *x, *y);
-                }
-                cur = Some((*x, *y));
-            }
-            VectorPathSegment::CubicTo {
-                x1,
-                y1,
-                x2,
-                y2,
-                x3,
-                y3,
-            } => {
-                if let Some((cx, cy)) = cur {
-                    let pts = [(cx, cy), (*x1, *y1), (*x2, *y2), (*x3, *y3)];
-                    for w in pts.windows(2) {
-                        toggle_edge(w[0].0, w[0].1, w[1].0, w[1].1);
-                    }
-                }
-                cur = Some((*x3, *y3));
-            }
-            VectorPathSegment::Close => {
-                if let (Some((cx, cy)), Some((sx, sy))) = (cur, subpath_start) {
-                    toggle_edge(cx, cy, sx, sy);
-                }
-                cur = subpath_start;
-            }
-        }
-    }
+        std::ops::ControlFlow::Continue(())
+    });
     inside
 }
 
@@ -5198,5 +5151,113 @@ mod tests {
             matches!(err, PdfError::InvalidPdf(ref msg) if msg.contains("singular CTM")),
             "expected PdfError::InvalidPdf mentioning singular CTM, got {err:?}"
         );
+    }
+
+    #[test]
+    fn visit_path_edges_handles_move_line_cubic_close_and_multiple_subpaths() {
+        let segments = vec![
+            VectorPathSegment::MoveTo { x: 0.0, y: 0.0 },
+            VectorPathSegment::LineTo { x: 10.0, y: 0.0 },
+            VectorPathSegment::CubicTo {
+                x1: 12.0,
+                y1: 2.0,
+                x2: 14.0,
+                y2: 8.0,
+                x3: 10.0,
+                y3: 10.0,
+            },
+            VectorPathSegment::Close,
+            // Line after Close must start from subpath_start (0, 0).
+            VectorPathSegment::LineTo { x: 0.0, y: 5.0 },
+            // Second subpath.
+            VectorPathSegment::MoveTo { x: 20.0, y: 20.0 },
+            VectorPathSegment::LineTo { x: 30.0, y: 20.0 },
+            VectorPathSegment::Close,
+        ];
+        let mut edges = Vec::new();
+        let flow = visit_path_edges(&segments, |x0, y0, x1, y1| {
+            edges.push((x0, y0, x1, y1));
+            std::ops::ControlFlow::Continue(())
+        });
+        assert!(flow.is_continue());
+        assert_eq!(
+            edges,
+            vec![
+                (0.0, 0.0, 10.0, 0.0),
+                (10.0, 0.0, 12.0, 2.0),
+                (12.0, 2.0, 14.0, 8.0),
+                (14.0, 8.0, 10.0, 10.0),
+                (10.0, 10.0, 0.0, 0.0),
+                (0.0, 0.0, 0.0, 5.0),
+                (20.0, 20.0, 30.0, 20.0),
+                (30.0, 20.0, 20.0, 20.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn visit_path_edges_handles_empty_and_leading_segments_without_moveto() {
+        let mut empty_edges = Vec::new();
+        let empty_flow = visit_path_edges(&[], |x0, y0, x1, y1| {
+            empty_edges.push((x0, y0, x1, y1));
+            std::ops::ControlFlow::Continue(())
+        });
+        assert!(empty_flow.is_continue());
+        assert!(empty_edges.is_empty());
+
+        // Leading LineTo/CubicTo/Close before any MoveTo:
+        // - First LineTo sets cur = (5, 5) without emitting an edge.
+        // - Second LineTo emits (5, 5) -> (15, 5) because cur is now Some.
+        // - Close does not emit because subpath_start is still None, and resets cur = None.
+        // - CubicTo after that sees cur = None, emits nothing, and sets cur = (30, 30).
+        // - Final LineTo emits (30, 30) -> (40, 30).
+        let segments = vec![
+            VectorPathSegment::LineTo { x: 5.0, y: 5.0 },
+            VectorPathSegment::LineTo { x: 15.0, y: 5.0 },
+            VectorPathSegment::Close,
+            VectorPathSegment::CubicTo {
+                x1: 18.0,
+                y1: 10.0,
+                x2: 22.0,
+                y2: 20.0,
+                x3: 30.0,
+                y3: 30.0,
+            },
+            VectorPathSegment::LineTo { x: 40.0, y: 30.0 },
+        ];
+        let mut edges = Vec::new();
+        let flow = visit_path_edges(&segments, |x0, y0, x1, y1| {
+            edges.push((x0, y0, x1, y1));
+            std::ops::ControlFlow::Continue(())
+        });
+        assert!(flow.is_continue());
+        assert_eq!(edges, vec![(5.0, 5.0, 15.0, 5.0), (30.0, 30.0, 40.0, 30.0)]);
+    }
+
+    #[test]
+    fn visit_path_edges_supports_early_break() {
+        let segments = vec![
+            VectorPathSegment::MoveTo { x: 0.0, y: 0.0 },
+            VectorPathSegment::CubicTo {
+                x1: 1.0,
+                y1: 0.0,
+                x2: 2.0,
+                y2: 0.0,
+                x3: 3.0,
+                y3: 0.0,
+            },
+            VectorPathSegment::LineTo { x: 10.0, y: 0.0 },
+        ];
+        let mut visited = 0usize;
+        let flow = visit_path_edges(&segments, |_, _, _, _| {
+            visited += 1;
+            if visited == 2 {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        assert!(flow.is_break());
+        assert_eq!(visited, 2);
     }
 }

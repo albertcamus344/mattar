@@ -1137,16 +1137,11 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
             &edit.node_id,
             0,
             style_end,
-            None,
-            None,
-            Some(true),
-            None,
-            Some(0xFFFF_0000),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                underline: Some(true),
+                color_argb: Some(0xFFFF_0000),
+                ..Default::default()
+            },
             2001,
         );
         let (style_op, _) = finish_op(st0, style_res);

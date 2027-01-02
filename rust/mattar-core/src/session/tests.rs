@@ -59,16 +59,12 @@ fn incremental_save_round_trips_edited_text_and_builds_underlay_preview() {
             &node_id,
             6,
             10,
-            Some(true),
-            None,
-            Some(true),
-            None,
-            Some(0xFFCC_0000),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                underline: Some(true),
+                color_argb: Some(0xFFCC_0000),
+                ..Default::default()
+            },
             2000,
         )
         .expect("apply inline style");
@@ -250,16 +246,11 @@ fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while
             &orange_id,
             0,
             6,
-            None,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            Some(Some(0xFF_FF_FF_00)),
-            None,
-            None,
+            &InlineStylePatch {
+                underline: Some(true),
+                highlight_color_argb: Some(Some(0xFF_FF_FF_00)),
+                ..Default::default()
+            },
             100,
         )
         .expect("underline+highlight on Orange");
@@ -308,16 +299,10 @@ fn named_icc_and_default_cmyk_paint_preserved_across_formatting_and_reflow_while
             &mixed_id,
             beta_start,
             beta_end,
-            None,
-            None,
-            None,
-            None,
-            Some(0xFF_10_80_20),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                color_argb: Some(0xFF_10_80_20),
+                ..Default::default()
+            },
             300,
         )
         .expect("recolor Beta");
@@ -392,16 +377,10 @@ fn pattern_and_clipping_text_remain_conservatively_guarded() {
             &pat_id,
             0,
             9,
-            None,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                underline: Some(true),
+                ..Default::default()
+            },
             100,
         )
         .expect("style pattern text");
@@ -3505,16 +3484,12 @@ fn inline_style_font_family_switch_to_inter_and_notosans_round_trips() {
                 &node_id,
                 0,
                 len,
-                Some(true),
-                Some(family == "Inter"),
-                None,
-                None,
-                None,
-                None,
-                Some(family),
-                None,
-                None,
-                None,
+                &InlineStylePatch {
+                    bold: Some(true),
+                    italic: Some(family == "Inter"),
+                    font_family: Some(family),
+                    ..Default::default()
+                },
                 1000,
             )
             .expect("apply font_family");
@@ -3608,16 +3583,10 @@ fn highlight_color_edit_and_clear_round_trips_after_reopen() {
             &node_id,
             0,
             nodes[0].text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(hl_color)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(hl_color)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("apply highlight");
@@ -3674,16 +3643,10 @@ fn highlight_color_edit_and_clear_round_trips_after_reopen() {
             &re_id,
             0,
             re_nodes[0].text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(None),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
             2000,
         )
         .expect("clear highlight");
@@ -3721,16 +3684,11 @@ fn underline_and_strikethrough_toggle_off_after_reopen() {
             &node_id,
             0,
             len,
-            None,
-            None,
-            Some(true),
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                ..Default::default()
+            },
             1000,
         )
         .expect("enable both");
@@ -3750,16 +3708,10 @@ fn underline_and_strikethrough_toggle_off_after_reopen() {
             &re_id,
             0,
             len,
-            None,
-            None,
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                strikethrough: Some(false),
+                ..Default::default()
+            },
             2000,
         )
         .expect("toggle off strike");
@@ -3791,16 +3743,10 @@ fn underline_and_strikethrough_toggle_off_after_reopen() {
             &id2,
             0,
             len,
-            None,
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                underline: Some(false),
+                ..Default::default()
+            },
             3000,
         )
         .expect("toggle off underline");
@@ -3841,16 +3787,11 @@ fn underline_and_strikethrough_toggle_off_after_reopen() {
             &tp_id,
             0,
             tp_len,
-            None,
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                underline: Some(false),
+                strikethrough: Some(false),
+                ..Default::default()
+            },
             1000,
         )
         .expect("toggle off both");
@@ -3884,16 +3825,11 @@ fn char_spacing_and_leading_trigger_collision_gated_flow() {
         &top_id,
         0,
         len,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(1.8),
-        Some(26.0),
+        &InlineStylePatch {
+            char_spacing_pt: Some(1.8),
+            leading_pt: Some(26.0),
+            ..Default::default()
+        },
         1000,
     )
     .expect("apply spacing");
@@ -3933,16 +3869,11 @@ fn char_spacing_and_leading_trigger_collision_gated_flow() {
             &cid,
             0,
             clen,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(2.0),
-            Some(36.0),
+            &InlineStylePatch {
+                char_spacing_pt: Some(2.0),
+                leading_pt: Some(36.0),
+                ..Default::default()
+            },
             1000,
         )
         .expect("apply style inside card");
@@ -3971,16 +3902,12 @@ fn subrange_inline_style_preserves_adjacent_runs_and_toggles_cleanly() {
         &nid,
         6,
         10,
-        Some(true),
-        None,
-        Some(true),
-        None,
-        Some(0xFFCC_0000),
-        None,
-        None,
-        None,
-        None,
-        None,
+        &InlineStylePatch {
+            bold: Some(true),
+            underline: Some(true),
+            color_argb: Some(0xFFCC_0000),
+            ..Default::default()
+        },
         1000,
     )
     .expect("style Beta");
@@ -3990,16 +3917,12 @@ fn subrange_inline_style_preserves_adjacent_runs_and_toggles_cleanly() {
         &nid,
         11,
         16,
-        None,
-        Some(true),
-        None,
-        Some(true),
-        None,
-        None,
-        Some("Inter"),
-        None,
-        None,
-        None,
+        &InlineStylePatch {
+            italic: Some(true),
+            strikethrough: Some(true),
+            font_family: Some("Inter"),
+            ..Default::default()
+        },
         2000,
     )
     .expect("style Gamma");
@@ -4035,16 +3958,10 @@ fn subrange_inline_style_preserves_adjacent_runs_and_toggles_cleanly() {
         &nid,
         6,
         10,
-        None,
-        None,
-        Some(false),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
+        &InlineStylePatch {
+            underline: Some(false),
+            ..Default::default()
+        },
         3000,
     )
     .expect("toggle off Beta underline");
@@ -4341,16 +4258,10 @@ fn non_finite_style_and_transform_inputs_return_invalid_pdf_without_hang() {
                 &text_id,
                 0,
                 5,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(bad),
-                None,
-                None,
-                None,
-                None,
+                &InlineStylePatch {
+                    font_size_pt: Some(bad),
+                    ..Default::default()
+                },
                 100
             ),
             Err(PdfError::InvalidPdf(_))
@@ -4361,16 +4272,10 @@ fn non_finite_style_and_transform_inputs_return_invalid_pdf_without_hang() {
                 &text_id,
                 0,
                 5,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(bad),
-                None,
+                &InlineStylePatch {
+                    char_spacing_pt: Some(bad),
+                    ..Default::default()
+                },
                 101
             ),
             Err(PdfError::InvalidPdf(_))
@@ -4381,16 +4286,10 @@ fn non_finite_style_and_transform_inputs_return_invalid_pdf_without_hang() {
                 &text_id,
                 0,
                 5,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(bad),
+                &InlineStylePatch {
+                    leading_pt: Some(bad),
+                    ..Default::default()
+                },
                 102
             ),
             Err(PdfError::InvalidPdf(_))
@@ -4577,16 +4476,10 @@ fn multiline_four_line_highlight_underline_strike_reattaches_and_clears_cleanly(
             &target_id,
             0,
             text_len,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(None),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
             2000,
         )
         .expect("clear highlight");
@@ -4805,16 +4698,10 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
         &id0,
         0,
         len0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(None),
-        None,
-        None,
+        &InlineStylePatch {
+            highlight_color_argb: Some(None),
+            ..Default::default()
+        },
         1000,
     )
     .expect("clear hl on line 0");
@@ -4909,16 +4796,10 @@ fn multiline_newline_edit_reopens_as_single_text_frame() {
             &nid,
             0,
             nl,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(0xFFFFFF00)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(0xFFFFFF00)),
+                ..Default::default()
+            },
             2000,
         )
         .expect("highlight yellow");
@@ -5404,16 +5285,10 @@ fn inline_style_switches_to_page_sibling_and_never_leaks_other_page_fonts() {
             &node_id,
             0,
             len,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             1000,
         )
         .expect("toggle bold on");
@@ -5446,16 +5321,10 @@ fn inline_style_switches_to_page_sibling_and_never_leaks_other_page_fonts() {
             &rb_id,
             0,
             len,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(false),
+                ..Default::default()
+            },
             2000,
         )
         .expect("toggle bold off");
@@ -5475,16 +5344,10 @@ fn inline_style_switches_to_page_sibling_and_never_leaks_other_page_fonts() {
             &rb_id,
             0,
             len,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                italic: Some(true),
+                ..Default::default()
+            },
             3000,
         )
         .expect("toggle italic on");
@@ -5533,16 +5396,10 @@ fn single_face_embedded_bold_serif_unbold_and_italic_fallback_round_trip() {
             &node_id,
             0,
             len,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(false),
+                ..Default::default()
+            },
             1000,
         )
         .expect("unbold");
@@ -5578,16 +5435,10 @@ fn single_face_embedded_bold_serif_unbold_and_italic_fallback_round_trip() {
             &reg_id,
             0,
             len,
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                italic: Some(true),
+                ..Default::default()
+            },
             2000,
         )
         .expect("italic on");
@@ -5610,16 +5461,10 @@ fn single_face_embedded_bold_serif_unbold_and_italic_fallback_round_trip() {
             &ital_id,
             0,
             len,
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                italic: Some(false),
+                ..Default::default()
+            },
             3000,
         )
         .expect("italic off");
@@ -5957,16 +5802,10 @@ fn round_trip_repeated_bold_edits_allocate_collision_free_key_without_splitting_
             &first_id,
             0,
             first_len,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             1000,
         )
         .expect("bold first node");
@@ -6011,16 +5850,10 @@ fn round_trip_repeated_bold_edits_allocate_collision_free_key_without_splitting_
             &second_id,
             0,
             second_len,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             2000,
         )
         .expect("bold second node");
@@ -6091,16 +5924,10 @@ fn disjoint_same_color_highlights_produce_separate_rects_and_round_trip() {
             &node_id,
             0,
             5,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(yellow)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(yellow)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("highlight Alpha");
@@ -6110,16 +5937,10 @@ fn disjoint_same_color_highlights_produce_separate_rects_and_round_trip() {
             &node_id,
             13,
             18,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(yellow)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(yellow)),
+                ..Default::default()
+            },
             1001,
         )
         .expect("highlight Gamma");
@@ -6196,16 +6017,10 @@ fn disjoint_same_color_highlights_produce_separate_rects_and_round_trip() {
             &re_id,
             0,
             len,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(None),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
             2001,
         )
         .expect("clear highlights");
@@ -6238,16 +6053,10 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
             &node_id,
             0,
             6,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(yellow)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(yellow)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("highlight Yellow");
@@ -6257,16 +6066,10 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
             &node_id,
             13,
             18,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(green)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(green)),
+                ..Default::default()
+            },
             1001,
         )
         .expect("highlight Green");
@@ -6375,16 +6178,10 @@ fn subrange_highlight_on_untouched_sibling_survives_page_resplice() {
             &id0,
             0,
             5,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(yellow)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(yellow)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("highlight Alpha");
@@ -7003,16 +6800,10 @@ fn compile_save_and_preview_skip_shaping_unmodified_styled_nodes() {
             &p0_hl_setup.id,
             0,
             p0_hl_setup.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(hl_color)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(hl_color)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("highlight p0 sibling");
@@ -7023,16 +6814,10 @@ fn compile_save_and_preview_skip_shaping_unmodified_styled_nodes() {
             &p1_setup[0].id,
             0,
             p1_setup[0].text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(hl_color)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(hl_color)),
+                ..Default::default()
+            },
             1001,
         )
         .expect("highlight p1 node");
@@ -7239,16 +7024,10 @@ fn compile_save_force_splice_shapes_promoted_styled_node() {
                 &node.id,
                 0,
                 node.text.chars().count(),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(Some(hl_color)),
-                None,
-                None,
+                &InlineStylePatch {
+                    highlight_color_argb: Some(Some(hl_color)),
+                    ..Default::default()
+                },
                 1000,
             )
             .expect("highlight");
@@ -7307,16 +7086,13 @@ fn summarize_text_frame_uses_all_non_empty_runs_and_detail_exports_ordered_runs(
             &node_id,
             0,
             5,
-            Some(true),
-            Some(true),
-            Some(true),
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                italic: Some(true),
+                underline: Some(true),
+                strikethrough: Some(true),
+                ..Default::default()
+            },
             1000,
         )
         .expect("apply partial inline style");
@@ -7375,16 +7151,10 @@ fn summarize_text_frame_uses_all_non_empty_runs_and_detail_exports_ordered_runs(
             &node_id,
             5,
             12,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            &InlineStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
             2000,
         )
         .expect("apply bold to remainder");
@@ -7565,16 +7335,10 @@ fn materialize_node_highlight_preserves_untouched_runs_on_subrange_edit_and_clea
             &added_id,
             6,
             10,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(None),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(None),
+                ..Default::default()
+            },
             200,
         )
         .expect("clear subrange highlight");
@@ -7633,16 +7397,10 @@ fn materialize_node_highlight_preserves_untouched_runs_on_subrange_edit_and_clea
             &added_id,
             6,
             10,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Some(cyan)),
-            None,
-            None,
+            &InlineStylePatch {
+                highlight_color_argb: Some(Some(cyan)),
+                ..Default::default()
+            },
         )
         .expect("recolor subrange on node-level-only highlight");
     let updated_tf = next.find_text_node(&added_id).expect("updated tf");

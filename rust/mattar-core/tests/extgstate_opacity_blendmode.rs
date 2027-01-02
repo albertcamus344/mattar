@@ -135,16 +135,10 @@ fn text_and_highlight_opacity_blendmode_preserved() {
                 &hl_node.id,
                 0,
                 hl_node.text.chars().count(),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(Some(0x66FF_FF00)),
-                None,
-                None,
+                &mattar_core::InlineStylePatch {
+                    highlight_color_argb: Some(Some(0x66FF_FF00)),
+                    ..Default::default()
+                },
                 100,
             )
             .expect("apply 40% yellow highlight");
@@ -156,16 +150,10 @@ fn text_and_highlight_opacity_blendmode_preserved() {
                 &wm_node.id,
                 0,
                 wm_node.text.chars().count(),
-                None,
-                None,
-                None,
-                None,
-                Some(0x80FF_0000),
-                None,
-                None,
-                None,
-                None,
-                None,
+                &mattar_core::InlineStylePatch {
+                    color_argb: Some(0x80FF_0000),
+                    ..Default::default()
+                },
                 200,
             )
             .expect("edit watermark color to 50% red");
@@ -293,16 +281,12 @@ fn translucent_underline_and_strikethrough_emit_stroke_alpha_gs() {
             &nodes[0].id,
             0,
             nodes[0].text.chars().count(),
-            None,
-            None,
-            Some(true),
-            Some(true),
-            Some(0x8000_00FF),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                color_argb: Some(0x8000_00FF),
+                ..Default::default()
+            },
             100,
         )
         .expect("apply translucent underline + strikethrough");
@@ -379,16 +363,10 @@ fn multi_run_mixed_alpha_and_blend_mode_roundtrip() {
             &nodes[0].id,
             0,
             5,
-            None,
-            None,
-            None,
-            None,
-            Some(0x8000_FF00),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                color_argb: Some(0x8000_FF00),
+                ..Default::default()
+            },
             100,
         )
         .expect("recolor first run");
@@ -468,16 +446,10 @@ fn shared_bt_et_sibling_isolation_restores_gs_without_q_q_et_bt() {
             &edited.id,
             0,
             edited.text.chars().count(),
-            None,
-            None,
-            None,
-            None,
-            Some(0x80FF_0000),
-            None,
-            None,
-            None,
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                color_argb: Some(0x80FF_0000),
+                ..Default::default()
+            },
             100,
         )
         .expect("set EditedLine to 50% red");
@@ -608,16 +580,11 @@ fn form_xobject_translucent_text_merges_extgstate_resources() {
                 &form_node.id,
                 0,
                 form_node.text.chars().count(),
-                None,
-                None,
-                None,
-                None,
-                Some(0x80FF_0000),
-                None,
-                None,
-                Some(Some(0x66FF_FF00)),
-                None,
-                None,
+                &mattar_core::InlineStylePatch {
+                    color_argb: Some(0x80FF_0000),
+                    highlight_color_argb: Some(Some(0x66FF_FF00)),
+                    ..Default::default()
+                },
                 100,
             )
             .expect("style form text");

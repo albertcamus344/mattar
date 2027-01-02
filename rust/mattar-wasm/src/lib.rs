@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use js_sys::Uint8Array;
-use mattar_core::{PdfSession, SaveMode};
+use mattar_core::{InlineStylePatch, PdfSession, SaveMode};
 use wasm_bindgen::prelude::*;
 
 /// WebAssembly session wrapper exposing the exact same `mattar-core` scene graph and
@@ -102,6 +102,18 @@ impl WasmPdfSession {
         } else {
             highlight_color_argb.map(Some)
         };
+        let patch = InlineStylePatch {
+            bold,
+            italic,
+            underline,
+            strikethrough,
+            color_argb,
+            font_size_pt,
+            font_family: font_family.as_deref(),
+            highlight_color_argb: hl_opt,
+            char_spacing_pt,
+            leading_pt,
+        };
         let frame = self
             .session
             .apply_inline_style(
@@ -109,16 +121,7 @@ impl WasmPdfSession {
                 node_id,
                 start_char as usize,
                 end_char as usize,
-                bold,
-                italic,
-                underline,
-                strikethrough,
-                color_argb,
-                font_size_pt,
-                font_family.as_deref(),
-                hl_opt,
-                char_spacing_pt,
-                leading_pt,
+                &patch,
                 timestamp_ms.max(0.0) as u64,
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;

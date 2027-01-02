@@ -1752,16 +1752,13 @@ fn mtrd_v2_section7_highlight_decode_and_composite_test() {
             &node_id,
             0,
             nodes[0].text.chars().count(),
-            None,
-            None,
-            Some(true),
-            Some(true),
-            None,
-            None,
-            Some("Inter"),
-            Some(Some(0xFFFF_EE58)),
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                underline: Some(true),
+                strikethrough: Some(true),
+                font_family: Some("Inter"),
+                highlight_color_argb: Some(Some(0xFFFF_EE58)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("apply_inline_style");
@@ -1850,16 +1847,16 @@ fn pdfium_highlight_decoration_fonts_and_vector_rendering() {
             &nodes[0].id,
             0,
             nodes[0].text.chars().count(),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(true),
-            Some(0xFF11_2233),
-            None,
-            Some("NotoSans"),
-            Some(Some(0xFFFF_F176)),
-            None,
-            None,
+            &mattar_core::InlineStylePatch {
+                bold: Some(true),
+                italic: Some(false),
+                underline: Some(true),
+                strikethrough: Some(true),
+                color_argb: Some(0xFF11_2233),
+                font_family: Some("NotoSans"),
+                highlight_color_argb: Some(Some(0xFFFF_F176)),
+                ..Default::default()
+            },
             1000,
         )
         .expect("style");
