@@ -3,6 +3,7 @@ package com.mattar.app.features.viewer
 import android.graphics.RectF
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -278,23 +282,7 @@ internal fun BoxScope.ViewerModeChrome(
                     } else {
                         null
                     }
-                    AnimatedVisibility(
-                        visible = placedStyleTarget != null,
-                        enter = MattarMotion.enter(
-                            reducedMotion,
-                            expandVertically(
-                                expandFrom = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                        exit = MattarMotion.exit(
-                            reducedMotion,
-                            shrinkVertically(
-                                shrinkTowards = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                    ) {
+                    StylePopoverVisibility(visible = placedStyleTarget != null) {
                         placedStyleTarget?.let { target ->
                             PlacedAnnotationStylePopover(
                                 target = target,
@@ -308,23 +296,7 @@ internal fun BoxScope.ViewerModeChrome(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.showStylePopover && editor.mode == EditorMode.Annotate,
-                        enter = MattarMotion.enter(
-                            reducedMotion,
-                            expandVertically(
-                                expandFrom = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                        exit = MattarMotion.exit(
-                            reducedMotion,
-                            shrinkVertically(
-                                shrinkTowards = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                    ) {
+                    StylePopoverVisibility(visible = uiState.showStylePopover && editor.mode == EditorMode.Annotate) {
                         AnnotateStylePopover(
                             tool = editor.annotateTool,
                             penColor = editor.penColor,
@@ -435,23 +407,7 @@ internal fun BoxScope.ViewerModeChrome(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.showStylePopover && editor.mode == EditorMode.Sign,
-                        enter = MattarMotion.enter(
-                            reducedMotion,
-                            expandVertically(
-                                expandFrom = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                        exit = MattarMotion.exit(
-                            reducedMotion,
-                            shrinkVertically(
-                                shrinkTowards = Alignment.Bottom,
-                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                        ),
-                    ) {
+                    StylePopoverVisibility(visible = uiState.showStylePopover && editor.mode == EditorMode.Sign) {
                         SignStylePopover(
                             signTool = editor.signTool,
                             signDateFormat = editor.signDateFormat,
@@ -697,87 +653,31 @@ internal fun BoxScope.ViewerModeChrome(
                                 }
 
                                 // Pinned integrated Style trigger inside the Floating Toolbar
-                                AnimatedVisibility(
+                                PinnedToolbarOrb(
                                     visible = isAnnotateCustomizable || isSignCustomizable,
-                                    enter = MattarMotion.enter(
-                                        reducedMotion,
-                                        expandHorizontally(
-                                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    ),
-                                    exit = MattarMotion.exit(
-                                        reducedMotion,
-                                        shrinkHorizontally(
-                                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    ),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(22.dp)
-                                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                                        )
-                                        CircularTonalToolbarButton(
-                                            icon = MaterialSymbols.Tune,
-                                            contentDescription = stringResource(R.string.viewer_tool_customize_style_cd),
-                                            selected = uiState.showStylePopover,
-                                            tag = "editor_style_orb",
-                                            role = Role.Button,
-                                            onClick = {
-                                                uiState.showModePicker = false
-                                                uiState.showAnnotationStylePopover = false
-                                                uiState.showStylePopover = !uiState.showStylePopover
-                                            },
-                                        )
-                                    }
-                                }
+                                    icon = MaterialSymbols.Tune,
+                                    contentDescription = stringResource(R.string.viewer_tool_customize_style_cd),
+                                    selected = uiState.showStylePopover,
+                                    tag = "editor_style_orb",
+                                    onClick = {
+                                        uiState.showModePicker = false
+                                        uiState.showAnnotationStylePopover = false
+                                        uiState.showStylePopover = !uiState.showStylePopover
+                                    },
+                                )
 
                                 // Pinned integrated AcroForm Fields trigger inside the Floating Toolbar (Sign mode)
-                                AnimatedVisibility(
+                                PinnedToolbarOrb(
                                     visible = showFormsOrb,
-                                    enter = MattarMotion.enter(
-                                        reducedMotion,
-                                        expandHorizontally(
-                                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    ),
-                                    exit = MattarMotion.exit(
-                                        reducedMotion,
-                                        shrinkHorizontally(
-                                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    ),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(22.dp)
-                                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                                        )
-                                        CircularTonalToolbarButton(
-                                            icon = MaterialSymbols.ListAlt,
-                                            contentDescription = stringResource(R.string.viewer_tool_fill_form_fields_cd),
-                                            selected = uiState.showFillAcroForm,
-                                            tag = "editor_forms_orb",
-                                            role = Role.Button,
-                                            onClick = {
-                                                uiState.showModePicker = false
-                                                uiState.showFillAcroForm = true
-                                            },
-                                        )
-                                    }
-                                }
+                                    icon = MaterialSymbols.ListAlt,
+                                    contentDescription = stringResource(R.string.viewer_tool_fill_form_fields_cd),
+                                    selected = uiState.showFillAcroForm,
+                                    tag = "editor_forms_orb",
+                                    onClick = {
+                                        uiState.showModePicker = false
+                                        uiState.showFillAcroForm = true
+                                    },
+                                )
                             }
                         }
 
@@ -896,4 +796,79 @@ internal fun BoxScope.ViewerBottomOverlayStack(
 
         primaryBottomContent()
     }
+}
+
+@Composable
+private fun RowScope.PinnedToolbarOrb(
+    visible: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val scheme = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = MattarMotion.enter(
+            reducedMotion,
+            expandHorizontally(
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+        ),
+        exit = MattarMotion.exit(
+            reducedMotion,
+            shrinkHorizontally(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(start = 4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.45f)),
+            )
+            CircularTonalToolbarButton(
+                icon = icon,
+                contentDescription = contentDescription,
+                selected = selected,
+                tag = tag,
+                role = Role.Button,
+                onClick = onClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.StylePopoverVisibility(
+    visible: Boolean,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = MattarMotion.enter(
+            reducedMotion,
+            expandVertically(
+                expandFrom = Alignment.Bottom,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+        ),
+        exit = MattarMotion.exit(
+            reducedMotion,
+            shrinkVertically(
+                shrinkTowards = Alignment.Bottom,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+        ),
+        content = content,
+    )
 }

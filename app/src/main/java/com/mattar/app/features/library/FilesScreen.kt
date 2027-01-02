@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.designsystem.components.AccessibleIconAction
-import com.mattar.app.designsystem.components.BrowseDocumentActionDialogs
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentBrowseTabBar
 import com.mattar.app.designsystem.components.DocumentGridCard
@@ -66,7 +65,6 @@ import com.mattar.app.designsystem.components.DocumentPagerScrollElevationState
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentRow
-import com.mattar.app.designsystem.components.DocumentRowActions
 import com.mattar.app.designsystem.components.DocumentRowSkeleton
 import com.mattar.app.designsystem.components.DocumentSortViewBar
 import com.mattar.app.designsystem.components.EmptyDocuments
@@ -84,8 +82,8 @@ import com.mattar.app.designsystem.components.rememberDocumentSelectionState
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
-import com.mattar.app.features.shareFile
-import com.mattar.app.features.shareMultiplePdfs
+import com.mattar.app.features.BrowseDocumentActionDialogHost
+import com.mattar.app.features.rememberBrowseDocumentActionController
 import com.mattar.app.features.tools.ToolboxSheetHost
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
@@ -232,55 +230,20 @@ fun FilesScreen(
     // Dialog / Sheet states
     var showFullFilePicker by remember { mutableStateOf(false) }
     val resolvedToolboxHostState = toolboxHostState ?: rememberToolboxSheetHostState()
-    var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
-    var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
     var showManageFolders by remember { mutableStateOf(false) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
     var pendingDeleteForeverDocs by remember { mutableStateOf<List<PdfDocument>>(emptyList()) }
-    val documentRowActions = remember(
-        onOpenDocument,
-        onToggleFavorite,
-        onDuplicate,
-        onDelete,
-        context,
-        vm,
-        resolvedToolboxHostState,
-    ) {
-        DocumentRowActions(
-            onOpen = onOpenDocument,
-            onToggleFavorite = onToggleFavorite,
-            onDuplicate = onDuplicate,
-            onDelete = { doc ->
-                if (vm != null) {
-                    vm.moveToTrash(doc)
-                } else {
-                    onDelete(doc)
-                }
-            },
-            onShare = { doc -> shareFile(context, doc.file, "Share ${doc.name}") },
-            onRename = { doc -> renameTarget = doc },
-            onMoveToFolder = if (vm != null) {
-                { doc -> moveToFolderTargets = listOf(doc) }
-            } else {
-                null
-            },
-            onExportAs = if (vm != null) {
-                { doc -> resolvedToolboxHostState.openConvert(doc) }
-            } else {
-                null
-            },
-            onCompress = if (vm != null) {
-                { doc -> resolvedToolboxHostState.openCompress(doc) }
-            } else {
-                null
-            },
-            onProtect = if (vm != null) {
-                { doc -> resolvedToolboxHostState.openProtect(doc) }
-            } else {
-                null
-            },
-        )
-    }
+    val actionController = rememberBrowseDocumentActionController(
+        vm = vm,
+        selectionState = selectionState,
+        toolboxHostState = resolvedToolboxHostState,
+        onOpenDocument = onOpenDocument,
+        onToggleFavorite = onToggleFavorite,
+        onDuplicate = onDuplicate,
+        onDelete = onDelete,
+        onMergeFallback = resolvedToolboxHostState::openMerge,
+    )
+    val documentRowActions = actionController.documentRowActions
 
     val isTrashTab = filter == DocumentBrowseTabKey.Trash
     val visibleSelectableDocs = remember(isTrashTab, trashedDocuments, documents, filter, sortField, sortAscending) {
@@ -402,41 +365,15 @@ fun FilesScreen(
                         selectedCount = selectionState.selectedCount,
                         totalCount = visible.size,
                         onClearSelection = selectionState::clear,
-                        onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
-                        onMergeSelected = {
-                            if (selectedDocs.size >= 2) {
-                                resolvedToolboxHostState.openMerge(selectedDocs)
-                                selectionState.clear()
-                            }
-                        },
-                        onShareSelected = {
-                            if (selectedDocs.isEmpty()) return@ContextualTopBar
-                            shareMultiplePdfs(context, selectedDocs)
-                            selectionState.clear()
-                        },
-                        onMoveSelected = if (vm != null) {
-                            {
-                                if (selectedDocs.isNotEmpty()) {
-                                    moveToFolderTargets = selectedDocs
-                                }
-                            }
+                        onSelectAll = { actionController.toggleSelectAll(visible) },
+                        onMergeSelected = { actionController.mergeSelected(selectedDocs) },
+                        onShareSelected = { actionController.shareSelected(selectedDocs) },
+                        onMoveSelected = if (actionController.canMoveSelected) {
+                            { actionController.requestMoveSelected(selectedDocs) }
                         } else {
                             null
                         },
-                        onDeleteSelected = {
-                            if (selectedDocs.isNotEmpty()) {
-                                selectionState.clear()
-                                if (vm != null) {
-                                    if (selectedDocs.size == 1) {
-                                        vm.moveToTrash(selectedDocs.first())
-                                    } else {
-                                        vm.moveToTrashBatch(selectedDocs)
-                                    }
-                                } else {
-                                    selectedDocs.forEach(onDelete)
-                                }
-                            }
-                        },
+                        onDeleteSelected = { actionController.deleteSelected(selectedDocs) },
                     )
                 }
             } else {
@@ -659,25 +596,12 @@ fun FilesScreen(
         )
     }
 
-    BrowseDocumentActionDialogs(
+    BrowseDocumentActionDialogHost(
+        controller = actionController,
+        vm = vm,
         documents = documents,
         customFolders = customFolders,
         selectionState = selectionState,
-        renameTarget = renameTarget,
-        onDismissRename = { renameTarget = null },
-        onRenameDocument = vm?.let { viewModel -> { doc, newName -> viewModel.renameDocument(doc, newName) } },
-        moveToFolderTargets = moveToFolderTargets,
-        onDismissMoveToFolder = { moveToFolderTargets = null },
-        onMoveDocumentsToFolder = vm?.let { viewModel ->
-            { targets, folderName ->
-                if (targets.size == 1) {
-                    viewModel.moveDocumentToFolder(targets.first(), folderName)
-                } else {
-                    viewModel.moveDocumentsToFolder(targets, folderName)
-                }
-            }
-        },
-        onCreateFolder = vm?.let { viewModel -> { name -> viewModel.addFolder(name) } },
     )
 
     if (showManageFolders && vm != null) {

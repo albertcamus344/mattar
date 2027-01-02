@@ -2706,62 +2706,13 @@ internal fun EditorViewSplitButton(
             }
         }
 
-        MattarDropdownMenu(
+        EditorModeDropdownMenu(
             expanded = expanded,
-            onDismissRequest = onDismiss,
-            modifier = Modifier.widthIn(min = 180.dp),
-        ) {
-            listOf(
-                EditorMode.Annotate to "split_menu_annotate",
-                EditorMode.Edit to "split_menu_edit",
-                EditorMode.Sign to "split_menu_sign",
-            ).forEach { (itemMode, tag) ->
-                val isPrimary = itemMode == primaryMode
-                DropdownMenuItem(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(
-                            if (isPrimary) {
-                                scheme.secondaryContainer.copy(alpha = 0.78f)
-                            } else {
-                                Color.Transparent
-                            },
-                        )
-                        .testTag(tag),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = editorModeIcon(itemMode),
-                            contentDescription = null,
-                            tint = if (isPrimary) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = editorModeMenuLabel(itemMode),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isPrimary) scheme.onSecondaryContainer else scheme.onSurface,
-                            maxLines = 1,
-                        )
-                    },
-                    trailingIcon = if (isPrimary) {
-                        {
-                            Icon(
-                                imageVector = MaterialSymbols.Check,
-                                contentDescription = null,
-                                tint = scheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    onClick = { onSelectMode(itemMode) },
-                )
-            }
-        }
+            selectedMode = primaryMode,
+            tagPrefix = "split_menu",
+            onDismiss = onDismiss,
+            onSelectMode = onSelectMode,
+        )
     }
 }
 
@@ -2851,61 +2802,79 @@ internal fun EditorModeMenuButton(
             }
         }
 
-        MattarDropdownMenu(
+        EditorModeDropdownMenu(
             expanded = expanded,
-            onDismissRequest = onDismiss,
-            modifier = Modifier.widthIn(min = 180.dp),
-        ) {
-            listOf(
-                EditorMode.Annotate to "mode_menu_annotate",
-                EditorMode.Edit to "mode_menu_edit",
-                EditorMode.Sign to "mode_menu_sign",
-            ).forEach { (itemMode, tag) ->
-                val selected = itemMode == currentMode
-                DropdownMenuItem(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(
-                            if (selected) {
-                                scheme.secondaryContainer.copy(alpha = 0.78f)
-                            } else {
-                                Color.Transparent
-                            },
-                        )
-                        .testTag(tag),
-                    leadingIcon = {
+            selectedMode = currentMode,
+            tagPrefix = "mode_menu",
+            onDismiss = onDismiss,
+            onSelectMode = onSelectMode,
+        )
+    }
+}
+
+@Composable
+private fun EditorModeDropdownMenu(
+    expanded: Boolean,
+    selectedMode: EditorMode,
+    tagPrefix: String,
+    onDismiss: () -> Unit,
+    onSelectMode: (EditorMode) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    MattarDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(min = 180.dp),
+    ) {
+        listOf(
+            EditorMode.Annotate to "${tagPrefix}_annotate",
+            EditorMode.Edit to "${tagPrefix}_edit",
+            EditorMode.Sign to "${tagPrefix}_sign",
+        ).forEach { (itemMode, tag) ->
+            val selected = itemMode == selectedMode
+            DropdownMenuItem(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(
+                        if (selected) {
+                            scheme.secondaryContainer.copy(alpha = 0.78f)
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .testTag(tag),
+                leadingIcon = {
+                    Icon(
+                        imageVector = editorModeIcon(itemMode),
+                        contentDescription = null,
+                        tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                text = {
+                    Text(
+                        text = editorModeMenuLabel(itemMode),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                        maxLines = 1,
+                    )
+                },
+                trailingIcon = if (selected) {
+                    {
                         Icon(
-                            imageVector = editorModeIcon(itemMode),
+                            imageVector = MaterialSymbols.Check,
                             contentDescription = null,
-                            tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                            tint = scheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
                         )
-                    },
-                    text = {
-                        Text(
-                            text = editorModeMenuLabel(itemMode),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-                            maxLines = 1,
-                        )
-                    },
-                    trailingIcon = if (selected) {
-                        {
-                            Icon(
-                                imageVector = MaterialSymbols.Check,
-                                contentDescription = null,
-                                tint = scheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    onClick = { onSelectMode(itemMode) },
-                )
-            }
+                    }
+                } else {
+                    null
+                },
+                onClick = { onSelectMode(itemMode) },
+            )
         }
     }
 }

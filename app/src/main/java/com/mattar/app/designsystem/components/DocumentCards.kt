@@ -207,91 +207,20 @@ fun DocumentRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (doc.isEncrypted) {
-                            Icon(
-                                imageVector = MaterialSymbols.Lock,
-                                contentDescription = stringResource(R.string.components_password_protected_cd),
-                                tint = subtitleColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                        if (doc.isFavorite) {
-                            Icon(
-                                imageVector = MaterialSymbols.StarFilled,
-                                contentDescription = stringResource(R.string.components_starred_cd),
-                                tint = subtitleColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.components_doc_meta_edited,
-                                formatBytes(doc.sizeBytes),
-                                relativeTimeText(doc.modifiedAt).asString(),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = subtitleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    DocumentMetadataRow(
+                        doc = doc,
+                        tint = subtitleColor,
+                        iconSize = 14.dp,
+                    )
                 }
             }
             if (isSelected || isSelectMode) {
-                val selectDocCd = stringResource(
-                    if (isSelected) {
-                        R.string.components_deselect_document_cd
-                    } else {
-                        R.string.components_select_document_cd
-                    },
-                    doc.name,
+                DocumentSelectionCheckbox(
+                    docName = doc.name,
+                    isSelected = isSelected,
+                    enabled = onToggleSelect != null,
+                    onToggle = { onToggleSelect?.invoke() },
                 )
-                Box(
-                    modifier = Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .toggleable(
-                                value = isSelected,
-                                enabled = onToggleSelect != null,
-                                role = Role.Checkbox,
-                                onValueChange = { onToggleSelect?.invoke() },
-                            )
-                            .semantics {
-                                contentDescription = selectDocCd
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(MaterialTheme.shapes.extraSmall)
-                                .background(if (isSelected) scheme.primary else Color.Transparent)
-                                .border(
-                                    width = if (isSelected) 0.dp else 1.5.dp,
-                                    color = if (isSelected) Color.Transparent else scheme.outline,
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Check,
-                                    contentDescription = null,
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
             } else if (trailingActions != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -816,84 +745,19 @@ fun DocumentGridCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val subtitleColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (doc.isEncrypted) {
-                        Icon(
-                            imageVector = MaterialSymbols.Lock,
-                            contentDescription = stringResource(R.string.components_password_protected_cd),
-                            tint = subtitleColor,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                    if (doc.isFavorite) {
-                        Icon(
-                            imageVector = MaterialSymbols.StarFilled,
-                            contentDescription = stringResource(R.string.components_starred_cd),
-                            tint = subtitleColor,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            R.string.components_doc_meta_edited,
-                            formatBytes(doc.sizeBytes),
-                            relativeTimeText(doc.modifiedAt).asString(),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = subtitleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                DocumentMetadataRow(
+                    doc = doc,
+                    tint = subtitleColor,
+                    iconSize = 13.dp,
+                )
             }
             if (isSelected || isSelectMode) {
-                val gridSelectDocCd = stringResource(
-                    if (isSelected) {
-                        R.string.components_deselect_document_cd
-                    } else {
-                        R.string.components_select_document_cd
-                    },
-                    doc.name,
+                DocumentSelectionCheckbox(
+                    docName = doc.name,
+                    isSelected = isSelected,
+                    enabled = true,
+                    onToggle = { (onToggleSelect ?: onOpen).invoke() },
                 )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .toggleable(
-                            value = isSelected,
-                            role = Role.Checkbox,
-                            onValueChange = { (onToggleSelect ?: onOpen).invoke() },
-                        )
-                        .semantics {
-                            contentDescription = gridSelectDocCd
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .background(if (isSelected) scheme.primary else Color.Transparent)
-                            .border(
-                                width = if (isSelected) 0.dp else 1.5.dp,
-                                color = if (isSelected) Color.Transparent else scheme.outline,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = MaterialSymbols.Check,
-                                contentDescription = null,
-                                tint = scheme.onPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
             } else if (hasMenuActions) {
                 DocumentOverflowMenu(
                     doc = doc,
@@ -948,6 +812,101 @@ fun DocumentGridCard(
         onCompress = actions.onCompress?.let { handler -> { handler(doc) } },
         onProtect = actions.onProtect?.let { handler -> { handler(doc) } },
     )
+}
+
+@Composable
+private fun DocumentMetadataRow(
+    doc: PdfDocument,
+    tint: Color,
+    iconSize: Dp,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (doc.isEncrypted) {
+            Icon(
+                imageVector = MaterialSymbols.Lock,
+                contentDescription = stringResource(R.string.components_password_protected_cd),
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+        if (doc.isFavorite) {
+            Icon(
+                imageVector = MaterialSymbols.StarFilled,
+                contentDescription = stringResource(R.string.components_starred_cd),
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+        Text(
+            text = stringResource(
+                R.string.components_doc_meta_edited,
+                formatBytes(doc.sizeBytes),
+                relativeTimeText(doc.modifiedAt).asString(),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DocumentSelectionCheckbox(
+    docName: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val selectDocCd = stringResource(
+        if (isSelected) {
+            R.string.components_deselect_document_cd
+        } else {
+            R.string.components_select_document_cd
+        },
+        docName,
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .toggleable(
+                value = isSelected,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .semantics {
+                contentDescription = selectDocCd
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(if (isSelected) scheme.primary else Color.Transparent)
+                .border(
+                    width = if (isSelected) 0.dp else 1.5.dp,
+                    color = if (isSelected) Color.Transparent else scheme.outline,
+                    shape = MaterialTheme.shapes.extraSmall,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isSelected) {
+                Icon(
+                    imageVector = MaterialSymbols.Check,
+                    contentDescription = null,
+                    tint = scheme.onPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 private fun hasDocumentNonDestructiveMenuActions(

@@ -4,7 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +40,7 @@ class DocumentCardsTest {
         id: String = "doc-1",
         name: String = "Quarterly Report.pdf",
         isFavorite: Boolean = false,
+        isEncrypted: Boolean = false,
     ) = PdfDocument(
         id = id,
         name = name,
@@ -42,6 +50,7 @@ class DocumentCardsTest {
         addedAt = 1_700_000_000_000L,
         modifiedAt = 1_700_000_000_000L,
         isFavorite = isFavorite,
+        isEncrypted = isEncrypted,
     )
 
     @Test
@@ -511,5 +520,134 @@ class DocumentCardsTest {
         composeRule.waitForIdle()
         assertEquals(0, openCount)
         assertEquals(1, toggleCount)
+    }
+
+    @Test
+    fun documentRow_selectionCheckbox_exposesSemanticsAndHandlesNullToggleSelect() {
+        val interactiveDoc = sampleDoc(id = "row-chk-1", name = "RowCheckInteractive.pdf")
+        val disabledDoc = sampleDoc(id = "row-chk-2", name = "RowCheckDisabled.pdf")
+        var toggleCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
+                    DocumentRow(
+                        doc = interactiveDoc,
+                        onOpen = {},
+                        isSelectMode = true,
+                        isSelected = false,
+                        onToggleSelect = { toggleCount++ },
+                    )
+                    DocumentRow(
+                        doc = disabledDoc,
+                        onOpen = {},
+                        isSelectMode = true,
+                        isSelected = true,
+                        onToggleSelect = null,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Select ${interactiveDoc.name}", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, toggleCount)
+
+        composeRule.onNodeWithContentDescription("Deselect ${disabledDoc.name}", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOn()
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun documentGridCard_selectionCheckbox_exposesSemanticsAndFallsBackToOnOpenWhenToggleNull() {
+        val toggleDoc = sampleDoc(id = "grid-chk-1", name = "GridCheckToggle.pdf")
+        val fallbackDoc = sampleDoc(id = "grid-chk-2", name = "GridCheckFallback.pdf")
+        var toggleCount = 0
+        var openCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.width(180.dp)) {
+                    DocumentGridCard(
+                        doc = toggleDoc,
+                        onOpen = {},
+                        isSelectMode = true,
+                        isSelected = true,
+                        onToggleSelect = { toggleCount++ },
+                    )
+                    DocumentGridCard(
+                        doc = fallbackDoc,
+                        onOpen = { openCount++ },
+                        isSelectMode = true,
+                        isSelected = false,
+                        onToggleSelect = null,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Deselect ${toggleDoc.name}", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOn()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, toggleCount)
+
+        composeRule.onNodeWithContentDescription("Select ${fallbackDoc.name}", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, openCount)
+    }
+
+    @Test
+    fun documentCards_metadataRow_displaysEncryptedAndStarredIconsAndRespectsSubtitleOverride() {
+        val rowDoc = sampleDoc(id = "meta-row", name = "SecretRow.pdf", isFavorite = true, isEncrypted = true)
+        val gridDoc = sampleDoc(id = "meta-grid", name = "SecretGrid.pdf", isFavorite = true, isEncrypted = true)
+        val overrideDoc = sampleDoc(id = "meta-override", name = "OverrideRow.pdf", isFavorite = true, isEncrypted = true)
+
+        composeRule.setContent {
+            MattarTheme {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.width(240.dp)) {
+                    DocumentRow(
+                        doc = rowDoc,
+                        onOpen = {},
+                    )
+                    DocumentGridCard(
+                        doc = gridDoc,
+                        onOpen = {},
+                    )
+                    DocumentRow(
+                        doc = overrideDoc,
+                        onOpen = {},
+                        subtitleOverride = "Custom subtitle",
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            2,
+            composeRule.onAllNodes(
+                SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Password protected")),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            2,
+            composeRule.onAllNodes(
+                SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Starred")),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithText("Custom subtitle").assertIsDisplayed()
     }
 }

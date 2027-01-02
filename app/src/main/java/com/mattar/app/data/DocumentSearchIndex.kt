@@ -2,13 +2,10 @@ package com.mattar.app.data
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.DatabaseErrorHandler
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
-import android.database.sqlite.SQLiteOpenHelper
 import com.mattar.app.model.DeepSearchHit
 import com.mattar.app.model.PdfDocument
-import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.util.Locale
 
@@ -35,17 +32,20 @@ internal data class DocumentFingerprint(
  */
 internal class DocumentSearchIndex(
     context: Context,
-    private val dbName: String = DEFAULT_DB_NAME,
+    dbName: String = DEFAULT_DB_NAME,
     private val onIndexMutated: () -> Unit = {},
-    private val onCorruptionReset: () -> Unit = {},
+    onCorruptionReset: () -> Unit = {},
 ) {
-    private val appContext: Context = context.applicationContext
-    private val dbLock = Any()
+    private val database = RecoverableSqliteDatabase(
+        context = context,
+        dbName = dbName,
+        schemaVersion = SCHEMA_VERSION,
+        onCreate = ::createSchema,
+        onUpgrade = ::upgradeSchema,
+        onCorruptionReset = onCorruptionReset,
+    )
 
-    @Volatile
-    private var helper: SearchIndexDbHelper? = null
-
-    fun databaseFile(): File = appContext.getDatabasePath(dbName)
+    fun databaseFile(): File = database.databaseFile()
 
     fun getIndexedFingerprints(): Map<String, DocumentFingerprint> =
         withDatabase(defaultValue = emptyMap()) { db ->
@@ -257,10 +257,7 @@ internal class DocumentSearchIndex(
     }
 
     fun close() {
-        synchronized(dbLock) {
-            runCatching { helper?.close() }
-            helper = null
-        }
+        database.close()
     }
 
     private data class SearchCandidate(
@@ -277,11 +274,8 @@ internal class DocumentSearchIndex(
         docById: Map<String, PdfDocument>,
         maxHits: Int,
         checkCancelled: () -> Unit,
-    ): List<DeepSearchHit> = withDatabaseOrThrow { db ->
-        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
-        orderedActiveDocs.forEachIndexed { index, doc ->
-            docRankById[doc.id] = index
-        }
+    ): List<DeepSearchHit> = database.withDatabaseOrThrow { db ->
+        val docRankById = buildDocRankById(orderedActiveDocs)
         val candidates = ArrayList<SearchCandidate>()
         checkCancelled()
         db.rawQuery(
@@ -293,24 +287,12 @@ internal class DocumentSearchIndex(
             """.trimIndent(),
             arrayOf(ftsQuery),
         ).use { cursor ->
-            while (cursor.moveToNext()) {
-                checkCancelled()
-                val docId = cursor.getString(1)
-                val docRank = docRankById[docId] ?: continue
-                candidates.add(
-                    SearchCandidate(
-                        rowId = cursor.getLong(0),
-                        docId = docId,
-                        docRank = docRank,
-                        pageIndex = cursor.getInt(2),
-                    ),
-                )
-            }
+            collectCandidates(cursor, docRankById, candidates, checkCancelled)
         }
 
         if (candidates.isEmpty()) return@withDatabaseOrThrow emptyList()
 
-        candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
+        sortCandidates(candidates)
 
         val isMultiToken = ftsQuery.contains(' ')
         val batchMultiplier = if (isMultiToken) FTS_MULTI_TOKEN_BATCH_MULTIPLIER else FTS_SINGLE_TOKEN_BATCH_MULTIPLIER
@@ -331,11 +313,8 @@ internal class DocumentSearchIndex(
         docById: Map<String, PdfDocument>,
         maxHits: Int,
         checkCancelled: () -> Unit,
-    ): List<DeepSearchHit> = withDatabaseOrThrow { db ->
-        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
-        orderedActiveDocs.forEachIndexed { index, doc ->
-            docRankById[doc.id] = index
-        }
+    ): List<DeepSearchHit> = database.withDatabaseOrThrow { db ->
+        val docRankById = buildDocRankById(orderedActiveDocs)
         val escapedLower = trimmedQuery
             .lowercase(Locale.ROOT)
             .replace("\\", "\\\\")
@@ -359,25 +338,13 @@ internal class DocumentSearchIndex(
                 """.trimIndent(),
                 args,
             ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    checkCancelled()
-                    val docId = cursor.getString(1)
-                    val docRank = docRankById[docId] ?: continue
-                    candidates.add(
-                        SearchCandidate(
-                            rowId = cursor.getLong(0),
-                            docId = docId,
-                            docRank = docRank,
-                            pageIndex = cursor.getInt(2),
-                        ),
-                    )
-                }
+                collectCandidates(cursor, docRankById, candidates, checkCancelled)
             }
         }
 
         if (candidates.isEmpty()) return@withDatabaseOrThrow emptyList()
 
-        candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
+        sortCandidates(candidates)
 
         hydrateCandidates(
             db = db,
@@ -388,6 +355,39 @@ internal class DocumentSearchIndex(
             batchMultiplier = FALLBACK_BATCH_MULTIPLIER,
             checkCancelled = checkCancelled,
         )
+    }
+
+    private fun buildDocRankById(orderedActiveDocs: List<PdfDocument>): Map<String, Int> {
+        val docRankById = HashMap<String, Int>(orderedActiveDocs.size)
+        orderedActiveDocs.forEachIndexed { index, doc ->
+            docRankById[doc.id] = index
+        }
+        return docRankById
+    }
+
+    private fun collectCandidates(
+        cursor: Cursor,
+        docRankById: Map<String, Int>,
+        destination: MutableList<SearchCandidate>,
+        checkCancelled: () -> Unit,
+    ) {
+        while (cursor.moveToNext()) {
+            checkCancelled()
+            val docId = cursor.getString(1)
+            val docRank = docRankById[docId] ?: continue
+            destination.add(
+                SearchCandidate(
+                    rowId = cursor.getLong(0),
+                    docId = docId,
+                    docRank = docRank,
+                    pageIndex = cursor.getInt(2),
+                ),
+            )
+        }
+    }
+
+    private fun sortCandidates(candidates: MutableList<SearchCandidate>) {
+        candidates.sortWith(compareBy<SearchCandidate> { it.docRank }.thenBy { it.pageIndex })
     }
 
     private fun hydrateCandidates(
@@ -446,130 +446,47 @@ internal class DocumentSearchIndex(
         db.delete(TABLE_DOCUMENTS, "doc_id = ?", args)
     }
 
-    private fun <T> withDatabaseOrThrow(block: (SQLiteDatabase) -> T): T {
-        return try {
-            val db = openWritableDatabase()
-            if (!db.isOpen) throw SQLiteException("Database was closed after corruption recovery")
-            block(db)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: SQLiteException) {
-            retryWithFreshDatabaseOrThrow(block)
-        } catch (_: IllegalStateException) {
-            retryWithFreshDatabaseOrThrow(block)
-        }
-    }
+    private fun <T> withDatabase(defaultValue: T, block: (SQLiteDatabase) -> T): T =
+        database.withDatabase(defaultValue, block)
 
-    private fun <T> retryWithFreshDatabaseOrThrow(block: (SQLiteDatabase) -> T): T {
-        resetDatabase()
-        onCorruptionReset()
-        val db = openWritableDatabase()
-        if (!db.isOpen) throw SQLiteException("Database remained closed after corruption recovery")
-        return block(db)
-    }
-
-    private fun <T> withDatabase(defaultValue: T, block: (SQLiteDatabase) -> T): T {
-        return try {
-            val db = openWritableDatabase()
-            if (!db.isOpen) throw SQLiteException("Database was closed after corruption recovery")
-            block(db)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: SQLiteException) {
-            retryWithFreshDatabase(defaultValue, block)
-        } catch (_: IllegalStateException) {
-            defaultValue
-        }
-    }
-
-    private fun <T> retryWithFreshDatabase(defaultValue: T, block: (SQLiteDatabase) -> T): T {
-        resetDatabase()
-        return try {
-            val db = openWritableDatabase()
-            if (!db.isOpen) return defaultValue
-            block(db)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: SQLiteException) {
-            defaultValue
-        } catch (_: IllegalStateException) {
-            defaultValue
-        }
-    }
-
-    private fun openWritableDatabase(): SQLiteDatabase = synchronized(dbLock) {
-        val current = helper ?: SearchIndexDbHelper(appContext, dbName).also {
-            it.setWriteAheadLoggingEnabled(true)
-            helper = it
-        }
-        current.writableDatabase
-    }
-
-    private fun resetDatabase() {
-        synchronized(dbLock) {
-            runCatching { helper?.close() }
-            helper = null
-            runCatching { appContext.deleteDatabase(dbName) }
-            val dbFile = databaseFile()
-            runCatching { if (dbFile.exists()) dbFile.delete() }
-            runCatching { File("${dbFile.absolutePath}-wal").delete() }
-            runCatching { File("${dbFile.absolutePath}-shm").delete() }
-            runCatching { File("${dbFile.absolutePath}-journal").delete() }
-        }
-    }
-
-    private class SearchIndexDbHelper(
-        context: Context,
-        dbName: String,
-    ) : SQLiteOpenHelper(
-            context,
-            dbName,
-            null,
-            SCHEMA_VERSION,
-            DatabaseErrorHandler { dbObj ->
-                runCatching { dbObj.close() }
-                runCatching { context.deleteDatabase(dbName) }
-            },
-        ) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_DOCUMENTS (
-                    doc_id TEXT PRIMARY KEY,
-                    last_modified INTEGER NOT NULL,
-                    size_bytes INTEGER NOT NULL,
-                    page_count INTEGER NOT NULL,
-                    indexed_at INTEGER NOT NULL,
-                    status TEXT NOT NULL DEFAULT '$STATUS_INDEXED'
-                )
-                """.trimIndent(),
+    private fun createSchema(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_DOCUMENTS (
+                doc_id TEXT PRIMARY KEY,
+                last_modified INTEGER NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                page_count INTEGER NOT NULL,
+                indexed_at INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT '$STATUS_INDEXED'
             )
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_PAGES (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    doc_id TEXT NOT NULL,
-                    page_index INTEGER NOT NULL,
-                    page_text TEXT NOT NULL,
-                    page_text_lower TEXT NOT NULL DEFAULT '',
-                    UNIQUE(doc_id, page_index)
-                )
-                """.trimIndent(),
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PAGES (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                doc_id TEXT NOT NULL,
+                page_index INTEGER NOT NULL,
+                page_text TEXT NOT NULL,
+                page_text_lower TEXT NOT NULL DEFAULT '',
+                UNIQUE(doc_id, page_index)
             )
-            db.execSQL(
-                "CREATE INDEX IF NOT EXISTS idx_indexed_pages_doc_id ON $TABLE_PAGES(doc_id)",
-            )
-            db.execSQL(
-                "CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE_PAGES_FTS USING fts4(page_text, tokenize=unicode61)",
-            )
-        }
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_indexed_pages_doc_id ON $TABLE_PAGES(doc_id)",
+        )
+        db.execSQL(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE_PAGES_FTS USING fts4(page_text, tokenize=unicode61)",
+        )
+    }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL("DROP TABLE IF EXISTS $TABLE_PAGES_FTS")
-            db.execSQL("DROP TABLE IF EXISTS $TABLE_PAGES")
-            db.execSQL("DROP TABLE IF EXISTS $TABLE_DOCUMENTS")
-            onCreate(db)
-        }
+    private fun upgradeSchema(db: SQLiteDatabase, @Suppress("UNUSED_PARAMETER") oldVersion: Int, @Suppress("UNUSED_PARAMETER") newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_PAGES_FTS")
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_PAGES")
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_DOCUMENTS")
+        createSchema(db)
     }
 
     companion object {
