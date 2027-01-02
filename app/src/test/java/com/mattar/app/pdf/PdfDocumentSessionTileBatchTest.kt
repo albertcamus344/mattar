@@ -161,7 +161,7 @@ class PdfDocumentSessionTileBatchTest {
         try {
             val individualResults = LinkedHashMap<TileKey, Bitmap>()
             for (spec in specs) {
-                val bmp = singleSession.renderTileSuspend(spec, singleCache)
+                val bmp = singleSession.renderTilesSuspend(listOf(spec), singleCache)[spec.key]
                 assertNotNull(bmp)
                 individualResults[spec.key] = bmp!!
             }

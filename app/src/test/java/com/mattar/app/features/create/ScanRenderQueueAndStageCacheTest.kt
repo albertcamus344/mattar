@@ -508,7 +508,7 @@ class ScanRenderQueueAndStageCacheTest {
             cache.saveProcessed("p1", 20, bmp)
             cache.awaitDiskWritesForTest()
 
-            val recoveredGeom = cache.getGeometryIntermediate("p1", 10)
+            val recoveredGeom = cache.getGeometryIntermediateWithOwnership("p1", 10)
             assertNotNull("Evicted geometry intermediate should recover from JPEG 95 disk spill", recoveredGeom)
             assertEquals(DewarpStatus.APPLIED, recoveredGeom!!.second.dewarpStatus)
 
@@ -609,7 +609,7 @@ class ScanRenderQueueAndStageCacheTest {
             assertFalse("Geometry disk file must be pruned", prunedGeomFile.exists())
             assertNull(
                 "Geometry entry must be absent from both memCache and disk",
-                cache.getGeometryIntermediate(baseItem.id, baseItem.geometrySignature(), maxLongEdge = 320),
+                cache.getGeometryIntermediateWithOwnership(baseItem.id, baseItem.geometrySignature(), maxLongEdge = 320),
             )
             assertNotNull(
                 "Cleaned intermediate must remain resident in memCache",
@@ -971,7 +971,7 @@ class ScanRenderQueueAndStageCacheTest {
 
             assertNull(
                 "cacheStageResults=false must not write 480 px geometry intermediate",
-                cache.getGeometryIntermediate(item.id, item.geometrySignature(), maxLongEdge = 480),
+                cache.getGeometryIntermediateWithOwnership(item.id, item.geometrySignature(), maxLongEdge = 480),
             )
             assertNull(
                 "cacheStageResults=false must not write 480 px cleaned intermediate",
@@ -983,7 +983,7 @@ class ScanRenderQueueAndStageCacheTest {
             )
 
             // 800 px stage entries must remain completely intact and full-resolution.
-            val cachedFullGeom = cache.getGeometryIntermediate(item.id, item.geometrySignature(), maxLongEdge = 800)
+            val cachedFullGeom = cache.getGeometryIntermediateWithOwnership(item.id, item.geometrySignature(), maxLongEdge = 800)
             assertNotNull("800 px geometry intermediate must remain intact", cachedFullGeom)
             assertTrue(maxOf(cachedFullGeom!!.first.width, cachedFullGeom.first.height) >= 700)
             val cachedFullClean = cache.getCleanedIntermediate(item.id, item.cleanSignature(), maxLongEdge = 800)

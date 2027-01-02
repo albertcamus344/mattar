@@ -29,18 +29,6 @@ data class AppStorageUsage(
 class StoragePreflightChecker(
     private val availableBytesProvider: (File) -> Long = ::defaultAvailableBytes,
 ) {
-    suspend fun checkAvailableSpace(
-        context: Context,
-        estimatedOutputBytes: Long,
-        safetyBufferBytes: Long = DEFAULT_SAFETY_BUFFER_BYTES,
-    ): StoragePreflightResult = withContext(Dispatchers.IO) {
-        checkAvailableSpaceSync(
-            context = context,
-            estimatedOutputBytes = estimatedOutputBytes,
-            safetyBufferBytes = safetyBufferBytes,
-        )
-    }
-
     fun checkAvailableSpaceSync(
         context: Context,
         estimatedOutputBytes: Long,

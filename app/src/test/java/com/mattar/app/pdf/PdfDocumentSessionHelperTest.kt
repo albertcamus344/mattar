@@ -7,32 +7,6 @@ import org.junit.Test
 
 class PdfDocumentSessionHelperTest {
     @Test
-    fun testSafePageSizeCalculations() {
-        // Standard A4 aspect ratio: ~1.4142
-        val a4 = PdfPageInfo(index = 0, widthPt = 600f, heightPt = 800f)
-        val (w, h) = PdfDocumentSession.safePageSize(a4, maxWidth = 1200)
-
-        assertEquals(1200, w)
-        assertEquals(1600, h)
-
-        // Landscape page
-        val landscape = PdfPageInfo(index = 1, widthPt = 1000f, heightPt = 500f)
-        val (wLand, hLand) = PdfDocumentSession.safePageSize(landscape, maxWidth = 800)
-
-        assertEquals(800, wLand)
-        assertEquals(400, hLand)
-    }
-
-    @Test
-    fun testSafePageSizeBoundary() {
-        val tiny = PdfPageInfo(index = 0, widthPt = 1f, heightPt = 1f)
-        val (w, h) = PdfDocumentSession.safePageSize(tiny, maxWidth = 0)
-
-        assertTrue(w >= 1)
-        assertTrue(h >= 1)
-    }
-
-    @Test
     fun testComputeSafeRenderDimensions_capsBelowGlAndMemoryLimits() {
         val tallBanner = PdfPageInfo(index = 0, widthPt = 200f, heightPt = 3000f)
         val (w, h) = PdfDocumentSession.computeSafeRenderDimensions(tallBanner, targetWidthPx = 3600)

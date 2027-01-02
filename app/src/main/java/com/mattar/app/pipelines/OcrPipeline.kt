@@ -202,9 +202,30 @@ object OcrSearchableTextLayerWriter {
         unicodeFont: PDFont?,
         fallbackFont: PDFont = PDType1Font.HELVETICA,
         strictUnicodeFailure: Boolean = false,
-    ): Boolean {
-        if (spans.isEmpty()) return true
+    ): Boolean = writeSpansWithCount(
+        doc = doc,
+        page = page,
+        spans = spans,
+        unicodeFont = unicodeFont,
+        fallbackFont = fallbackFont,
+        strictUnicodeFailure = strictUnicodeFailure,
+    ) >= 0
+
+    /**
+     * Writes [spans] onto [page] and returns the number of spans actually embedded, or `-1` if
+     * [strictUnicodeFailure] is true and a span could not be encoded with either font.
+     */
+    fun writeSpansWithCount(
+        doc: PDDocument,
+        page: PDPage,
+        spans: List<SearchableTextSpan>,
+        unicodeFont: PDFont?,
+        fallbackFont: PDFont = PDType1Font.HELVETICA,
+        strictUnicodeFailure: Boolean = false,
+    ): Int {
+        if (spans.isEmpty()) return 0
         var encodingFailed = false
+        var writtenCount = 0
         PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
             cs.saveGraphicsState()
             for (span in spans) {
@@ -232,7 +253,9 @@ object OcrSearchableTextLayerWriter {
                     false
                 }
 
-                if (!wroteUnicode) {
+                if (wroteUnicode) {
+                    writtenCount++
+                } else {
                     val hasNonAscii = cleaned.any { it.code !in 32..126 }
                     if (hasNonAscii && strictUnicodeFailure) {
                         encodingFailed = true
@@ -251,7 +274,9 @@ object OcrSearchableTextLayerWriter {
                         fontSize,
                         span.targetWidthPt,
                     )
-                    if (!wroteAscii && strictUnicodeFailure) {
+                    if (wroteAscii) {
+                        writtenCount++
+                    } else if (strictUnicodeFailure) {
                         encodingFailed = true
                         break
                     }
@@ -259,7 +284,7 @@ object OcrSearchableTextLayerWriter {
             }
             cs.restoreGraphicsState()
         }
-        return !encodingFailed
+        return if (encodingFailed) -1 else writtenCount
     }
 
     private fun filterEncodable(font: PDFont, text: String): String {

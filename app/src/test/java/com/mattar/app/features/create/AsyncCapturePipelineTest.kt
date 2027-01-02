@@ -63,7 +63,7 @@ class AsyncCapturePipelineTest {
             val rawKey = "camera-raw-1"
             // Crop 20px off left & right -> 120x100, then rotate 90° -> upright 100x120
             val cropRect = Rect(20, 0, 140, 100)
-            val saved = cache.saveRawJpegBytes(
+            val saved = cache.enqueueRawJpegBytes(
                 rawKey = rawKey,
                 bytes = rawBytes,
                 fallbackRotationDegrees = 90,
@@ -71,7 +71,8 @@ class AsyncCapturePipelineTest {
                 srcWidth = 160,
                 srcHeight = 100,
             )
-            assertTrue("Expected saveRawJpegBytes to succeed", saved)
+            assertTrue("Expected enqueueRawJpegBytes to succeed", saved)
+            cache.awaitDiskWritesForTest()
 
             // Verify raw JPEG bytes were persisted verbatim (no JPEG 95 re-encode!)
             val onDiskBytes = cache.rawFileForKey(rawKey).readBytes()

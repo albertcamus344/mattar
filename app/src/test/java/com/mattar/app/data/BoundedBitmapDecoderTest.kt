@@ -18,9 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -64,57 +62,6 @@ class BoundedBitmapDecoderTest {
         // Invalid inputs fall back safely to 1
         assertEquals(1, BoundedBitmapDecoder.calculateInSampleSize(0, 0, 1024))
         assertEquals(1, BoundedBitmapDecoder.calculateInSampleSize(1000, 1000, 0))
-    }
-
-    @Test
-    fun pngHeaderValidation_acceptsValidBoundedPngAndRejectsMalformedOrOversizedPng() {
-        val validPng = writeSyntheticPngHeader("valid.png", width = 640, height = 240)
-        assertEquals(640 to 240, BoundedBitmapDecoder.readPngDimensions(validPng))
-        assertTrue(BoundedBitmapDecoder.isValidBoundedPng(validPng))
-
-        val oversizedSidePng = writeSyntheticPngHeader("oversized_side.png", width = 10_000, height = 100)
-        assertEquals(10_000 to 100, BoundedBitmapDecoder.readPngDimensions(oversizedSidePng))
-        assertFalse(BoundedBitmapDecoder.isValidBoundedPng(oversizedSidePng))
-
-        val oversizedPixelsPng = writeSyntheticPngHeader("oversized_pixels.png", width = 7000, height = 7000)
-        assertEquals(7000 to 7000, BoundedBitmapDecoder.readPngDimensions(oversizedPixelsPng))
-        assertFalse(BoundedBitmapDecoder.isValidBoundedPng(oversizedPixelsPng))
-
-        val zeroDimPng = writeSyntheticPngHeader("zero_dim.png", width = 0, height = 100)
-        assertNull(BoundedBitmapDecoder.readPngDimensions(zeroDimPng))
-        assertFalse(BoundedBitmapDecoder.isValidBoundedPng(zeroDimPng))
-
-        val notAPng = tempFolder.newFile("fake.png").apply { writeText("not a png header at all") }
-        assertNull(BoundedBitmapDecoder.readPngDimensions(notAPng))
-        assertFalse(BoundedBitmapDecoder.isValidBoundedPng(notAPng))
-
-        val truncatedPng = tempFolder.newFile("truncated.png").apply {
-            writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
-        }
-        assertNull(BoundedBitmapDecoder.readPngDimensions(truncatedPng))
-        assertFalse(BoundedBitmapDecoder.isValidBoundedPng(truncatedPng))
-    }
-
-    private fun writeSyntheticPngHeader(name: String, width: Int, height: Int): File {
-        val file = tempFolder.newFile(name)
-        val buffer = ByteBuffer.allocate(33)
-        // 8-byte PNG signature
-        buffer.put(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
-        // IHDR chunk length = 13
-        buffer.putInt(13)
-        // IHDR chunk type
-        buffer.put("IHDR".toByteArray(Charsets.US_ASCII))
-        // Width, Height, bit depth, color type, compression, filter, interlace, dummy CRC
-        buffer.putInt(width)
-        buffer.putInt(height)
-        buffer.put(8)
-        buffer.put(6)
-        buffer.put(0)
-        buffer.put(0)
-        buffer.put(0)
-        buffer.putInt(0)
-        file.writeBytes(buffer.array())
-        return file
     }
 
     @Test

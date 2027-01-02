@@ -7,35 +7,21 @@ import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.InputStream
 import kotlin.math.max
 
 /**
- * Shared bounded bitmap decoder and PNG header dimension validator.
+ * Shared bounded bitmap decoder.
  *
- * Reads bounds with `inJustDecodeBounds = true` (or parses the PNG IHDR header directly),
- * rejects invalid or excessive raw dimensions using `Long` arithmetic to prevent overflow,
- * computes a power-of-two `inSampleSize`, and decodes within the caller's target long edge.
+ * Reads bounds with `inJustDecodeBounds = true`, rejects invalid or excessive raw dimensions
+ * using `Long` arithmetic to prevent overflow, computes a power-of-two `inSampleSize`, and
+ * decodes within the caller's target long edge.
  */
 object BoundedBitmapDecoder {
     const val DEFAULT_MAX_RAW_DIMENSION: Int = 8192
     const val DEFAULT_MAX_RAW_PIXELS: Long = 40_000_000L
     const val SIGNATURE_MAX_LONG_EDGE: Int = 1024
     const val PDF_IMAGE_MAX_LONG_EDGE: Int = 2400
-
-    private val PNG_SIGNATURE = byteArrayOf(
-        0x89.toByte(),
-        0x50,
-        0x4E,
-        0x47,
-        0x0D,
-        0x0A,
-        0x1A,
-        0x0A,
-    )
-    private val IHDR_CHUNK_TYPE = byteArrayOf(0x49, 0x48, 0x44, 0x52) // "IHDR"
-    private const val PNG_HEADER_BYTES = 24
 
     data class ImageBounds(
         val width: Int,
@@ -74,61 +60,6 @@ object BoundedBitmapDecoder {
             sampleSize *= 2
         }
         return sampleSize
-    }
-
-    /**
-     * Parses the 24-byte PNG signature and IHDR chunk to extract `(width, height)` without
-     * invoking native image decoders. Returns `null` for non-PNG, truncated, or malformed headers.
-     */
-    fun readPngDimensions(file: File): Pair<Int, Int>? {
-        if (!file.isFile || file.length() < PNG_HEADER_BYTES) return null
-        val header = ByteArray(PNG_HEADER_BYTES)
-        val bytesRead = runCatching {
-            FileInputStream(file).use { fis ->
-                var offset = 0
-                while (offset < PNG_HEADER_BYTES) {
-                    val read = fis.read(header, offset, PNG_HEADER_BYTES - offset)
-                    if (read <= 0) break
-                    offset += read
-                }
-                offset
-            }
-        }.getOrDefault(0)
-        if (bytesRead < PNG_HEADER_BYTES) return null
-
-        for (i in PNG_SIGNATURE.indices) {
-            if (header[i] != PNG_SIGNATURE[i]) return null
-        }
-
-        val ihdrLength = readBigEndianInt(header, 8)
-        if (ihdrLength != 13) return null
-
-        for (i in IHDR_CHUNK_TYPE.indices) {
-            if (header[12 + i] != IHDR_CHUNK_TYPE[i]) return null
-        }
-
-        val width = readBigEndianInt(header, 16)
-        val height = readBigEndianInt(header, 20)
-        if (width <= 0 || height <= 0) return null
-        return width to height
-    }
-
-    /**
-     * Validates that [file] has a valid PNG header and IHDR pixel dimensions within
-     * [maxRawDimension] and [maxRawPixels].
-     */
-    fun isValidBoundedPng(
-        file: File,
-        maxRawDimension: Int = DEFAULT_MAX_RAW_DIMENSION,
-        maxRawPixels: Long = DEFAULT_MAX_RAW_PIXELS,
-    ): Boolean {
-        val (width, height) = readPngDimensions(file) ?: return false
-        return isWithinRawBounds(
-            rawWidth = width,
-            rawHeight = height,
-            maxRawDimension = maxRawDimension,
-            maxRawPixels = maxRawPixels,
-        )
     }
 
     /**
@@ -374,12 +305,5 @@ object BoundedBitmapDecoder {
             height = opts.outHeight,
             mimeType = opts.outMimeType,
         )
-    }
-
-    private fun readBigEndianInt(bytes: ByteArray, offset: Int): Int {
-        return ((bytes[offset].toInt() and 0xFF) shl 24) or
-            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
-            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
-            (bytes[offset + 3].toInt() and 0xFF)
     }
 }

@@ -1970,4 +1970,135 @@ class DocumentScannerEngineTest {
         detector.close()
         assertFalse(detector.isModelReady)
     }
+
+    @Test
+    fun rotationLuts_matchReferenceAcrossAllOrientationsWithNonUnitStridesAndCropRect() {
+        val srcW = 64
+        val srcH = 48
+        val yPixelStride = 2
+        val yRowStride = srcW * yPixelStride + 11
+        val cropLeft = 8
+        val cropTop = 6
+        val cropRight = 56
+        val cropBottom = 42
+        val cropW = cropRight - cropLeft
+        val cropH = cropBottom - cropTop
+        val maxCropX = cropRight - 1
+        val maxCropY = cropBottom - 1
+
+        val yArr = ByteArray(yRowStride * srcH)
+        for (sy in 0 until srcH) {
+            for (sx in 0 until srcW) {
+                yArr[sy * yRowStride + sx * yPixelStride] = ((sx * 3 + sy * 5 + 17) and 0xFF).toByte()
+            }
+        }
+
+        val lumaW = 24
+        val lumaH = 18
+        val inputSize = LitertDocumentDetector.INPUT_SIZE
+
+        for (rotation in intArrayOf(0, 90, 180, 270)) {
+            val lumaSxLut = IntArray(maxOf(lumaW, lumaH)) { -1 }
+            val lumaSyLut = IntArray(maxOf(lumaW, lumaH)) { -1 }
+            val outLuma = ByteArray(lumaW * lumaH)
+
+            LitertDocumentDetector.extractUprightLumaGrid(
+                yBytes = yArr,
+                yLimit = yArr.size,
+                yRowStride = yRowStride,
+                yPixelStride = yPixelStride,
+                srcW = srcW,
+                srcH = srcH,
+                rotation = rotation,
+                outLuma = outLuma,
+                lumaW = lumaW,
+                lumaH = lumaH,
+                cropLeft = cropLeft,
+                cropTop = cropTop,
+                cropRight = cropRight,
+                cropBottom = cropBottom,
+                lumaSxLut = lumaSxLut,
+                lumaSyLut = lumaSyLut,
+            )
+
+            // Verify every output luma pixel matches the reference coordinate transform with non-unit strides & crop.
+            for (uy in 0 until lumaH) {
+                for (ux in 0 until lumaW) {
+                    val (refSx, refSy) = when (rotation) {
+                        90 -> {
+                            (cropLeft + (((uy + 0.5f) / lumaH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) to
+                                (cropTop + ((1f - (ux + 0.5f) / lumaW) * cropH).toInt()).coerceIn(cropTop, maxCropY)
+                        }
+                        180 -> {
+                            (cropLeft + ((1f - (ux + 0.5f) / lumaW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) to
+                                (cropTop + ((1f - (uy + 0.5f) / lumaH) * cropH).toInt()).coerceIn(cropTop, maxCropY)
+                        }
+                        270 -> {
+                            (cropLeft + ((1f - (uy + 0.5f) / lumaH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) to
+                                (cropTop + (((ux + 0.5f) / lumaW) * cropH).toInt()).coerceIn(cropTop, maxCropY)
+                        }
+                        else -> {
+                            (cropLeft + (((ux + 0.5f) / lumaW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) to
+                                (cropTop + (((uy + 0.5f) / lumaH) * cropH).toInt()).coerceIn(cropTop, maxCropY)
+                        }
+                    }
+                    val expectedByte = yArr[refSy * yRowStride + refSx * yPixelStride]
+                    assertEquals(
+                        "Luma mismatch at rot=$rotation ux=$ux uy=$uy",
+                        expectedByte,
+                        outLuma[uy * lumaW + ux],
+                    )
+                }
+            }
+
+            // Also verify RGB + luma combined extraction populates unit-stride input LUTs accurately.
+            val inputSxLut = IntArray(inputSize) { -1 }
+            val inputSyLut = IntArray(inputSize) { -1 }
+            val outRgb = FloatArray(inputSize * inputSize * 3)
+            val combinedLuma = ByteArray(lumaW * lumaH)
+            LitertDocumentDetector.extractYuvToRgbFloatsAndLuma(
+                yBytes = yArr,
+                yLimit = yArr.size,
+                yRowStride = yRowStride,
+                yPixelStride = yPixelStride,
+                uBytes = null,
+                uLimit = 0,
+                uRowStride = 0,
+                uPixelStride = 0,
+                vBytes = null,
+                vLimit = 0,
+                vRowStride = 0,
+                vPixelStride = 0,
+                srcW = srcW,
+                srcH = srcH,
+                rotation = rotation,
+                outRgbFloats = outRgb,
+                outLuma = combinedLuma,
+                lumaW = lumaW,
+                lumaH = lumaH,
+                cropLeft = cropLeft,
+                cropTop = cropTop,
+                cropRight = cropRight,
+                cropBottom = cropBottom,
+                inputSxLut = inputSxLut,
+                inputSyLut = inputSyLut,
+                lumaSxLut = lumaSxLut,
+                lumaSyLut = lumaSyLut,
+            )
+            org.junit.Assert.assertArrayEquals("Combined luma must match standalone luma at rot=$rotation", outLuma, combinedLuma)
+            for (i in 0 until inputSize) {
+                assertTrue("inputSxLut[$i] out of crop bounds at rot=$rotation", inputSxLut[i] in cropLeft..maxCropX)
+                assertTrue("inputSyLut[$i] out of crop bounds at rot=$rotation", inputSyLut[i] in cropTop..maxCropY)
+            }
+            // Spot-check corner RGB sample against reference grayscale luma.
+            val (cornerSx, cornerSy) = when (rotation) {
+                90 -> cropLeft to maxCropY
+                180 -> maxCropX to maxCropY
+                270 -> maxCropX to cropTop
+                else -> cropLeft to cropTop
+            }
+            val expectedCornerY = (yArr[cornerSy * yRowStride + cornerSx * yPixelStride].toInt() and 0xFF) / 255f
+            assertEquals("Top-left RGB sample mismatch at rot=$rotation", expectedCornerY, outRgb[0], 1e-5f)
+        }
+    }
 }

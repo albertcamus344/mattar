@@ -263,9 +263,6 @@ data class AcroFormFieldInfo(
     val isSignature: Boolean
         get() = fieldKind == AcroFormFieldKind.SIGNATURE
 
-    val isEditableInQuickDialog: Boolean
-        get() = fieldKind != AcroFormFieldKind.SIGNATURE && fieldKind != AcroFormFieldKind.BUTTON
-
     val isMutableNonSignature: Boolean
         get() = !isReadOnly && fieldKind != AcroFormFieldKind.SIGNATURE && fieldKind != AcroFormFieldKind.BUTTON
 }

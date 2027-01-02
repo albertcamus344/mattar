@@ -53,9 +53,9 @@ class StoragePreflightAndCacheTest {
     }
 
     @Test
-    fun preflightChecker_evaluatesSufficientAndInsufficientSpaceWithSafetyBuffer() = runBlocking {
+    fun preflightChecker_evaluatesSufficientAndInsufficientSpaceWithSafetyBuffer() {
         val lowChecker = StoragePreflightChecker(availableBytesProvider = { 5L * 1024L * 1024L })
-        val lowResult = lowChecker.checkAvailableSpace(
+        val lowResult = lowChecker.checkAvailableSpaceSync(
             context = app,
             estimatedOutputBytes = 2L * 1024L * 1024L,
             safetyBufferBytes = 10L * 1024L * 1024L,
@@ -66,7 +66,7 @@ class StoragePreflightAndCacheTest {
         assertTrue(lowChecker.formatLowStorageMessage(app, lowResult).contains("Not enough free storage"))
 
         val okChecker = StoragePreflightChecker(availableBytesProvider = { 25L * 1024L * 1024L })
-        val okResult = okChecker.checkAvailableSpace(
+        val okResult = okChecker.checkAvailableSpaceSync(
             context = app,
             estimatedOutputBytes = 2L * 1024L * 1024L,
             safetyBufferBytes = 10L * 1024L * 1024L,

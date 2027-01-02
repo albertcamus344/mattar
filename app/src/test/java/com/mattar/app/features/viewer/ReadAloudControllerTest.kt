@@ -174,8 +174,6 @@ class ReadAloudControllerTest {
         controller.togglePlayPause()
         assertTrue(controller.state.value.isPlaying)
 
-        assertEquals(0.75f, ReadAloudController.clampSpeed(0.1f), 0.001f)
-        assertEquals(2.0f, ReadAloudController.clampSpeed(5.0f), 0.001f)
         assertEquals(0.75f, ReadAloudController.nextSpeedPreset(2.0f), 0.001f)
 
         controller.shutdown()

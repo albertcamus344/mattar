@@ -781,7 +781,6 @@ fun PdfPageItem(
         val pageShapes = shapeAnnotations
         val pageStamps = stampAnnotations
         val pageFreeTexts = freeTextAnnotations
-        val latestPageNotes by rememberUpdatedState(pageNotes)
         val latestPageMarkups by rememberUpdatedState(pageMarkups)
         val latestPageInks by rememberUpdatedState(pageInks)
         val latestPageShapes by rememberUpdatedState(pageShapes)

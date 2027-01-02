@@ -5531,7 +5531,7 @@ class AppViewModel internal constructor(
         val ok = mutate(
             "Mark placed",
             editedPageIndex = pageIndex,
-            affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+            affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS, EditorRefreshDomain.TEXT),
             silentSuccess = true,
         ) { work ->
             val created = pdfOps.addTrackedFormMark(
@@ -5565,7 +5565,7 @@ class AppViewModel internal constructor(
             mutate(
                 "Mark placed",
                 editedPageIndex = pageIndex,
-                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS, EditorRefreshDomain.TEXT),
                 silentSuccess = true,
             ) { work ->
                 pdfOps.addFormMark(work, pageIndex, markType, text, x, y, fontSize, color)
@@ -5578,7 +5578,7 @@ class AppViewModel internal constructor(
             mutate(
                 "Mark updated",
                 editedPageIndex = mark.pageIndex,
-                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS, EditorRefreshDomain.TEXT),
                 silentSuccess = true,
             ) { work -> pdfOps.updateTrackedFormMark(work, mark) }
         }
@@ -5589,7 +5589,7 @@ class AppViewModel internal constructor(
             mutate(
                 "Mark deleted",
                 editedPageIndex = pageIndex,
-                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS, EditorRefreshDomain.TEXT),
                 silentSuccess = true,
             ) { work -> pdfOps.deleteTrackedFormMark(work, pageIndex, markId) }
         }
@@ -7649,7 +7649,7 @@ class AppViewModel internal constructor(
         }
 
         suspend fun <T> withBusy(
-            status: String = DEFAULT_BUSY_STATUS,
+            status: String = app.getString(R.string.vm_busy_processing_pdf),
             block: suspend () -> T,
         ): T = this@AppViewModel.withBusy(status = status, showGlobalOverlay = false) { block() }
     }
@@ -9497,8 +9497,6 @@ class AppViewModel internal constructor(
     }
 
     companion object {
-        internal const val DEFAULT_BUSY_STATUS = "Processing PDF…"
-
         // Tracks live ViewModel session prefixes so one instance's sweep never removes another's working files.
         internal val activeWorkSessions: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

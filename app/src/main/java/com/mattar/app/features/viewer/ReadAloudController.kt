@@ -333,15 +333,6 @@ class ReadAloudController(
         }
     }
 
-    fun setSpeed(rate: Float) {
-        val clamped = clampSpeed(rate)
-        val current = _state.value
-        _state.value = current.copy(speechRate = clamped)
-        if (current.isActive && current.isPlaying && currentParagraphs.isNotEmpty()) {
-            speakCurrentParagraph()
-        }
-    }
-
     fun stop() {
         activeJob?.cancel()
         activeJob = null
@@ -482,8 +473,6 @@ class ReadAloudController(
 
     companion object {
         val SPEED_PRESETS: List<Float> = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-
-        fun clampSpeed(rate: Float): Float = rate.coerceIn(SPEED_PRESETS.first(), SPEED_PRESETS.last())
 
         fun nextSpeedPreset(current: Float): Float {
             val idx = SPEED_PRESETS.indexOfFirst { kotlin.math.abs(it - current) < 0.05f }

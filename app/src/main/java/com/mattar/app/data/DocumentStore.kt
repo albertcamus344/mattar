@@ -175,12 +175,6 @@ data class ScanExportProgress(
         ScanExportStage.OCR -> UiText.StringResource(R.string.scan_export_stage_ocr, currentPage, totalPages)
         ScanExportStage.FINALIZING -> UiText.StringResource(R.string.scan_export_stage_finalizing)
     }
-
-    fun statusMessage(): String = when (stage) {
-        ScanExportStage.RENDERING -> "Rendering page $currentPage of $totalPages…"
-        ScanExportStage.OCR -> "Running OCR on page $currentPage of $totalPages…"
-        ScanExportStage.FINALIZING -> "Finalizing PDF…"
-    }
 }
 
 internal data class ScannedPdfExport(
@@ -722,12 +716,6 @@ class DocumentStore private constructor(
         _documentsFlow.value = active
         _trashedDocumentsFlow.value = trashed
         return DocumentLibrarySnapshot(documents = active)
-    }
-
-    private fun refreshFlowLocked() {
-        val all = ensureCacheLoadedLocked().values.toList()
-        publishSnapshotLocked(all)
-        indexLoaded = true
     }
 
     private fun sweepTemporaryFiles() {
@@ -1537,7 +1525,7 @@ class DocumentStore private constructor(
                                                     script = exportOptions.ocrScript,
                                                 )
                                             }
-                                            writeSearchableOcrText(
+                                            val wroteText = writeSearchableOcrText(
                                                 doc = doc,
                                                 page = page,
                                                 lines = lines,
@@ -1549,6 +1537,9 @@ class DocumentStore private constructor(
                                                 drawH = drawH,
                                                 unicodeFont = embeddedUnicodeFont,
                                             )
+                                            if (!wroteText) {
+                                                imageOnlyPages++
+                                            }
                                         }
                                     }
                                 } finally {
@@ -1812,9 +1803,9 @@ class DocumentStore private constructor(
         drawW: Float,
         drawH: Float,
         unicodeFont: PDFont?,
-    ) {
+    ): Boolean {
         if (lines.isEmpty() || bitmapWidth <= 0 || bitmapHeight <= 0 || drawW <= 0f || drawH <= 0f) {
-            return
+            return false
         }
         val scaleX = drawW / bitmapWidth.toFloat()
         val scaleY = drawH / bitmapHeight.toFloat()
@@ -1827,14 +1818,14 @@ class DocumentStore private constructor(
                 targetWidthPt = (line.right - line.left) * scaleX,
             )
         }
-        OcrSearchableTextLayerWriter.writeSpans(
+        return OcrSearchableTextLayerWriter.writeSpansWithCount(
             doc = doc,
             page = page,
             spans = spans,
             unicodeFont = unicodeFont,
             fallbackFont = PDType1Font.HELVETICA,
             strictUnicodeFailure = false,
-        )
+        ) > 0
     }
 
     /**

@@ -174,7 +174,8 @@ class ScannerFocusCacheAndFallbackTest {
 
         try {
             // Save raw JPEG bytes with 90-degree fallback rotation metadata -> decoded upright is 40x80
-            assertTrue(cache.saveRawJpegBytes("shared_key", jpegBytes, fallbackRotationDegrees = 90))
+            assertTrue(cache.enqueueRawJpegBytes("shared_key", jpegBytes, fallbackRotationDegrees = 90))
+            cache.awaitDiskWritesForTest()
             val placeholder = createBitmap(16, 16)
             val item = ScannedPageItem(id = "p1", rawBitmap = placeholder, rawCacheKey = "shared_key")
             val (firstExport, recycleFirst) = cache.decodeRawForExport(item, maxLongEdge = 200)
@@ -190,10 +191,10 @@ class ScannerFocusCacheAndFallbackTest {
             if (recycleSecond) secondExport.recycle()
             placeholder.recycle()
 
-            // Once clear is requested, saveRawJpegBytes must refuse to write
+            // Once clear is requested, enqueueRawJpegBytes must refuse to write
             cache.clear(async = false)
             cache.awaitClearForTest()
-            assertFalse(cache.saveRawJpegBytes("late_key", jpegBytes, fallbackRotationDegrees = 90))
+            assertFalse(cache.enqueueRawJpegBytes("late_key", jpegBytes, fallbackRotationDegrees = 90))
             assertFalse(cache.rawFileForKey("late_key").exists())
         } finally {
             landscapeBmp.recycle()

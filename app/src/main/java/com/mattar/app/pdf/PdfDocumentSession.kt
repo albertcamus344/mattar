@@ -29,7 +29,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -807,25 +806,6 @@ class PdfDocumentSession internal constructor(
     }
 
     /**
-     * Renders a single high-DPI tile region of a zoomed PDF page using the session's
-     * serialized native mutex and stores it in [tileCache]. Returns null if canceled,
-     * closed, or out of bounds.
-     */
-    suspend fun renderTileSuspend(
-        spec: TileSpec,
-        tileCache: TiledPageBitmapCache,
-        renderAnnot: Boolean = true,
-        backgroundColor: Int = Color.WHITE,
-    ): Bitmap? {
-        return renderTilesSuspend(
-            specs = listOf(spec),
-            tileCache = tileCache,
-            renderAnnot = renderAnnot,
-            backgroundColor = backgroundColor,
-        )[spec.key]
-    }
-
-    /**
      * Renders a batch of high-DPI tile regions grouped by page index so the native PDFium page
      * handle is opened once per page batch and always closed in a `finally` block. Checks
      * coroutine cancellation between tiles so stale viewports bail out promptly.
@@ -1392,13 +1372,6 @@ class PdfDocumentSession internal constructor(
                 renderH = (MAX_RENDER_PIXELS / renderW).toInt().coerceIn(MIN_RENDER_HEIGHT, MAX_RENDER_HEIGHT)
             }
             return renderW to renderH
-        }
-
-        fun safePageSize(info: PdfPageInfo, maxWidth: Int): Pair<Int, Int> {
-            val width = max(1, maxWidth)
-            val alignedWidth = (width + 3) and 3.inv()
-            val height = (alignedWidth * info.heightPt / info.widthPt).roundToInt().coerceAtLeast(1)
-            return alignedWidth to height
         }
 
         internal fun isAndroidDeviceRuntime(): Boolean =

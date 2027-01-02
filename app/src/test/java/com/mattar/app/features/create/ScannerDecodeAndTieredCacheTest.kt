@@ -661,8 +661,8 @@ class ScannerDecodeAndTieredCacheTest {
             assertFalse(File(cache.sessionDirForTest(), "proc_page-ryw_22.jpg").exists())
 
             // Read-your-writes must hit both the in-flight geometry write and queued processed write.
-            val geomHit = cache.getGeometryIntermediate("page-ryw", 11)
-            assertNotNull("getGeometryIntermediate must hit in-flight write", geomHit)
+            val geomHit = cache.getGeometryIntermediateWithOwnership("page-ryw", 11)
+            assertNotNull("getGeometryIntermediateWithOwnership must hit in-flight write", geomHit)
             assertFalse("Returned in-flight geometry bitmap must not be recycled", geomHit!!.first.isRecycled)
             assertEquals(DewarpStatus.APPLIED, geomHit.second.dewarpStatus)
             assertEquals(Color.BLUE, geomHit.first.getPixel(10, 10))
@@ -734,7 +734,7 @@ class ScannerDecodeAndTieredCacheTest {
             )
             assertEquals(0, failFalseCache.indexedGeomDiskCountForTest())
             assertEquals(0, failFalseCache.indexedProcDiskCountForTest("fail-page"))
-            assertNull(failFalseCache.getGeometryIntermediate("fail-page", 101))
+            assertNull(failFalseCache.getGeometryIntermediateWithOwnership("fail-page", 101))
             assertNull(failFalseCache.getProcessed("fail-page", 202))
 
             // Case 2: Compressor returns true but writes 0 bytes
@@ -761,7 +761,7 @@ class ScannerDecodeAndTieredCacheTest {
             )
             assertEquals(0, zeroByteCache.indexedGeomDiskCountForTest())
             assertEquals(0, zeroByteCache.indexedProcDiskCountForTest("empty-page"))
-            assertNull(zeroByteCache.getGeometryIntermediate("empty-page", 303))
+            assertNull(zeroByteCache.getGeometryIntermediateWithOwnership("empty-page", 303))
             assertNull(zeroByteCache.getProcessed("empty-page", 404))
         } finally {
             bmp.recycle()
@@ -1063,7 +1063,7 @@ class ScannerDecodeAndTieredCacheTest {
             studioBmp.recycle()
 
             allowWriteToFinish.countDown()
-            assertTrue("flushPendingRawWrites must complete after writer unblocks", cache.flushPendingRawWrites(5_000L))
+            cache.awaitDiskWritesForTest(5_000L)
             assertTrue("Raw file must exist on disk after flush", cache.rawFileForKey(rawKey).exists())
             assertEquals(rawBytes.size.toLong(), cache.rawFileForKey(rawKey).length())
             assertEquals(0, cache.pendingRawWriteCountForTest())
@@ -1125,7 +1125,8 @@ class ScannerDecodeAndTieredCacheTest {
             assertTrue("4th enqueue must unblock once writes drain", fourthCompleted.await(3L, TimeUnit.SECONDS))
             worker.join(2_000L)
             assertTrue("4th enqueue must succeed after backpressure clears", fourthResult.get())
-            assertTrue(cache.flushPendingRawWrites(5_000L))
+            cache.awaitDiskWritesForTest(5_000L)
+            assertEquals(0, cache.pendingRawWriteCountForTest())
             assertTrue(
                 "Peak queued raw bytes must stay within budget (${cache.peakPendingRawWriteBytesForTest()} <= 2048)",
                 cache.peakPendingRawWriteBytesForTest() <= 2048L,
@@ -1215,7 +1216,8 @@ class ScannerDecodeAndTieredCacheTest {
 
             for (i in 1..4) {
                 val key = "page-$i"
-                assertTrue(cache.saveRawJpegBytes(key, sampleJpeg))
+                assertTrue(cache.enqueueRawJpegBytes(key, sampleJpeg))
+                cache.awaitDiskWritesForTest()
                 val item = ScannedPageItem(id = key, rawBitmap = thumb, rawCacheKey = key)
                 val (decoded, shouldRecycle) = cache.getRawWithOwnership(
                     item = item,

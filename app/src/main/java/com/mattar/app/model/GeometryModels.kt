@@ -29,20 +29,6 @@ data class PdfRect(
         return x in minX..maxX && y in minY..maxY
     }
 
-    fun intersects(other: PdfRect): Boolean {
-        val minX1 = min(left, right)
-        val maxX1 = max(left, right)
-        val minY1 = min(top, bottom)
-        val maxY1 = max(top, bottom)
-
-        val minX2 = min(other.left, other.right)
-        val maxX2 = max(other.left, other.right)
-        val minY2 = min(other.top, other.bottom)
-        val maxY2 = max(other.top, other.bottom)
-
-        return minX1 < maxX2 && maxX1 > minX2 && minY1 < maxY2 && maxY1 > minY2
-    }
-
     fun intersect(other: PdfRect): PdfRect {
         val minX = max(min(left, right), min(other.left, other.right))
         val maxX = min(max(left, right), max(other.left, other.right))

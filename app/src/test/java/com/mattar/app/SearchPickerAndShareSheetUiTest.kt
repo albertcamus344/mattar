@@ -96,6 +96,7 @@ class SearchPickerAndShareSheetUiTest {
         composeRule.onNodeWithTag("global_search_input").performTextInput("alpha")
         composeRule.mainClock.advanceTimeBy(300)
         composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.mainClock.advanceTimeByFrame()
             runCatching {
                 composeRule.onNodeWithText("Alpha revenue details").assertIsDisplayed()
                 true
@@ -112,6 +113,7 @@ class SearchPickerAndShareSheetUiTest {
         // After the debounce window and scan completion, the empty state appears.
         composeRule.mainClock.advanceTimeBy(300)
         composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.mainClock.advanceTimeByFrame()
             runCatching {
                 composeRule.onNodeWithTag("global_search_empty_state").assertIsDisplayed()
                 true

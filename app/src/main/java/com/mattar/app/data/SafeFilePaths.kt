@@ -2,17 +2,14 @@ package com.mattar.app.data
 
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 
 /**
  * Shared filename sanitization and canonical path containment helpers (CWE-22 defense).
  */
 object SafeFilePaths {
     private const val DEFAULT_MAX_SEGMENT_LENGTH = 80
-    private const val MAX_ID_LENGTH = 128
     private val DISALLOWED_FILE_CHARS = Regex("[^A-Za-z0-9._ -]")
     private val DISALLOWED_DISPLAY_NAME_CHARS = Regex("[^A-Za-z0-9._ ()-]")
-    private val SAFE_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,${MAX_ID_LENGTH - 1}}$")
 
     /**
      * Sanitizes an untrusted filename segment by removing null bytes, path separators,
@@ -71,25 +68,6 @@ object SafeFilePaths {
             return fallback
         }
         return "$cleanedBase.pdf"
-    }
-
-    /**
-     * Validates an untrusted document ID; returns a fresh UUID if the input contains
-     * traversal segments, path separators, null bytes, or disallowed characters.
-     */
-    fun sanitizeDocumentId(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty() ||
-            trimmed.contains('\u0000') ||
-            trimmed.contains('/') ||
-            trimmed.contains('\\') ||
-            trimmed.contains("..") ||
-            trimmed == "." ||
-            !SAFE_ID_REGEX.matches(trimmed)
-        ) {
-            return UUID.randomUUID().toString()
-        }
-        return trimmed
     }
 
     /**

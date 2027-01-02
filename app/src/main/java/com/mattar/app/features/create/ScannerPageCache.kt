@@ -308,7 +308,6 @@ internal class ScannerPageCache(
     private val diskLock = Any()
     private val writeLock = ReentrantLock()
     private val writeSpaceAvailable = writeLock.newCondition()
-    private val rawWriteDrained = writeLock.newCondition()
     private val activeProcSigByPage = HashMap<StageBucketKey, Int>()
     private val activeGeomSigByPage = HashMap<StageBucketKey, Int>()
     private val activeCleanSigByPage = HashMap<StageBucketKey, Int>()
@@ -477,9 +476,6 @@ internal class ScannerPageCache(
                     w.cancelled = true
                 }
             }
-            if (pendingRawWrites.isEmpty() && inFlightRawWrites.isEmpty()) {
-                rawWriteDrained.signalAll()
-            }
         }
     }
 
@@ -596,7 +592,6 @@ internal class ScannerPageCache(
                 writeLock.withLock {
                     writerScheduled = false
                     writeSpaceAvailable.signalAll()
-                    rawWriteDrained.signalAll()
                 }
             }
         }
@@ -607,7 +602,7 @@ internal class ScannerPageCache(
      * Waits for queued/in-flight async raw JPEG writes to flush to disk. Safe no-op on the main
      * thread or when no raw writes are pending.
      */
-    fun flushPendingRawWrites(timeoutMs: Long = 10_000L): Boolean {
+    fun awaitPendingRawWrites(timeoutMs: Long = 5_000L): Boolean {
         if (isMainThreadCheck()) return false
         val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
         return writeLock.withLock {
@@ -615,7 +610,7 @@ internal class ScannerPageCache(
                 val remaining = deadlineNanos - System.nanoTime()
                 if (remaining <= 0L) return@withLock false
                 try {
-                    rawWriteDrained.awaitNanos(remaining)
+                    writeSpaceAvailable.awaitNanos(remaining)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return@withLock false
@@ -624,8 +619,6 @@ internal class ScannerPageCache(
             pendingRawWrites.isEmpty() && inFlightRawWrites.isEmpty()
         }
     }
-
-    fun awaitPendingRawWrites(timeoutMs: Long = 5_000L): Boolean = flushPendingRawWrites(timeoutMs)
 
     private fun executeRawDiskWrite(write: PendingRawJpegWrite): Boolean {
         return try {
@@ -668,42 +661,8 @@ internal class ScannerPageCache(
             writeLock.withLock {
                 inFlightRawWrites.removeAll { it === write }
                 writeSpaceAvailable.signalAll()
-                if (pendingRawWrites.isEmpty() && inFlightRawWrites.isEmpty()) {
-                    rawWriteDrained.signalAll()
-                }
             }
         }
-    }
-
-    /**
-     * Persists raw CameraX JPEG bytes directly to disk without re-encoding a decoded bitmap,
-     * while recording sensor rotation and [cropRect] metadata so later [getRaw] and
-     * [decodeRawForExport] calls match the captured viewport.
-     */
-    fun saveRawJpegBytes(
-        rawKey: String,
-        bytes: ByteArray,
-        fallbackRotationDegrees: Int = 0,
-        cropRect: Rect? = null,
-        srcWidth: Int = 0,
-        srcHeight: Int = 0,
-    ): Boolean {
-        if (clearRequested.get() || bytes.isEmpty()) return false
-        cancelPendingRawWrite(rawKey)
-        return runCatching {
-            val f = rawFile(rawKey)
-            rawJpegWriter(f, bytes)
-            if (clearRequested.get() || !f.exists() || f.length() <= 0L) {
-                return@runCatching false
-            }
-            rawMetadata[rawKey] = RawCaptureMetadata(
-                fallbackRotationDegrees = fallbackRotationDegrees,
-                cropRect = cropRect?.let { Rect(it) },
-                srcWidth = srcWidth,
-                srcHeight = srcHeight,
-            )
-            true
-        }.getOrDefault(false)
     }
 
     fun cacheRawInMemory(rawKey: String, bitmap: Bitmap) {
@@ -1126,7 +1085,6 @@ internal class ScannerPageCache(
                     pendingWriteBytes = 0L
                     writerScheduled = false
                     writeSpaceAvailable.signalAll()
-                    rawWriteDrained.signalAll()
                 } else {
                     val rawIter = pendingRawWrites.entries.iterator()
                     if (rawIter.hasNext()) {
@@ -1141,9 +1099,6 @@ internal class ScannerPageCache(
                         if (!iter.hasNext()) {
                             writerScheduled = false
                             writeSpaceAvailable.signalAll()
-                            if (inFlightRawWrites.isEmpty()) {
-                                rawWriteDrained.signalAll()
-                            }
                         } else {
                             val entry = iter.next()
                             iter.remove()
@@ -1303,19 +1258,6 @@ internal class ScannerPageCache(
             keepInMemCache = keepInMemCache,
         )
     }
-
-    fun getGeometryIntermediate(
-        pageId: String,
-        geomSig: Int,
-        maxLongEdge: Int = SCANNER_PREVIEW_RAW_MAX_LONG_EDGE,
-        insertIntoMemCache: Boolean = true,
-    ): Pair<Bitmap, GeometryStageMetadata>? =
-        getGeometryIntermediateWithOwnership(
-            pageId = pageId,
-            geomSig = geomSig,
-            maxLongEdge = maxLongEdge,
-            insertIntoMemCache = insertIntoMemCache,
-        )?.let { (bmp, meta, _) -> bmp to meta }
 
     internal fun getGeometryIntermediateWithOwnership(
         pageId: String,
@@ -1564,7 +1506,6 @@ internal class ScannerPageCache(
         }
         writeLock.withLock {
             writeSpaceAvailable.signalAll()
-            rawWriteDrained.signalAll()
         }
         if (shouldClear) {
             dispatchPerformClear(forceAsync = async)
@@ -1602,7 +1543,6 @@ internal class ScannerPageCache(
                 pendingWriteBytes = 0L
                 writerScheduled = false
                 writeSpaceAvailable.signalAll()
-                rawWriteDrained.signalAll()
                 owned
             }
             bitmapsToRecycle.forEach { bmp ->

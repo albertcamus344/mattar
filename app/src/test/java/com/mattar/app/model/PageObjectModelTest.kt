@@ -25,7 +25,6 @@ class PageObjectModelTest {
         assertFalse(r1.contains(50f, 150f))
 
         val r2 = PdfRect(50f, 60f, 150f, 160f)
-        assertTrue(r1.intersects(r2))
 
         val intersection = r1.intersect(r2)
         assertEquals(50f, intersection.left, 0.001f)

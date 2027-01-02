@@ -101,6 +101,72 @@ class LitertDocumentDetector(
         inferenceOverride = { decodedOverride },
     )
 
+    private data class FusionMetrics(
+        val nativeFusion: PageDetectionResult?,
+        val sharpness: Float,
+        val interiorContrast: Float,
+        val fingerprint: FloatArray?,
+    )
+
+    private fun evaluateFusionMetrics(
+        decoded: HeatmapDecodeResult?,
+        nativeLuma: ByteArray,
+        lumaWidth: Int,
+        lumaHeight: Int,
+        uprightWidth: Int,
+        uprightHeight: Int,
+        useNativeFusion: Boolean,
+        computeFingerprint: Boolean,
+    ): FusionMetrics {
+        val mlQuad = decoded?.takeIf { it.valid }?.quad
+        val mlConf = decoded?.takeIf { it.valid }?.confidence ?: 0f
+        val quadForSharpness = mlQuad ?: DocumentQuad.DEFAULT_INSET
+        val nativeFusion = if (useNativeFusion) {
+            NativeScannerBridge.detectPageQuadWithSharpness(
+                luma = nativeLuma,
+                width = lumaWidth,
+                height = lumaHeight,
+                mlQuad = mlQuad,
+                mlConfidence = mlConf,
+                sharpnessQuad = quadForSharpness,
+                uprightWidth = uprightWidth,
+                uprightHeight = uprightHeight,
+            )
+        } else {
+            null
+        }
+        val sharpness = nativeFusion?.sharpness
+            ?: measureSharpnessJvm(nativeLuma, lumaWidth, lumaHeight, quadForSharpness)
+        val fpPrimary = when {
+            nativeFusion != null && nativeFusion.detected -> nativeFusion.quad
+            mlQuad != null -> mlQuad
+            else -> null
+        }
+        val fpSecondary = nativeFusion?.takeIf { it.detected && it.isDoublePage }?.secondaryQuad
+        val interiorContrast = combineInteriorContrast(
+            primary = measureInteriorContrast(
+                nativeLuma,
+                lumaWidth,
+                lumaHeight,
+                fpPrimary ?: quadForSharpness,
+            ),
+            secondary = fpSecondary?.let { sq ->
+                measureInteriorContrast(nativeLuma, lumaWidth, lumaHeight, sq)
+            },
+        )
+        val fingerprint = if (computeFingerprint && fpPrimary != null) {
+            computePageInteriorFingerprint(nativeLuma, lumaWidth, lumaHeight, fpPrimary, fpSecondary)
+        } else {
+            null
+        }
+        return FusionMetrics(
+            nativeFusion = nativeFusion,
+            sharpness = sharpness,
+            interiorContrast = interiorContrast,
+            fingerprint = fingerprint,
+        )
+    }
+
     private fun detectFromImageProxyInternal(
         image: ImageProxy,
         useNativeFusion: Boolean,
@@ -150,47 +216,20 @@ class LitertDocumentDetector(
             nativeLuma = lumaGrid.copyOf(lw * lh)
         }
 
-        val mlQuad = decoded?.takeIf { it.valid }?.quad
-        val mlConf = decoded?.takeIf { it.valid }?.confidence ?: 0f
-        val quadForSharpness = mlQuad ?: DocumentQuad.DEFAULT_INSET
-        val nativeFusion = if (useNativeFusion) {
-            NativeScannerBridge.detectPageQuadWithSharpness(
-                luma = nativeLuma,
-                width = lw,
-                height = lh,
-                mlQuad = mlQuad,
-                mlConfidence = mlConf,
-                sharpnessQuad = quadForSharpness,
-                uprightWidth = uprightW,
-                uprightHeight = uprightH,
-            )
-        } else {
-            null
-        }
-        val sharpness = nativeFusion?.sharpness
-            ?: measureSharpnessJvm(nativeLuma, lw, lh, quadForSharpness)
-        val fpPrimary = when {
-            nativeFusion != null && nativeFusion.detected -> nativeFusion.quad
-            mlQuad != null -> mlQuad
-            else -> null
-        }
-        val fpSecondary = nativeFusion?.takeIf { it.detected && it.isDoublePage }?.secondaryQuad
-        val interiorContrast = combineInteriorContrast(
-            primary = measureInteriorContrast(
-                nativeLuma,
-                lw,
-                lh,
-                fpPrimary ?: quadForSharpness,
-            ),
-            secondary = fpSecondary?.let { sq ->
-                measureInteriorContrast(nativeLuma, lw, lh, sq)
-            },
+        val fusion = evaluateFusionMetrics(
+            decoded = decoded,
+            nativeLuma = nativeLuma,
+            lumaWidth = lw,
+            lumaHeight = lh,
+            uprightWidth = uprightW,
+            uprightHeight = uprightH,
+            useNativeFusion = useNativeFusion,
+            computeFingerprint = true,
         )
-        val fingerprint = if (fpPrimary != null) {
-            computePageInteriorFingerprint(nativeLuma, lw, lh, fpPrimary, fpSecondary)
-        } else {
-            null
-        }
+        val nativeFusion = fusion.nativeFusion
+        val sharpness = fusion.sharpness
+        val interiorContrast = fusion.interiorContrast
+        val fingerprint = fusion.fingerprint
 
         if (nativeFusion != null) {
             if (nativeFusion.detected) {
@@ -356,38 +395,19 @@ class LitertDocumentDetector(
             null
         }
 
-        val mlQuad = decoded?.takeIf { it.valid }?.quad
-        val mlConf = decoded?.takeIf { it.valid }?.confidence ?: 0f
-        val quadForSharpness = mlQuad ?: DocumentQuad.DEFAULT_INSET
-        val nativeFusion = NativeScannerBridge.detectPageQuadWithSharpness(
-            luma = nativeLuma,
-            width = lw,
-            height = lh,
-            mlQuad = mlQuad,
-            mlConfidence = mlConf,
-            sharpnessQuad = quadForSharpness,
+        val fusion = evaluateFusionMetrics(
+            decoded = decoded,
+            nativeLuma = nativeLuma,
+            lumaWidth = lw,
+            lumaHeight = lh,
             uprightWidth = srcW,
             uprightHeight = srcH,
+            useNativeFusion = true,
+            computeFingerprint = false,
         )
-        val sharpness = nativeFusion?.sharpness
-            ?: measureSharpnessJvm(nativeLuma, lw, lh, quadForSharpness)
-        val fpPrimary = when {
-            nativeFusion != null && nativeFusion.detected -> nativeFusion.quad
-            mlQuad != null -> mlQuad
-            else -> null
-        }
-        val fpSecondary = nativeFusion?.takeIf { it.detected && it.isDoublePage }?.secondaryQuad
-        val interiorContrast = combineInteriorContrast(
-            primary = measureInteriorContrast(
-                nativeLuma,
-                lw,
-                lh,
-                fpPrimary ?: quadForSharpness,
-            ),
-            secondary = fpSecondary?.let { sq ->
-                measureInteriorContrast(nativeLuma, lw, lh, sq)
-            },
-        )
+        val nativeFusion = fusion.nativeFusion
+        val sharpness = fusion.sharpness
+        val interiorContrast = fusion.interiorContrast
 
         if (nativeFusion != null && nativeFusion.detected) {
             val refinedPrimary = NativeScannerBridge.refineQuadHighResFromLuma(preparedLuma, nativeFusion.quad)
@@ -800,6 +820,57 @@ class LitertDocumentDetector(
             return Rect(left, top, right, bottom)
         }
 
+        private fun populateRotationLuts(
+            rotation: Int,
+            outW: Int,
+            outH: Int,
+            cropLeft: Int,
+            cropTop: Int,
+            cropW: Int,
+            cropH: Int,
+            maxCropX: Int,
+            maxCropY: Int,
+            xStride: Int,
+            yStride: Int,
+            sxLut: IntArray,
+            syLut: IntArray,
+        ) {
+            when (rotation) {
+                90 -> {
+                    for (uy in 0 until outH) {
+                        sxLut[uy] = (cropLeft + (((uy + 0.5f) / outH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * xStride
+                    }
+                    for (ux in 0 until outW) {
+                        syLut[ux] = (cropTop + ((1f - (ux + 0.5f) / outW) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yStride
+                    }
+                }
+                180 -> {
+                    for (ux in 0 until outW) {
+                        sxLut[ux] = (cropLeft + ((1f - (ux + 0.5f) / outW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * xStride
+                    }
+                    for (uy in 0 until outH) {
+                        syLut[uy] = (cropTop + ((1f - (uy + 0.5f) / outH) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yStride
+                    }
+                }
+                270 -> {
+                    for (uy in 0 until outH) {
+                        sxLut[uy] = (cropLeft + ((1f - (uy + 0.5f) / outH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * xStride
+                    }
+                    for (ux in 0 until outW) {
+                        syLut[ux] = (cropTop + (((ux + 0.5f) / outW) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yStride
+                    }
+                }
+                else -> {
+                    for (ux in 0 until outW) {
+                        sxLut[ux] = (cropLeft + (((ux + 0.5f) / outW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * xStride
+                    }
+                    for (uy in 0 until outH) {
+                        syLut[uy] = (cropTop + (((uy + 0.5f) / outH) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yStride
+                    }
+                }
+            }
+        }
+
         /**
          * Direct [ByteBuffer]-backed YUV_420_888 to normalized RGB [FloatArray]
          * (`[INPUT_SIZE, INPUT_SIZE, 3]`) and upright luma grid (`[lumaW * lumaH]`) converter
@@ -848,40 +919,21 @@ class LitertDocumentDetector(
             val rotated90or270 = (rotation == 90 || rotation == 270)
 
             // Hoist 1D rotation coordinate transforms for the 256x256 ML input tensor.
-            when (rotation) {
-                90 -> {
-                    for (uy in 0 until INPUT_SIZE) {
-                        inputSxLut[uy] = (cropLeft + (((uy + 0.5f) / INPUT_SIZE) * cropW).toInt()).coerceIn(cropLeft, maxCropX)
-                    }
-                    for (ux in 0 until INPUT_SIZE) {
-                        inputSyLut[ux] = (cropTop + ((1f - (ux + 0.5f) / INPUT_SIZE) * cropH).toInt()).coerceIn(cropTop, maxCropY)
-                    }
-                }
-                180 -> {
-                    for (ux in 0 until INPUT_SIZE) {
-                        inputSxLut[ux] = (cropLeft + ((1f - (ux + 0.5f) / INPUT_SIZE) * cropW).toInt()).coerceIn(cropLeft, maxCropX)
-                    }
-                    for (uy in 0 until INPUT_SIZE) {
-                        inputSyLut[uy] = (cropTop + ((1f - (uy + 0.5f) / INPUT_SIZE) * cropH).toInt()).coerceIn(cropTop, maxCropY)
-                    }
-                }
-                270 -> {
-                    for (uy in 0 until INPUT_SIZE) {
-                        inputSxLut[uy] = (cropLeft + ((1f - (uy + 0.5f) / INPUT_SIZE) * cropW).toInt()).coerceIn(cropLeft, maxCropX)
-                    }
-                    for (ux in 0 until INPUT_SIZE) {
-                        inputSyLut[ux] = (cropTop + (((ux + 0.5f) / INPUT_SIZE) * cropH).toInt()).coerceIn(cropTop, maxCropY)
-                    }
-                }
-                else -> {
-                    for (ux in 0 until INPUT_SIZE) {
-                        inputSxLut[ux] = (cropLeft + (((ux + 0.5f) / INPUT_SIZE) * cropW).toInt()).coerceIn(cropLeft, maxCropX)
-                    }
-                    for (uy in 0 until INPUT_SIZE) {
-                        inputSyLut[uy] = (cropTop + (((uy + 0.5f) / INPUT_SIZE) * cropH).toInt()).coerceIn(cropTop, maxCropY)
-                    }
-                }
-            }
+            populateRotationLuts(
+                rotation = rotation,
+                outW = INPUT_SIZE,
+                outH = INPUT_SIZE,
+                cropLeft = cropLeft,
+                cropTop = cropTop,
+                cropW = cropW,
+                cropH = cropH,
+                maxCropX = maxCropX,
+                maxCropY = maxCropY,
+                xStride = 1,
+                yStride = 1,
+                sxLut = inputSxLut,
+                syLut = inputSyLut,
+            )
 
             var outIdx = 0
             if (rotated90or270) {
@@ -1073,40 +1125,21 @@ class LitertDocumentDetector(
             val rotated90or270 = (rotation == 90 || rotation == 270)
 
             // Hoist 1D rotation coordinate transforms for the aspect-preserving luma grid.
-            when (rotation) {
-                90 -> {
-                    for (uy in 0 until lumaH) {
-                        lumaSxLut[uy] = (cropLeft + (((uy + 0.5f) / lumaH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * yPixelStride
-                    }
-                    for (ux in 0 until lumaW) {
-                        lumaSyLut[ux] = (cropTop + ((1f - (ux + 0.5f) / lumaW) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yRowStride
-                    }
-                }
-                180 -> {
-                    for (ux in 0 until lumaW) {
-                        lumaSxLut[ux] = (cropLeft + ((1f - (ux + 0.5f) / lumaW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * yPixelStride
-                    }
-                    for (uy in 0 until lumaH) {
-                        lumaSyLut[uy] = (cropTop + ((1f - (uy + 0.5f) / lumaH) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yRowStride
-                    }
-                }
-                270 -> {
-                    for (uy in 0 until lumaH) {
-                        lumaSxLut[uy] = (cropLeft + ((1f - (uy + 0.5f) / lumaH) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * yPixelStride
-                    }
-                    for (ux in 0 until lumaW) {
-                        lumaSyLut[ux] = (cropTop + (((ux + 0.5f) / lumaW) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yRowStride
-                    }
-                }
-                else -> {
-                    for (ux in 0 until lumaW) {
-                        lumaSxLut[ux] = (cropLeft + (((ux + 0.5f) / lumaW) * cropW).toInt()).coerceIn(cropLeft, maxCropX) * yPixelStride
-                    }
-                    for (uy in 0 until lumaH) {
-                        lumaSyLut[uy] = (cropTop + (((uy + 0.5f) / lumaH) * cropH).toInt()).coerceIn(cropTop, maxCropY) * yRowStride
-                    }
-                }
-            }
+            populateRotationLuts(
+                rotation = rotation,
+                outW = lumaW,
+                outH = lumaH,
+                cropLeft = cropLeft,
+                cropTop = cropTop,
+                cropW = cropW,
+                cropH = cropH,
+                maxCropX = maxCropX,
+                maxCropY = maxCropY,
+                xStride = yPixelStride,
+                yStride = yRowStride,
+                sxLut = lumaSxLut,
+                syLut = lumaSyLut,
+            )
 
             if (rotated90or270) {
                 for (uy in 0 until lumaH) {

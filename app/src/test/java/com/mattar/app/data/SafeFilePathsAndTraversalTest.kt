@@ -74,15 +74,6 @@ class SafeFilePathsAndTraversalTest {
         assertFalse(sanitizedEvil.contains("\u0000"))
 
         assertEquals("Document.pdf", SafeFilePaths.sanitizeDocumentName("   "))
-
-        assertEquals("doc_123", SafeFilePaths.sanitizeDocumentId("doc_123"))
-        val escapedId = SafeFilePaths.sanitizeDocumentId("../escape")
-        assertFalse(escapedId.contains(".."))
-        assertFalse(escapedId.contains("/"))
-        val slashId = SafeFilePaths.sanitizeDocumentId("foo/bar")
-        assertFalse(slashId.contains("/"))
-        val nullId = SafeFilePaths.sanitizeDocumentId("a\u0000b")
-        assertFalse(nullId.contains("\u0000"))
     }
 
     @Test

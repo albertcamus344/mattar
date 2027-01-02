@@ -718,7 +718,11 @@ class ScannedPdfExportAndDecodeTest {
             assertEquals(3, pdf.numberOfPages)
             val first = pdf.getPage(0).contents.readBytes().toString(Charsets.ISO_8859_1)
             assertTrue(first.contains("3 Tr"))
-            assertTrue(first.contains("Receipt"))
+            val page0Text = com.tom_roush.pdfbox.text.PDFTextStripper().apply {
+                startPage = 1
+                endPage = 1
+            }.getText(pdf)
+            assertTrue("Expected embedded OCR text 'Receipt' on page 1, got: '$page0Text'", page0Text.contains("Receipt"))
             assertFalse(pdf.getPage(1).contents.readBytes().toString(Charsets.ISO_8859_1).contains("3 Tr"))
         }
 

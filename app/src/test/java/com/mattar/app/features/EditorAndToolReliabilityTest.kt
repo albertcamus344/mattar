@@ -298,8 +298,9 @@ class EditorAndToolReliabilityTest {
     fun withBusy_overlappingOperationsPreserveBusyAndRestoreStatusOnCompletionAndError() = runBlocking {
         val vm = AppViewModel(app)
         vm.libraryLoaded.first { it }
+        val defaultBusyStatus = app.getString(com.mattar.app.R.string.vm_busy_processing_pdf)
         assertFalse(vm.busy.value)
-        assertEquals(AppViewModel.DEFAULT_BUSY_STATUS, vm.busyStatus.value)
+        assertEquals(defaultBusyStatus, vm.busyStatus.value)
 
         val firstEntered = CompletableDeferred<Unit>()
         val allowFirstFinish = CompletableDeferred<Unit>()
@@ -335,11 +336,11 @@ class EditorAndToolReliabilityTest {
         assertTrue("busy must stay true while job1 is still active", vm.busy.value)
         assertEquals("busyStatus must restore to active job1 status", "Job 1 running…", vm.busyStatus.value)
 
-        // When job1 finishes, busy clears and status resets to DEFAULT_BUSY_STATUS.
+        // When job1 finishes, busy clears and status resets to default busy status.
         allowFirstFinish.complete(Unit)
         job1.await()
         assertFalse(vm.busy.value)
-        assertEquals(AppViewModel.DEFAULT_BUSY_STATUS, vm.busyStatus.value)
+        assertEquals(defaultBusyStatus, vm.busyStatus.value)
     }
 
     @Test
