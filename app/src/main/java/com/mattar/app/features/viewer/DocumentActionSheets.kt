@@ -170,7 +170,7 @@ fun SignaturePadSheet(
     val scheme = MaterialTheme.colorScheme
     val extended = com.mattar.app.designsystem.theme.LocalMattarExtendedColors.current
     var inputMode by remember { mutableIntStateOf(0) } // 0 = Draw, 1 = Type
-    var strokeColor by remember { mutableStateOf(extended.signatureInkPalette.first()) }
+    var strokeColor by remember { mutableStateOf(Color(MattarEditorSwatches.signaturePalette.first().argb)) }
     var strokeWidthPt by remember { mutableFloatStateOf(4.5f) }
     var typedName by remember { mutableStateOf("") }
     var typedStyle by remember { mutableStateOf(TypedSigStyle.Script) }
@@ -186,7 +186,13 @@ fun SignaturePadSheet(
         title = sheetTitle,
         subtitle = if (inputMode == 0) null else stringResource(R.string.viewer_create_signature_type_subtitle),
         onDismissRequest = onDismiss,
-        closeContentDescription = if (isInitials) "Close initials creator" else "Close signature creator",
+        closeContentDescription = stringResource(
+            if (isInitials) {
+                R.string.viewer_close_initials_creator_cd
+            } else {
+                R.string.viewer_close_signature_creator_cd
+            },
+        ),
         paneTitle = sheetTitle,
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         footer = {
@@ -320,7 +326,7 @@ fun SignaturePadSheet(
                     ) {
                         Icon(
                             MaterialSymbols.Delete,
-                            contentDescription = stringResource(R.string.viewer_signature_clear_cd),
+                            contentDescription = stringResource(R.string.common_clear),
                             tint = if (strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke) {
                                 extended.onDocumentPaperVariant
                             } else {
@@ -407,12 +413,12 @@ fun SignaturePadSheet(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            extended.signatureInkPalette.forEachIndexed { idx, color ->
-                val colorName = MattarEditorSwatches.signaturePalette.getOrNull(idx)?.label ?: "Color ${idx + 1}"
+            MattarEditorSwatches.signaturePalette.forEach { swatch ->
+                val color = Color(swatch.argb)
                 AccessibleColorSwatch(
                     color = color,
                     selected = strokeColor == color,
-                    contentDescription = stringResource(R.string.viewer_signature_ink_color_cd, colorName),
+                    contentDescription = stringResource(R.string.viewer_signature_ink_color_cd, swatch.label),
                     onClick = { strokeColor = color },
                     visualSize = 28.dp,
                     unselectedVisualSize = 28.dp,
@@ -575,7 +581,7 @@ fun FillAndSignPickerSheet(
     MattarActionSheetScaffold(
         title = signaturesTitle,
         onDismissRequest = dismissSheet,
-        closeContentDescription = "Close signatures",
+        closeContentDescription = stringResource(R.string.viewer_close_signatures_cd),
         paneTitle = signaturesTitle,
         bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
         footer = {
@@ -742,7 +748,7 @@ fun StampPickerSheet(
     MattarActionSheetScaffold(
         title = stampsTitle,
         onDismissRequest = onDismiss,
-        closeContentDescription = "Close rubber stamps",
+        closeContentDescription = stringResource(R.string.viewer_close_rubber_stamps_cd),
         paneTitle = stampsTitle,
         bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
         footer = if (selectedTab == 1) {
@@ -909,7 +915,7 @@ fun StickyNoteSheet(
         title = stringResource(if (existingNote != null) R.string.viewer_sticky_note_edit_title else R.string.viewer_sticky_note_title),
         subtitle = existingNote?.let { stringResource(R.string.viewer_page_number_label, it.pageIndex + 1) },
         onDismissRequest = onDismiss,
-        closeContentDescription = "Close sticky note",
+        closeContentDescription = stringResource(R.string.viewer_close_sticky_note_cd),
         paneTitle = stringResource(R.string.viewer_sticky_note_title),
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         footer = {
@@ -1808,7 +1814,7 @@ internal fun ProtectDocumentSheetContent(
         title = stringResource(R.string.viewer_protect_pdf_title),
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         closeEnabled = !isSubmitting,
-        closeContentDescription = "Close protect PDF",
+        closeContentDescription = stringResource(R.string.viewer_close_protect_pdf_cd),
         leadingIcon = {
             Icon(
                 imageVector = MaterialSymbols.Lock,
@@ -1896,7 +1902,7 @@ internal fun ProtectDocumentSheetContent(
                 ) {
                     Icon(
                         imageVector = if (showPassword) MaterialSymbols.VisibilityOff else MaterialSymbols.Visibility,
-                        contentDescription = stringResource(if (showPassword) R.string.common_hide_password_cd else R.string.common_show_password_cd),
+                        contentDescription = stringResource(if (showPassword) R.string.common_hide_password else R.string.common_show_password),
                         tint = scheme.onSurfaceVariant,
                     )
                 }
@@ -2092,7 +2098,7 @@ fun DocumentMetadataSheet(
     MattarActionSheetScaffold(
         title = propertiesTitle,
         onDismissRequest = onDismiss,
-        closeContentDescription = "Close document properties",
+        closeContentDescription = stringResource(R.string.viewer_close_document_properties_cd),
         paneTitle = propertiesTitle,
         bodyVerticalArrangement = Arrangement.spacedBy(8.dp),
         footer = {
@@ -2213,7 +2219,7 @@ fun FillAcroFormSheet(
                 title = stringResource(R.string.viewer_form_fields_title),
                 subtitle = pluralStringResource(R.plurals.viewer_form_fields_count, fields.size, fields.size),
                 onDismiss = onDismiss,
-                closeContentDescription = "Close form fields",
+                closeContentDescription = stringResource(R.string.viewer_close_form_fields_cd),
                 trailingAction = if (onResetAllFields != null && hasMutableFields) {
                     {
                         TextButton(

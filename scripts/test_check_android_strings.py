@@ -620,24 +620,89 @@ class CheckAndroidStringsTest(unittest.TestCase):
         """
         self.assertEqual(guardrail.check_kotlin_source("BusyAndStatusGood.kt", good_src), [])
 
+    def test_catches_hardcoded_on_notify_close_cd_error_message_and_positional_icon(self) -> None:
+        bad_src = """
+        package com.mattar.app.example
+        import androidx.compose.material3.Icon
+        import androidx.compose.runtime.Composable
+
+        @Composable
+        fun Demo(onNotify: (String) -> Unit, icon: Any) {
+            onNotify("Copied 12 characters to clipboard")
+            MattarSheetHeader(
+                title = title,
+                onDismiss = {},
+                closeContentDescription = "Close signatures",
+            )
+            Result(errorMessage = "Document has no pages.")
+            Icon(icon, "Rotate selected pages clockwise")
+            Icon(icon, if (true) "Undo" else "Redo")
+        }
+        """
+        errors = guardrail.check_kotlin_source("NewRulesBad.kt", bad_src)
+        self.assertEqual(len(errors), 6, errors)
+        self.assertTrue(any("onNotify" in e and "Copied 12 characters" in e for e in errors))
+        self.assertTrue(any("closeContentDescription" in e and "Close signatures" in e for e in errors))
+        self.assertTrue(any("errorMessage" in e and "Document has no pages." in e for e in errors))
+        self.assertTrue(any("Icon contentDescription" in e and "Rotate selected pages clockwise" in e for e in errors))
+        self.assertTrue(any("Icon contentDescription" in e and "Undo" in e for e in errors))
+        self.assertTrue(any("Icon contentDescription" in e and "Redo" in e for e in errors))
+
+        good_src = """
+        package com.mattar.app.example
+        import android.content.Context
+        import androidx.compose.material3.Icon
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.res.stringResource
+
+        @Composable
+        fun Demo(context: Context, onNotify: (String) -> Unit, icon: Any) {
+            onNotify(context.resources.getQuantityString(R.plurals.tools_ocr_copied_characters, 12, 12))
+            MattarSheetHeader(
+                title = title,
+                onDismiss = {},
+                closeContentDescription = stringResource(R.string.viewer_close_signatures_cd),
+            )
+            Icon(icon, null)
+            Icon(icon, stringResource(R.string.common_undo))
+        }
+        """
+        self.assertEqual(guardrail.check_kotlin_source("NewRulesGood.kt", good_src), [])
+
     def test_strings_xml_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = pathlib.Path(tmp) / "strings.xml"
             xml_path.write_text(
                 """<?xml version="1.0" encoding="utf-8"?>
-                <resources>
+                <resources xmlns:tools="http://schemas.android.com/tools">
+                    <!-- Batch 99: Example comment -->
+                    <!-- Viewer section (Phase 2) -->
                     <string name="dup">One</string>
                     <string name="dup">Two</string>
                     <string name="bad_fmt">%s of %d</string>
                     <string name="good_fmt">%1$s of %2$d</string>
+                    <string name="filler_1">Couldn\\'t open right now.</string>
+                    <string name="filler_2">Try again in a moment.</string>
+                    <string name="filler_3">Failed. No changes were saved.</string>
+                    <string name="filler_4">Failed. No changes were applied.</string>
+                    <string name="bad_plural_ignore" tools:ignore="PluralsCandidate">%1$d pages</string>
+                    <string name="scanner_page_deleted" tools:ignore="PluralsCandidate">Page %1$d deleted</string>
                 </resources>
                 """,
                 encoding="utf-8",
             )
             errors = guardrail.check_strings_xml(xml_path)
-            self.assertEqual(len(errors), 2, errors)
+            self.assertEqual(len(errors), 9, errors)
+            self.assertTrue(any("Batch 99" in e for e in errors))
+            self.assertTrue(any("Phase 2" in e for e in errors))
             self.assertTrue(any('Duplicate <string name="dup">' in e for e in errors))
             self.assertTrue(any('name="bad_fmt"' in e for e in errors))
+            self.assertTrue(any('name="filler_1"' in e and "right now" in e for e in errors))
+            self.assertTrue(any('name="filler_2"' in e and "in a moment" in e for e in errors))
+            self.assertTrue(any('name="filler_3"' in e and "No changes were saved." in e for e in errors))
+            self.assertTrue(any('name="filler_4"' in e and "No changes were applied." in e for e in errors))
+            self.assertTrue(any('name="bad_plural_ignore"' in e and "PluralsCandidate" in e for e in errors))
+            self.assertFalse(any('name="scanner_page_deleted"' in e for e in errors))
 
 
 if __name__ == "__main__":

@@ -18,12 +18,12 @@ Compose UI (features/, designsystem/, navigation/)
 
 | Package | Responsibilities |
 | --- | --- |
-| `navigation/` | `AppNavigation.kt` (bottom bar `< 600.dp`, rail `>= 600.dp`, routes for tabs, search, settings, scanner, and editor), `ExternalShareImportSheet.kt` (`VIEW`/`SEND`/`SEND_MULTIPLE` imports). |
+| `navigation/` | `AppNavigation.kt` (bottom bar `< 600.dp`, rail `>= 600.dp`, routes for tabs, search, settings, scanner, and multi-document editor tabs), `ExternalShareImportSheet.kt` (`VIEW`/`SEND`/`SEND_MULTIPLE` PDF and image share-to-PDF imports). |
 | `designsystem/` | `theme/` (Material 3 color schemes, dynamic color, typography, motion tokens, page themes) and `components/` (cards, chrome, pickers, `MattarSwitch.kt`, `FeedbackComponents.kt`, `NavigationChrome.kt`). |
 | `features/` | `AppViewModel.kt`, `AppUiState.kt`, `FileSharing.kt`, `PlainLanguageErrorMapper.kt`, plus screen packages: `home/`, `library/`, `create/` (+ `scanner/`), `tools/`, `search/`, `settings/`, `viewer/`. |
 | `features/viewer/` | `ViewerScreen.kt`, `PdfPageItem.kt`, `EditorSheets.kt`, `DocumentActionSheets.kt`, `EditorOverlays.kt`, `FloatingToolbarPrimitives.kt`, `InPlaceFormEditor.kt`, `IncrementalStrokeBuffer.kt`, `TextMarkupSelection.kt`, `DocumentSearchState.kt`, `ViewerErrorMapper.kt`, `editor/` (`ContentFormatBar.kt`, `LiveTextEditor.kt`, `SmartGuidesOverlay.kt`), `viewport/` (`ContentEditingCoordinator.kt`, `CoordinateTransform.kt`, `FastScrollScrubber.kt`, `GestureController.kt`, `InSessionTextHistory.kt`, `PageOverlayHostScope.kt`, `PdfViewportCanvas.kt`). |
 | `pdf/` | `LivePdfGlyphSession.kt`, `scene/` (`RustPdfBridge.kt`, `DisplayListCodec.kt`, `SceneContract.kt`), `PdfDocumentSession.kt`, `TiledPageRenderCache.kt`, `PdfPageRasterizer.kt`, `PdfDocumentOperations.kt`, `PdfBoxContentEngine.kt`, `PdfBoxPageOps.kt`, `PdfImageTransformOps.kt`, `PdfBoxMemory.kt`, `PdfBoxRenderBounds.kt`, `PdfBoxRuntime.kt`, `PdfPasswordHelper.kt`, `PdfSigningSupport.kt`, `PdfPrintSupport.kt`, `PdfTrailerProbe.kt`, `EditorMetadataLoader.kt`, `GrayscaleJpegEncoder.kt`, `TextEditModels.kt`. |
-| `pipelines/` | `CompressionPipeline.kt`, `FormatConverter.kt` (`docx`, `csv`, `txt`, `png`, `jpg`, permanent flattened PDF), `OcrPipeline.kt` (ML Kit Latin text recognition). |
+| `pipelines/` | `CompressionPipeline.kt`, `FormatConverter.kt` (`docx`, `csv`, `txt`, `png`, `jpg`, permanent flattened PDF), `OcrPipeline.kt` (offline multi-script ML Kit: Latin, Chinese, Japanese, Korean, Devanagari). |
 | `data/` | `DocumentStore.kt`, `DocumentSearchIndex.kt` (SQLite FTS4 + lowercase fallback), `ReadingPositionStore.kt`, `SignatureStore.kt`, `UserPreferencesStore.kt`, `AtomicFileReplace.kt`, `BoundedBitmapDecoder.kt`, `ImportUriValidator.kt`, `SafeFilePaths.kt`. |
 | `document/` | `session/` (`CommandUndoRedoJournal.kt`, `EditCommand.kt`), `notifications/PdfNotificationHelper.kt`. |
 | `model/` | Domain, geometry, annotation, page template, editor, and preference models. |
@@ -76,7 +76,7 @@ Compose UI (features/, designsystem/, navigation/)
 
 ### Storage, search, and saving
 
-- `DocumentStore.kt` stores PDFs inside app files and writes metadata atomically via `AtomicFileReplace.kt`, coordinating across tasks with a canonical-path lock and generation counter (`MainActivity.onResume()` triggers refresh when changed).
+- `DocumentStore.kt` stores PDFs inside app files (including custom folders and a 30-day Trash) and writes metadata atomically via `AtomicFileReplace.kt`, coordinating across tasks with a canonical-path lock and generation counter (`MainActivity.onResume()` triggers refresh when changed).
 - `DocumentSearchIndex.kt` indexes extracted document text in SQLite FTS4 with a lowercase substring fallback, keyed by `(docId, lastModified, sizeBytes)`.
-- New editor-first documents (blank/template pages and Create → Make a copy) open directly in the viewer and invoke Android's `CreateDocument` picker when saved, linking the returned URI for subsequent saves. Finished tool outputs and scans prompt for an output file or folder (`CreateDocument` / `OpenDocumentTree`) on creation.
-- `autoSaveEnabled` defaults to `false` (2,000 ms debounce when enabled); crash recovery offers Restore or Discard on startup if unsaved edits exist.
+- New editor-first documents (blank/template pages) open directly in the viewer and invoke Android's `CreateDocument` picker when saved, linking the returned URI for subsequent saves. Finished tool outputs and scans prompt for an output file or folder (`CreateDocument` / `OpenDocumentTree`) on creation.
+- `autoSaveEnabled` defaults to `true` (2,000 ms debounce when enabled); crash recovery offers Restore or Discard on startup if unsaved edits exist.

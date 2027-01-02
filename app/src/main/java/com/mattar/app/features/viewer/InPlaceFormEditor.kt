@@ -195,8 +195,9 @@ fun InPlaceAcroFormFieldOverlay(
         }
     }
 
-    val fieldInkColor = remember(pageColorTheme) {
-        transformColorForPageTheme(Color(0xFF111827), pageColorTheme)
+    val baseFieldInk = com.mattar.app.designsystem.theme.LocalMattarExtendedColors.current.onDocumentPaper
+    val fieldInkColor = remember(pageColorTheme, baseFieldInk) {
+        transformColorForPageTheme(baseFieldInk, pageColorTheme)
     }
     val activeFieldBackdrop = remember(pageColorTheme) {
         transformColorForPageTheme(Color.White, pageColorTheme)

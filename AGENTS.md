@@ -16,7 +16,7 @@ Mattar is an Android PDF viewer and editor (`com.mattar.app`) built with Kotlin,
   - `pdf/`: `scene/` (`RustPdfBridge.kt`, `DisplayListCodec.kt`, `SceneContract.kt`), `LivePdfGlyphSession.kt`, `PdfDocumentSession.kt`, `TiledPageRenderCache.kt`, `PdfDocumentOperations.kt`, `PdfImageTransformOps.kt`, `PdfBoxContentEngine.kt`, `PdfBoxPageOps.kt`, `PdfPasswordHelper.kt`, `PdfSigningSupport.kt`, `PdfPrintSupport.kt`, `PdfTrailerProbe.kt`.
   - `data/`, `document/`, `pipelines/`, `model/`: `DocumentStore`, `DocumentSearchIndex`, `ReadingPositionStore`, `SignatureStore`, `UserPreferencesStore`, `CommandUndoRedoJournal`, `PdfNotificationHelper`, `CompressionPipeline`, `FormatConverter`, `OcrPipeline`, and domain models.
 - **Repository scripts (`scripts/`):** `check_android_strings.py`, `test_check_android_strings.py`, `check_code_guardrails.py`, `test_check_code_guardrails.py`, `check_workflow_shell.py`, and `test_check_workflow_shell.py`.
-- **Assets:** `assets/fonts/`, `assets/models/`.
+- **Assets:** `assets/fonts/`, `assets/models/`, `assets/sample/`.
 
 ## Build, Test, and Lint Commands
 

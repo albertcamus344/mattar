@@ -10,11 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
+@RunWith(RobolectricTestRunner::class)
 class SnapshotEditCommandTest {
     @get:Rule
     val tempFolder = TemporaryFolder()

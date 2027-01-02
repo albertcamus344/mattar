@@ -801,7 +801,7 @@ private fun AnnotationFloatingDeletePill(
     ) {
         if (onStyle != null) {
             PillActionItem(
-                label = stringResource(R.string.action_style),
+                label = stringResource(R.string.viewer_action_style),
                 contentColor = scheme.onSurface,
                 isBold = true,
                 testTag = "annotation_style_button",
@@ -3245,7 +3245,7 @@ fun AnnotateStylePopover(
         isEraser -> stringResource(R.string.viewer_tool_eraser)
         tool == AnnotateTool.Underline -> "Underline color"
         tool == AnnotateTool.Strikeout -> "Strikethrough color"
-        isShape -> stringResource(R.string.annotation_style_shape_title)
+        isShape -> stringResource(R.string.viewer_shape_style_title)
         isFreeText -> stringResource(R.string.viewer_freetext_style_title)
         else -> return
     }
@@ -3435,7 +3435,7 @@ fun AnnotateStylePopover(
 
         if (isShape && (shapeType == ShapeType.Rectangle || shapeType == ShapeType.Circle) && onShapeFillColor != null) {
             NullableColorSwatchRow(
-                label = stringResource(R.string.annotation_style_fill_color),
+                label = stringResource(R.string.viewer_shape_style_fill),
                 selectedColor = shapeFillColor,
                 noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
                 testTagPrefix = "shape_fill",
@@ -3543,7 +3543,7 @@ fun AnnotateStylePopover(
 
             if (onFreeTextFillColor != null) {
                 NullableColorSwatchRow(
-                    label = stringResource(R.string.viewer_freetext_fill_color),
+                    label = stringResource(R.string.viewer_shape_style_fill),
                     selectedColor = freeTextFillColor,
                     noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
                     testTagPrefix = "freetext_fill",
@@ -3898,7 +3898,7 @@ fun PlacedAnnotationStylePopover(
     val scheme = MaterialTheme.colorScheme
     val title = when (target) {
         is PlacedAnnotationStyleTarget.Ink -> stringResource(R.string.annotation_style_ink_title)
-        is PlacedAnnotationStyleTarget.Shape -> stringResource(R.string.annotation_style_shape_title)
+        is PlacedAnnotationStyleTarget.Shape -> stringResource(R.string.viewer_shape_style_title)
         is PlacedAnnotationStyleTarget.Stamp -> stringResource(R.string.annotation_style_stamp_title)
         is PlacedAnnotationStyleTarget.FreeText -> stringResource(R.string.annotation_style_freetext_title)
     }
@@ -4036,7 +4036,7 @@ fun PlacedAnnotationStylePopover(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.annotation_style_stroke_color),
+                        stringResource(R.string.viewer_shape_style_stroke),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.widthIn(min = 48.dp),
@@ -4055,7 +4055,7 @@ fun PlacedAnnotationStylePopover(
                 }
                 if (shape.type == ShapeType.Rectangle || shape.type == ShapeType.Circle) {
                     NullableColorSwatchRow(
-                        label = stringResource(R.string.annotation_style_fill_color),
+                        label = stringResource(R.string.viewer_shape_style_fill),
                         selectedColor = shape.fillColor,
                         noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
                         testTagPrefix = "placed_shape_fill",
@@ -4249,7 +4249,7 @@ fun PlacedAnnotationStylePopover(
                     )
                 }
                 NullableColorSwatchRow(
-                    label = stringResource(R.string.viewer_freetext_fill_color),
+                    label = stringResource(R.string.viewer_shape_style_fill),
                     selectedColor = ft.fillColor,
                     noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
                     testTagPrefix = "placed_freetext_fill",

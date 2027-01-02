@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.graphics.RectF
+import androidx.core.graphics.scale
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.DocumentMetadata
@@ -3907,14 +3908,14 @@ class PdfDocumentOperations(
             return success
         } catch (e: Exception) {
             runCatching { android.util.Log.w("PdfDocumentOperations", "Digital signing failed", e) }
-            runCatching { if (outputFile.exists()) outputFile.delete() }
+            runCatching { outputFile.delete() }
             return false
         } finally {
             runCatching { loadedMaterial?.clear() }
             runCatching { config.certificateSource?.clearSensitiveMaterial() }
             runCatching { stampedTempFile?.delete() }
             if (!success) {
-                runCatching { if (outputFile.exists()) outputFile.delete() }
+                runCatching { outputFile.delete() }
             }
         }
     }
@@ -4066,7 +4067,7 @@ class PdfDocumentOperations(
                 val ratio = maxEdgePx.toFloat() / longest.toFloat()
                 val dstW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
                 val dstH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(decoded, dstW, dstH, true)
+                decoded.scale(dstW, dstH)
             } else {
                 decoded
             }
@@ -4343,13 +4344,13 @@ class PdfDocumentOperations(
                 }
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {
-            result.forEach { partial -> if (partial.exists()) runCatching { partial.delete() } }
+            result.forEach { partial -> runCatching { partial.delete() } }
             result.clear()
             throw ce
         } catch (e: Exception) {
             android.util.Log.w("PdfDocumentOperations", "Split document failed", e)
         } finally {
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+            runCatching { scratchDir.deleteRecursively() }
         }
         return result
     }
@@ -4382,13 +4383,13 @@ class PdfDocumentOperations(
                 }
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {
-            if (destination.exists()) runCatching { destination.delete() }
+            runCatching { destination.delete() }
             throw ce
         } catch (e: Exception) {
             android.util.Log.w("PdfDocumentOperations", "Extract pages failed", e)
             false
         } finally {
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+            runCatching { scratchDir.deleteRecursively() }
         }
     }
 

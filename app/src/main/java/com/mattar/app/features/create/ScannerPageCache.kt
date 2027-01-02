@@ -11,10 +11,12 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Looper
 import android.util.LruCache
+import androidx.annotation.StringRes
 import androidx.camera.core.ImageProxy
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
+import com.mattar.app.R
 import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.ScannedPageEncoding
 import com.mattar.app.features.create.scanner.DocumentQuad
@@ -37,13 +39,13 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
 
-enum class ScanFilterPreset(val label: String) {
-    ENHANCED_COLOR("Enhanced Color"),
-    BW_DOCUMENT("B&W Document"),
-    GRAYSCALE("Grayscale"),
-    WHITEBOARD("Whiteboard"),
-    WARM_PAPER("Warm Paper"),
-    ORIGINAL("Original"),
+enum class ScanFilterPreset(@param:StringRes val labelRes: Int) {
+    ENHANCED_COLOR(R.string.scanner_filter_enhanced_color),
+    BW_DOCUMENT(R.string.scanner_filter_bw_document),
+    GRAYSCALE(R.string.scanner_filter_grayscale),
+    WHITEBOARD(R.string.scanner_filter_whiteboard),
+    WARM_PAPER(R.string.scanner_filter_warm_paper),
+    ORIGINAL(R.string.scanner_original),
     ;
 
     fun toPdfEncoding(): ScannedPageEncoding = when (this) {
@@ -637,9 +639,7 @@ internal class ScannerPageCache(
                     runCatching { tmpFile.delete() }
                     return@runCatching false
                 }
-                if (target.exists()) {
-                    target.delete()
-                }
+                target.delete()
                 val moved = if (tmpFile.renameTo(target)) {
                     true
                 } else {
@@ -1196,9 +1196,7 @@ internal class ScannerPageCache(
                     runCatching { tmpFile.delete() }
                     return@runCatching false
                 }
-                if (target.exists()) {
-                    target.delete()
-                }
+                target.delete()
                 val published = if (tmpFile.renameTo(target)) {
                     true
                 } else {

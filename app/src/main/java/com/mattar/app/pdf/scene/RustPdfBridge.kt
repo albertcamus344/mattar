@@ -1579,7 +1579,7 @@ class RustPdfEditingBackend(
             resetSession()
             TextEditOutcome.Applied()
         }.onFailure { err ->
-            runCatching { android.util.Log.w("RustPdfBridge", "addTextOutcome failed for ${file.name}", err) }
+            android.util.Log.w("RustPdfBridge", "addTextOutcome failed for ${file.name}", err)
             resetSession()
         }.getOrElse { error -> nativeEditFailure(error, "Add text failed") }
     }

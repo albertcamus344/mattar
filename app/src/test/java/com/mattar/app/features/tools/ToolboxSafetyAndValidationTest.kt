@@ -43,22 +43,22 @@ class ToolboxSafetyAndValidationTest {
     fun parsePageRangesValidated_rejectsInvalidAndAcceptsValidRanges() {
         val blank = parsePageRangesValidated("   ", maxPages = 5)
         assertTrue(blank.ranges.isEmpty())
-        assertNotNull(blank.errorMessage)
+        assertNotNull(blank.errorUiText)
 
         val badToken = parsePageRangesValidated("1, abc", maxPages = 5)
         assertTrue(badToken.ranges.isEmpty())
-        assertNotNull(badToken.errorMessage)
+        assertNotNull(badToken.errorUiText)
 
         val reversed = parsePageRangesValidated("4-2", maxPages = 5)
         assertTrue(reversed.ranges.isEmpty())
-        assertNotNull(reversed.errorMessage)
+        assertNotNull(reversed.errorUiText)
 
         val outOfBounds = parsePageRangesValidated("1-7", maxPages = 5)
         assertTrue(outOfBounds.ranges.isEmpty())
-        assertNotNull(outOfBounds.errorMessage)
+        assertNotNull(outOfBounds.errorUiText)
 
         val valid = parsePageRangesValidated("1-2, 4", maxPages = 5)
-        assertNull(valid.errorMessage)
+        assertNull(valid.errorUiText)
         assertEquals(listOf(0..1, 3..3), valid.ranges)
     }
 

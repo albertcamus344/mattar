@@ -129,38 +129,36 @@
     <string name="editor_mode_organize">Organize</string>
 
     <!-- Plain-language runtime error messages -->
-    <string name="error_redaction_engine_unavailable">Permanent redaction isn\'t available right now. Restart or update the app and try again.</string>
+    <string name="error_redaction_engine_unavailable">Permanent redaction isn\'t available. Restart or update the app and try again.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_locked">Unlock %1$s before redacting. No changes were saved.</string>
+    <string name="error_redaction_locked">Unlock %1$s before redacting.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_permission">Permission to access %1$s was denied. Re-select the file and try again. No changes were saved.</string>
+    <string name="error_redaction_permission">Permission to access %1$s was denied. Re-select the file and try again.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_not_found">Couldn\'t find %1$s. No changes were saved.</string>
+    <string name="error_redaction_not_found">Couldn\'t find %1$s.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_too_large">%1$s is too large to redact right now. Close other apps and try again. No changes were saved.</string>
+    <string name="error_redaction_too_large">%1$s is too large to redact. Close other apps and try again.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_storage_full">Not enough storage space to redact %1$s. Free up space and try again. No changes were saved.</string>
+    <string name="error_redaction_storage_full">Not enough storage space to redact %1$s. Free up space and try again.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_storage_io">Couldn\'t read or write %1$s in storage. Try again. No changes were saved.</string>
+    <string name="error_redaction_storage_io">Couldn\'t read or write %1$s in storage. Try again.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_damaged">Couldn\'t read %1$s for redaction because the file appears damaged. No changes were saved.</string>
+    <string name="error_redaction_damaged">Couldn\'t read %1$s for redaction because the file appears damaged.</string>
     <!-- %1$s is the PDF document name -->
-    <string name="error_redaction_generic">Couldn\'t redact %1$s right now. No changes were saved.</string>
+    <string name="error_redaction_generic">Couldn\'t redact %1$s.</string>
     <string name="error_editor_read_only">This PDF is read-only in the editor.</string>
     <string name="error_decrypt_incorrect_password">Incorrect password.</string>
-    <string name="error_decrypt_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
-    <string name="error_decrypt_damaged">This PDF appears to be damaged or unreadable.</string>
-    <string name="error_decrypt_generic">Couldn\'t unlock this PDF right now.</string>
+    <string name="error_decrypt_generic">Couldn\'t unlock this PDF.</string>
     <string name="error_camera_permission">Allow camera access to scan documents, or import photos from your gallery.</string>
     <string name="error_camera_busy">The camera is busy. Close other camera apps and try again, or import photos from your gallery.</string>
     <string name="error_camera_start_failed">Couldn\'t start the camera. Try again or import photos from your gallery.</string>
-    <string name="error_camera_unavailable">The camera isn\'t available right now. Try again or import photos from your gallery.</string>
+    <string name="error_camera_unavailable">The camera isn\'t available. Try again or import photos from your gallery.</string>
 
     <!-- Viewer and live text editing error messages -->
     <string name="viewer_error_live_session_closed">Tap the text again to keep editing.</string>
     <string name="viewer_error_inline_editing_unavailable">Inline editing isn\'t available for this text.</string>
     <string name="viewer_error_live_preview_render_failed">Couldn\'t show your changes here.</string>
-    <string name="viewer_error_live_preview_not_ready">Still getting ready to edit. Try again in a moment.</string>
+    <string name="viewer_error_live_preview_not_ready">Still getting ready to edit. Try again shortly.</string>
     <string name="viewer_error_live_layout_collision">Text doesn\'t fit here without overlapping content below. Shorten it to save.</string>
     <string name="viewer_error_unsupported_character">This character isn\'t supported by the current font.</string>
     <string name="viewer_error_compile_failed">Couldn\'t update this text.</string>
@@ -180,16 +178,16 @@
     <!-- %1$s is a script name -->
     <string name="viewer_error_unsupported_script_insert_named">%1$s text can\'t be inserted yet.</string>
     <string name="viewer_error_unsupported_script_insert_generic">This text can\'t be inserted yet.</string>
-    <string name="viewer_error_document_open_failed">Couldn\'t open this PDF right now. Try again in a moment.</string>
+    <string name="viewer_error_document_open_failed">Couldn\'t open this PDF. Try again.</string>
     <string name="viewer_error_document_unavailable">This document couldn\'t be loaded. Try opening it again.</string>
     <string name="viewer_error_page_render_failed">Couldn\'t display this page.</string>
-    <string name="viewer_error_editing_unavailable">Text editing isn\'t available for this document right now.</string>
-    <string name="viewer_error_password_protected">This PDF is password-protected or can\'t be opened right now.</string>
+    <string name="viewer_error_editing_unavailable">Text editing isn\'t available for this document.</string>
+    <string name="viewer_error_password_protected">This PDF is password-protected or can\'t be opened.</string>
     <string name="viewer_error_permission_denied">Permission to open this PDF was denied. Re-select the file and try again.</string>
     <string name="viewer_error_file_not_found">This file couldn\'t be found. It may have been moved or deleted.</string>
-    <string name="viewer_error_document_too_large">This PDF is too large to open right now. Close other apps and try again.</string>
+    <string name="viewer_error_document_too_large">This PDF is too large to open. Close other apps and try again.</string>
     <string name="viewer_error_storage_full">Your device is out of storage space. Free up space and try again.</string>
-    <string name="viewer_error_storage_io">Couldn\'t read this file from storage right now. Try again.</string>
+    <string name="viewer_error_storage_io">Couldn\'t read this file from storage. Try again.</string>
     <string name="viewer_error_document_damaged">This PDF appears to be damaged or unreadable.</string>
 
     <!-- Settings screen -->
@@ -495,9 +493,9 @@
     <!-- %1$s is document name; %2$s is signer name or fallback -->
     <string name="vm_signed_document_with">Signed %1$s with %2$s</string>
     <!-- %1$s is document name -->
-    <string name="vm_redact_prepare_failed">Couldn\'t prepare %1$s for redaction. No changes were saved.</string>
+    <string name="vm_redact_prepare_failed">Couldn\'t prepare %1$s for redaction.</string>
     <!-- %1$s is document name -->
-    <string name="vm_redact_save_failed">Couldn\'t save redacted file for %1$s. No changes were applied.</string>
+    <string name="vm_redact_save_failed">Couldn\'t save redacted file for %1$s.</string>
     <!-- %1$s is copy name; %2$d is redacted match count -->
     <plurals name="vm_redacted_copy_saved">
         <item quantity="one">Saved redacted copy %1$s (%2$d match redacted)</item>
@@ -565,7 +563,7 @@
     <string name="vm_merge_complete_title">PDF merge complete</string>
     <string name="vm_merge_documents_failed">Couldn\'t merge documents</string>
 
-    <!-- Viewer screen & dialogs (Phase 2) -->
+    <!-- Viewer screen & dialogs -->
     <string name="viewer_error_couldnt_open_title">Couldn\'t open this document</string>
     <string name="viewer_readonly_banner">Read-only original. Edits save in library.</string>
     <string name="viewer_pending_text_draft_failed">Couldn\'t apply the pending text draft. Edits preserved.</string>
@@ -721,7 +719,7 @@
     <string name="editor_color_blue_value">Blue (%1$d)</string>
     <string name="editor_highlight">Highlight</string>
 
-    <!-- Crop tool (Phase 3) -->
+    <!-- Crop tool -->
     <string name="crop_title">Crop</string>
     <string name="crop_preview_load_error">Couldn\'t load page preview</string>
     <string name="crop_preview_page">Preview page</string>
@@ -738,7 +736,7 @@
     <string name="crop_discard_body">Your adjusted crop frame for \"%1$s\" will be lost.</string>
     <string name="crop_keep_editing">Keep editing</string>
 
-    <!-- Toolbox sheets & page thumbnail picker (Phase 3) -->
+    <!-- Toolbox sheets & page thumbnail picker -->
     <string name="tools_preview_unavailable">Preview unavailable</string>
     <string name="tools_select_page">Select page</string>
     <string name="tools_deselect_page">Deselect page</string>
@@ -812,7 +810,6 @@
     <!-- %1$d is current progress page; %2$d is total pages -->
     <string name="tools_ocr_recognizing_progress">Recognizing text · %1$d / %2$d</string>
     <string name="tools_ocr_error">Couldn\'t recognize text from this document.</string>
-    <string name="tools_ocr_no_text_found">No recognizable text was found in this document.</string>
     <string name="tools_ocr_filter_placeholder">Filter recognized text…</string>
     <string name="tools_ocr_no_matching_text_all_pages">No matching text on selected pages.</string>
     <string name="tools_ocr_no_matching_text_page">No matching text on selected page.</string>
@@ -828,7 +825,6 @@
         <item quantity="one">%1$d page selected (1–%2$d)</item>
         <item quantity="other">%1$d pages selected (1–%2$d)</item>
     </plurals>
-    <string name="tools_image_pdf_submitting">Creating PDF…</string>
     <!-- Number of image pages to include in new PDF -->
     <plurals name="tools_image_pdf_create_action">
         <item quantity="one">Create PDF (%1$d page)</item>
@@ -868,7 +864,6 @@
         <item quantity="one">This permanently removes %1$d match from \"%2$s\" in place. This cannot be undone.</item>
         <item quantity="other">This permanently removes %1$d matches from \"%2$s\" in place. This cannot be undone.</item>
     </plurals>
-    <string name="tools_watermark_submitting">Applying watermark…</string>
     <string name="tools_watermark_apply_action">Apply watermark to all pages</string>
     <string name="tools_watermark_overwrite_action">Watermark and overwrite</string>
     <string name="tools_bates_submitting">Adding numbering…</string>
@@ -923,7 +918,7 @@
     <string name="editor_pages_title">Pages</string>
     <string name="viewer_saving">Saving</string>
 
-    <!-- Shared designsystem components (Phase 4) -->
+    <!-- Shared designsystem components -->
     <!-- %1$s is formatted file size; %2$s is relative modification time -->
     <string name="components_doc_meta_edited">%1$s · Edited %2$s</string>
     <string name="components_remove_star">Remove star</string>
@@ -958,7 +953,7 @@
     <string name="components_delete_saved_initials_body">This removes the saved initials from your device.</string>
     <string name="components_delete_saved_signature_body">This removes the saved signature from your device.</string>
 
-    <!-- Create screen & templates (Phase 4) -->
+    <!-- Create screen & templates -->
     <string name="create_paper_size">Paper size</string>
     <string name="create_orientation">Orientation</string>
     <string name="create_document_title_label">Document title (optional)</string>
@@ -967,9 +962,9 @@
     <string name="create_template_note_placeholder">%1$s note</string>
     <string name="create_action">Create</string>
 
-    <!-- Global search (Phase 4) -->
+    <!-- Global search -->
     <string name="search_scanning_pdf_pages">Scanning inside PDF pages…</string>
-    <string name="search_deep_content_error">Couldn\'t search inside PDF pages right now. Try again.</string>
+    <string name="search_deep_content_error">Couldn\'t search inside PDF pages. Try again.</string>
     <string name="search_indexing_library">Indexing PDF pages…</string>
     <!-- %1$d is indexed document count; %2$d is total documents to index -->
     <string name="search_indexing_library_progress" tools:ignore="PluralsCandidate">Indexing PDF pages (%1$d of %2$d)…</string>
@@ -983,13 +978,15 @@
     <string name="search_no_matches_for">No matches for \"%1$s\"</string>
     <string name="search_clear">Clear search</string>
 
-    <!-- Camera scanner sheet (Phase 4) -->
+    <!-- Camera scanner sheet -->
     <string name="scanner_rename_title">Rename scan</string>
     <string name="scanner_pdf_filename_label">PDF filename</string>
-    <string name="scanner_saving_pdf">Saving PDF…</string>
     <string name="scanner_writing_pdf_file">Writing PDF file…</string>
     <!-- %1$d is completed pages; %2$d is total pages -->
-    <string name="scanner_pages_complete" tools:ignore="PluralsCandidate">%1$d of %2$d pages complete</string>
+    <plurals name="scanner_pages_complete">
+        <item quantity="one">%1$d of %2$d page complete</item>
+        <item quantity="other">%1$d of %2$d pages complete</item>
+    </plurals>
     <!-- %1$d is current 1-based page number; %2$d is total pages -->
     <string name="scan_export_stage_rendering">Rendering page %1$d of %2$d…</string>
     <!-- %1$d is current 1-based page number; %2$d is total pages -->
@@ -1033,7 +1030,6 @@
     <string name="scanner_sample_scan">Sample scan</string>
     <string name="scanner_original">Original</string>
     <string name="scanner_compare">Compare</string>
-    <string name="scanner_pdf_export_settings">PDF export settings</string>
     <string name="scanner_quality">Quality</string>
     <string name="scanner_crop_auto">Auto</string>
     <string name="scanner_crop_full">Full</string>
@@ -1097,7 +1093,6 @@
     <string name="trash_banner_message">Items in Trash are permanently deleted after 30 days.</string>
     <string name="trash_empty_button">Empty Trash</string>
     <string name="trash_empty_title">Trash is empty</string>
-    <string name="trash_empty_subtitle">Deleted PDFs stay here for 30 days before they are permanently removed.</string>
     <string name="trash_delete_forever">Delete forever</string>
     <string name="trash_empty_confirm_title">Empty Trash?</string>
     <!-- Number of files that will be permanently deleted when emptying Trash -->
@@ -1123,12 +1118,14 @@
     <string name="trash_expiring_today">Deletes today</string>
     <string name="components_move_to_trash_action">Move to Trash</string>
     <!-- %1$s is document name; %2$s is formatted file size -->
-    <string name="components_move_single_to_trash_body">%1$s (%2$s) will be moved to Trash and permanently deleted after 30 days.</string>
+    <string name="components_move_single_to_trash_body">%1$s (%2$s) will be moved to Trash. %3$s</string>
     <!-- %1$d is document count; %2$s is formatted total file size -->
-    <string name="components_move_multiple_to_trash_body" tools:ignore="PluralsCandidate">%1$d documents (%2$s) will be moved to Trash and permanently deleted after 30 days.</string>
+    <plurals name="components_move_documents_to_trash_body">
+        <item quantity="one">%1$d document (%2$s) will be moved to Trash. %3$s</item>
+        <item quantity="other">%1$d documents (%2$s) will be moved to Trash. %3$s</item>
+    </plurals>
 
     <!-- Custom folders & Move to folder UI -->
-    <string name="folders_move_to_folder">Move to folder</string>
     <string name="folders_unfiled_all">Unfiled</string>
     <string name="folders_new_folder">New folder</string>
     <string name="folders_folder_name_label">Folder name</string>
@@ -1235,7 +1232,7 @@
         <item quantity="other">Couldn\'t save %1$d tabs. Kept open to protect your changes.</item>
     </plurals>
 
-    <!-- Batch 11 UI/UX coherency -->
+    <!-- Viewer & library accessibility -->
     <string name="viewer_menu_save_as_copy">Save as copy</string>
     <string name="editor_reflow_read_mode_only">Reflow is available in Read mode only.</string>
     <string name="viewer_reflow_exited_notice">Switched out of Reflow mode for editing.</string>
@@ -1269,7 +1266,7 @@
     <string name="home_empty_starred_subtitle">Star a PDF from its menu to keep it pinned here.</string>
     <string name="home_empty_back_to_recent">Back to Recent</string>
 
-    <!-- Batch 20: Flattened share, bulk form reset, offline help, changelog, storage & cache -->
+    <!-- Flattened share, bulk form reset, offline help, changelog, storage & cache -->
     <string name="viewer_share_sheet_title">Share PDF</string>
     <string name="viewer_share_sheet_close_cd">Close share options</string>
     <string name="viewer_share_original_title">Share original PDF</string>
@@ -1324,7 +1321,7 @@
     <!-- %1$s is required space, %2$s is available space -->
     <string name="error_insufficient_storage_detail">Not enough free storage space (need about %1$s, %2$s available). Free up space and try again.</string>
 
-    <!-- Batch 21: Read-mode text selection, ID card scanner, Read Aloud, Two-Page Spread -->
+    <!-- Read-mode text selection, ID card scanner, Read Aloud, Two-Page Spread -->
     <string name="read_sel_copy">Copy</string>
     <string name="read_sel_share">Share</string>
     <string name="read_sel_define">Define</string>
@@ -1346,7 +1343,6 @@
     <string name="scanner_id_card_prompt_front">Position front of ID card in frame</string>
     <string name="scanner_id_card_prompt_back">Flip ID card and capture back side</string>
     <string name="scanner_id_card_front_thumb_cd">Captured front of ID card</string>
-    <string name="scanner_id_card_cancel">Cancel</string>
 
     <string name="viewer_menu_read_aloud">Read aloud</string>
     <string name="viewer_read_aloud_play_cd">Play read aloud</string>
@@ -1364,7 +1360,7 @@
     <string name="editor_two_page_cover_separate_title">Show cover page separately</string>
     <string name="editor_two_page_cover_separate_subtitle">Display page 1 alone before facing spreads</string>
 
-    <!-- Batch 23: Complete Android i18n extraction -->
+    <!-- Additional localized UI copy -->
     <!-- Relative time and backup timestamp formatters -->
     <string name="time_just_now">Just now</string>
     <plurals name="time_minutes_ago">
@@ -1456,9 +1452,8 @@
     <string name="tools_unlock_action_redact">redact</string>
     <string name="tools_unlock_action_watermark">watermark</string>
     <string name="tools_unlock_action_certify">certify</string>
-    <string name="tools_sheet_cancelling">Cancelling…</string>
     <!-- %1$s is document name -->
-    <string name="vm_tool_operation_in_progress">Another operation is still finishing on %1$s. Try again in a moment.</string>
+    <string name="vm_tool_operation_in_progress">Another operation is still finishing on %1$s. Try again shortly.</string>
     <!-- %1$s is document name -->
     <string name="vm_save_missing_document">Couldn\'t save %1$s because it is no longer in your library.</string>
     <string name="vm_save_missing_documents">Couldn\'t save files because they are no longer in your library.</string>
@@ -1479,7 +1474,6 @@
     <!-- %1$d is progress percentage 0-100 -->
     <string name="feedback_progress_percent_cd" tools:ignore="PluralsCandidate">Progress %1$d percent</string>
     <string name="feedback_operation_in_progress_cd">Operation in progress</string>
-    <string name="feedback_opening_document">Opening document…</string>
 
     <!-- MotionAndChrome -->
     <string name="chrome_clear_selection_cd">Clear selection</string>
@@ -1563,15 +1557,11 @@
     <string name="scanner_crop_edges_cd">Crop edges</string>
 
     <!-- Shared password & navigation accessibility descriptions -->
-    <string name="common_hide_password_cd">Hide password</string>
-    <string name="common_show_password_cd">Show password</string>
     <string name="common_dismiss_cd">Dismiss</string>
 
     <!-- Tools sheets, crop tool & page thumbnail picker -->
     <!-- %1$d is 1-based page number -->
     <string name="tools_page_preview_cd" tools:ignore="PluralsCandidate">Page %1$d preview</string>
-    <string name="tools_crop_previous_page_cd">Previous page</string>
-    <string name="tools_crop_next_page_cd">Next page</string>
     <string name="tools_crop_cancel_cd">Cancel crop</string>
     <!-- %1$d is 1-based page number -->
     <string name="tools_thumbnail_page_selected_cd">Page %1$d, selected. Long press to preview.</string>
@@ -1607,7 +1597,6 @@
     <string name="viewer_create_signature_title">Create Signature</string>
     <string name="viewer_create_signature_type_subtitle">Type and choose a signature style</string>
     <string name="viewer_signature_undo_stroke_cd">Undo last stroke</string>
-    <string name="viewer_signature_clear_cd">Clear</string>
     <string name="viewer_signature_typed_preview_cd">Typed signature preview</string>
     <!-- %1$s is ink color name -->
     <string name="viewer_signature_ink_color_cd">%1$s ink</string>
@@ -1735,7 +1724,6 @@
     <string name="viewer_choose_editing_mode_cd">Choose editing mode</string>
     <!-- %1$s is editing mode label -->
     <string name="viewer_mode_menu_item_cd">%1$s mode</string>
-    <string name="viewer_go_back_cd">Go back</string>
     <string name="viewer_close_search_cd">Close search</string>
     <string name="viewer_hide_results_cd">Hide results</string>
     <string name="viewer_show_results_cd">Show results</string>
@@ -1946,7 +1934,7 @@
     <string name="editor_align_right">Align right</string>
     <string name="editor_align_justify">Justify</string>
 
-    <!-- Batch 56: Image share intents, Images-to-PDF controls, Scanner JPEG export, Scan draft recovery -->
+    <!-- Image share intents, Images-to-PDF controls, Scanner JPEG export, Scan draft recovery -->
     <plurals name="vm_shared_images_skipped">
         <item quantity="one">Skipped %1$d unsupported or unreadable item.</item>
         <item quantity="other">Skipped %1$d unsupported or unreadable items.</item>
@@ -1957,12 +1945,9 @@
     <string name="tools_image_pdf_fit_image">Fit image</string>
     <string name="tools_image_pdf_orientation">Page orientation</string>
     <string name="tools_image_pdf_orientation_auto">Auto</string>
-    <string name="tools_image_pdf_orientation_portrait">Portrait</string>
-    <string name="tools_image_pdf_orientation_landscape">Landscape</string>
     <string name="tools_image_pdf_quality">Image quality</string>
     <string name="tools_image_pdf_quality_compact">Compact</string>
     <string name="tools_image_pdf_quality_standard">Standard</string>
-    <string name="tools_image_pdf_quality_original">Original</string>
 
     <string name="scanner_export_settings">Export settings</string>
     <string name="scanner_export_format">Format</string>
@@ -1972,7 +1957,6 @@
     <string name="scanner_save_jpeg_multiple">Save JPEGs</string>
     <string name="scanner_more_review_actions_cd">More review actions</string>
     <string name="scanner_save_page_as_jpeg">Save page as JPEG</string>
-    <string name="scanner_share_as_jpeg">Share as JPEG</string>
     <string name="scanner_share_page_as_jpeg">Share page as JPEG</string>
     <string name="scanner_share_all_as_jpeg">Share all as JPEG</string>
     <plurals name="scanner_saved_jpegs_to_pictures">
@@ -2000,9 +1984,8 @@
         <item quantity="one">Skipped %1$d missing or damaged page while restoring your scan.</item>
         <item quantity="other">Skipped %1$d missing or damaged pages while restoring your scan.</item>
     </plurals>
-    <string name="scanner_draft_restore_failed">Couldn\'t restore the saved scan draft.</string>
 
-    <!-- Batch 57 Task 1: Standard Page Numbering, Watermark Opacity, Page Ranges, Image Watermarks -->
+    <!-- Standard Page Numbering, Watermark Opacity, Page Ranges, Image Watermarks -->
     <string name="tools_watermark_mode_text">Text</string>
     <string name="tools_watermark_mode_image">Image</string>
     <string name="tools_watermark_opacity_label">Opacity: %1$d%%</string>
@@ -2011,14 +1994,18 @@
     <string name="tools_watermark_change_image">Change image</string>
     <string name="tools_watermark_image_selected_cd">Selected watermark image</string>
     <string name="tools_watermark_image_load_error">Couldn\'t read the selected image.</string>
-    <string name="tools_watermark_apply_subset_action">Apply watermark to %1$d pages</string>
-    <string name="tools_watermark_overwrite_subset_action">Watermark %1$d pages and overwrite</string>
+    <plurals name="tools_watermark_apply_subset_action">
+        <item quantity="one">Apply watermark to %1$d page</item>
+        <item quantity="other">Apply watermark to %1$d pages</item>
+    </plurals>
+    <plurals name="tools_watermark_overwrite_subset_action">
+        <item quantity="one">Watermark %1$d page and overwrite</item>
+        <item quantity="other">Watermark %1$d pages and overwrite</item>
+    </plurals>
     <string name="tools_page_range_label">Pages</string>
     <string name="tools_page_range_all">All</string>
-    <string name="tools_page_range_odd">Odd</string>
-    <string name="tools_page_range_even">Even</string>
     <string name="tools_page_range_custom">Custom</string>
-    <string name="tools_page_range_custom_label">Page range (e.g. 1-3, 5)</string>
+    <string name="tools_page_range_custom_label" tools:ignore="TypographyDashes">Page range (e.g. 1-3, 5)</string>
     <string name="tools_page_range_no_matching_pages">No pages match this selection.</string>
     <string name="tools_numbering_mode_standard">Standard</string>
     <string name="tools_numbering_mode_bates">Bates</string>
@@ -2030,12 +2017,18 @@
     <string name="tools_numbering_format_roman_upper">I, II, III</string>
     <string name="tools_numbering_skip_cover_title">Skip cover page</string>
     <string name="tools_numbering_skip_cover_subtitle">Leave page 1 unnumbered</string>
-    <string name="tools_numbering_add_subset_action">Number %1$d pages (%2$s)</string>
-    <string name="tools_numbering_overwrite_subset_action">Number %1$d pages and overwrite (%2$s)</string>
+    <plurals name="tools_numbering_add_subset_action">
+        <item quantity="one">Number %1$d page (%2$s)</item>
+        <item quantity="other">Number %1$d pages (%2$s)</item>
+    </plurals>
+    <plurals name="tools_numbering_overwrite_subset_action">
+        <item quantity="one">Number %1$d page and overwrite (%2$s)</item>
+        <item quantity="other">Number %1$d pages and overwrite (%2$s)</item>
+    </plurals>
     <string name="vm_watermark_image_applied">Image watermark applied to %1$s</string>
     <string name="vm_standard_page_numbering_added">Page numbers added</string>
 
-    <!-- Batch 57 Task 2: Multi-Script Offline OCR -->
+    <!-- Multi-Script Offline OCR -->
     <string name="ocr_script_label">Recognition script</string>
     <string name="ocr_script_latin">Latin</string>
     <string name="ocr_script_chinese">Chinese</string>
@@ -2045,15 +2038,13 @@
     <string name="tools_ocr_zero_text_script_hint">No text detected with %1$s script. Try switching the recognition script above.</string>
     <string name="settings_default_ocr_script_title">Default OCR script</string>
 
-    <!-- Batch 57 Task 3: Per-Page View-Only Margin Trim -->
+    <!-- Per-Page View-Only Margin Trim -->
     <string name="editor_margin_trim_title">Trim margins</string>
     <string name="editor_margin_trim_off">Off</string>
     <string name="editor_margin_trim_auto">Auto</string>
     <string name="editor_margin_trim_custom">Custom</string>
     <string name="editor_margin_trim_odd_even_title">Separate odd &amp; even pages</string>
     <string name="editor_margin_trim_odd_even_subtitle">Adjust left and right binding margins independently</string>
-    <string name="editor_margin_trim_target_odd">Odd pages</string>
-    <string name="editor_margin_trim_target_even">Even pages</string>
     <string name="editor_margin_trim_left_value">Left: %1$d%%</string>
     <string name="editor_margin_trim_right_value">Right: %1$d%%</string>
     <string name="editor_margin_trim_top_value">Top: %1$d%%</string>
@@ -2061,18 +2052,15 @@
     <string name="editor_margin_trim_reset">Reset insets</string>
     <string name="editor_margin_trim_view_only_note">View-only trim; your PDF file is never modified.</string>
 
-    <!-- Batch 58 Task 1: PDF FreeText Annotations -->
+    <!-- PDF FreeText Annotations -->
     <string name="viewer_tool_freetext_cd">FreeText box</string>
     <string name="viewer_freetext_style_title">FreeText style</string>
     <string name="viewer_freetext_placeholder">Type text…</string>
-    <string name="viewer_freetext_font_family">Font</string>
     <string name="viewer_freetext_font_helvetica">Sans</string>
     <string name="viewer_freetext_font_times">Serif</string>
     <string name="viewer_freetext_font_courier">Mono</string>
     <string name="viewer_freetext_font_size">Size</string>
-    <string name="viewer_freetext_alignment">Align</string>
     <string name="viewer_freetext_text_color">Text</string>
-    <string name="viewer_freetext_fill_color">Fill</string>
     <string name="viewer_freetext_border_color">Border</string>
     <string name="viewer_freetext_border_width">Border</string>
     <string name="viewer_freetext_color_none">None</string>
@@ -2081,7 +2069,7 @@
     <string name="viewer_comments_export_label_freetext">FreeText</string>
     <string name="viewer_comments_freetext_empty_preview">(Empty text box)</string>
 
-    <!-- Batch 58 Task 2: Movable Fill & Sign Form Marks -->
+    <!-- Movable Fill & Sign Form Marks -->
     <string name="staged_form_mark_cd">Staged form mark</string>
     <string name="tracked_form_mark_cd">Placed form mark</string>
     <string name="action_place_form_mark">Place mark</string>
@@ -2091,16 +2079,44 @@
     <string name="sign_mark_decrease_size_cd">Decrease mark size</string>
     <string name="sign_mark_increase_size_cd">Increase mark size</string>
 
-    <!-- Batch 58 Task 3: Contextual Style Popover & Shape Fill/Opacity -->
-    <string name="action_style">Style</string>
+    <!-- Contextual Style Popover & Shape Fill/Opacity -->
     <string name="annotation_style_ink_title">Drawing style</string>
-    <string name="annotation_style_shape_title">Shape style</string>
     <string name="annotation_style_stamp_title">Stamp style</string>
     <string name="annotation_style_freetext_title">Text box style</string>
-    <string name="annotation_style_stroke_color">Stroke</string>
-    <string name="annotation_style_fill_color">Fill</string>
     <string name="annotation_style_stamp_color">Color</string>
     <string name="annotation_style_stamp_default_color">Default</string>
     <string name="annotation_style_fill_none_cd">No fill color</string>
     <string name="annotation_style_border_none_cd">No border color</string>
+
+    <!-- Migrated sheet close descriptions, editor toolbar labels, scanner presets, and OCR clipboard -->
+    <string name="common_redo">Redo</string>
+    <string name="viewer_close_initials_creator_cd">Close initials creator</string>
+    <string name="viewer_close_signature_creator_cd">Close signature creator</string>
+    <string name="viewer_close_signatures_cd">Close signatures</string>
+    <string name="viewer_close_rubber_stamps_cd">Close rubber stamps</string>
+    <string name="viewer_close_sticky_note_cd">Close sticky note</string>
+    <string name="viewer_close_protect_pdf_cd">Close protect PDF</string>
+    <string name="viewer_close_document_properties_cd">Close document properties</string>
+    <string name="viewer_close_form_fields_cd">Close form fields</string>
+    <string name="viewer_close_text_editor_cd">Close text editor</string>
+    <string name="viewer_close_shape_style_cd">Close shape style</string>
+    <string name="editor_selection_and_page_order_cd">Selection and page order</string>
+    <string name="editor_add_page_cd">Add page</string>
+    <string name="editor_duplicate_selected_pages_cd">Duplicate selected pages</string>
+    <string name="editor_delete_selected_pages_cd">Delete selected pages</string>
+    <string name="editor_extract_selected_pages_cd">Extract selected pages</string>
+    <string name="editor_rotate_selected_ccw_cd">Rotate selected pages counterclockwise</string>
+    <string name="editor_rotate_selected_cw_cd">Rotate selected pages clockwise</string>
+    <string name="scanner_filter_enhanced_color">Enhanced Color</string>
+    <string name="scanner_filter_bw_document">B&amp;W Document</string>
+    <string name="scanner_filter_grayscale">Grayscale</string>
+    <string name="scanner_filter_whiteboard">Whiteboard</string>
+    <string name="scanner_filter_warm_paper">Warm Paper</string>
+    <string name="scanner_status_badge_enhanced">Enhanced</string>
+    <string name="scanner_status_badge_auto_cropped">Auto-cropped</string>
+    <string name="tools_ocr_clipboard_label">Recognized text</string>
+    <plurals name="tools_ocr_copied_characters">
+        <item quantity="one">Copied %1$d character to clipboard</item>
+        <item quantity="other">Copied %1$d characters to clipboard</item>
+    </plurals>
 </resources>

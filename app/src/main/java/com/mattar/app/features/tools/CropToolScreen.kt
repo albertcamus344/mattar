@@ -911,7 +911,7 @@ internal fun CropToolFullScreenContent(
                             ) {
                                 Icon(
                                     imageVector = MaterialSymbols.ChevronLeft,
-                                    contentDescription = stringResource(R.string.tools_crop_previous_page_cd),
+                                    contentDescription = stringResource(R.string.previous_page_cd),
                                     tint = if (canGoPrev) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                                 )
                             }
@@ -928,7 +928,7 @@ internal fun CropToolFullScreenContent(
                             ) {
                                 Icon(
                                     imageVector = MaterialSymbols.ChevronRight,
-                                    contentDescription = stringResource(R.string.tools_crop_next_page_cd),
+                                    contentDescription = stringResource(R.string.next_page_cd),
                                     tint = if (canGoNext) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                                 )
                             }

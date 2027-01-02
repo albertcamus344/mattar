@@ -2725,8 +2725,8 @@ internal fun PdfPageTileLayer(
     visibleNormRectProvider: () -> RectF?,
     tiledBitmapCache: TiledPageBitmapCache,
     pageColorFilter: ColorFilter?,
-    viewCropNorm: RectF? = null,
     modifier: Modifier = Modifier,
+    viewCropNorm: RectF? = null,
 ) {
     val cropL = viewCropNorm?.left?.coerceIn(0f, 0.9f) ?: 0f
     val cropT = viewCropNorm?.top?.coerceIn(0f, 0.9f) ?: 0f

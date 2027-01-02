@@ -18,6 +18,10 @@ data class PdfPageThemeTokens(
     val searchHighlightFill: Color,
     val activeSearchHighlightFill: Color,
     val activeSearchHighlightStroke: Color,
+    val reflowMatchBackground: Color,
+    val reflowMatchForeground: Color,
+    val reflowActiveMatchBackground: Color,
+    val reflowActiveMatchForeground: Color,
     val swatchPreview: Color = pageContainer,
 ) {
     companion object {
@@ -27,6 +31,10 @@ data class PdfPageThemeTokens(
             searchHighlightFill = Color(0x66FFEB3B),
             activeSearchHighlightFill = Color(0x80FFB300),
             activeSearchHighlightStroke = Color(0xFFC64600),
+            reflowMatchBackground = Color(0xFFFFF176),
+            reflowMatchForeground = Color(0xFF1A1A1A),
+            reflowActiveMatchBackground = Color(0xFFFF9800),
+            reflowActiveMatchForeground = Color(0xFF1A1A1A),
         )
 
         val Sepia = PdfPageThemeTokens(
@@ -35,6 +43,10 @@ data class PdfPageThemeTokens(
             searchHighlightFill = Color(0x66F5D33B),
             activeSearchHighlightFill = Color(0x80F59E0B),
             activeSearchHighlightStroke = Color(0xFFB45309),
+            reflowMatchBackground = Color(0xFFFFE082),
+            reflowMatchForeground = Color(0xFF2B2118),
+            reflowActiveMatchBackground = Color(0xFFFB8C00),
+            reflowActiveMatchForeground = Color(0xFF1B1208),
         )
 
         val NightInvert = PdfPageThemeTokens(
@@ -43,6 +55,10 @@ data class PdfPageThemeTokens(
             searchHighlightFill = Color(0x552563EB),
             activeSearchHighlightFill = Color(0x7A0284C7),
             activeSearchHighlightStroke = Color(0xFF7DD3FC),
+            reflowMatchBackground = Color(0xFF6B5B1A),
+            reflowMatchForeground = Color(0xFFFFF8E1),
+            reflowActiveMatchBackground = Color(0xFFFFB300),
+            reflowActiveMatchForeground = Color(0xFF1A1400),
         )
 
         fun forTheme(theme: PdfPageColorTheme): PdfPageThemeTokens = when (theme) {

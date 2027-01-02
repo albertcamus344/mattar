@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
@@ -21,122 +22,86 @@ object MaterialSymbols {
      * https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/build.kt?var=opsz,wght,FILL,GRAD@24,400,0,0
      */
     val Build: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "build",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(17.15f, 20.7f)
-                lineTo(11.1f, 14.6f)
-                quadToRelative(-0.5f, 0.2f, -1.01f, 0.3f)
-                quadTo(9.58f, 15f, 9f, 15f)
-                quadTo(6.5f, 15f, 4.75f, 13.25f)
-                reflectiveQuadTo(3f, 9f)
-                quadTo(3f, 8.1f, 3.25f, 7.29f)
-                reflectiveQuadTo(3.95f, 5.75f)
-                lineTo(7.6f, 9.4f)
-                lineTo(9.4f, 7.6f)
-                lineTo(5.75f, 3.95f)
-                quadTo(6.48f, 3.5f, 7.29f, 3.25f)
-                reflectiveQuadTo(9f, 3f)
-                quadToRelative(2.5f, 0f, 4.25f, 1.75f)
-                reflectiveQuadTo(15f, 9f)
-                quadToRelative(0f, 0.57f, -0.1f, 1.09f)
-                reflectiveQuadTo(14.6f, 11.1f)
-                lineToRelative(6.1f, 6.05f)
-                quadToRelative(0.3f, 0.3f, 0.3f, 0.73f)
-                reflectiveQuadTo(20.7f, 18.6f)
-                lineToRelative(-2.1f, 2.1f)
-                quadTo(18.3f, 21f, 17.88f, 21f)
-                reflectiveQuadTo(17.15f, 20.7f)
-                close()
-                moveToRelative(0.72f, -2.13f)
-                lineTo(18.55f, 17.9f)
-                lineToRelative(-6.4f, -6.4f)
-                quadTo(12.6f, 11f, 12.8f, 10.34f)
-                reflectiveQuadTo(13f, 9f)
-                quadTo(13f, 7.5f, 12.04f, 6.39f)
-                reflectiveQuadTo(9.65f, 5.05f)
-                lineTo(11.5f, 6.9f)
-                quadToRelative(0.3f, 0.3f, 0.3f, 0.7f)
-                reflectiveQuadTo(11.5f, 8.3f)
-                lineTo(8.3f, 11.5f)
-                quadTo(8f, 11.8f, 7.6f, 11.8f)
-                reflectiveQuadTo(6.9f, 11.5f)
-                lineTo(5.05f, 9.65f)
-                quadToRelative(0.22f, 1.43f, 1.34f, 2.39f)
-                reflectiveQuadTo(9f, 13f)
-                quadToRelative(0.65f, 0f, 1.3f, -0.2f)
-                reflectiveQuadToRelative(1.18f, -0.63f)
-                lineToRelative(6.4f, 6.4f)
-                close()
-                moveTo(11.8f, 11.8f)
-                close()
-            }
-        }.build()
+        materialSymbol24("build") {
+            moveTo(17.15f, 20.7f)
+            lineTo(11.1f, 14.6f)
+            quadToRelative(-0.5f, 0.2f, -1.01f, 0.3f)
+            quadTo(9.58f, 15f, 9f, 15f)
+            quadTo(6.5f, 15f, 4.75f, 13.25f)
+            reflectiveQuadTo(3f, 9f)
+            quadTo(3f, 8.1f, 3.25f, 7.29f)
+            reflectiveQuadTo(3.95f, 5.75f)
+            lineTo(7.6f, 9.4f)
+            lineTo(9.4f, 7.6f)
+            lineTo(5.75f, 3.95f)
+            quadTo(6.48f, 3.5f, 7.29f, 3.25f)
+            reflectiveQuadTo(9f, 3f)
+            quadToRelative(2.5f, 0f, 4.25f, 1.75f)
+            reflectiveQuadTo(15f, 9f)
+            quadToRelative(0f, 0.57f, -0.1f, 1.09f)
+            reflectiveQuadTo(14.6f, 11.1f)
+            lineToRelative(6.1f, 6.05f)
+            quadToRelative(0.3f, 0.3f, 0.3f, 0.73f)
+            reflectiveQuadTo(20.7f, 18.6f)
+            lineToRelative(-2.1f, 2.1f)
+            quadTo(18.3f, 21f, 17.88f, 21f)
+            reflectiveQuadTo(17.15f, 20.7f)
+            close()
+            moveToRelative(0.72f, -2.13f)
+            lineTo(18.55f, 17.9f)
+            lineToRelative(-6.4f, -6.4f)
+            quadTo(12.6f, 11f, 12.8f, 10.34f)
+            reflectiveQuadTo(13f, 9f)
+            quadTo(13f, 7.5f, 12.04f, 6.39f)
+            reflectiveQuadTo(9.65f, 5.05f)
+            lineTo(11.5f, 6.9f)
+            quadToRelative(0.3f, 0.3f, 0.3f, 0.7f)
+            reflectiveQuadTo(11.5f, 8.3f)
+            lineTo(8.3f, 11.5f)
+            quadTo(8f, 11.8f, 7.6f, 11.8f)
+            reflectiveQuadTo(6.9f, 11.5f)
+            lineTo(5.05f, 9.65f)
+            quadToRelative(0.22f, 1.43f, 1.34f, 2.39f)
+            reflectiveQuadTo(9f, 13f)
+            quadToRelative(0.65f, 0f, 1.3f, -0.2f)
+            reflectiveQuadToRelative(1.18f, -0.63f)
+            lineToRelative(6.4f, 6.4f)
+            close()
+            moveTo(11.8f, 11.8f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol Filled: `build` (Tools Selected, FILL=1)
      */
     val BuildFilled: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "build_filled",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(17.15f, 20.7f)
-                lineTo(11.1f, 14.6f)
-                quadToRelative(-0.5f, 0.2f, -1.01f, 0.3f)
-                quadTo(9.58f, 15f, 9f, 15f)
-                quadTo(6.5f, 15f, 4.75f, 13.25f)
-                reflectiveQuadTo(3f, 9f)
-                quadTo(3f, 8.1f, 3.25f, 7.29f)
-                reflectiveQuadTo(3.95f, 5.75f)
-                lineTo(7.6f, 9.4f)
-                lineTo(9.4f, 7.6f)
-                lineTo(5.75f, 3.95f)
-                quadTo(6.48f, 3.5f, 7.29f, 3.25f)
-                reflectiveQuadTo(9f, 3f)
-                quadToRelative(2.5f, 0f, 4.25f, 1.75f)
-                reflectiveQuadTo(15f, 9f)
-                quadToRelative(0f, 0.57f, -0.1f, 1.09f)
-                reflectiveQuadTo(14.6f, 11.1f)
-                lineToRelative(6.1f, 6.05f)
-                quadToRelative(0.3f, 0.3f, 0.3f, 0.73f)
-                reflectiveQuadTo(20.7f, 18.6f)
-                lineToRelative(-2.1f, 2.1f)
-                quadTo(18.3f, 21f, 17.88f, 21f)
-                reflectiveQuadTo(17.15f, 20.7f)
-                close()
-            }
-        }.build()
+        materialSymbol24("build_filled") {
+            moveTo(17.15f, 20.7f)
+            lineTo(11.1f, 14.6f)
+            quadToRelative(-0.5f, 0.2f, -1.01f, 0.3f)
+            quadTo(9.58f, 15f, 9f, 15f)
+            quadTo(6.5f, 15f, 4.75f, 13.25f)
+            reflectiveQuadTo(3f, 9f)
+            quadTo(3f, 8.1f, 3.25f, 7.29f)
+            reflectiveQuadTo(3.95f, 5.75f)
+            lineTo(7.6f, 9.4f)
+            lineTo(9.4f, 7.6f)
+            lineTo(5.75f, 3.95f)
+            quadTo(6.48f, 3.5f, 7.29f, 3.25f)
+            reflectiveQuadTo(9f, 3f)
+            quadToRelative(2.5f, 0f, 4.25f, 1.75f)
+            reflectiveQuadTo(15f, 9f)
+            quadToRelative(0f, 0.57f, -0.1f, 1.09f)
+            reflectiveQuadTo(14.6f, 11.1f)
+            lineToRelative(6.1f, 6.05f)
+            quadToRelative(0.3f, 0.3f, 0.3f, 0.73f)
+            reflectiveQuadTo(20.7f, 18.6f)
+            lineToRelative(-2.1f, 2.1f)
+            quadTo(18.3f, 21f, 17.88f, 21f)
+            reflectiveQuadTo(17.15f, 20.7f)
+            close()
+        }
     }
 
     /**
@@ -144,184 +109,112 @@ object MaterialSymbols {
      * https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/home.kt?var=opsz,wght,FILL,GRAD@24,400,0,0
      */
     val Home: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "home",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(6f, 19f)
-                horizontalLineTo(9f)
-                verticalLineTo(13f)
-                horizontalLineToRelative(6f)
-                verticalLineToRelative(6f)
-                horizontalLineToRelative(3f)
-                verticalLineTo(10f)
-                lineTo(12f, 5.5f)
-                lineTo(6f, 10f)
-                verticalLineToRelative(9f)
-                close()
-                moveTo(4f, 21f)
-                verticalLineTo(9f)
-                lineTo(12f, 3f)
-                lineToRelative(8f, 6f)
-                verticalLineTo(21f)
-                horizontalLineTo(13f)
-                verticalLineTo(15f)
-                horizontalLineTo(11f)
-                verticalLineToRelative(6f)
-                horizontalLineTo(4f)
-                close()
-                moveToRelative(8f, -8.75f)
-                close()
-            }
-        }.build()
+        materialSymbol24("home") {
+            moveTo(6f, 19f)
+            horizontalLineTo(9f)
+            verticalLineTo(13f)
+            horizontalLineToRelative(6f)
+            verticalLineToRelative(6f)
+            horizontalLineToRelative(3f)
+            verticalLineTo(10f)
+            lineTo(12f, 5.5f)
+            lineTo(6f, 10f)
+            verticalLineToRelative(9f)
+            close()
+            moveTo(4f, 21f)
+            verticalLineTo(9f)
+            lineTo(12f, 3f)
+            lineToRelative(8f, 6f)
+            verticalLineTo(21f)
+            horizontalLineTo(13f)
+            verticalLineTo(15f)
+            horizontalLineTo(11f)
+            verticalLineToRelative(6f)
+            horizontalLineTo(4f)
+            close()
+            moveToRelative(8f, -8.75f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol Filled: `home` (Home Selected, FILL=1)
      */
     val HomeFilled: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "home_filled",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(4f, 21f)
-                verticalLineTo(9f)
-                lineTo(12f, 3f)
-                lineToRelative(8f, 6f)
-                verticalLineTo(21f)
-                horizontalLineTo(14f)
-                verticalLineTo(14f)
-                horizontalLineTo(10f)
-                verticalLineToRelative(7f)
-                horizontalLineTo(4f)
-                close()
-            }
-        }.build()
+        materialSymbol24("home_filled") {
+            moveTo(4f, 21f)
+            verticalLineTo(9f)
+            lineTo(12f, 3f)
+            lineToRelative(8f, 6f)
+            verticalLineTo(21f)
+            horizontalLineTo(14f)
+            verticalLineTo(14f)
+            horizontalLineTo(10f)
+            verticalLineToRelative(7f)
+            horizontalLineTo(4f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol Outlined: `folder` (Files, FILL=0)
      */
     val Folder: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "folder",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(4f, 20f)
-                quadTo(3.18f, 20f, 2.59f, 19.41f)
-                reflectiveQuadTo(2f, 18f)
-                verticalLineTo(6f)
-                quadTo(2f, 5.18f, 2.59f, 4.59f)
-                reflectiveQuadTo(4f, 4f)
-                horizontalLineToRelative(6f)
-                lineToRelative(2f, 2f)
-                horizontalLineToRelative(8f)
-                quadToRelative(0.83f, 0f, 1.41f, 0.59f)
-                quadTo(22f, 7.18f, 22f, 8f)
-                verticalLineTo(18f)
-                quadToRelative(0f, 0.82f, -0.59f, 1.41f)
-                reflectiveQuadTo(20f, 20f)
-                horizontalLineTo(4f)
-                close()
-                moveTo(4f, 18f)
-                horizontalLineTo(20f)
-                verticalLineTo(8f)
-                horizontalLineTo(11.18f)
-                lineToRelative(-2f, -2f)
-                horizontalLineTo(4f)
-                verticalLineTo(18f)
-                close()
-                moveToRelative(0f, 0f)
-                verticalLineTo(6f)
-                verticalLineTo(8f)
-                verticalLineTo(18f)
-                close()
-            }
-        }.build()
+        materialSymbol24("folder") {
+            moveTo(4f, 20f)
+            quadTo(3.18f, 20f, 2.59f, 19.41f)
+            reflectiveQuadTo(2f, 18f)
+            verticalLineTo(6f)
+            quadTo(2f, 5.18f, 2.59f, 4.59f)
+            reflectiveQuadTo(4f, 4f)
+            horizontalLineToRelative(6f)
+            lineToRelative(2f, 2f)
+            horizontalLineToRelative(8f)
+            quadToRelative(0.83f, 0f, 1.41f, 0.59f)
+            quadTo(22f, 7.18f, 22f, 8f)
+            verticalLineTo(18f)
+            quadToRelative(0f, 0.82f, -0.59f, 1.41f)
+            reflectiveQuadTo(20f, 20f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(4f, 18f)
+            horizontalLineTo(20f)
+            verticalLineTo(8f)
+            horizontalLineTo(11.18f)
+            lineToRelative(-2f, -2f)
+            horizontalLineTo(4f)
+            verticalLineTo(18f)
+            close()
+            moveToRelative(0f, 0f)
+            verticalLineTo(6f)
+            verticalLineTo(8f)
+            verticalLineTo(18f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol Filled: `folder` (Files Selected, FILL=1)
      */
     val FolderFilled: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "folder_filled",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(4f, 20f)
-                quadTo(3.18f, 20f, 2.59f, 19.41f)
-                reflectiveQuadTo(2f, 18f)
-                verticalLineTo(6f)
-                quadTo(2f, 5.18f, 2.59f, 4.59f)
-                reflectiveQuadTo(4f, 4f)
-                horizontalLineToRelative(6f)
-                lineToRelative(2f, 2f)
-                horizontalLineToRelative(8f)
-                quadToRelative(0.83f, 0f, 1.41f, 0.59f)
-                quadTo(22f, 7.18f, 22f, 8f)
-                verticalLineTo(18f)
-                quadToRelative(0f, 0.82f, -0.59f, 1.41f)
-                reflectiveQuadTo(20f, 20f)
-                horizontalLineTo(4f)
-                close()
-            }
-        }.build()
+        materialSymbol24("folder_filled") {
+            moveTo(4f, 20f)
+            quadTo(3.18f, 20f, 2.59f, 19.41f)
+            reflectiveQuadTo(2f, 18f)
+            verticalLineTo(6f)
+            quadTo(2f, 5.18f, 2.59f, 4.59f)
+            reflectiveQuadTo(4f, 4f)
+            horizontalLineToRelative(6f)
+            lineToRelative(2f, 2f)
+            horizontalLineToRelative(8f)
+            quadToRelative(0.83f, 0f, 1.41f, 0.59f)
+            quadTo(22f, 7.18f, 22f, 8f)
+            verticalLineTo(18f)
+            quadToRelative(0f, 0.82f, -0.59f, 1.41f)
+            reflectiveQuadTo(20f, 20f)
+            horizontalLineTo(4f)
+            close()
+        }
     }
 
     val Files: ImageVector
@@ -335,128 +228,92 @@ object MaterialSymbols {
      * https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/add_circle.kt?var=opsz,wght,FILL,GRAD@24,400,0,0
      */
     val AddCircle: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "add_circle",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(11f, 17f)
-                horizontalLineToRelative(2f)
-                verticalLineTo(13f)
-                horizontalLineToRelative(4f)
-                verticalLineTo(11f)
-                horizontalLineTo(13f)
-                verticalLineTo(7f)
-                horizontalLineTo(11f)
-                verticalLineToRelative(4f)
-                horizontalLineTo(7f)
-                verticalLineToRelative(2f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(4f)
-                close()
-                moveToRelative(1f, 5f)
-                quadTo(9.93f, 22f, 8.1f, 21.21f)
-                quadTo(6.28f, 20.43f, 4.93f, 19.08f)
-                quadTo(3.58f, 17.73f, 2.79f, 15.9f)
-                reflectiveQuadTo(2f, 12f)
-                quadTo(2f, 9.92f, 2.79f, 8.1f)
-                quadTo(3.58f, 6.27f, 4.93f, 4.93f)
-                quadTo(6.28f, 3.57f, 8.1f, 2.79f)
-                quadTo(9.93f, 2f, 12f, 2f)
-                reflectiveQuadToRelative(3.9f, 0.79f)
-                reflectiveQuadToRelative(3.17f, 2.14f)
-                quadToRelative(1.35f, 1.35f, 2.14f, 3.17f)
-                quadTo(22f, 9.92f, 22f, 12f)
-                reflectiveQuadToRelative(-0.79f, 3.9f)
-                reflectiveQuadToRelative(-2.14f, 3.17f)
-                quadToRelative(-1.35f, 1.35f, -3.17f, 2.14f)
-                reflectiveQuadTo(12f, 22f)
-                close()
-                moveToRelative(0f, -2f)
-                quadToRelative(3.35f, 0f, 5.68f, -2.32f)
-                reflectiveQuadTo(20f, 12f)
-                reflectiveQuadTo(17.68f, 6.32f)
-                reflectiveQuadTo(12f, 4f)
-                reflectiveQuadTo(6.33f, 6.32f)
-                reflectiveQuadTo(4f, 12f)
-                reflectiveQuadToRelative(2.33f, 5.68f)
-                reflectiveQuadTo(12f, 20f)
-                close()
-                moveToRelative(0f, -8f)
-                close()
-            }
-        }.build()
+        materialSymbol24("add_circle") {
+            moveTo(11f, 17f)
+            horizontalLineToRelative(2f)
+            verticalLineTo(13f)
+            horizontalLineToRelative(4f)
+            verticalLineTo(11f)
+            horizontalLineTo(13f)
+            verticalLineTo(7f)
+            horizontalLineTo(11f)
+            verticalLineToRelative(4f)
+            horizontalLineTo(7f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(4f)
+            verticalLineToRelative(4f)
+            close()
+            moveToRelative(1f, 5f)
+            quadTo(9.93f, 22f, 8.1f, 21.21f)
+            quadTo(6.28f, 20.43f, 4.93f, 19.08f)
+            quadTo(3.58f, 17.73f, 2.79f, 15.9f)
+            reflectiveQuadTo(2f, 12f)
+            quadTo(2f, 9.92f, 2.79f, 8.1f)
+            quadTo(3.58f, 6.27f, 4.93f, 4.93f)
+            quadTo(6.28f, 3.57f, 8.1f, 2.79f)
+            quadTo(9.93f, 2f, 12f, 2f)
+            reflectiveQuadToRelative(3.9f, 0.79f)
+            reflectiveQuadToRelative(3.17f, 2.14f)
+            quadToRelative(1.35f, 1.35f, 2.14f, 3.17f)
+            quadTo(22f, 9.92f, 22f, 12f)
+            reflectiveQuadToRelative(-0.79f, 3.9f)
+            reflectiveQuadToRelative(-2.14f, 3.17f)
+            quadToRelative(-1.35f, 1.35f, -3.17f, 2.14f)
+            reflectiveQuadTo(12f, 22f)
+            close()
+            moveToRelative(0f, -2f)
+            quadToRelative(3.35f, 0f, 5.68f, -2.32f)
+            reflectiveQuadTo(20f, 12f)
+            reflectiveQuadTo(17.68f, 6.32f)
+            reflectiveQuadTo(12f, 4f)
+            reflectiveQuadTo(6.33f, 6.32f)
+            reflectiveQuadTo(4f, 12f)
+            reflectiveQuadToRelative(2.33f, 5.68f)
+            reflectiveQuadTo(12f, 20f)
+            close()
+            moveToRelative(0f, -8f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol Filled: `add_circle` (Create Selected, FILL=1)
      */
     val AddCircleFilled: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "add_circle_filled",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(11f, 17f)
-                horizontalLineToRelative(2f)
-                verticalLineTo(13f)
-                horizontalLineToRelative(4f)
-                verticalLineTo(11f)
-                horizontalLineTo(13f)
-                verticalLineTo(7f)
-                horizontalLineTo(11f)
-                verticalLineToRelative(4f)
-                horizontalLineTo(7f)
-                verticalLineToRelative(2f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(4f)
-                close()
-                moveToRelative(1f, 5f)
-                quadTo(9.93f, 22f, 8.1f, 21.21f)
-                quadTo(6.28f, 20.43f, 4.93f, 19.08f)
-                quadTo(3.58f, 17.73f, 2.79f, 15.9f)
-                reflectiveQuadTo(2f, 12f)
-                quadTo(2f, 9.92f, 2.79f, 8.1f)
-                quadTo(3.58f, 6.27f, 4.93f, 4.93f)
-                quadTo(6.28f, 3.57f, 8.1f, 2.79f)
-                quadTo(9.93f, 2f, 12f, 2f)
-                reflectiveQuadToRelative(3.9f, 0.79f)
-                reflectiveQuadToRelative(3.17f, 2.14f)
-                quadToRelative(1.35f, 1.35f, 2.14f, 3.17f)
-                quadTo(22f, 9.92f, 22f, 12f)
-                reflectiveQuadToRelative(-0.79f, 3.9f)
-                reflectiveQuadToRelative(-2.14f, 3.17f)
-                quadToRelative(-1.35f, 1.35f, -3.17f, 2.14f)
-                reflectiveQuadTo(12f, 22f)
-                close()
-            }
-        }.build()
+        materialSymbol24("add_circle_filled") {
+            moveTo(11f, 17f)
+            horizontalLineToRelative(2f)
+            verticalLineTo(13f)
+            horizontalLineToRelative(4f)
+            verticalLineTo(11f)
+            horizontalLineTo(13f)
+            verticalLineTo(7f)
+            horizontalLineTo(11f)
+            verticalLineToRelative(4f)
+            horizontalLineTo(7f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(4f)
+            verticalLineToRelative(4f)
+            close()
+            moveToRelative(1f, 5f)
+            quadTo(9.93f, 22f, 8.1f, 21.21f)
+            quadTo(6.28f, 20.43f, 4.93f, 19.08f)
+            quadTo(3.58f, 17.73f, 2.79f, 15.9f)
+            reflectiveQuadTo(2f, 12f)
+            quadTo(2f, 9.92f, 2.79f, 8.1f)
+            quadTo(3.58f, 6.27f, 4.93f, 4.93f)
+            quadTo(6.28f, 3.57f, 8.1f, 2.79f)
+            quadTo(9.93f, 2f, 12f, 2f)
+            reflectiveQuadToRelative(3.9f, 0.79f)
+            reflectiveQuadToRelative(3.17f, 2.14f)
+            quadToRelative(1.35f, 1.35f, 2.14f, 3.17f)
+            quadTo(22f, 9.92f, 22f, 12f)
+            reflectiveQuadToRelative(-0.79f, 3.9f)
+            reflectiveQuadToRelative(-2.14f, 3.17f)
+            quadToRelative(-1.35f, 1.35f, -3.17f, 2.14f)
+            reflectiveQuadTo(12f, 22f)
+            close()
+        }
     }
 
     /**
@@ -464,51 +321,33 @@ object MaterialSymbols {
      * https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/search.kt?var=opsz,wght,FILL,GRAD@24,400,0,0
      */
     val Search: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "search",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(19.6f, 21f)
-                lineTo(13.3f, 14.7f)
-                quadToRelative(-0.75f, 0.6f, -1.72f, 0.95f)
-                reflectiveQuadTo(9.5f, 16f)
-                quadTo(6.78f, 16f, 4.89f, 14.11f)
-                quadTo(3f, 12.23f, 3f, 9.5f)
-                quadTo(3f, 6.77f, 4.89f, 4.89f)
-                reflectiveQuadTo(9.5f, 3f)
-                reflectiveQuadToRelative(4.61f, 1.89f)
-                reflectiveQuadTo(16f, 9.5f)
-                quadToRelative(0f, 1.1f, -0.35f, 2.07f)
-                reflectiveQuadTo(14.7f, 13.3f)
-                lineTo(21f, 19.6f)
-                lineTo(19.6f, 21f)
-                close()
-                moveTo(9.5f, 14f)
-                quadToRelative(1.88f, 0f, 3.19f, -1.31f)
-                reflectiveQuadTo(14f, 9.5f)
-                reflectiveQuadTo(12.69f, 6.31f)
-                reflectiveQuadTo(9.5f, 5f)
-                reflectiveQuadTo(6.31f, 6.31f)
-                reflectiveQuadTo(5f, 9.5f)
-                reflectiveQuadToRelative(1.31f, 3.19f)
-                reflectiveQuadTo(9.5f, 14f)
-                close()
-            }
-        }.build()
+        materialSymbol24("search") {
+            moveTo(19.6f, 21f)
+            lineTo(13.3f, 14.7f)
+            quadToRelative(-0.75f, 0.6f, -1.72f, 0.95f)
+            reflectiveQuadTo(9.5f, 16f)
+            quadTo(6.78f, 16f, 4.89f, 14.11f)
+            quadTo(3f, 12.23f, 3f, 9.5f)
+            quadTo(3f, 6.77f, 4.89f, 4.89f)
+            reflectiveQuadTo(9.5f, 3f)
+            reflectiveQuadToRelative(4.61f, 1.89f)
+            reflectiveQuadTo(16f, 9.5f)
+            quadToRelative(0f, 1.1f, -0.35f, 2.07f)
+            reflectiveQuadTo(14.7f, 13.3f)
+            lineTo(21f, 19.6f)
+            lineTo(19.6f, 21f)
+            close()
+            moveTo(9.5f, 14f)
+            quadToRelative(1.88f, 0f, 3.19f, -1.31f)
+            reflectiveQuadTo(14f, 9.5f)
+            reflectiveQuadTo(12.69f, 6.31f)
+            reflectiveQuadTo(9.5f, 5f)
+            reflectiveQuadTo(6.31f, 6.31f)
+            reflectiveQuadTo(5f, 9.5f)
+            reflectiveQuadToRelative(1.31f, 3.19f)
+            reflectiveQuadTo(9.5f, 14f)
+            close()
+        }
     }
 
     /**
@@ -516,403 +355,344 @@ object MaterialSymbols {
      * https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/settings.kt?var=opsz,wght,FILL,GRAD@24,400,0,0
      */
     val Settings: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "settings",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(9.25f, 22f)
-                lineTo(8.85f, 18.8f)
-                quadTo(8.53f, 18.68f, 8.24f, 18.5f)
-                reflectiveQuadTo(7.68f, 18.13f)
-                lineTo(4.7f, 19.38f)
-                lineTo(1.95f, 14.63f)
-                lineTo(4.53f, 12.68f)
-                quadTo(4.5f, 12.5f, 4.5f, 12.34f)
-                quadToRelative(0f, -0.16f, 0f, -0.34f)
-                reflectiveQuadToRelative(0f, -0.34f)
-                reflectiveQuadTo(4.53f, 11.33f)
-                lineTo(1.95f, 9.38f)
-                lineTo(4.7f, 4.63f)
-                lineTo(7.68f, 5.88f)
-                quadTo(7.95f, 5.68f, 8.25f, 5.5f)
-                reflectiveQuadTo(8.85f, 5.2f)
-                lineTo(9.25f, 2f)
-                horizontalLineToRelative(5.5f)
-                lineToRelative(0.4f, 3.2f)
-                quadToRelative(0.33f, 0.13f, 0.61f, 0.3f)
-                reflectiveQuadToRelative(0.56f, 0.38f)
-                lineTo(19.3f, 4.63f)
-                lineToRelative(2.75f, 4.75f)
-                lineToRelative(-2.57f, 1.95f)
-                quadToRelative(0.02f, 0.18f, 0.02f, 0.34f)
-                reflectiveQuadToRelative(0f, 0.34f)
-                reflectiveQuadToRelative(0f, 0.34f)
-                reflectiveQuadToRelative(-0.05f, 0.34f)
-                lineToRelative(2.57f, 1.95f)
-                lineToRelative(-2.75f, 4.75f)
-                lineTo(16.33f, 18.13f)
-                quadToRelative(-0.27f, 0.2f, -0.57f, 0.38f)
-                reflectiveQuadToRelative(-0.6f, 0.3f)
-                lineTo(14.75f, 22f)
-                horizontalLineTo(9.25f)
-                close()
-                moveTo(11f, 20f)
-                horizontalLineToRelative(1.98f)
-                lineToRelative(0.35f, -2.65f)
-                quadToRelative(0.78f, -0.2f, 1.44f, -0.59f)
-                reflectiveQuadToRelative(1.21f, -0.94f)
-                lineToRelative(2.47f, 1.03f)
-                lineToRelative(0.98f, -1.7f)
-                lineTo(17.28f, 13.52f)
-                quadToRelative(0.13f, -0.35f, 0.17f, -0.74f)
-                reflectiveQuadTo(17.5f, 12f)
-                reflectiveQuadTo(17.45f, 11.21f)
-                quadTo(17.4f, 10.83f, 17.28f, 10.48f)
-                lineTo(19.43f, 8.85f)
-                lineTo(18.45f, 7.15f)
-                lineTo(15.98f, 8.2f)
-                quadTo(15.43f, 7.63f, 14.76f, 7.24f)
-                reflectiveQuadTo(13.33f, 6.65f)
-                lineTo(13f, 4f)
-                horizontalLineTo(11.03f)
-                lineTo(10.68f, 6.65f)
-                quadTo(9.9f, 6.85f, 9.24f, 7.24f)
-                reflectiveQuadTo(8.03f, 8.17f)
-                lineTo(5.55f, 7.15f)
-                lineTo(4.58f, 8.85f)
-                lineToRelative(2.15f, 1.6f)
-                quadTo(6.6f, 10.83f, 6.55f, 11.2f)
-                reflectiveQuadTo(6.5f, 12f)
-                quadToRelative(0f, 0.4f, 0.05f, 0.77f)
-                reflectiveQuadToRelative(0.17f, 0.75f)
-                lineTo(4.58f, 15.15f)
-                lineToRelative(0.98f, 1.7f)
-                lineTo(8.03f, 15.8f)
-                quadToRelative(0.55f, 0.58f, 1.21f, 0.96f)
-                reflectiveQuadToRelative(1.44f, 0.59f)
-                lineTo(11f, 20f)
-                close()
-                moveToRelative(1.05f, -4.5f)
-                quadToRelative(1.45f, 0f, 2.47f, -1.03f)
-                reflectiveQuadTo(15.55f, 12f)
-                reflectiveQuadTo(14.53f, 9.52f)
-                reflectiveQuadTo(12.05f, 8.5f)
-                quadToRelative(-1.47f, 0f, -2.49f, 1.02f)
-                reflectiveQuadTo(8.55f, 12f)
-                reflectiveQuadToRelative(1.01f, 2.47f)
-                reflectiveQuadToRelative(2.49f, 1.03f)
-                close()
-                moveTo(12f, 12f)
-                close()
-            }
-        }.build()
+        materialSymbol24("settings") {
+            moveTo(9.25f, 22f)
+            lineTo(8.85f, 18.8f)
+            quadTo(8.53f, 18.68f, 8.24f, 18.5f)
+            reflectiveQuadTo(7.68f, 18.13f)
+            lineTo(4.7f, 19.38f)
+            lineTo(1.95f, 14.63f)
+            lineTo(4.53f, 12.68f)
+            quadTo(4.5f, 12.5f, 4.5f, 12.34f)
+            quadToRelative(0f, -0.16f, 0f, -0.34f)
+            reflectiveQuadToRelative(0f, -0.34f)
+            reflectiveQuadTo(4.53f, 11.33f)
+            lineTo(1.95f, 9.38f)
+            lineTo(4.7f, 4.63f)
+            lineTo(7.68f, 5.88f)
+            quadTo(7.95f, 5.68f, 8.25f, 5.5f)
+            reflectiveQuadTo(8.85f, 5.2f)
+            lineTo(9.25f, 2f)
+            horizontalLineToRelative(5.5f)
+            lineToRelative(0.4f, 3.2f)
+            quadToRelative(0.33f, 0.13f, 0.61f, 0.3f)
+            reflectiveQuadToRelative(0.56f, 0.38f)
+            lineTo(19.3f, 4.63f)
+            lineToRelative(2.75f, 4.75f)
+            lineToRelative(-2.57f, 1.95f)
+            quadToRelative(0.02f, 0.18f, 0.02f, 0.34f)
+            reflectiveQuadToRelative(0f, 0.34f)
+            reflectiveQuadToRelative(0f, 0.34f)
+            reflectiveQuadToRelative(-0.05f, 0.34f)
+            lineToRelative(2.57f, 1.95f)
+            lineToRelative(-2.75f, 4.75f)
+            lineTo(16.33f, 18.13f)
+            quadToRelative(-0.27f, 0.2f, -0.57f, 0.38f)
+            reflectiveQuadToRelative(-0.6f, 0.3f)
+            lineTo(14.75f, 22f)
+            horizontalLineTo(9.25f)
+            close()
+            moveTo(11f, 20f)
+            horizontalLineToRelative(1.98f)
+            lineToRelative(0.35f, -2.65f)
+            quadToRelative(0.78f, -0.2f, 1.44f, -0.59f)
+            reflectiveQuadToRelative(1.21f, -0.94f)
+            lineToRelative(2.47f, 1.03f)
+            lineToRelative(0.98f, -1.7f)
+            lineTo(17.28f, 13.52f)
+            quadToRelative(0.13f, -0.35f, 0.17f, -0.74f)
+            reflectiveQuadTo(17.5f, 12f)
+            reflectiveQuadTo(17.45f, 11.21f)
+            quadTo(17.4f, 10.83f, 17.28f, 10.48f)
+            lineTo(19.43f, 8.85f)
+            lineTo(18.45f, 7.15f)
+            lineTo(15.98f, 8.2f)
+            quadTo(15.43f, 7.63f, 14.76f, 7.24f)
+            reflectiveQuadTo(13.33f, 6.65f)
+            lineTo(13f, 4f)
+            horizontalLineTo(11.03f)
+            lineTo(10.68f, 6.65f)
+            quadTo(9.9f, 6.85f, 9.24f, 7.24f)
+            reflectiveQuadTo(8.03f, 8.17f)
+            lineTo(5.55f, 7.15f)
+            lineTo(4.58f, 8.85f)
+            lineToRelative(2.15f, 1.6f)
+            quadTo(6.6f, 10.83f, 6.55f, 11.2f)
+            reflectiveQuadTo(6.5f, 12f)
+            quadToRelative(0f, 0.4f, 0.05f, 0.77f)
+            reflectiveQuadToRelative(0.17f, 0.75f)
+            lineTo(4.58f, 15.15f)
+            lineToRelative(0.98f, 1.7f)
+            lineTo(8.03f, 15.8f)
+            quadToRelative(0.55f, 0.58f, 1.21f, 0.96f)
+            reflectiveQuadToRelative(1.44f, 0.59f)
+            lineTo(11f, 20f)
+            close()
+            moveToRelative(1.05f, -4.5f)
+            quadToRelative(1.45f, 0f, 2.47f, -1.03f)
+            reflectiveQuadTo(15.55f, 12f)
+            reflectiveQuadTo(14.53f, 9.52f)
+            reflectiveQuadTo(12.05f, 8.5f)
+            quadToRelative(-1.47f, 0f, -2.49f, 1.02f)
+            reflectiveQuadTo(8.55f, 12f)
+            reflectiveQuadToRelative(1.01f, 2.47f)
+            reflectiveQuadToRelative(2.49f, 1.03f)
+            close()
+            moveTo(12f, 12f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol: `auto_awesome_mosaic` / Page organizer icon
      */
     val PageOrganizer: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolPageOrganizer",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(3f, 5f)
-                verticalLineTo(19f)
-                curveTo(3f, 20.1f, 3.89f, 21f, 5f, 21f)
-                horizontalLineTo(11f)
-                verticalLineTo(3f)
-                horizontalLineTo(5f)
-                curveTo(3.89f, 3f, 3f, 3.9f, 3f, 5f)
-                close()
-                moveTo(9f, 19f)
-                horizontalLineTo(5f)
-                verticalLineTo(5f)
-                horizontalLineTo(9f)
-                verticalLineTo(19f)
-                close()
-                moveTo(19f, 3f)
-                horizontalLineTo(13f)
-                verticalLineTo(11f)
-                horizontalLineTo(21f)
-                verticalLineTo(5f)
-                curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f)
-                close()
-                moveTo(19f, 9f)
-                horizontalLineTo(15f)
-                verticalLineTo(5f)
-                horizontalLineTo(19f)
-                verticalLineTo(9f)
-                close()
-                moveTo(13f, 21f)
-                horizontalLineTo(19f)
-                curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f)
-                verticalLineTo(13f)
-                horizontalLineTo(13f)
-                verticalLineTo(21f)
-                close()
-                moveTo(15f, 15f)
-                horizontalLineTo(19f)
-                verticalLineTo(19f)
-                horizontalLineTo(15f)
-                verticalLineTo(15f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolPageOrganizer") {
+            moveTo(3f, 5f)
+            verticalLineTo(19f)
+            curveTo(3f, 20.1f, 3.89f, 21f, 5f, 21f)
+            horizontalLineTo(11f)
+            verticalLineTo(3f)
+            horizontalLineTo(5f)
+            curveTo(3.89f, 3f, 3f, 3.9f, 3f, 5f)
+            close()
+            moveTo(9f, 19f)
+            horizontalLineTo(5f)
+            verticalLineTo(5f)
+            horizontalLineTo(9f)
+            verticalLineTo(19f)
+            close()
+            moveTo(19f, 3f)
+            horizontalLineTo(13f)
+            verticalLineTo(11f)
+            horizontalLineTo(21f)
+            verticalLineTo(5f)
+            curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f)
+            close()
+            moveTo(19f, 9f)
+            horizontalLineTo(15f)
+            verticalLineTo(5f)
+            horizontalLineTo(19f)
+            verticalLineTo(9f)
+            close()
+            moveTo(13f, 21f)
+            horizontalLineTo(19f)
+            curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f)
+            verticalLineTo(13f)
+            horizontalLineTo(13f)
+            verticalLineTo(21f)
+            close()
+            moveTo(15f, 15f)
+            horizontalLineTo(19f)
+            verticalLineTo(19f)
+            horizontalLineTo(15f)
+            verticalLineTo(15f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol: `document_scanner` / OCR and camera scan icon
      */
     val DocumentScanner: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolDocumentScanner",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(7f, 3f)
-                horizontalLineTo(4f)
-                verticalLineTo(6f)
-                horizontalLineTo(2f)
-                verticalLineTo(1f)
-                horizontalLineTo(7f)
-                verticalLineTo(3f)
-                close()
-                moveTo(22f, 6f)
-                verticalLineTo(1f)
-                horizontalLineTo(17f)
-                verticalLineTo(3f)
-                horizontalLineTo(20f)
-                verticalLineTo(6f)
-                horizontalLineTo(22f)
-                close()
-                moveTo(7f, 21f)
-                horizontalLineTo(4f)
-                verticalLineTo(18f)
-                horizontalLineTo(2f)
-                verticalLineTo(23f)
-                horizontalLineTo(7f)
-                verticalLineTo(21f)
-                close()
-                moveTo(20f, 18f)
-                verticalLineTo(21f)
-                horizontalLineTo(17f)
-                verticalLineTo(23f)
-                horizontalLineTo(22f)
-                verticalLineTo(18f)
-                horizontalLineTo(20f)
-                close()
-                moveTo(17f, 6f)
-                horizontalLineTo(7f)
-                curveTo(5.9f, 6f, 5f, 6.9f, 5f, 8f)
-                verticalLineTo(16f)
-                curveTo(5f, 17.1f, 5.9f, 18f, 7f, 18f)
-                horizontalLineTo(17f)
-                curveTo(18.1f, 18f, 19f, 17.1f, 19f, 16f)
-                verticalLineTo(8f)
-                curveTo(19f, 6.9f, 18.1f, 6f, 17f, 6f)
-                close()
-                moveTo(17f, 16f)
-                horizontalLineTo(7f)
-                verticalLineTo(8f)
-                horizontalLineTo(17f)
-                verticalLineTo(16f)
-                close()
-                moveTo(9f, 9f)
-                horizontalLineTo(15f)
-                verticalLineTo(11f)
-                horizontalLineTo(9f)
-                verticalLineTo(9f)
-                close()
-                moveTo(9f, 13f)
-                horizontalLineTo(13f)
-                verticalLineTo(15f)
-                horizontalLineTo(9f)
-                verticalLineTo(13f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolDocumentScanner") {
+            moveTo(7f, 3f)
+            horizontalLineTo(4f)
+            verticalLineTo(6f)
+            horizontalLineTo(2f)
+            verticalLineTo(1f)
+            horizontalLineTo(7f)
+            verticalLineTo(3f)
+            close()
+            moveTo(22f, 6f)
+            verticalLineTo(1f)
+            horizontalLineTo(17f)
+            verticalLineTo(3f)
+            horizontalLineTo(20f)
+            verticalLineTo(6f)
+            horizontalLineTo(22f)
+            close()
+            moveTo(7f, 21f)
+            horizontalLineTo(4f)
+            verticalLineTo(18f)
+            horizontalLineTo(2f)
+            verticalLineTo(23f)
+            horizontalLineTo(7f)
+            verticalLineTo(21f)
+            close()
+            moveTo(20f, 18f)
+            verticalLineTo(21f)
+            horizontalLineTo(17f)
+            verticalLineTo(23f)
+            horizontalLineTo(22f)
+            verticalLineTo(18f)
+            horizontalLineTo(20f)
+            close()
+            moveTo(17f, 6f)
+            horizontalLineTo(7f)
+            curveTo(5.9f, 6f, 5f, 6.9f, 5f, 8f)
+            verticalLineTo(16f)
+            curveTo(5f, 17.1f, 5.9f, 18f, 7f, 18f)
+            horizontalLineTo(17f)
+            curveTo(18.1f, 18f, 19f, 17.1f, 19f, 16f)
+            verticalLineTo(8f)
+            curveTo(19f, 6.9f, 18.1f, 6f, 17f, 6f)
+            close()
+            moveTo(17f, 16f)
+            horizontalLineTo(7f)
+            verticalLineTo(8f)
+            horizontalLineTo(17f)
+            verticalLineTo(16f)
+            close()
+            moveTo(9f, 9f)
+            horizontalLineTo(15f)
+            verticalLineTo(11f)
+            horizontalLineTo(9f)
+            verticalLineTo(9f)
+            close()
+            moveTo(9f, 13f)
+            horizontalLineTo(13f)
+            verticalLineTo(15f)
+            horizontalLineTo(9f)
+            verticalLineTo(13f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol: `ink_pen` / Signature and markup icon
      */
     val InkPen: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolInkPen",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(18.6f, 3.0f)
-                curveTo(18.1f, 2.5f, 17.3f, 2.5f, 16.8f, 3.0f)
-                lineTo(4.0f, 15.8f)
-                verticalLineTo(20.0f)
-                horizontalLineTo(8.2f)
-                lineTo(21.0f, 7.2f)
-                curveTo(21.5f, 6.7f, 21.5f, 5.9f, 21.0f, 5.4f)
-                lineTo(18.6f, 3.0f)
-                close()
-                moveTo(7.4f, 18.0f)
-                horizontalLineTo(6.0f)
-                verticalLineTo(16.6f)
-                lineTo(15.2f, 7.4f)
-                lineTo(16.6f, 8.8f)
-                lineTo(7.4f, 18.0f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolInkPen") {
+            moveTo(18.6f, 3.0f)
+            curveTo(18.1f, 2.5f, 17.3f, 2.5f, 16.8f, 3.0f)
+            lineTo(4.0f, 15.8f)
+            verticalLineTo(20.0f)
+            horizontalLineTo(8.2f)
+            lineTo(21.0f, 7.2f)
+            curveTo(21.5f, 6.7f, 21.5f, 5.9f, 21.0f, 5.4f)
+            lineTo(18.6f, 3.0f)
+            close()
+            moveTo(7.4f, 18.0f)
+            horizontalLineTo(6.0f)
+            verticalLineTo(16.6f)
+            lineTo(15.2f, 7.4f)
+            lineTo(16.6f, 8.8f)
+            lineTo(7.4f, 18.0f)
+            close()
+        }
     }
 
     /**
      * Google Material Symbol: `ink_eraser` / Redact Sensitive Content icon
      */
     val InkEraser: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolInkEraser",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                pathFillType = PathFillType.NonZero,
-            ) {
-                moveTo(16.24f, 3.56f)
-                lineTo(21.19f, 8.5f)
-                curveTo(21.97f, 9.29f, 21.97f, 10.55f, 21.19f, 11.34f)
-                lineTo(11.6f, 20.93f)
-                horizontalLineTo(18f)
-                verticalLineTo(22.93f)
-                horizontalLineTo(5.12f)
-                lineTo(2.81f, 20.62f)
-                curveTo(2.03f, 19.84f, 2.03f, 18.57f, 2.81f, 17.79f)
-                lineTo(13.41f, 3.56f)
-                curveTo(14.2f, 2.78f, 15.46f, 2.78f, 16.24f, 3.56f)
-                close()
-                moveTo(5.64f, 18.5f)
-                lineTo(7.5f, 20.36f)
-                lineTo(12.45f, 15.41f)
-                lineTo(9.62f, 12.58f)
-                lineTo(5.64f, 18.5f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolInkEraser") {
+            moveTo(16.24f, 3.56f)
+            lineTo(21.19f, 8.5f)
+            curveTo(21.97f, 9.29f, 21.97f, 10.55f, 21.19f, 11.34f)
+            lineTo(11.6f, 20.93f)
+            horizontalLineTo(18f)
+            verticalLineTo(22.93f)
+            horizontalLineTo(5.12f)
+            lineTo(2.81f, 20.62f)
+            curveTo(2.03f, 19.84f, 2.03f, 18.57f, 2.81f, 17.79f)
+            lineTo(13.41f, 3.56f)
+            curveTo(14.2f, 2.78f, 15.46f, 2.78f, 16.24f, 3.56f)
+            close()
+            moveTo(5.64f, 18.5f)
+            lineTo(7.5f, 20.36f)
+            lineTo(12.45f, 15.41f)
+            lineTo(9.62f, 12.58f)
+            lineTo(5.64f, 18.5f)
+            close()
+        }
     }
 
     /**
      * Text highlight marker with baseline bar (distinct from freehand Highlighter).
      */
     val TextHighlight: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolTextHighlight",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                pathFillType = PathFillType.NonZero,
-            ) {
-                // Bottom highlight bar
-                moveTo(3f, 19f)
-                horizontalLineTo(21f)
-                verticalLineTo(22f)
-                horizontalLineTo(3f)
-                verticalLineTo(19f)
-                close()
-                // Clean letter 'A' mark above the highlight bar
-                moveTo(11f, 3f)
-                horizontalLineTo(13f)
-                lineTo(18.5f, 17f)
-                horizontalLineTo(16.2f)
-                lineTo(14.8f, 13.4f)
-                horizontalLineTo(9.2f)
-                lineTo(7.8f, 17f)
-                horizontalLineTo(5.5f)
-                lineTo(11f, 3f)
-                close()
-                moveTo(9.9f, 11.4f)
-                horizontalLineTo(14.1f)
-                lineTo(12f, 5.8f)
-                lineTo(9.9f, 11.4f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolTextHighlight") {
+            // Bottom highlight bar
+            moveTo(3f, 19f)
+            horizontalLineTo(21f)
+            verticalLineTo(22f)
+            horizontalLineTo(3f)
+            verticalLineTo(19f)
+            close()
+            // Clean letter 'A' mark above the highlight bar
+            moveTo(11f, 3f)
+            horizontalLineTo(13f)
+            lineTo(18.5f, 17f)
+            horizontalLineTo(16.2f)
+            lineTo(14.8f, 13.4f)
+            horizontalLineTo(9.2f)
+            lineTo(7.8f, 17f)
+            horizontalLineTo(5.5f)
+            lineTo(11f, 3f)
+            close()
+            moveTo(9.9f, 11.4f)
+            horizontalLineTo(14.1f)
+            lineTo(12f, 5.8f)
+            lineTo(9.9f, 11.4f)
+            close()
+        }
     }
 
     /**
      * Text formatting toggle icon: uppercase 'A' above a horizontal slider with a thumb.
      */
     val TextFormatTune: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "MaterialSymbolTextFormatTune",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                pathFillType = PathFillType.NonZero,
-            ) {
-                // Uppercase 'A' matching the height and weight of B/I/U/S glyphs
-                moveTo(10.7f, 3f)
-                horizontalLineTo(13.3f)
-                lineTo(18.2f, 16.5f)
-                horizontalLineTo(15.7f)
-                lineTo(14.5f, 13.3f)
-                horizontalLineTo(9.5f)
-                lineTo(8.3f, 16.5f)
-                horizontalLineTo(5.8f)
-                close()
-                moveTo(10.1f, 11.3f)
-                horizontalLineTo(13.9f)
-                lineTo(12f, 5.7f)
-                close()
-                // Underline bar matching FormatUnderlined weight
-                moveTo(4f, 19f)
-                horizontalLineTo(20f)
-                verticalLineTo(21.2f)
-                horizontalLineTo(4f)
-                close()
-            }
-        }.build()
+        materialSymbol24("MaterialSymbolTextFormatTune") {
+            // Uppercase 'A' matching the height and weight of B/I/U/S glyphs
+            moveTo(10.7f, 3f)
+            horizontalLineTo(13.3f)
+            lineTo(18.2f, 16.5f)
+            horizontalLineTo(15.7f)
+            lineTo(14.5f, 13.3f)
+            horizontalLineTo(9.5f)
+            lineTo(8.3f, 16.5f)
+            horizontalLineTo(5.8f)
+            close()
+            moveTo(10.1f, 11.3f)
+            horizontalLineTo(13.9f)
+            lineTo(12f, 5.7f)
+            close()
+            // Underline bar matching FormatUnderlined weight
+            moveTo(4f, 19f)
+            horizontalLineTo(20f)
+            verticalLineTo(21.2f)
+            horizontalLineTo(4f)
+            close()
+        }
     }
+
+    private fun materialSymbol24(
+        name: String,
+        autoMirror: Boolean = false,
+        block: PathBuilder.() -> Unit,
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+        autoMirror = autoMirror,
+    ).apply {
+        path(
+            fill = SolidColor(Color.Black),
+            fillAlpha = 1f,
+            stroke = null,
+            strokeAlpha = 1f,
+            strokeLineWidth = 1f,
+            strokeLineCap = StrokeCap.Butt,
+            strokeLineJoin = StrokeJoin.Bevel,
+            strokeLineMiter = 1f,
+            pathFillType = PathFillType.NonZero,
+            pathBuilder = block,
+        )
+    }.build()
 
     private fun materialSymbol(
         name: String,
@@ -961,10 +741,6 @@ object MaterialSymbols {
 
     val ArrowForward: ImageVector by lazy {
         materialSymbol("arrow_forward", "M647-440H160v-80h487L423-744l57-56 320 320-320 320-57-56 224-224Z", autoMirror = true)
-    }
-
-    val AutoAwesome: ImageVector by lazy {
-        materialSymbol("auto_awesome", "m760-600-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110Zm0 560-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110ZM360-160 260-380 40-480l220-100 100-220 100 220 220 100-220 100-100 220Zm0-194 40-86 86-40-86-40-40-86-40 86-86 40 86 40 40 86Zm0-126Z")
     }
 
     val BrandingWatermark: ImageVector by lazy {
@@ -1345,9 +1121,5 @@ object MaterialSymbols {
 
     val SkipPrevious: ImageVector by lazy {
         materialSymbol("skip_previous", "M220-240v-480h80v480h-80Zm520 0L380-480l360-240v480Zm-80-240Zm0 90v-180l-136 90 136 90Z")
-    }
-
-    val VolumeUp: ImageVector by lazy {
-        materialSymbol("volume_up", "M560-131v-82q90-26 145-100t55-168q0-94-55-168T560-749v-82q124 28 202 125.5T840-481q0 127-78 224.5T560-131ZM120-360v-240h160l200-200v640L280-360H120Zm440 40v-322q47 22 73.5 66t26.5 96q0 51-26.5 94.5T560-320ZM400-606l-86 86H200v80h114l86 86v-252ZM300-480Z")
     }
 }

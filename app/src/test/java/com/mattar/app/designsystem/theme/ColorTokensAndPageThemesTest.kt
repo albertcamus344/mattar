@@ -237,6 +237,48 @@ class ColorTokensAndPageThemesTest {
     }
 
     @Test
+    fun reflowMatchColors_meetWcagAAAcrossAllPageThemes() {
+        val themes = listOf(
+            "Day" to PdfPageThemeTokens.Day,
+            "Sepia" to PdfPageThemeTokens.Sepia,
+            "NightInvert" to PdfPageThemeTokens.NightInvert,
+        )
+
+        themes.forEach { (label, tokens) ->
+            val normalRatio = contrastRatio(tokens.reflowMatchForeground, tokens.reflowMatchBackground)
+            assertTrue(
+                "$label reflow match foreground/background contrast = ${"%.2f".format(normalRatio)}:1 (< 4.5)",
+                normalRatio >= 4.5,
+            )
+            val activeRatio = contrastRatio(tokens.reflowActiveMatchForeground, tokens.reflowActiveMatchBackground)
+            assertTrue(
+                "$label reflow active match foreground/background contrast = ${"%.2f".format(activeRatio)}:1 (< 4.5)",
+                activeRatio >= 4.5,
+            )
+        }
+    }
+
+    @Test
+    fun signaturePalette_isNonEmptyAndHasUniqueSwatches() {
+        val palette = MattarEditorSwatches.signaturePalette
+        assertTrue("signaturePalette must not be empty", palette.isNotEmpty())
+        assertEquals(
+            "signaturePalette ARGB values must be unique",
+            palette.size,
+            palette.map { it.argb }.distinct().size,
+        )
+        assertEquals(
+            "signaturePalette labels must be unique",
+            palette.size,
+            palette.map { it.label }.distinct().size,
+        )
+        assertTrue(
+            "signaturePalette labels must be non-blank",
+            palette.all { it.label.isNotBlank() },
+        )
+    }
+
+    @Test
     fun viewSettingsSheet_switchesAllPageThemesInLightAndDark() {
         var selectedTheme = PdfPageColorTheme.DAY
 

@@ -5,6 +5,8 @@ import com.mattar.app.data.AtomicMoveFallback
 import com.mattar.app.data.replaceFileAtomically
 import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.UiText
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 data class CrashRecoveryInfo(
@@ -122,9 +124,7 @@ class CommandUndoRedoJournal(
         hasUnsavedChanges = false
         activeDocumentId = null
         activeWorkingPdfPath = null
-        if (journalFile.exists()) {
-            journalFile.delete()
-        }
+        journalFile.delete()
     }
 
     /**
@@ -194,60 +194,48 @@ class CommandUndoRedoJournal(
 
     private fun persistJournalLocked() {
         runCatching {
-            val sb = StringBuilder(256)
-            sb.append("{\n")
-            sb.append("  \"updatedAt\": ").append(System.currentTimeMillis()).append(",\n")
-            sb.append("  \"hasUnsavedChanges\": ").append(hasUnsavedChanges).append(",\n")
-            activeDocumentId?.let {
-                sb.append("  \"documentId\": \"").append(escapeJson(it)).append("\",\n")
+            val root = JSONObject().apply {
+                put("updatedAt", System.currentTimeMillis())
+                put("hasUnsavedChanges", hasUnsavedChanges)
+                activeDocumentId?.let { put("documentId", it) }
+                activeWorkingPdfPath?.let { put("workingPdfPath", it) }
+                put("undoCount", undoStack.size)
+                put("undoStack", commandStackToJsonArray(undoStack))
+                put("redoStack", commandStackToJsonArray(redoStack))
             }
-            activeWorkingPdfPath?.let {
-                sb.append("  \"workingPdfPath\": \"").append(escapeJson(it)).append("\",\n")
-            }
-            sb.append("  \"undoCount\": ").append(undoStack.size).append(",\n")
-            appendCommandArrayJson(sb, "undoStack", undoStack, trailingComma = true)
-            appendCommandArrayJson(sb, "redoStack", redoStack, trailingComma = false)
-            sb.append("}\n")
 
             sessionDir.mkdirs()
             val temp = File(sessionDir, ".journal.tmp.${java.util.UUID.randomUUID()}")
-            temp.writeText(sb.toString())
+            temp.writeText(root.toString(2) + "\n")
             replaceFileAtomically(temp, journalFile, AtomicMoveFallback.ANY_EXCEPTION)
         }
     }
 
-    private fun appendCommandArrayJson(
-        sb: StringBuilder,
-        key: String,
-        stack: Iterable<EditCommand>,
-        trailingComma: Boolean,
-    ) {
-        sb.append("  \"").append(key).append("\": [\n")
-        val list = stack.toList()
-        list.forEachIndexed { idx, cmd ->
-            sb.append("    {\"id\": \"").append(escapeJson(cmd.id))
-                .append("\", \"label\": \"").append(escapeJson(cmd.label))
-                .append("\", \"pageIndex\": ").append(cmd.pageIndex ?: -1)
-                .append(", \"timestamp\": ").append(cmd.timestamp).append("}")
-            if (idx < list.size - 1) sb.append(",")
-            sb.append("\n")
+    private fun commandStackToJsonArray(stack: Iterable<EditCommand>): JSONArray = JSONArray().apply {
+        for (cmd in stack) {
+            put(
+                JSONObject().apply {
+                    put("id", cmd.id)
+                    put("label", cmd.label)
+                    put("pageIndex", cmd.pageIndex ?: -1)
+                    put("timestamp", cmd.timestamp)
+                },
+            )
         }
-        sb.append("  ]").append(if (trailingComma) ",\n" else "\n")
     }
 
     fun readRecoveryInfo(): CrashRecoveryInfo? {
         val text = readJournalTextIfPresent() ?: return null
         return runCatching {
-            val unsavedMatch = HAS_UNSAVED_REGEX.find(text)
-            if (unsavedMatch != null && unsavedMatch.groupValues[1] == "false") {
+            val json = JSONObject(text)
+            if (!json.optBoolean("hasUnsavedChanges", true)) {
                 return@runCatching null
             }
-            val undoCount = UNDO_COUNT_REGEX.find(text)
-                ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val undoCount = json.optInt("undoCount", 0)
             if (undoCount <= 0) return@runCatching null
-            val docId = extractJsonString(text, DOCUMENT_ID_REGEX)
-            val workPath = extractJsonString(text, WORKING_PDF_PATH_REGEX)
-            val lastEditLabel = extractLastUndoLabel(text)
+            val docId = json.optNonBlankString("documentId")
+            val workPath = json.optNonBlankString("workingPdfPath")
+            val lastEditLabel = extractLastUndoLabel(json)
             val baseSummary = UiText.plural(R.plurals.vm_unsaved_edit_count, undoCount)
             CrashRecoveryInfo(
                 documentId = docId,
@@ -263,17 +251,18 @@ class CommandUndoRedoJournal(
         }.getOrNull()
     }
 
-    private fun extractLastUndoLabel(json: String): String? {
-        val undoStart = json.indexOf("\"undoStack\"")
-        if (undoStart < 0) return null
-        val redoStart = json.indexOf("\"redoStack\"", startIndex = undoStart)
-        val undoSection = if (redoStart > undoStart) {
-            json.substring(undoStart, redoStart)
-        } else {
-            json.substring(undoStart)
+    private fun extractLastUndoLabel(json: JSONObject): String? {
+        val undoArray = json.optJSONArray("undoStack") ?: return null
+        for (idx in undoArray.length() - 1 downTo 0) {
+            val label = undoArray.optJSONObject(idx)?.optNonBlankString("label")
+            if (label != null) return label
         }
-        val lastMatch = LABEL_REGEX.findAll(undoSection).lastOrNull() ?: return null
-        return unescapeJson(lastMatch.groupValues[1]).takeIf { it.isNotBlank() }
+        return null
+    }
+
+    private fun JSONObject.optNonBlankString(key: String): String? {
+        if (isNull(key)) return null
+        return optString(key, "").takeIf { it.isNotBlank() }
     }
 
     private fun readJournalTextIfPresent(): String? {
@@ -281,72 +270,8 @@ class CommandUndoRedoJournal(
         return runCatching { journalFile.readText() }.getOrNull()
     }
 
-    private fun extractJsonString(json: String, regex: Regex): String? {
-        val match = regex.find(json) ?: return null
-        return unescapeJson(match.groupValues[1]).takeIf { it.isNotBlank() }
-    }
-
-    private fun escapeJson(s: String): String = buildString(s.length + 8) {
-        for (ch in s) {
-            when (ch) {
-                '\\' -> append("\\\\")
-                '"' -> append("\\\"")
-                '\b' -> append("\\b")
-                '\u000C' -> append("\\f")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                else -> if (ch < ' ') {
-                    append("\\u")
-                    append(ch.code.toString(16).padStart(4, '0'))
-                } else {
-                    append(ch)
-                }
-            }
-        }
-    }
-
-    private fun unescapeJson(s: String): String = buildString(s.length) {
-        var i = 0
-        while (i < s.length) {
-            val ch = s[i]
-            if (ch == '\\' && i + 1 < s.length) {
-                when (val next = s[i + 1]) {
-                    '\\' -> append('\\')
-                    '"' -> append('"')
-                    'b' -> append('\b')
-                    'f' -> append('\u000C')
-                    'n' -> append('\n')
-                    'r' -> append('\r')
-                    't' -> append('\t')
-                    'u' -> if (i + 5 < s.length) {
-                        val hex = s.substring(i + 2, i + 6).toIntOrNull(16)
-                        if (hex != null) {
-                            append(hex.toChar())
-                            i += 6
-                            continue
-                        }
-                        append("\\u")
-                    } else {
-                        append("\\u")
-                    }
-                    else -> append(next)
-                }
-                i += 2
-            } else {
-                append(ch)
-                i++
-            }
-        }
-    }
-
     companion object {
         const val DEFAULT_MAX_STEPS = 100
         const val DEFAULT_MAX_SNAPSHOT_BYTES = 64L * 1024L * 1024L // 64 MB
-        private val HAS_UNSAVED_REGEX = Regex("\"hasUnsavedChanges\"\\s*:\\s*(true|false)")
-        private val UNDO_COUNT_REGEX = Regex("\"undoCount\"\\s*:\\s*(\\d+)")
-        private val DOCUMENT_ID_REGEX = Regex("\"documentId\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-        private val WORKING_PDF_PATH_REGEX = Regex("\"workingPdfPath\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-        private val LABEL_REGEX = Regex("\"label\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
     }
 }

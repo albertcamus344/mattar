@@ -269,7 +269,7 @@ internal fun BoxScope.ViewerTopChrome(
                                 }
                                 val launched = runCatching { printPdfDocument(context, prepared) }.getOrDefault(false)
                                 if (!launched) {
-                                    if (prepared.isTemporary && prepared.file.exists()) {
+                                    if (prepared.isTemporary) {
                                         runCatching { prepared.file.delete() }
                                     }
                                     vm.notify(UiText.StringResource(R.string.viewer_print_unavailable))

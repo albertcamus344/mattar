@@ -103,9 +103,9 @@ object PlainLanguageErrorMapper {
             isWrongPassword ->
                 UiText.StringResource(R.string.error_decrypt_incorrect_password)
             lower.contains("not found") || lower.contains("no such file") ->
-                UiText.StringResource(R.string.error_decrypt_file_not_found)
+                UiText.StringResource(R.string.viewer_error_file_not_found)
             lower.contains("corrupt") || lower.contains("invalid") || lower.contains("damaged") ->
-                UiText.StringResource(R.string.error_decrypt_damaged)
+                UiText.StringResource(R.string.viewer_error_document_damaged)
             else ->
                 UiText.StringResource(R.string.error_decrypt_generic)
         }
@@ -142,10 +142,10 @@ object PlainLanguageErrorMapper {
     }
 
     private fun logWarn(message: String) {
-        runCatching { Log.w(TAG, message) }
+        Log.w(TAG, message)
     }
 
     private fun logError(message: String, throwable: Throwable) {
-        runCatching { Log.e(TAG, message, throwable) }
+        Log.e(TAG, message, throwable)
     }
 }

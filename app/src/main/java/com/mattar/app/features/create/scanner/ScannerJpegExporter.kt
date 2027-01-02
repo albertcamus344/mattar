@@ -71,6 +71,7 @@ internal object ScannerJpegExporter {
         }
     }
 
+    @android.annotation.SuppressLint("UsableSpace")
     internal fun hasSufficientStorage(
         directory: File,
         pageCount: Int,

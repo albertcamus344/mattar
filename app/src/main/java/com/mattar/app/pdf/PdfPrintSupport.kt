@@ -92,7 +92,7 @@ class PdfFilePrintDocumentAdapter(
     }
 
     override fun onFinish() {
-        if (deleteOnFinish && pdfFile.exists()) {
+        if (deleteOnFinish) {
             runCatching { pdfFile.delete() }
         }
     }

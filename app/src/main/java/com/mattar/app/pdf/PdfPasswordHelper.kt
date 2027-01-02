@@ -228,9 +228,7 @@ object PdfPasswordHelper {
             runCatching { Log.w(TAG, "Failed to decrypt PDF to file", e) }
             PdfDecryptResult.Error("Couldn't unlock this document. Check the password.")
         } finally {
-            if (temp.exists()) {
-                runCatching { temp.delete() }
-            }
+            runCatching { temp.delete() }
         }
     }
 
@@ -305,9 +303,7 @@ object PdfPasswordHelper {
             runCatching { Log.w(TAG, "Failed to encrypt PDF file", e) }
             false
         } finally {
-            if (temp.exists()) {
-                runCatching { temp.delete() }
-            }
+            runCatching { temp.delete() }
         }
     }
 
@@ -334,9 +330,7 @@ object PdfPasswordHelper {
                 is PdfDecryptResult.Error -> throw IllegalStateException(res.message)
             }
         } finally {
-            if (tempFile.exists()) {
-                runCatching { tempFile.delete() }
-            }
+            runCatching { tempFile.delete() }
         }
     }
 

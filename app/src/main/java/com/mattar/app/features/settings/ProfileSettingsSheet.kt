@@ -262,7 +262,7 @@ fun ProfileSettingsSheet(
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = MaterialSymbols.AutoAwesome,
+                                        imageVector = MaterialSymbols.Tune,
                                         contentDescription = null,
                                         tint = scheme.onSurface,
                                         modifier = Modifier.size(22.dp),

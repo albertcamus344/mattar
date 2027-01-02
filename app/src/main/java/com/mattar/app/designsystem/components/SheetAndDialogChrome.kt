@@ -158,7 +158,7 @@ fun MattarSheetHeader(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    closeContentDescription: String = "Close",
+    closeContentDescription: String = stringResource(R.string.common_close),
     closeEnabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
@@ -291,7 +291,7 @@ fun MattarActionSheetContent(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingHeaderAction: (@Composable () -> Unit)? = null,
     closeEnabled: Boolean = true,
-    closeContentDescription: String = "Close $title",
+    closeContentDescription: String = stringResource(R.string.close_sheet_cd, title),
     scrollableBody: Boolean = true,
     bodyVerticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     errorMessage: String? = null,
@@ -367,7 +367,7 @@ fun MattarActionSheetScaffold(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingHeaderAction: (@Composable () -> Unit)? = null,
     closeEnabled: Boolean = true,
-    closeContentDescription: String = "Close $title",
+    closeContentDescription: String = stringResource(R.string.close_sheet_cd, title),
     paneTitle: String = title,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     scrollableBody: Boolean = true,
@@ -563,18 +563,22 @@ fun RemoveDocumentsDialog(
             )
         },
         text = {
+            val trashRetentionNotice = stringResource(R.string.trash_banner_message)
             Text(
                 text = if (isSingle) {
                     stringResource(
                         R.string.components_move_single_to_trash_body,
                         documents.first().name,
                         formatBytes(totalBytes),
+                        trashRetentionNotice,
                     )
                 } else {
-                    stringResource(
-                        R.string.components_move_multiple_to_trash_body,
+                    pluralStringResource(
+                        R.plurals.components_move_documents_to_trash_body,
+                        documents.size,
                         documents.size,
                         formatBytes(totalBytes),
+                        trashRetentionNotice,
                     )
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

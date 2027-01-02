@@ -2,7 +2,7 @@ package com.mattar.app.pdf
 
 import android.graphics.Bitmap
 import android.graphics.RectF
-import java.util.LinkedHashMap
+import android.util.LruCache
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -180,15 +180,30 @@ object TiledPageLayout {
 class TiledPageBitmapCache(
     val maxBytes: Long = 48L * 1024L * 1024L,
 ) {
-    private val map = LinkedHashMap<TileKey, Bitmap>(32, 0.75f, true)
-    private var currentBytes: Long = 0L
+    private val scaleBytes: Long = if (maxBytes <= Int.MAX_VALUE) {
+        1L
+    } else {
+        max(1L, (maxBytes + Int.MAX_VALUE - 1L) / Int.MAX_VALUE)
+    }
+
+    private val lruMaxUnits: Int = (maxBytes / scaleBytes)
+        .coerceIn(1L, Int.MAX_VALUE.toLong())
+        .toInt()
+
+    private val lru = object : LruCache<TileKey, Bitmap>(lruMaxUnits) {
+        override fun sizeOf(key: TileKey, value: Bitmap): Int {
+            val bytes = estimateBytes(value)
+            return ((bytes + scaleBytes - 1L) / scaleBytes)
+                .coerceIn(1L, Int.MAX_VALUE.toLong())
+                .toInt()
+        }
+    }
 
     @Synchronized
     fun get(key: TileKey): Bitmap? {
-        val bmp = map[key] ?: return null
+        val bmp = lru.get(key) ?: return null
         if (bmp.isRecycled) {
-            map.remove(key)
-            currentBytes = (currentBytes - estimateBytes(bmp)).coerceAtLeast(0L)
+            lru.remove(key)
             return null
         }
         return bmp
@@ -196,46 +211,28 @@ class TiledPageBitmapCache(
 
     @Synchronized
     fun put(key: TileKey, bitmap: Bitmap) {
-        val existing = map.remove(key)
-        if (existing != null) {
-            currentBytes = (currentBytes - estimateBytes(existing)).coerceAtLeast(0L)
-        }
-        map[key] = bitmap
-        currentBytes += estimateBytes(bitmap)
-        trimToBudget()
+        if (maxBytes <= 0L) return
+        lru.put(key, bitmap)
     }
 
     @Synchronized
     fun evictVersionMismatch(activeDocVersion: Int) {
-        val it = map.entries.iterator()
-        while (it.hasNext()) {
-            val (k, bmp) = it.next()
-            if (k.docVersion != activeDocVersion) {
-                currentBytes = (currentBytes - estimateBytes(bmp)).coerceAtLeast(0L)
-                it.remove()
+        for (key in lru.snapshot().keys) {
+            if (key.docVersion != activeDocVersion) {
+                lru.remove(key)
             }
         }
     }
 
     @Synchronized
-    fun size(): Int = map.size
+    fun size(): Int = lru.snapshot().size
 
     @Synchronized
-    fun totalBytes(): Long = currentBytes
+    fun totalBytes(): Long = lru.snapshot().values.sumOf(::estimateBytes)
 
     @Synchronized
     fun clear() {
-        map.clear()
-        currentBytes = 0L
-    }
-
-    private fun trimToBudget() {
-        val it = map.entries.iterator()
-        while (currentBytes > maxBytes && it.hasNext()) {
-            val entry = it.next()
-            currentBytes = (currentBytes - estimateBytes(entry.value)).coerceAtLeast(0L)
-            it.remove()
-        }
+        lru.evictAll()
     }
 
     private fun estimateBytes(bitmap: Bitmap): Long {

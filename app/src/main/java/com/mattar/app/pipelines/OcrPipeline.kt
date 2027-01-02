@@ -569,7 +569,7 @@ class OcrPipeline(
                 runCatching { lazyRasterizer?.close() }
                 runCatching { lazyDoc?.close() }
                 scratchDir?.let { dir ->
-                    if (dir.exists()) runCatching { dir.deleteRecursively() }
+                    runCatching { dir.deleteRecursively() }
                 }
             }
 
@@ -611,7 +611,7 @@ class OcrPipeline(
                     )
                 }
             } finally {
-                if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+                runCatching { scratchDir.deleteRecursively() }
             }
         }.getOrDefault(false)
     }
@@ -723,7 +723,7 @@ class OcrPipeline(
                 }
 
                 coroutineContext.ensureActive()
-                if (outputFile.exists()) outputFile.delete()
+                outputFile.delete()
                 if (!finalSource.renameTo(outputFile)) {
                     finalSource.copyTo(outputFile, overwrite = true)
                     finalSource.delete()
@@ -731,8 +731,8 @@ class OcrPipeline(
                 onProgress?.invoke(1.0f)
                 true
             } finally {
-                if (temp.exists()) runCatching { temp.delete() }
-                if (reencrypted.exists()) runCatching { reencrypted.delete() }
+                runCatching { temp.delete() }
+                runCatching { reencrypted.delete() }
             }
         }.getOrDefault(false)
     }

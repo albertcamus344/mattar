@@ -132,7 +132,7 @@ class SignatureStore(
             bootstrapped = true
             sig
         }.getOrNull().also {
-            if (temp.exists()) temp.delete()
+            temp.delete()
         }
     }
 
@@ -175,7 +175,7 @@ class SignatureStore(
         ensureDirectoriesLocked()
         bitmapCache.remove(id)
         val target = File(sigDir, "$id.png")
-        val deleted = if (target.exists()) runCatching { target.delete() }.getOrDefault(false) else false
+        val deleted = runCatching { target.delete() }.getOrDefault(false)
         refreshFlow()
         return deleted
     }

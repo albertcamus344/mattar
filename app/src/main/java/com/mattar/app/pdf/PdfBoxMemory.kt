@@ -84,9 +84,7 @@ object PdfBoxMemory {
                 StandardCopyOption.REPLACE_EXISTING,
             )
         } finally {
-            if (temp.exists()) {
-                runCatching { temp.delete() }
-            }
+            runCatching { temp.delete() }
         }
     }
 

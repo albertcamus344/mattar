@@ -22,12 +22,6 @@ data class MattarExtendedColors(
     val onDocumentPaper: Color = Color(0xFF1C1B1F),
     val onDocumentPaperVariant: Color = Color(0xFF525866),
     val selectionOutline: Color = Color(0xFF1A4FA3),
-    val signatureInkPalette: List<Color> = listOf(
-        Color(0xFF121214),
-        Color(0xFF1E3A8A),
-        Color(0xFFDC2626),
-        Color(0xFF15803D),
-    ),
     /** Decorative hairline divider stroke; not used for interactive control boundaries. */
     val border: Color,
     /** High-contrast (>= 3:1) interactive boundary stroke for swatches and outlined controls. */

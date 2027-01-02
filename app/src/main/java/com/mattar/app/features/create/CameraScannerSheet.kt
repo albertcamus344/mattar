@@ -1708,7 +1708,7 @@ fun CameraScannerSheet(
                                         R.string.scanner_save_jpeg_single
                                     }
                                 } else {
-                                    R.string.scanner_saving_pdf
+                                    R.string.vm_busy_saving_pdf
                                 },
                             ),
                         )
@@ -1726,8 +1726,9 @@ fun CameraScannerSheet(
                             text = if (progress.stage == ScanExportStage.FINALIZING) {
                                 stringResource(R.string.scanner_writing_pdf_file)
                             } else {
-                                stringResource(
-                                    R.string.scanner_pages_complete,
+                                pluralStringResource(
+                                    R.plurals.scanner_pages_complete,
+                                    progress.totalPages,
                                     progress.completedPages,
                                     progress.totalPages,
                                 )
@@ -1857,14 +1858,16 @@ internal fun shouldShowAlreadyFlatSubtitle(
     dewarpStatus: DewarpStatus,
 ): Boolean = flattenPage && dewarpStatus == DewarpStatus.ALREADY_FLAT
 
+@androidx.annotation.StringRes
 internal fun buildScanStatusBadgeLabel(
     page: ScannedPageItem,
     dewarpStatus: DewarpStatus,
     fingersDetected: Boolean,
-): String? {
+): Int? {
     return when {
-        page.cleanPage || (page.flattenPage && dewarpStatus == DewarpStatus.APPLIED) || (page.removeFingers && fingersDetected) -> "Enhanced"
-        page.autoCropConfidence >= 0.40f -> "Auto-cropped"
+        page.cleanPage || (page.flattenPage && dewarpStatus == DewarpStatus.APPLIED) || (page.removeFingers && fingersDetected) ->
+            R.string.scanner_status_badge_enhanced
+        page.autoCropConfidence >= 0.40f -> R.string.scanner_status_badge_auto_cropped
         else -> null
     }
 }
@@ -2103,7 +2106,7 @@ internal fun ScannerPermissionFallback(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
-                        MaterialSymbols.AutoAwesome,
+                        MaterialSymbols.DocumentScanner,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )

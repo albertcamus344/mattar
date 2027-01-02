@@ -162,7 +162,7 @@ class FormatConverter(
                         onProgress?.invoke(exportedIdx + 1, totalToExport)
                     }
                 } catch (ce: CancellationException) {
-                    exportedFiles.forEach { if (it.exists()) runCatching { it.delete() } }
+                    exportedFiles.forEach { runCatching { it.delete() } }
                     throw ce
                 }
             }
@@ -242,10 +242,10 @@ class FormatConverter(
                     }
                 }
             } catch (ce: CancellationException) {
-                extracted.forEach { if (it.exists()) runCatching { it.delete() } }
+                extracted.forEach { runCatching { it.delete() } }
                 throw ce
             } finally {
-                if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+                runCatching { scratchDir.deleteRecursively() }
             }
 
             if (extracted.isEmpty() && !skippedOversizedImage) {
@@ -577,7 +577,7 @@ class FormatConverter(
                 }
             } finally {
                 runCatching { rasterizer?.close() }
-                if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+                runCatching { scratchDir.deleteRecursively() }
             }
 
             coroutineContext.ensureActive()
@@ -886,9 +886,7 @@ class FormatConverter(
                             embeddedPages++
                             onProgress?.invoke(index + 1, total)
                         } finally {
-                            if (itemScratchFile.exists()) {
-                                runCatching { itemScratchFile.delete() }
-                            }
+                            runCatching { itemScratchFile.delete() }
                         }
                     }
 
@@ -897,10 +895,10 @@ class FormatConverter(
                     doc.save(outputFile)
                 }
             } catch (ce: CancellationException) {
-                if (outputFile.exists()) runCatching { outputFile.delete() }
+                runCatching { outputFile.delete() }
                 throw ce
             } finally {
-                if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+                runCatching { scratchDir.deleteRecursively() }
             }
 
             CreatedImagePdfResult(file = outputFile, pageCount = embeddedPages)

@@ -628,7 +628,6 @@ internal fun MergeOrderToolboxSheetContent(
 
 data class PageRangeValidationResult(
     val ranges: List<IntRange>,
-    val errorMessage: String? = null,
     val errorUiText: UiText? = null,
 )
 
@@ -636,7 +635,6 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
     if (maxPages <= 0) {
         return PageRangeValidationResult(
             ranges = emptyList(),
-            errorMessage = "Document has no pages.",
             errorUiText = UiText.res(R.string.tools_page_range_error_no_pages),
         )
     }
@@ -644,7 +642,6 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
     if (trimmed.isEmpty()) {
         return PageRangeValidationResult(
             ranges = emptyList(),
-            errorMessage = "Enter at least one page or range (1–$maxPages).",
             errorUiText = UiText.res(R.string.tools_page_range_error_empty, maxPages),
         )
     }
@@ -653,7 +650,6 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
     if (parts.isEmpty()) {
         return PageRangeValidationResult(
             ranges = emptyList(),
-            errorMessage = "Enter at least one page or range (1–$maxPages).",
             errorUiText = UiText.res(R.string.tools_page_range_error_empty, maxPages),
         )
     }
@@ -663,7 +659,6 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
             if (bounds.size != 2) {
                 return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Invalid range \"$part\". Use format like 1-3.",
                     errorUiText = UiText.res(R.string.tools_page_range_error_invalid_range, part),
                 )
             }
@@ -672,21 +667,18 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
             if (start == null || end == null) {
                 return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Invalid numbers in \"$part\".",
                     errorUiText = UiText.res(R.string.tools_page_range_error_invalid_numbers, part),
                 )
             }
             if (start < 1 || end < 1 || start > maxPages || end > maxPages) {
                 return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Pages in \"$part\" must be between 1 and $maxPages.",
                     errorUiText = UiText.res(R.string.tools_page_range_error_range_out_of_bounds, part, maxPages),
                 )
             }
             if (start > end) {
                 return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Range \"$part\" starts after it ends.",
                     errorUiText = UiText.res(R.string.tools_page_range_error_reversed, part),
                 )
             }
@@ -695,20 +687,18 @@ fun parsePageRangesValidated(input: String, maxPages: Int): PageRangeValidationR
             val single = part.toIntOrNull()
                 ?: return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Invalid page number \"$part\".",
                     errorUiText = UiText.res(R.string.tools_page_range_error_invalid_page, part),
                 )
             if (single < 1 || single > maxPages) {
                 return PageRangeValidationResult(
                     ranges = emptyList(),
-                    errorMessage = "Page $single is out of bounds (1–$maxPages).",
                     errorUiText = UiText.res(R.string.tools_page_range_error_page_out_of_bounds, single, maxPages),
                 )
             }
             ranges.add((single - 1)..(single - 1))
         }
     }
-    return PageRangeValidationResult(ranges, null, null)
+    return PageRangeValidationResult(ranges, null)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -787,7 +777,7 @@ fun SplitExtractToolboxSheet(
     }
 
     val outputCount = if (extractSingle && activeRanges.isNotEmpty()) 1 else activeRanges.size
-    val canSplit = activeRanges.isNotEmpty() && (selectedTab != 0 || rangeValidation.errorMessage == null) && !isSubmitting
+    val canSplit = activeRanges.isNotEmpty() && (selectedTab != 0 || rangeValidation.errorUiText == null) && !isSubmitting
 
     MattarActionSheetScaffold(
         title = sheetTitle,
@@ -857,7 +847,7 @@ fun SplitExtractToolboxSheet(
                     enabled = !isSubmitting,
                     label = { Text(stringResource(R.string.tools_split_page_ranges_label, pageCount)) },
                     placeholder = { Text(stringResource(R.string.tools_split_page_ranges_placeholder)) },
-                    errorText = rangeValidation.errorUiText?.asString(context) ?: rangeValidation.errorMessage,
+                    errorText = rangeValidation.errorUiText?.asString(context),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
@@ -940,7 +930,7 @@ internal fun ToolboxSheetProgressSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val effectiveLabel = if (isCancelling) {
-            stringResource(R.string.tools_sheet_cancelling)
+            stringResource(R.string.scanner_cancelling)
         } else {
             statusLabel
         }
@@ -1359,6 +1349,7 @@ internal fun OcrToolboxSheetContent(
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
+    val resources = LocalResources.current
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
 
@@ -1719,8 +1710,14 @@ internal fun OcrToolboxSheetContent(
                                     )
                                     joinOcrPreviewLines(lines)
                                 }
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Recognized text", textToCopy)))
-                                onNotify("Copied ${textToCopy.length} characters to clipboard")
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(resources.getString(R.string.tools_ocr_clipboard_label), textToCopy)))
+                                onNotify(
+                                    resources.getQuantityString(
+                                        R.plurals.tools_ocr_copied_characters,
+                                        textToCopy.length,
+                                        textToCopy.length,
+                                    ),
+                                )
                             }
                         },
                         enabled = hasRecognizedText && !isAnySubmitting,
@@ -1833,7 +1830,7 @@ internal fun ConvertToolboxSheetContent(
     }
     val resolvedImagePages: List<Int>? = when (imagePageMode) {
         0 -> null
-        1 -> if (imageRangeValidation.errorMessage == null) {
+        1 -> if (imageRangeValidation.errorUiText == null) {
             imageRangeValidation.ranges.flatMap { it.toList() }.distinct().sorted()
         } else {
             emptyList()
@@ -2073,8 +2070,8 @@ internal fun ConvertToolboxSheetContent(
                     label = { Text(stringResource(R.string.tools_convert_pages_label)) },
                     singleLine = true,
                     enabled = !isSubmitting,
-                    errorText = imageRangeValidation.errorUiText?.asString(LocalContext.current) ?: imageRangeValidation.errorMessage,
-                    supportingText = if (imageRangeValidation.errorMessage == null) {
+                    errorText = imageRangeValidation.errorUiText?.asString(LocalContext.current),
+                    supportingText = if (imageRangeValidation.errorUiText == null) {
                         {
                             val count = resolvedImagePages?.size ?: 0
                             Text(
@@ -2279,7 +2276,7 @@ internal fun ImagePdfToolboxSheetContent(
         footer = {
             ToolboxSheetSubmittingFooter(
                 isSubmitting = isSubmitting,
-                statusLabel = stringResource(R.string.tools_image_pdf_submitting),
+                statusLabel = stringResource(R.string.vm_busy_creating_pdf),
                 progress = progress,
                 isCancelling = isCancelling,
                 onCancel = onCancel,
@@ -2535,8 +2532,8 @@ internal fun ImagePdfToolboxSheetContent(
                 options = orientations.map { orient ->
                     when (orient) {
                         ImagePdfOrientation.AUTO -> stringResource(R.string.tools_image_pdf_orientation_auto)
-                        ImagePdfOrientation.PORTRAIT -> stringResource(R.string.tools_image_pdf_orientation_portrait)
-                        ImagePdfOrientation.LANDSCAPE -> stringResource(R.string.tools_image_pdf_orientation_landscape)
+                        ImagePdfOrientation.PORTRAIT -> stringResource(R.string.create_orientation_portrait)
+                        ImagePdfOrientation.LANDSCAPE -> stringResource(R.string.create_orientation_landscape)
                     }
                 },
                 selectedIndex = orientations.indexOf(selectedOrientation).coerceAtLeast(0),
@@ -2558,7 +2555,7 @@ internal fun ImagePdfToolboxSheetContent(
                 when (quality) {
                     ImagePdfQuality.COMPACT -> stringResource(R.string.tools_image_pdf_quality_compact)
                     ImagePdfQuality.STANDARD -> stringResource(R.string.tools_image_pdf_quality_standard)
-                    ImagePdfQuality.ORIGINAL -> stringResource(R.string.tools_image_pdf_quality_original)
+                    ImagePdfQuality.ORIGINAL -> stringResource(R.string.scanner_original)
                 }
             },
             selectedIndex = qualities.indexOf(selectedQuality).coerceAtLeast(0),
@@ -3175,12 +3172,12 @@ private fun resolvePageRangeSelection(
         ToolboxPageRangeMode.EVEN -> (0 until safeTotal).filter { it % 2 == 1 }.toSet()
         ToolboxPageRangeMode.CUSTOM -> {
             val validation = parsePageRangesValidated(customInput, safeTotal)
-            if (validation.errorUiText != null || validation.errorMessage != null) {
+            if (validation.errorUiText != null) {
                 return ResolvedPageSelection(
                     pageIndices = emptySet(),
                     targetCount = 0,
                     isSubset = true,
-                    errorUiText = validation.errorUiText ?: UiText.DynamicString(validation.errorMessage.orEmpty()),
+                    errorUiText = validation.errorUiText,
                 )
             }
             validation.ranges.flatMap { range -> range.map { it - 1 } }.filter { it in 0 until safeTotal }.toSet()
@@ -3228,8 +3225,8 @@ private fun ToolboxPageRangeSelector(
     ConnectedButtonGroup(
         options = listOf(
             stringResource(R.string.tools_page_range_all),
-            stringResource(R.string.tools_page_range_odd),
-            stringResource(R.string.tools_page_range_even),
+            stringResource(R.string.tools_pages_odd),
+            stringResource(R.string.tools_pages_even),
             stringResource(R.string.tools_page_range_custom),
         ),
         selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
@@ -3461,7 +3458,7 @@ internal fun WatermarkBatesToolboxSheetContent(
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(
-                        if (selectedTab == 0) R.string.tools_watermark_submitting else R.string.tools_bates_submitting,
+                        if (selectedTab == 0) R.string.vm_busy_applying_watermark else R.string.tools_bates_submitting,
                     ),
                     progress = progress,
                     isCancelling = isCancelling,
@@ -3482,9 +3479,9 @@ internal fun WatermarkBatesToolboxSheetContent(
                     val overwrite = showSaveDestinationToggle && !saveAsCopy
                     val label = when {
                         wmSelection.isSubset && overwrite ->
-                            stringResource(R.string.tools_watermark_overwrite_subset_action, wmSelection.targetCount)
+                            pluralStringResource(R.plurals.tools_watermark_overwrite_subset_action, wmSelection.targetCount, wmSelection.targetCount)
                         wmSelection.isSubset ->
-                            stringResource(R.string.tools_watermark_apply_subset_action, wmSelection.targetCount)
+                            pluralStringResource(R.plurals.tools_watermark_apply_subset_action, wmSelection.targetCount, wmSelection.targetCount)
                         overwrite ->
                             stringResource(R.string.tools_watermark_overwrite_action)
                         else ->
@@ -3507,9 +3504,9 @@ internal fun WatermarkBatesToolboxSheetContent(
                     val overwrite = showSaveDestinationToggle && !saveAsCopy
                     val label = when {
                         batesSelection.isSubset && overwrite ->
-                            stringResource(R.string.tools_numbering_overwrite_subset_action, batesSelection.targetCount, previewBates)
+                            pluralStringResource(R.plurals.tools_numbering_overwrite_subset_action, batesSelection.targetCount, batesSelection.targetCount, previewBates)
                         batesSelection.isSubset ->
-                            stringResource(R.string.tools_numbering_add_subset_action, batesSelection.targetCount, previewBates)
+                            pluralStringResource(R.plurals.tools_numbering_add_subset_action, batesSelection.targetCount, batesSelection.targetCount, previewBates)
                         overwrite ->
                             stringResource(R.string.tools_bates_overwrite_action, previewBates)
                         else ->
@@ -4536,7 +4533,7 @@ internal fun DigitalSignSheetContent(
                     ) {
                         Icon(
                             imageVector = if (passwordVisible) MaterialSymbols.Visibility else MaterialSymbols.VisibilityOff,
-                            contentDescription = stringResource(if (passwordVisible) R.string.common_hide_password_cd else R.string.common_show_password_cd),
+                            contentDescription = stringResource(if (passwordVisible) R.string.common_hide_password else R.string.common_show_password),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

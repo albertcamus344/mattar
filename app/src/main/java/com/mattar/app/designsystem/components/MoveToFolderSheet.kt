@@ -69,7 +69,7 @@ fun MoveToFolderSheet(
 ) {
     if (targetDocuments.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
-    val sheetTitle = stringResource(R.string.folders_move_to_folder)
+    val sheetTitle = stringResource(R.string.components_move_to_folder)
     val mergedFolders = remember(customFolders, allDocuments) {
         val seen = LinkedHashSet<String>()
         buildList {

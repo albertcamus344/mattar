@@ -942,9 +942,7 @@ class LivePdfGlyphSession internal constructor(
                         com.mattar.app.features.viewer.ViewerErrorCode.LIVE_EDIT_UNSUPPORTED_CHARACTER,
                     ).message,
                 )
-                runCatching {
-                    android.util.Log.e(EDIT_LOG_TAG, "Native live layout failed for ${block.id}", err)
-                }
+                android.util.Log.e(EDIT_LOG_TAG, "Native live layout failed for ${block.id}", err)
             }.getOrNull()
             if (nativeLayout != null) return nativeLayout
             if (nativeRejected) {
@@ -1141,7 +1139,7 @@ class LivePdfGlyphSession internal constructor(
                 if (nodeId != null) {
                     val initialFrame = runCatching { session.promoteNode(block.pageIndex, nodeId) }
                         .onFailure { err ->
-                            runCatching { android.util.Log.e(EDIT_LOG_TAG, "promoteNode failed for ${block.id}", err) }
+                            android.util.Log.e(EDIT_LOG_TAG, "promoteNode failed for ${block.id}", err)
                         }
                         .getOrNull()
                     Triple(session, nodeId, initialFrame?.displayList)
@@ -1151,7 +1149,7 @@ class LivePdfGlyphSession internal constructor(
                     null
                 }
             }.onFailure { err ->
-                runCatching { android.util.Log.e(EDIT_LOG_TAG, "Failed to open live Rust session for ${block.id}", err) }
+                android.util.Log.e(EDIT_LOG_TAG, "Failed to open live Rust session for ${block.id}", err)
                 runCatching { openedSession?.close() }
                 openedSession = null
             }.getOrNull()

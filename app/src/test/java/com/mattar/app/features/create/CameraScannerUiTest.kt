@@ -94,6 +94,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.math.roundToInt
@@ -195,22 +196,26 @@ class CameraScannerUiTest {
                 removeFingers = false,
                 autoCropConfidence = 0.88f,
             )
-            val flatLabel = buildScanStatusBadgeLabel(
+            val appContext = RuntimeEnvironment.getApplication()
+            val flatLabelRes = buildScanStatusBadgeLabel(
                 page = flatPage,
                 dewarpStatus = DewarpStatus.ALREADY_FLAT,
                 fingersDetected = false,
             )
+            assertEquals(R.string.scanner_status_badge_auto_cropped, flatLabelRes)
+            val flatLabel = appContext.getString(flatLabelRes!!)
             assertEquals("Auto-cropped", flatLabel)
-            assertFalse(flatLabel!!.contains("Dewarp", ignoreCase = true))
+            assertFalse(flatLabel.contains("Dewarp", ignoreCase = true))
             assertFalse(flatLabel.contains("%"))
 
             val enhancedPage = flatPage.copy(cleanPage = true)
-            val enhancedLabel = buildScanStatusBadgeLabel(
+            val enhancedLabelRes = buildScanStatusBadgeLabel(
                 page = enhancedPage,
                 dewarpStatus = DewarpStatus.NOT_REQUESTED,
                 fingersDetected = false,
             )
-            assertEquals("Enhanced", enhancedLabel)
+            assertEquals(R.string.scanner_status_badge_enhanced, enhancedLabelRes)
+            assertEquals("Enhanced", appContext.getString(enhancedLabelRes!!))
 
             val plainPage = ScannedPageItem(
                 rawBitmap = dummyBmp,

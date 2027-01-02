@@ -3057,7 +3057,7 @@ internal fun PasswordUnlockScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = MaterialSymbols.ArrowBack,
-                        contentDescription = stringResource(R.string.viewer_go_back_cd),
+                        contentDescription = stringResource(R.string.common_go_back),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -3161,7 +3161,7 @@ internal fun PasswordUnlockScreen(
                             ) {
                                 Icon(
                                     imageVector = if (showPassword) MaterialSymbols.VisibilityOff else MaterialSymbols.Visibility,
-                                    contentDescription = stringResource(if (showPassword) R.string.common_hide_password_cd else R.string.common_show_password_cd),
+                                    contentDescription = stringResource(if (showPassword) R.string.common_hide_password else R.string.common_show_password),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

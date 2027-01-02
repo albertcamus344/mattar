@@ -423,9 +423,7 @@ object ScanDraftRepository {
         if (sessionId.isBlank() || sessionId.contains('/') || sessionId.contains('\\')) return
         runCatching {
             val dir = File(draftsRoot(filesDir), sessionId)
-            if (dir.exists()) {
-                dir.deleteRecursively()
-            }
+            dir.deleteRecursively()
         }
     }
 

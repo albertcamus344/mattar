@@ -1585,28 +1585,16 @@ internal fun buildReflowHighlightedParagraphs(
             )
         }
     }
-    val (matchBg, matchFg, activeBg, activeFg) = when (pageColorTheme) {
-        PdfPageColorTheme.NIGHT_INVERT -> listOf(
-            androidx.compose.ui.graphics.Color(0xFF6B5B1A),
-            androidx.compose.ui.graphics.Color(0xFFFFF8E1),
-            androidx.compose.ui.graphics.Color(0xFFFFB300),
-            androidx.compose.ui.graphics.Color(0xFF1A1400),
-        )
-        PdfPageColorTheme.SEPIA -> listOf(
-            androidx.compose.ui.graphics.Color(0xFFFFE082),
-            androidx.compose.ui.graphics.Color(0xFF2B2118),
-            androidx.compose.ui.graphics.Color(0xFFFB8C00),
-            androidx.compose.ui.graphics.Color(0xFF1B1208),
-        )
-        PdfPageColorTheme.DAY -> listOf(
-            androidx.compose.ui.graphics.Color(0xFFFFF176),
-            androidx.compose.ui.graphics.Color(0xFF1A1A1A),
-            androidx.compose.ui.graphics.Color(0xFFFF9800),
-            androidx.compose.ui.graphics.Color(0xFF1A1A1A),
-        )
-    }
-    val normalStyle = SpanStyle(background = matchBg, color = matchFg)
-    val activeStyle = SpanStyle(background = activeBg, color = activeFg, fontWeight = FontWeight.Bold)
+    val themeTokens = PdfPageThemeTokens.forTheme(pageColorTheme)
+    val normalStyle = SpanStyle(
+        background = themeTokens.reflowMatchBackground,
+        color = themeTokens.reflowMatchForeground,
+    )
+    val activeStyle = SpanStyle(
+        background = themeTokens.reflowActiveMatchBackground,
+        color = themeTokens.reflowActiveMatchForeground,
+        fontWeight = FontWeight.Bold,
+    )
 
     var runningOrdinal = 0
     return paragraphs.map { paragraph ->

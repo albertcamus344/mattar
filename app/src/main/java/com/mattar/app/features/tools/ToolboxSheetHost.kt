@@ -557,11 +557,12 @@ fun ToolboxSheetHost(
                         )
                     }
                 }
+            val userProfile by vm.userProfile.collectAsStateWithLifecycle()
             OcrToolboxSheet(
                 doc = sheet.doc,
                 ocrPipeline = vm.ocrPipeline,
                 password = vm.getCachedPassword(sheet.doc.id),
-                initialScript = vm.userProfile.value.resolveScanExportOptions().ocrScript,
+                initialScript = userProfile.resolveScanExportOptions().ocrScript,
                 onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE && !controller.isSubmitting) state.dismiss() },
                 submittingAction = ocrSubmittingAction,
                 isCancelling = controller.isCancelling,

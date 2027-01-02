@@ -815,7 +815,7 @@ internal fun CameraScannerReviewScreen(
                                     stringResource(R.string.scanner_importing_photos)
                                 }
                             } else {
-                                "${currentIdx + 1} / ${state.pages.size} · ${currentPage.filter.label}"
+                                "${currentIdx + 1} / ${state.pages.size} · ${stringResource(currentPage.filter.labelRes)}"
                             }
                             Text(
                                 text = studioSubtitle,
@@ -1144,7 +1144,7 @@ internal fun CameraScannerReviewScreen(
                                                 page = currentPage,
                                                 dewarpStatus = dewarpStatus,
                                                 fingersDetected = fingerReport.fingersDetected,
-                                            )
+                                            )?.let { stringResource(it) }
                                         },
                                         compareOriginal = isComparingOriginal,
                                         onToggleCompare = {
@@ -1543,7 +1543,7 @@ internal fun CameraScannerReviewScreen(
                                                                 state.compareOriginal = false
                                                                 updatePageById(currentPage.id) { it.copy(filter = preset) }
                                                             },
-                                                            label = preset.label,
+                                                            label = stringResource(preset.labelRes),
                                                         )
                                                     }
                                                 }

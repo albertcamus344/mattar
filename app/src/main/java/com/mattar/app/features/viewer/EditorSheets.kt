@@ -203,7 +203,7 @@ fun TextEditSheet(
             block.fontSize.toInt(),
         ),
         onDismissRequest = onDismiss,
-        closeContentDescription = "Close text editor",
+        closeContentDescription = stringResource(R.string.viewer_close_text_editor_cd),
         paneTitle = stringResource(R.string.viewer_edit_text_title),
         modifier = Modifier.onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
@@ -655,7 +655,7 @@ fun PagesSheet(
                             onClick = onDismiss,
                             modifier = Modifier.background(scheme.primary, CircleShape),
                         ) {
-                            Icon(MaterialSymbols.Check, "Done", tint = scheme.onPrimary)
+                            Icon(MaterialSymbols.Check, stringResource(R.string.common_done), tint = scheme.onPrimary)
                         }
                         Text(
                             text = if (hasSelection) {
@@ -671,7 +671,7 @@ fun PagesSheet(
                         )
                         Box {
                             IconButton(onClick = { menuOpen = true }) {
-                                Icon(MaterialSymbols.MoreVert, "Selection and page order")
+                                Icon(MaterialSymbols.MoreVert, stringResource(R.string.editor_selection_and_page_order_cd))
                             }
                             MattarDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 fun choose(pages: Set<Int>) {
@@ -721,7 +721,7 @@ fun PagesSheet(
                                 .background(scheme.surfaceContainerLowest, CircleShape)
                                 .testTag("pages_undo_button"),
                         ) {
-                            Icon(MaterialSymbols.Undo, "Undo")
+                            Icon(MaterialSymbols.Undo, stringResource(R.string.common_undo))
                         }
                         Spacer(Modifier.width(6.dp))
                         IconButton(
@@ -731,7 +731,7 @@ fun PagesSheet(
                                 .background(scheme.surfaceContainerLowest, CircleShape)
                                 .testTag("pages_redo_button"),
                         ) {
-                            Icon(MaterialSymbols.Redo, "Redo")
+                            Icon(MaterialSymbols.Redo, stringResource(R.string.common_redo))
                         }
                     }
                     Box(
@@ -971,7 +971,7 @@ fun PagesSheet(
                                 },
                                 modifier = Modifier.testTag("pages_add_button"),
                             ) {
-                                Icon(MaterialSymbols.Add, "Add page")
+                                Icon(MaterialSymbols.Add, stringResource(R.string.editor_add_page_cd))
                             }
                             MattarDropdownMenu(
                                 expanded = addMenuOpen,
@@ -1036,7 +1036,7 @@ fun PagesSheet(
                                 }
                             },
                         ) {
-                            Icon(MaterialSymbols.ContentCopy, "Duplicate selected pages")
+                            Icon(MaterialSymbols.ContentCopy, stringResource(R.string.editor_duplicate_selected_pages_cd))
                         }
                         IconButton(
                             enabled = hasSelection && selectedPages.size < pageCount,
@@ -1051,7 +1051,7 @@ fun PagesSheet(
                                 }
                             },
                         ) {
-                            Icon(MaterialSymbols.Delete, "Delete selected pages")
+                            Icon(MaterialSymbols.Delete, stringResource(R.string.editor_delete_selected_pages_cd))
                         }
                         if (onExtractPages != null) {
                             IconButton(
@@ -1064,7 +1064,7 @@ fun PagesSheet(
                                 },
                                 modifier = Modifier.testTag("pages_extract_button"),
                             ) {
-                                Icon(MaterialSymbols.DriveFileMove, "Extract selected pages")
+                                Icon(MaterialSymbols.DriveFileMove, stringResource(R.string.editor_extract_selected_pages_cd))
                             }
                         }
                         IconButton(
@@ -1079,7 +1079,7 @@ fun PagesSheet(
                                 }
                             },
                         ) {
-                            Icon(MaterialSymbols.RotateLeft, "Rotate selected pages counterclockwise")
+                            Icon(MaterialSymbols.RotateLeft, stringResource(R.string.editor_rotate_selected_ccw_cd))
                         }
                         IconButton(
                             enabled = hasSelection,
@@ -1093,7 +1093,7 @@ fun PagesSheet(
                                 }
                             },
                         ) {
-                            Icon(MaterialSymbols.RotateRight, "Rotate selected pages clockwise")
+                            Icon(MaterialSymbols.RotateRight, stringResource(R.string.editor_rotate_selected_cw_cd))
                         }
                     }
                 }
@@ -1494,7 +1494,7 @@ fun VectorStyleSheet(
             MattarSheetHeader(
                 title = stringResource(R.string.viewer_shape_style_title),
                 onDismiss = onDone,
-                closeContentDescription = "Close shape style",
+                closeContentDescription = stringResource(R.string.viewer_close_shape_style_cd),
             )
 
             ColorSwatchRow(
@@ -2327,8 +2327,8 @@ fun ViewSettingsSheet(
                         Spacer(Modifier.height(4.dp))
                         ConnectedButtonGroup(
                             options = listOf(
-                                stringResource(R.string.editor_margin_trim_target_odd),
-                                stringResource(R.string.editor_margin_trim_target_even),
+                                stringResource(R.string.editor_odd_pages),
+                                stringResource(R.string.editor_even_pages),
                             ),
                             selectedIndex = if (editingEvenPages) 1 else 0,
                             onSelect = { idx -> editingEvenPages = idx == 1 },

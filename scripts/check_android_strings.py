@@ -51,8 +51,8 @@ TEXT_CALL_RE = re.compile(r"(?<![.\w])Text\s*\(")
 # Matches `showSnackbar(` calls (e.g. `snackbarHostState.showSnackbar(...)`).
 SNACKBAR_CALL_RE = re.compile(r"\bshowSnackbar\s*\(")
 
-# Matches `notify(`, `onError(`, or `latestOnError(` calls (e.g. `vm.notify(...)`).
-NOTIFY_OR_ERROR_CALL_RE = re.compile(r"\b(notify|onError|latestOnError)\s*\(")
+# Matches `notify(`, `onNotify(`, `onError(`, or `latestOnError(` calls (e.g. `vm.notify(...)`).
+NOTIFY_OR_ERROR_CALL_RE = re.compile(r"\b(notify|onNotify|onError|latestOnError)\s*\(")
 
 # Matches `withBusy(` or `withBusyBlocking(` calls (e.g. `withBusy("Saving PDF…") { ... }`).
 WITH_BUSY_CALL_RE = re.compile(r"\b(withBusy|withBusyBlocking)\s*\(")
@@ -61,11 +61,15 @@ WITH_BUSY_CALL_RE = re.compile(r"\b(withBusy|withBusyBlocking)\s*\(")
 #   contentDescription = ..., this.contentDescription = ...,
 #   stateDescription = ..., this.stateDescription = ...,
 #   paneTitle = ..., this.paneTitle = ...,
-#   onClickLabel = ..., title = ..., subtitle = ..., placeholder = ..., actionLabel = ..., statusLabel = ...
+#   onClickLabel = ..., closeContentDescription = ..., errorMessage = ...,
+#   title = ..., subtitle = ..., placeholder = ..., actionLabel = ..., statusLabel = ...
 NAMED_UI_PARAM_RE = re.compile(
     r"(?<![.\w])(?:(?:this\.)?(contentDescription|stateDescription|paneTitle)|"
-    r"(onClickLabel|title|subtitle|placeholder|actionLabel|statusLabel))\s*=\s*"
+    r"(onClickLabel|closeContentDescription|errorMessage|title|subtitle|placeholder|actionLabel|statusLabel))\s*=\s*"
 )
+
+# Matches Compose `Icon(...)` calls for positional contentDescription checks.
+ICON_CALL_RE = re.compile(r"(?<![.\w])Icon\s*\(")
 
 # Matches Compose semantics `onClick(label = ...)` calls.
 SEMANTICS_ON_CLICK_CALL_RE = re.compile(r"(?<![.\w])onClick\s*\(")
@@ -129,6 +133,35 @@ PAREN_S_PLURAL_RE = re.compile(
 
 # Matches Java/Android format specifiers.
 FORMAT_SPEC_RE = re.compile(r"%(?:(\d+)\$)?[-#+ 0,(]*\d*(?:\.\d+)?[bBhHsScCdoxXeEfgGaAtT]")
+
+# XML comments in strings.xml should not reference internal Phase/Batch milestones.
+XML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
+PHASE_OR_BATCH_COMMENT_RE = re.compile(r"\b(?:Phase|Batch)\b", re.IGNORECASE)
+
+# Filler phrases prohibited in strings.xml user-facing copy.
+FILLER_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("right now", re.compile(r"\bright now\b", re.IGNORECASE)),
+    ("in a moment", re.compile(r"\bin a moment\b", re.IGNORECASE)),
+    ("No changes were saved.", re.compile(r"No changes were saved\.", re.IGNORECASE)),
+    ("No changes were applied.", re.compile(r"No changes were applied\.", re.IGNORECASE)),
+)
+
+# Explicit allowlist of strings where Android Lint's PluralsCandidate is a known false positive
+# (e.g. ordinal page numbers or invariable percentage/selection ratios).
+APPROVED_PLURALS_CANDIDATE_IGNORES: frozenset[str] = frozenset(
+    {
+        "editor_pages_selected_of_total",
+        "components_selected_count",
+        "search_indexing_library_progress",
+        "feedback_progress_percent_cd",
+        "scanner_page_deleted",
+        "tools_page_preview_cd",
+        "crop_batch_applied_odd",
+        "crop_batch_applied_even",
+        "tools_page_preview_pane_title",
+    }
+)
+TOOLS_IGNORE_ATTR = "{http://schemas.android.com/tools}ignore"
 
 
 def strip_comments_preserve_lines(source: str) -> str:
@@ -642,6 +675,33 @@ def check_kotlin_source(rel_path: str, source: str) -> list[str]:
                         "use stringResource(...) or @StringRes"
                     )
 
+        for match in ICON_CALL_RE.finditer(cleaned):
+            prefix = cleaned[max(0, match.start() - 16) : match.start()]
+            if re.search(r"\bfun\s+$", prefix):
+                continue
+            open_paren = match.end() - 1
+            extracted = _extract_balanced_parens(cleaned, open_paren)
+            if extracted is None:
+                continue
+            args_src, _ = extracted
+            args_base = open_paren + 1
+            args = _split_top_level_args(args_src)
+            if len(args) < 2:
+                continue
+            second_text, second_off = args[1]
+            # Named `contentDescription = ...` is already checked by NAMED_UI_PARAM_RE.
+            if re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=", second_text):
+                continue
+            expr_base = args_base + second_off
+            for literal, lit_off in _find_top_level_string_literals(second_text):
+                if _literal_has_english_words(literal):
+                    line_no = lineno_at(expr_base + lit_off)
+                    preview = literal.replace("\n", "\\n")
+                    errors.append(
+                        f'{rel_path}:{line_no}: Hardcoded Compose Icon contentDescription literal "{preview}" — '
+                        "use stringResource(...) or null"
+                    )
+
         for match in SEMANTICS_ON_CLICK_CALL_RE.finditer(cleaned):
             prefix = cleaned[max(0, match.start() - 16) : match.start()]
             if re.search(r"\bfun\s+$", prefix):
@@ -819,6 +879,18 @@ def check_strings_xml(strings_xml: pathlib.Path = DEFAULT_STRINGS_XML) -> list[s
     if not strings_xml.is_file():
         return [f"{rel_xml}:1: strings.xml not found"]
 
+    raw_text = strings_xml.read_text(encoding="utf-8")
+
+    # Reject internal Phase / Batch milestone comments in strings.xml.
+    for comment_match in XML_COMMENT_RE.finditer(raw_text):
+        comment_body = comment_match.group(1)
+        if PHASE_OR_BATCH_COMMENT_RE.search(comment_body):
+            line_no = raw_text.count("\n", 0, comment_match.start()) + 1
+            preview = " ".join(comment_body.strip().split())
+            errors.append(
+                f'{rel_xml}:{line_no}: Internal Phase/Batch comment "{preview}" is not allowed in strings.xml'
+            )
+
     try:
         tree = ET.parse(strings_xml)
     except ET.ParseError as exc:
@@ -838,13 +910,29 @@ def check_strings_xml(strings_xml: pathlib.Path = DEFAULT_STRINGS_XML) -> list[s
                 "without explicit positional indices (e.g. %1$s)"
             )
 
+    def validate_filler_phrases(tag: str, name: str, text: str) -> None:
+        for phrase, pattern in FILLER_PHRASE_PATTERNS:
+            if pattern.search(text):
+                errors.append(
+                    f'{rel_xml}: <{tag} name="{name}"> contains filler phrase "{phrase}"'
+                )
+
     for child in root:
         if child.tag == "string":
             name = child.attrib.get("name", "")
             if name in seen_strings:
                 errors.append(f'{rel_xml}: Duplicate <string name="{name}">')
             seen_strings.add(name)
-            validate_format_args("string", name, "".join(child.itertext()))
+            text = "".join(child.itertext())
+            validate_format_args("string", name, text)
+            validate_filler_phrases("string", name, text)
+            ignore_attr = child.attrib.get(TOOLS_IGNORE_ATTR, "")
+            ignore_tokens = {tok.strip() for tok in ignore_attr.split(",") if tok.strip()}
+            if "PluralsCandidate" in ignore_tokens and name not in APPROVED_PLURALS_CANDIDATE_IGNORES:
+                errors.append(
+                    f'{rel_xml}: Unapproved tools:ignore="PluralsCandidate" on <string name="{name}"> — '
+                    "convert to <plurals> or remove unnecessary suppression"
+                )
         elif child.tag == "plurals":
             name = child.attrib.get("name", "")
             if name in seen_plurals:
@@ -852,7 +940,9 @@ def check_strings_xml(strings_xml: pathlib.Path = DEFAULT_STRINGS_XML) -> list[s
             seen_plurals.add(name)
             for item in child.findall("item"):
                 qty = item.attrib.get("quantity", "?")
-                validate_format_args(f"plurals:{qty}", name, "".join(item.itertext()))
+                text = "".join(item.itertext())
+                validate_format_args(f"plurals:{qty}", name, text)
+                validate_filler_phrases(f"plurals:{qty}", name, text)
 
     return errors
 

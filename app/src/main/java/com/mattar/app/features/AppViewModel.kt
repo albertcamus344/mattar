@@ -921,9 +921,7 @@ class AppViewModel internal constructor(
         undoJournalsByDocId.remove(docId)?.clear()
         redactedDocIds.remove(docId)
         val docDir = snapshotDirForDoc(docId)
-        if (docDir.exists()) {
-            runCatching { docDir.deleteRecursively() }
-        }
+        runCatching { docDir.deleteRecursively() }
     }
 
     private fun enforceTotalUndoStorageBudgetLocked(protectedDocId: String?) {
@@ -939,7 +937,7 @@ class AppViewModel internal constructor(
             if (bytes > 0L) {
                 journal.clear()
                 val dir = snapshotDirForDoc(candidate.docId)
-                if (dir.exists()) runCatching { dir.deleteRecursively() }
+                runCatching { dir.deleteRecursively() }
                 totalBytes -= bytes
             }
         }
@@ -1734,10 +1732,10 @@ class AppViewModel internal constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        runCatching { android.util.Log.w("AppViewModel", "Failed to open external PDF URI", e) }
+                        android.util.Log.w("AppViewModel", "Failed to open external PDF URI", e)
                         notify(UiText.StringResource(R.string.vm_open_corrupt_pdf_failed))
                     } finally {
-                        if (!keepStagedForDialog && staged != null && staged.exists()) {
+                        if (!keepStagedForDialog && staged != null) {
                             runCatching { staged.delete() }
                         }
                     }
@@ -1809,7 +1807,7 @@ class AppViewModel internal constructor(
             batchCallback = activeBatchDuplicateCallback
         }
         advanceDuplicateImportQueue()
-        pending?.stagedFile?.let { f -> if (f.exists()) runCatching { f.delete() } }
+        pending?.stagedFile?.let { f -> runCatching { f.delete() } }
         batchCallback?.invoke(null)
     }
 
@@ -1821,7 +1819,7 @@ class AppViewModel internal constructor(
             batchCallback = activeBatchDuplicateCallback
         }
         advanceDuplicateImportQueue()
-        pending.stagedFile?.let { f -> if (f.exists()) runCatching { f.delete() } }
+        pending.stagedFile?.let { f -> runCatching { f.delete() } }
         if (batchCallback != null) {
             batchCallback.invoke(pending.existingDocument)
         } else {
@@ -1860,7 +1858,7 @@ class AppViewModel internal constructor(
                             }
                         }
                     } finally {
-                        pending.stagedFile?.let { f -> if (f.exists()) runCatching { f.delete() } }
+                        pending.stagedFile?.let { f -> runCatching { f.delete() } }
                     }
                 }
                 withContext(Dispatchers.Main) { batchCallback.invoke(doc) }
@@ -1989,7 +1987,7 @@ class AppViewModel internal constructor(
                         }
                     }
                 } finally {
-                    if (!keepStagedForDialog && staged != null && staged.exists()) {
+                    if (!keepStagedForDialog && staged != null) {
                         runSuspendCatching { staged.delete() }
                     }
                 }
@@ -2102,7 +2100,7 @@ class AppViewModel internal constructor(
                     } catch (e: Exception) {
                         // exportScannedPages already closes the source and cleans up temp files;
                         // report the failure through onComplete so the caller can keep the sheet open.
-                        runCatching { android.util.Log.w("AppViewModel", "Scanned page export failed", e) }
+                        android.util.Log.w("AppViewModel", "Scanned page export failed", e)
                         null
                     } finally {
                         withContext(NonCancellable) {
@@ -2196,7 +2194,7 @@ class AppViewModel internal constructor(
                 store.importFromUriDetailed(uri, sourceWritable = sourceWritable, preStagedFile = staged)
             }
         } finally {
-            if (!keepStaged && staged != null && staged.exists()) {
+            if (!keepStaged && staged != null) {
                 runCatching { staged.delete() }
             }
         }
@@ -2788,12 +2786,12 @@ class AppViewModel internal constructor(
     private fun extractTextBlocksUnified(work: File): List<PdfTextBlock> {
         val rb = rustBackend
         if (rb == null) {
-            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load")
             return emptyList()
         }
         return runCatching { rb.extractTextBlocksForActiveSession(work) }
             .onFailure { err ->
-                runCatching { android.util.Log.e("AppViewModel", "extractTextBlocks failed for ${work.name}", err) }
+                android.util.Log.e("AppViewModel", "extractTextBlocks failed for ${work.name}", err)
             }
             .getOrDefault(emptyList())
     }
@@ -2805,12 +2803,12 @@ class AppViewModel internal constructor(
     ): List<PdfTextBlock> {
         val rb = rustBackend
         if (rb == null) {
-            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load")
             return emptyList()
         }
         return runCatching { rb.extractTextBlocksForPage(work, pageIndex, readingOrder = readingOrder) }
             .onFailure { err ->
-                runCatching { android.util.Log.e("AppViewModel", "extractTextBlocksForPage($pageIndex) failed for ${work.name}", err) }
+                android.util.Log.e("AppViewModel", "extractTextBlocksForPage($pageIndex) failed for ${work.name}", err)
             }
             .getOrDefault(emptyList())
     }
@@ -2826,14 +2824,12 @@ class AppViewModel internal constructor(
         }
         val rb = rustBackend
         if (rb == null) {
-            runCatching { android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load") }
+            android.util.Log.e("AppViewModel", "rustBackend is null; native libmattar_ffi.so did not load")
             return@withContext Result.failure(IllegalStateException("Text engine unavailable"))
         }
         runSuspendCatching { rb.extractTextBlocksForPage(sourceFile, pageIndex, readingOrder = true) }
             .onFailure { err ->
-                runCatching {
-                    android.util.Log.e("AppViewModel", "loadReflowTextBlocksForPage($pageIndex) failed for ${sourceFile.name}", err)
-                }
+                android.util.Log.e("AppViewModel", "loadReflowTextBlocksForPage($pageIndex) failed for ${sourceFile.name}", err)
             }
     }
 
@@ -3308,7 +3304,7 @@ class AppViewModel internal constructor(
                     latestDoc.file.copyTo(work, overwrite = true)
                 }.onFailure { error ->
                     runCatching { work.delete() }
-                    runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${latestDoc.id}", error) }
+                    android.util.Log.e("AppViewModel", "Failed to open document ${latestDoc.id}", error)
                     _editor.value = EditorUiState(
                         doc = latestDoc,
                         mode = mode,
@@ -3561,7 +3557,7 @@ class AppViewModel internal constructor(
             if (workingFileOwned && work != doc.file) {
                 runCatching { work.delete() }
             }
-            runCatching { android.util.Log.e("AppViewModel", "Failed to open document ${doc.id}", error) }
+            android.util.Log.e("AppViewModel", "Failed to open document ${doc.id}", error)
             _editor.value = EditorUiState(
                 doc = doc,
                 mode = mode,
@@ -4732,7 +4728,7 @@ class AppViewModel internal constructor(
                 try {
                     operation(work)
                 } catch (ce: CancellationException) {
-                    if (tempBefore.exists()) runCatching { tempBefore.delete() }
+                    runCatching { tempBefore.delete() }
                     throw ce
                 } catch (e: Exception) {
                     android.util.Log.w("AppViewModel", "Editor mutation failed", e)
@@ -5789,7 +5785,7 @@ class AppViewModel internal constructor(
         deleteSourceAfter: Boolean = false,
     ) {
         if (sourcePageIndices.isEmpty()) {
-            if (deleteSourceAfter && sourceFile.exists()) runCatching { sourceFile.delete() }
+            if (deleteSourceAfter) runCatching { sourceFile.delete() }
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -5821,7 +5817,7 @@ class AppViewModel internal constructor(
                     }
                 }
             } finally {
-                if (deleteSourceAfter && sourceFile.exists()) {
+                if (deleteSourceAfter) {
                     runCatching { sourceFile.delete() }
                 }
             }
@@ -6053,7 +6049,7 @@ class AppViewModel internal constructor(
             refresh()
             resultDoc
         } finally {
-            if (protectedFile.exists()) runCatching { protectedFile.delete() }
+            runCatching { protectedFile.delete() }
         }
     }
 
@@ -6072,7 +6068,7 @@ class AppViewModel internal constructor(
             }
         }
         if (!ready) {
-            if (temp.exists()) runCatching { temp.delete() }
+            runCatching { temp.delete() }
             return null
         }
         return temp
@@ -6099,7 +6095,7 @@ class AppViewModel internal constructor(
                 reencTemp = reenc
                 reenc
             } else {
-                if (reenc.exists()) runCatching { reenc.delete() }
+                runCatching { reenc.delete() }
                 null
             }
         } else {
@@ -6109,7 +6105,7 @@ class AppViewModel internal constructor(
             finalSource.exists() &&
             (alreadyEncrypted || (encPolicy != null && PdfPasswordHelper.isPasswordProtected(finalSource)))
         if (doc.isEncrypted && !finalEncrypted) {
-            reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+            reencTemp?.let { runCatching { it.delete() } }
             return null
         }
         return try {
@@ -6129,9 +6125,9 @@ class AppViewModel internal constructor(
                     knownPageCount = doc.pageCount.takeIf { it > 0 },
                     isEncrypted = finalEncrypted,
                 ).also { registered ->
-                    if (registered == null && dest.exists()) {
+                    if (registered == null) {
                         dest.delete()
-                    } else if (registered != null) {
+                    } else {
                         if (finalEncrypted && password != null) {
                             sessionPasswords[registered.id] = password
                             encPolicy?.let { sessionEncryptionPolicies[registered.id] = it }
@@ -6148,7 +6144,7 @@ class AppViewModel internal constructor(
                 )
             }
         } finally {
-            reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+            reencTemp?.let { runCatching { it.delete() } }
         }
     }
 
@@ -6184,7 +6180,7 @@ class AppViewModel internal constructor(
             refresh()
             updated
         } finally {
-            if (watermarkedFile.exists()) runCatching { watermarkedFile.delete() }
+            runCatching { watermarkedFile.delete() }
         }
     }
 
@@ -6457,7 +6453,7 @@ class AppViewModel internal constructor(
                                 null
                             }
                         } finally {
-                            if (reencrypted.exists()) runCatching { reencrypted.delete() }
+                            runCatching { reencrypted.delete() }
                         }
                     } else {
                         store.replaceFile(
@@ -6523,9 +6519,7 @@ class AppViewModel internal constructor(
                 )
             }
         } finally {
-            if (captured.stagedFile.exists()) {
-                runCatching { captured.stagedFile.delete() }
-            }
+            runCatching { captured.stagedFile.delete() }
         }
     }
 
@@ -6733,7 +6727,7 @@ class AppViewModel internal constructor(
                     }.getOrDefault(false)
                 }
             } finally {
-                if (tempEncrypted != null && tempEncrypted.exists()) {
+                if (tempEncrypted != null) {
                     runCatching { tempEncrypted.delete() }
                 }
             }
@@ -6774,7 +6768,7 @@ class AppViewModel internal constructor(
             }.getOrDefault(false)
         }
         if (!ok) {
-            if (sharedFile.exists()) runCatching { sharedFile.delete() }
+            runCatching { sharedFile.delete() }
             return null
         }
         return sharedFile
@@ -6828,16 +6822,16 @@ class AppViewModel internal constructor(
                 }.getOrDefault(false)
             }
             if (!ok) {
-                if (sharedFile.exists()) runCatching { sharedFile.delete() }
+                runCatching { sharedFile.delete() }
                 return null
             }
             return sharedFile
         } catch (t: Throwable) {
-            if (sharedFile.exists()) runCatching { sharedFile.delete() }
+            runCatching { sharedFile.delete() }
             if (t is CancellationException) throw t
             return null
         } finally {
-            if (tempFile.exists()) runCatching { tempFile.delete() }
+            runCatching { tempFile.delete() }
         }
     }
 
@@ -6879,7 +6873,7 @@ class AppViewModel internal constructor(
             }.getOrDefault(false)
         }
         if (!preparedOk) {
-            if (printFile.exists()) runCatching { printFile.delete() }
+            runCatching { printFile.delete() }
             return null
         }
         val metadataTitle = runCatching { pdfOps.getMetadata(printFile).title.trim() }.getOrDefault("")
@@ -7157,7 +7151,7 @@ class AppViewModel internal constructor(
                             reencTemp = reenc
                             reenc
                         } else {
-                            if (reenc.exists()) runCatching { reenc.delete() }
+                            runCatching { reenc.delete() }
                             null
                         }
                     } else {
@@ -7179,9 +7173,9 @@ class AppViewModel internal constructor(
                             knownPageCount = state.pageCount.takeIf { it > 0 } ?: doc.pageCount.takeIf { it > 0 },
                             isEncrypted = encPolicy != null,
                         ).also { registered ->
-                            if (registered == null && dest.exists()) {
+                            if (registered == null) {
                                 runCatching { dest.delete() }
-                            } else if (registered != null) {
+                            } else {
                                 if (encPolicy != null && password != null) {
                                     sessionPasswords[registered.id] = password
                                     sessionEncryptionPolicies[registered.id] = encPolicy
@@ -7196,8 +7190,8 @@ class AppViewModel internal constructor(
                 reportProgress(1f)
                 res to outDoc
             } finally {
-                if (temp.exists()) runCatching { temp.delete() }
-                reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+                runCatching { temp.delete() }
+                reencTemp?.let { runCatching { it.delete() } }
                 if (isActive) refresh()
             }
         }
@@ -7893,7 +7887,7 @@ class AppViewModel internal constructor(
                 }
                 refresh()
             } finally {
-                if (optimized.exists()) runCatching { optimized.delete() }
+                runCatching { optimized.delete() }
             }
         }
         val resolvedOut = outDoc
@@ -8099,7 +8093,7 @@ class AppViewModel internal constructor(
                     null
                 }
             } finally {
-                tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                tempFile?.let { runCatching { it.delete() } }
                 refresh()
             }
         }
@@ -8170,7 +8164,7 @@ class AppViewModel internal constructor(
                     null
                 }
             } finally {
-                tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                tempFile?.let { runCatching { it.delete() } }
                 refresh()
             }
         }
@@ -8497,10 +8491,10 @@ class AppViewModel internal constructor(
                     }
                 }
             } catch (e: CancellationException) {
-                destCopy?.let { if (it.exists()) runCatching { it.delete() } }
+                destCopy?.let { runCatching { it.delete() } }
                 throw e
             } catch (e: Exception) {
-                destCopy?.let { if (it.exists()) runCatching { it.delete() } }
+                destCopy?.let { runCatching { it.delete() } }
                 val err = PlainLanguageErrorMapper.mapOperationFailure(e).asString(app)
                 if (onOutcome == null) notify(err)
                 withContext(Dispatchers.Main) {
@@ -8508,7 +8502,7 @@ class AppViewModel internal constructor(
                     onComplete?.invoke(null)
                 }
             } finally {
-                if (tempOut.exists()) runCatching { tempOut.delete() }
+                runCatching { tempOut.delete() }
             }
         }
     }
@@ -8566,8 +8560,8 @@ class AppViewModel internal constructor(
                 null
             } finally {
                 config.certificateSource?.clearSensitiveMaterial()
-                inputWorkFile?.let { if (it.exists()) runCatching { it.delete() } }
-                if (tempOut.exists()) runCatching { tempOut.delete() }
+                inputWorkFile?.let { runCatching { it.delete() } }
+                runCatching { tempOut.delete() }
                 refresh()
             }
         }
@@ -8696,7 +8690,7 @@ class AppViewModel internal constructor(
                     throwable = t,
                 )
             } finally {
-                tempFile?.let { if (it.exists()) runCatching { it.delete() } }
+                tempFile?.let { runCatching { it.delete() } }
                 refresh()
             }
         }
@@ -8802,7 +8796,7 @@ class AppViewModel internal constructor(
                     null
                 }
             } finally {
-                if (tempOut.exists()) runCatching { tempOut.delete() }
+                runCatching { tempOut.delete() }
                 if (isActive) refresh()
             }
         }
@@ -9106,7 +9100,7 @@ class AppViewModel internal constructor(
                                         reencTemp = reenc
                                         reenc
                                     } else {
-                                        if (reenc.exists()) runCatching { reenc.delete() }
+                                        runCatching { reenc.delete() }
                                         null
                                     }
                                 } else {
@@ -9129,9 +9123,9 @@ class AppViewModel internal constructor(
                                             knownPageCount = doc.pageCount.takeIf { it > 0 },
                                             isEncrypted = encPolicy != null,
                                         ).also { registered ->
-                                            if (registered == null && dest.exists()) {
+                                            if (registered == null) {
                                                 dest.delete()
-                                            } else if (registered != null) {
+                                            } else {
                                                 if (encPolicy != null && password != null) {
                                                     sessionPasswords[registered.id] = password
                                                     sessionEncryptionPolicies[registered.id] = encPolicy
@@ -9148,7 +9142,7 @@ class AppViewModel internal constructor(
                                         )
                                     }
                                 } finally {
-                                    reencTemp?.let { if (it.exists()) runCatching { it.delete() } }
+                                    reencTemp?.let { runCatching { it.delete() } }
                                 }
                             } else {
                                 null
@@ -9156,7 +9150,7 @@ class AppViewModel internal constructor(
                             reportDeterminateProgress(1f)
                             flattenResult to outDoc
                         } finally {
-                            if (temp.exists()) runCatching { temp.delete() }
+                            runCatching { temp.delete() }
                             if (isActive) refresh()
                         }
                     }
@@ -9348,7 +9342,7 @@ class AppViewModel internal constructor(
                         onComplete(newDoc)
                     }
                 } else {
-                    if (dest.exists()) runCatching { dest.delete() }
+                    runCatching { dest.delete() }
                     val err = failureMessage
                         ?: store.consumeLastStorageError()
                         ?: app.getString(R.string.vm_create_from_images_failed)
@@ -9359,7 +9353,7 @@ class AppViewModel internal constructor(
                     }
                 }
             } catch (ce: CancellationException) {
-                if (dest.exists()) runCatching { dest.delete() }
+                runCatching { dest.delete() }
                 throw ce
             }
         }

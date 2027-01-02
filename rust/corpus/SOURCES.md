@@ -13,4 +13,4 @@ Total files: 1000 unique PDFs (38.5 MB)
 | pdfjs | 250 | https://github.com/mozilla/pdf.js | `fee7cd0a70f98f3b3daed070ea6a3e16596b842d` | Apache-2.0 (individual test files may vary) |
 | verapdf | 103 | https://github.com/veraPDF/veraPDF-corpus | `bb75f4f0073d9350dfd058c0162a367e6fadf25e` | CC-BY-4.0 |
 
-Selection: all unique files from pdf20examples, pdfbox, and pdfium; deterministic even samples from qpdf (150) and pdf.js (250); stratified sample from veraPDF (103 across specification groups). Duplicate content across sources was removed by SHA-256. See `manifest.tsv` / `manifest.jsonl` for per-file hashes and metadata.
+Selection: all unique files from pdf20examples, pdfbox, and pdfium; deterministic even samples from qpdf (150) and pdf.js (250); stratified sample from veraPDF (103 across specification groups). Duplicate content across sources was removed by SHA-256. See `manifest.jsonl` for per-file hashes and metadata.

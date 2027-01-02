@@ -205,7 +205,7 @@ class CompressionPipeline(private val context: Context? = null) {
                 }
 
                 if (finalCandidate.exists()) {
-                    if (outputFile.exists()) outputFile.delete()
+                    outputFile.delete()
                     if (!finalCandidate.renameTo(outputFile)) {
                         finalCandidate.copyTo(outputFile, overwrite = true)
                         finalCandidate.delete()
@@ -228,15 +228,9 @@ class CompressionPipeline(private val context: Context? = null) {
                     wasAlreadyOptimized = false,
                 )
             } finally {
-                if (tempOutput.exists()) {
-                    runCatching { tempOutput.delete() }
-                }
-                if (reencryptedOutput.exists()) {
-                    runCatching { reencryptedOutput.delete() }
-                }
-                if (scratchDir.exists()) {
-                    runCatching { scratchDir.deleteRecursively() }
-                }
+                runCatching { tempOutput.delete() }
+                runCatching { reencryptedOutput.delete() }
+                runCatching { scratchDir.deleteRecursively() }
             }
         }
     }

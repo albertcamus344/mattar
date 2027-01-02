@@ -7,7 +7,7 @@
 - `CAMERA` (`android.hardware.camera`, `required="false"`) — used for document scanning.
 - `POST_NOTIFICATIONS` — used for export/background task completion notifications.
 
-`INTERNET` and `ACCESS_NETWORK_STATE` are explicitly stripped from the merged manifest using `tools:node="remove"`. OCR (`com.google.mlkit:text-recognition:16.0.1`) and scanner models (`assets/models/*.tflite`) run on the device.
+`INTERNET` and `ACCESS_NETWORK_STATE` are explicitly stripped from the merged manifest using `tools:node="remove"`. Offline multi-script OCR (ML Kit Latin, Chinese, Japanese, Korean, and Devanagari) and scanner models (`assets/models/*.tflite`) run on the device.
 
 ## Storage, backups, and file sharing
 
@@ -25,7 +25,7 @@
   - Untrusted PDF input returns `PdfError` rather than panicking.
   - COS and stream parsing enforce explicit limits (`MAX_FLATE_OUTPUT_BYTES = 128 MiB`, `MAX_OBJ_STM_DECODED_BYTES = 16 MiB`, `MAX_OBJ_STM_ENTRIES = 65_536`, `MAX_PAGE_CONTENT_STREAMS = 1024`, `MAX_COS_DEPTH = 128`, `MAX_PAGE_TREE_DEPTH = 128`, `MAX_PAGE_TREE_NODES = 100_000`, `MAX_XREF_ENTRIES = 1_000_000`, `MAX_XREF_STREAM_BYTES = 16 MiB`, `MAX_GSTACK_DEPTH = 512`, `MAX_MCID_DEPTH = 512`, `MAX_OPERANDS = 4096`).
   - `unsafe` is confined to four audited areas: `rust/mattar-core/src/scene/mod.rs` (`from_utf8_unchecked`), `rust/mattar-core/src/scanner/warp.rs` (`build_uninit_rgba_vec` and warp buffers), `rust/mattar-core/src/scanner/mod.rs` (worker pool `Send` job wrapper), and `rust/mattar-ffi-uniffi/src/lib.rs` (`Mmap::map`).
-  - `rust/mattar-core/src/` contains 13 internal-invariant `.unwrap()`/`.expect()` calls in non-test code (`pdf/parser.rs`, `scanner/dewarp.rs`, `text/flow.rs`, `text/shaper.rs`).
+  - Non-test Rust code under `rust/mattar-core/src/`, `rust/mattar-ffi-uniffi/src/`, and `rust/mattar-wasm/src/` contains 0 `.unwrap()`/`.expect()` calls, enforced in CI and pre-commit by `scripts/check_code_guardrails.py`.
 
 ## Encryption, signatures, and redaction
 
@@ -36,4 +36,4 @@
 
 ## Lint and reporting
 
-`app/lint.xml` marks `HardcodedDebugMode` as fatal and treats `StopShip`, `NewApi`, `MissingPermission`, `InlinedApi`, `ProtectedPermissions`, and accessibility checks as errors. Report security issues at [github.com/albertcamus344/mattar/issues](https://github.com/albertcamus344/mattar/issues).
+`app/lint.xml` marks `HardcodedDebugMode` as fatal and treats `StopShip`, `NewApi`, `MissingPermission`, `InlinedApi`, `ProtectedPermissions`, and accessibility checks as errors. `scripts/check_code_guardrails.py` additionally enforces offline manifest privacy guards and zero non-test Rust `.unwrap()`/`.expect()` calls. Report security issues at [github.com/albertcamus344/mattar/issues](https://github.com/albertcamus344/mattar/issues).

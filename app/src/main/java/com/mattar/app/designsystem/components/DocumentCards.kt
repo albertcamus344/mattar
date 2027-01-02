@@ -1066,7 +1066,7 @@ private fun DocumentOverflowMenu(
             }
             if (onMoveToFolder != null) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.folders_move_to_folder), color = scheme.onSurface) },
+                    text = { Text(stringResource(R.string.components_move_to_folder), color = scheme.onSurface) },
                     onClick = {
                         menuOpen = false
                         onMoveToFolder()

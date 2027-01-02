@@ -1193,8 +1193,8 @@ class DocumentStore private constructor(
                 doc
             }.getOrNull()
         } finally {
-            if (temp.exists()) runCatching { temp.delete() }
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+            runCatching { temp.delete() }
+            runCatching { scratchDir.deleteRecursively() }
         }
     }
 
@@ -1597,8 +1597,8 @@ class DocumentStore private constructor(
         } finally {
             ocrSession?.close()
             runCatching { source.close() }
-            if (temp.exists()) runCatching { temp.delete() }
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+            runCatching { temp.delete() }
+            runCatching { scratchDir.deleteRecursively() }
         }
     }
 
@@ -1930,7 +1930,7 @@ class DocumentStore private constructor(
 
                 // Strategy 2: Bounded fallback only if PDFMergerUtility throws or yields 0 pages on malformed inputs
                 if (mergedPageCount <= 0) {
-                    if (temp.exists()) runCatching { temp.delete() }
+                    runCatching { temp.delete() }
                     val openedSources = mutableListOf<PDDocument>()
                     try {
                         PdfBoxMemory.createDocument(tempDir = mergeScratchDir).use { output ->
@@ -1987,7 +1987,7 @@ class DocumentStore private constructor(
                 scheduleBackgroundIndex(doc)
                 doc
             } catch (ce: kotlinx.coroutines.CancellationException) {
-                if (destination.exists()) runCatching { destination.delete() }
+                runCatching { destination.delete() }
                 throw ce
             } catch (e: Exception) {
                 android.util.Log.w("DocumentStore", "Failed to merge documents", e)
@@ -1995,11 +1995,11 @@ class DocumentStore private constructor(
             }
         } finally {
             tempDecryptedFiles.forEach { file ->
-                if (file.exists()) runCatching { file.delete() }
+                runCatching { file.delete() }
             }
-            if (temp.exists()) runCatching { temp.delete() }
-            if (reencTemp.exists()) runCatching { reencTemp.delete() }
-            if (mergeScratchDir.exists()) runCatching { mergeScratchDir.deleteRecursively() }
+            runCatching { temp.delete() }
+            runCatching { reencTemp.delete() }
+            runCatching { mergeScratchDir.deleteRecursively() }
         }
     }
 
@@ -2284,7 +2284,7 @@ class DocumentStore private constructor(
             scheduleBackgroundIndex(copy)
             copy
         }.getOrNull().also {
-            if (temp.exists()) temp.delete()
+            temp.delete()
         }
     }
 
@@ -2612,7 +2612,7 @@ class DocumentStore private constructor(
                     scheduleBackgroundThumbnail(resultDoc)
                     resultDoc
                 }.getOrNull().also {
-                    if (temp.exists()) temp.delete()
+                    temp.delete()
                 }
             }
         }
@@ -2648,9 +2648,7 @@ class DocumentStore private constructor(
         for (ext in THUMBNAIL_EXTENSIONS) {
             if (ext == keepExtension) continue
             val staleFile = File(thumbDir, "$docId.$ext")
-            if (staleFile.exists()) {
-                runCatching { staleFile.delete() }
-            }
+            runCatching { staleFile.delete() }
         }
     }
 
@@ -2694,7 +2692,7 @@ class DocumentStore private constructor(
                                 thumbFile
                             } finally {
                                 bitmap.recycle()
-                                if (tempThumb.exists()) tempThumb.delete()
+                                tempThumb.delete()
                             }
                         }
                     }
@@ -2756,7 +2754,7 @@ class DocumentStore private constructor(
                     thumbFile
                 } finally {
                     bitmap.recycle()
-                    if (tempThumb.exists()) tempThumb.delete()
+                    tempThumb.delete()
                 }
             }
         }.getOrNull()
@@ -2841,8 +2839,8 @@ class DocumentStore private constructor(
             }
             return committed
         } finally {
-            if (temp.exists()) runCatching { temp.delete() }
-            if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
+            runCatching { temp.delete() }
+            runCatching { scratchDir.deleteRecursively() }
         }
     }
 
@@ -3182,7 +3180,7 @@ class DocumentStore private constructor(
                 }
                 replaceFileAtomically(tempMeta, metadataFile, AtomicMoveFallback.ANY_EXCEPTION)
             }
-            if (tempMeta.exists()) tempMeta.delete()
+            tempMeta.delete()
             result.onFailure { error ->
                 android.util.Log.e("DocumentStore", "Failed to write documents.json", error)
             }

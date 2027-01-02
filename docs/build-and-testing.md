@@ -99,7 +99,6 @@ MATTAR_REQUIRE_NATIVE_E2E=1 ./gradlew :app:testDebugUnitTest
 | `MATTAR_VISUAL_ENFORCE` | `pdfium_visual_rendering.rs` | When `1`, fail instead of skipping if PDFium is missing. |
 | `MATTAR_SAVE_DIFFS` | `pdfium_visual_rendering.rs` | When `1`, emit PNG diffs and `visual_report.md`. |
 | `MATTAR_BENCH_MAX_PAGES` | `corpus_bench.rs` / `run_corpus_benchmark.py` | Optional per-document page cap. |
-| `MATTAR_DUMP_CORPUS_SCENE` | `flow_scaling.rs` | Optional scene dump path for debugging. |
 | `MATTAR_REQUIRE_NATIVE_E2E` | `app/build.gradle.kts` & native JVM tests | When `1`, fail if host `libmattar_ffi.so` is unavailable. |
 | `CARGO_TARGET_DIR` | `app/build.gradle.kts` | Overrides `rust/target` when locating host `libmattar_ffi.so`. |
 

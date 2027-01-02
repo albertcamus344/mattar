@@ -884,7 +884,7 @@ private fun FilesTrashTabContent(
             }
             EmptyDocuments(
                 title = stringResource(R.string.trash_empty_title),
-                subtitle = stringResource(R.string.trash_empty_subtitle),
+                subtitle = stringResource(R.string.trash_banner_message),
                 icon = MaterialSymbols.Delete,
             )
         } else {

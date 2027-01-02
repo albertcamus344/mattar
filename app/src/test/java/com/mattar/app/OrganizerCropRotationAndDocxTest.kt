@@ -143,14 +143,14 @@ class OrganizerCropRotationAndDocxTest {
     @Test
     fun parsePageRangesValidated_parsesValidAndRejectsInvalidInputs() {
         val valid = parsePageRangesValidated("1-3, 5", maxPages = 6)
-        assertNull(valid.errorMessage)
+        assertNull(valid.errorUiText)
         assertEquals(listOf(0..2, 4..4), valid.ranges)
 
         val outOfBounds = parsePageRangesValidated("1-8", maxPages = 6)
-        assertNotNull(outOfBounds.errorMessage)
+        assertNotNull(outOfBounds.errorUiText)
 
         val reversed = parsePageRangesValidated("5-2", maxPages = 6)
-        assertNotNull(reversed.errorMessage)
+        assertNotNull(reversed.errorUiText)
     }
 
     @Test

@@ -237,7 +237,7 @@ object SharedImageImportStaging {
             val root = stagingRoot(context).canonicalFile.toPath()
             val dir = File(batchDirPath).canonicalFile
             val dirPath = dir.toPath()
-            if (dirPath.startsWith(root) && dirPath != root && dir.exists()) {
+            if (dirPath.startsWith(root) && dirPath != root) {
                 dir.deleteRecursively()
             }
         }

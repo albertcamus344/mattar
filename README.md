@@ -21,13 +21,13 @@ Signed APK and AAB builds (with R8 mapping files, SHA-256 checksums, and build p
 
 ## What it does
 
-- **Read & search:** Continuous vertical or single-page horizontal viewing, day/sepia/night page themes, zoom and pan with tiled rendering, bookmarks, outline navigation, printing, and full-text search across the library.
+- **Read & search:** Multi-document tabs, continuous vertical or single-page horizontal viewing, Reflow mode, view-only margin trim, day/sepia/night page themes, zoom and pan with tiled rendering, bookmarks, outline navigation, printing, and full-text search across the library.
 - **Edit text & page content:** Edit existing BMP Latin, Greek, and Cyrillic text directly inside PDFs with paragraph wrapping, alignment, font styling, color, and collision checks; add text blocks; select, move, resize, rotate, replace, or delete images; recolor, move, or delete vector shapes. Complex scripts (RTL/BiDi, CJK, Indic, supplementary Unicode) are kept read-only.
-- **Annotate & mark up:** Highlights, underlines, strikeouts, freehand pen and highlighter strokes, rectangles, circles, arrows, lines, sticky notes, and stamps, with undo/redo.
-- **Sign & fill forms:** Fill interactive AcroForm fields in place or via form sheets, place drawn/typed signatures, initials, dates, text, and checkmarks, and cryptographically sign PDFs with a PKCS#12 certificate or a local self-signed certificate.
-- **Create & scan:** Create blank or template pages (`Blank`, `Lined`, `Grid`, `Cornell`, `Dotted`, `Checklist`), convert photos to PDF, merge PDFs, or scan paper documents using CameraX, LiteRT page detection/dewarping models, and image filters.
-- **Document tools:** Organize pages (reorder, rotate, duplicate, extract, delete, insert), crop, merge, split, compress, convert (`docx`, `csv`, `txt`, `png`, `jpg`, permanent flattened PDF), OCR (`Scan text` via ML Kit, Latin), password-protect, redact patterns/regions, and add watermarks or Bates numbering.
-- **File saving & permissions:** New editor-first documents (blank/template pages and Create → Make a copy) prompt the Android system save picker when you tap Save and link the chosen destination for future saves; tool outputs and scans prompt for an output file or folder when created. The app requests only `CAMERA` and `POST_NOTIFICATIONS` and strips `INTERNET` and `ACCESS_NETWORK_STATE`.
+- **Annotate & mark up:** Highlights, underlines, strikeouts, freehand pen and highlighter strokes, FreeText annotations, rectangles, circles, arrows, lines, sticky notes, and stamps, with contextual styling (color, fill, opacity) and undo/redo.
+- **Sign & fill forms:** Fill interactive AcroForm fields in place or via form sheets, place and move interactive drawn/typed signatures, initials, dates, text, and checkmark form marks, and cryptographically sign PDFs with a PKCS#12 certificate or a local self-signed certificate.
+- **Create & scan:** Create blank or template pages (`Blank`, `Lined`, `Grid`, `Cornell`, `Dotted`, `Checklist`), convert shared or gallery photos to PDF, merge PDFs, or scan paper documents using CameraX, LiteRT page detection/dewarping models, and image filters.
+- **Document tools & library:** Custom folders, 30-day Trash, Changelog dialog, organize pages (reorder, rotate, duplicate, extract, delete, insert), crop, merge, split, compress, convert (`docx`, `csv`, `txt`, `png`, `jpg`, permanent flattened PDF), offline multi-script OCR (`Scan text` via ML Kit: Latin, Chinese, Japanese, Korean, Devanagari), password-protect and unlock, redact patterns/regions, and add text/image watermarks, standard page numbers, or Bates numbering.
+- **File saving & permissions:** New editor-first documents (blank/template pages) prompt the Android system save picker when you tap Save and link the chosen destination for future saves; tool outputs and scans prompt for an output file or folder when created. The app requests only `CAMERA` and `POST_NOTIFICATIONS` and strips `INTERNET` and `ACCESS_NETWORK_STATE`.
 
 ## Repository layout
 
@@ -43,6 +43,7 @@ Signed APK and AAB builds (with R8 mapping files, SHA-256 checksums, and build p
 │   ├── mattar-ffi-uniffi/ # UniFFI mobile bindings (Android .so, Apple XCFramework)
 │   ├── mattar-wasm/       # WebAssembly binding (WasmPdfSession)
 │   └── scripts/           # Build, alignment, test, and benchmark scripts
+├── scripts/               # CI & pre-commit guardrails (code safety, Android strings, workflow shell)
 └── docs/                  # Project documentation
 ```
 

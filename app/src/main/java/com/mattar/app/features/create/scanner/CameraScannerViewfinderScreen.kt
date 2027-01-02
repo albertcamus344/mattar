@@ -812,7 +812,7 @@ internal fun CameraScannerViewfinderScreen(
                                             },
                                             modifier = Modifier.testTag("scanner_id_card_cancel_button"),
                                         ) {
-                                            Text(stringResource(R.string.scanner_id_card_cancel))
+                                            Text(stringResource(R.string.common_cancel))
                                         }
                                     }
                                 }
