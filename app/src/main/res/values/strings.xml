@@ -2001,4 +2001,63 @@
         <item quantity="other">Skipped %1$d missing or damaged pages while restoring your scan.</item>
     </plurals>
     <string name="scanner_draft_restore_failed">Couldn\'t restore the saved scan draft.</string>
+
+    <!-- Batch 57 Task 1: Standard Page Numbering, Watermark Opacity, Page Ranges, Image Watermarks -->
+    <string name="tools_watermark_mode_text">Text</string>
+    <string name="tools_watermark_mode_image">Image</string>
+    <string name="tools_watermark_opacity_label">Opacity: %1$d%%</string>
+    <string name="tools_watermark_image_scale_label">Image width: %1$d%% of page</string>
+    <string name="tools_watermark_pick_image">Choose logo or image</string>
+    <string name="tools_watermark_change_image">Change image</string>
+    <string name="tools_watermark_image_selected_cd">Selected watermark image</string>
+    <string name="tools_watermark_image_load_error">Couldn\'t read the selected image.</string>
+    <string name="tools_watermark_apply_subset_action">Apply watermark to %1$d pages</string>
+    <string name="tools_watermark_overwrite_subset_action">Watermark %1$d pages and overwrite</string>
+    <string name="tools_page_range_label">Pages</string>
+    <string name="tools_page_range_all">All</string>
+    <string name="tools_page_range_odd">Odd</string>
+    <string name="tools_page_range_even">Even</string>
+    <string name="tools_page_range_custom">Custom</string>
+    <string name="tools_page_range_custom_label">Page range (e.g. 1-3, 5)</string>
+    <string name="tools_page_range_no_matching_pages">No pages match this selection.</string>
+    <string name="tools_numbering_mode_standard">Standard</string>
+    <string name="tools_numbering_mode_bates">Bates</string>
+    <string name="tools_numbering_format_label">Format</string>
+    <string name="tools_numbering_format_plain">1</string>
+    <string name="tools_numbering_format_page_of_total">Page 1 of N</string>
+    <string name="tools_numbering_format_slash_total">1 / N</string>
+    <string name="tools_numbering_format_roman_lower">i, ii, iii</string>
+    <string name="tools_numbering_format_roman_upper">I, II, III</string>
+    <string name="tools_numbering_skip_cover_title">Skip cover page</string>
+    <string name="tools_numbering_skip_cover_subtitle">Leave page 1 unnumbered</string>
+    <string name="tools_numbering_add_subset_action">Number %1$d pages (%2$s)</string>
+    <string name="tools_numbering_overwrite_subset_action">Number %1$d pages and overwrite (%2$s)</string>
+    <string name="vm_watermark_image_applied">Image watermark applied to %1$s</string>
+    <string name="vm_standard_page_numbering_added">Page numbers added</string>
+
+    <!-- Batch 57 Task 2: Multi-Script Offline OCR -->
+    <string name="ocr_script_label">Recognition script</string>
+    <string name="ocr_script_latin">Latin</string>
+    <string name="ocr_script_chinese">Chinese</string>
+    <string name="ocr_script_japanese">Japanese</string>
+    <string name="ocr_script_korean">Korean</string>
+    <string name="ocr_script_devanagari">Devanagari</string>
+    <string name="tools_ocr_zero_text_script_hint">No text detected with %1$s script. Try switching the recognition script above.</string>
+    <string name="settings_default_ocr_script_title">Default OCR script</string>
+
+    <!-- Batch 57 Task 3: Per-Page View-Only Margin Trim -->
+    <string name="editor_margin_trim_title">Trim margins</string>
+    <string name="editor_margin_trim_off">Off</string>
+    <string name="editor_margin_trim_auto">Auto</string>
+    <string name="editor_margin_trim_custom">Custom</string>
+    <string name="editor_margin_trim_odd_even_title">Separate odd &amp; even pages</string>
+    <string name="editor_margin_trim_odd_even_subtitle">Adjust left and right binding margins independently</string>
+    <string name="editor_margin_trim_target_odd">Odd pages</string>
+    <string name="editor_margin_trim_target_even">Even pages</string>
+    <string name="editor_margin_trim_left_value">Left: %1$d%%</string>
+    <string name="editor_margin_trim_right_value">Right: %1$d%%</string>
+    <string name="editor_margin_trim_top_value">Top: %1$d%%</string>
+    <string name="editor_margin_trim_bottom_value">Bottom: %1$d%%</string>
+    <string name="editor_margin_trim_reset">Reset insets</string>
+    <string name="editor_margin_trim_view_only_note">View-only trim; your PDF file is never modified.</string>
 </resources>

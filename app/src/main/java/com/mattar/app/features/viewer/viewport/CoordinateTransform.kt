@@ -12,13 +12,39 @@ data class PageGeometry(
     val widthPt: Float,
     val heightPt: Float,
     val rotationDegrees: Int = 0,
+    val cropLeftNorm: Float = 0f,
+    val cropTopNorm: Float = 0f,
+    val cropRightNorm: Float = 1f,
+    val cropBottomNorm: Float = 1f,
 ) {
     val isRotated90or270: Boolean get() = (rotationDegrees % 180 != 0)
 
     val visualWidthPt: Float get() = if (isRotated90or270) heightPt else widthPt
     val visualHeightPt: Float get() = if (isRotated90or270) widthPt else heightPt
 
-    val aspectRatio: Float get() = visualWidthPt / visualHeightPt.coerceAtLeast(1f)
+    val normalizedCropLeft: Float get() = cropLeftNorm.coerceIn(0f, 0.9f)
+    val normalizedCropTop: Float get() = cropTopNorm.coerceIn(0f, 0.9f)
+    val normalizedCropRight: Float get() = cropRightNorm.coerceIn(normalizedCropLeft + 0.05f, 1f)
+    val normalizedCropBottom: Float get() = cropBottomNorm.coerceIn(normalizedCropTop + 0.05f, 1f)
+
+    val hasViewCrop: Boolean
+        get() = normalizedCropLeft > 0.0005f ||
+            normalizedCropTop > 0.0005f ||
+            normalizedCropRight < 0.9995f ||
+            normalizedCropBottom < 0.9995f
+
+    val cropOffsetXPt: Float get() = visualWidthPt * normalizedCropLeft
+    val cropOffsetYPt: Float get() = visualHeightPt * normalizedCropTop
+
+    val croppedVisualWidthPt: Float
+        get() = (visualWidthPt * (normalizedCropRight - normalizedCropLeft)).coerceAtLeast(1f)
+
+    val croppedVisualHeightPt: Float
+        get() = (visualHeightPt * (normalizedCropBottom - normalizedCropTop)).coerceAtLeast(1f)
+
+    val aspectRatio: Float get() = croppedVisualWidthPt / croppedVisualHeightPt.coerceAtLeast(1f)
+
+    val fullPageAspectRatio: Float get() = visualWidthPt / visualHeightPt.coerceAtLeast(1f)
 }
 
 /**
@@ -41,16 +67,16 @@ class PdfCoordinateConverter(
     /**
      * Single invertible affine matrix mapping visual PDF points (CropBox top-left origin, rotated)
      * directly to screen pixels:
-     *   screenX = visualX * safeScale + panX
-     *   screenY = visualY * safeScale + panY
+     *   screenX = (visualX - cropOffsetXPt) * safeScale + panX
+     *   screenY = (visualY - cropOffsetYPt) * safeScale + panY
      */
     val visualPdfToScreenMatrix: com.mattar.app.model.PdfMatrix = com.mattar.app.model.PdfMatrix(
         a = safeScale,
         b = 0f,
         c = 0f,
         d = safeScale,
-        e = panX,
-        f = panY,
+        e = panX - geometry.cropOffsetXPt * safeScale,
+        f = panY - geometry.cropOffsetYPt * safeScale,
     )
 
     /**

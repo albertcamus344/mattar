@@ -401,8 +401,24 @@ fun PdfPageItem(
     } else {
         remember(session, pageIndex, version, pageInfoVersion) { session.pageInfo(pageIndex) }
     }
-    val heightDp = widthDp * (info.heightPt / info.widthPt)
-    val scale = widthPx / info.widthPt
+    val activeGeometry = hostScope?.geometry
+    val heightDp = if (activeGeometry != null) {
+        widthDp * (activeGeometry.croppedVisualHeightPt / activeGeometry.croppedVisualWidthPt)
+    } else {
+        widthDp * (info.heightPt / info.widthPt)
+    }
+    val scale = if (activeGeometry != null) {
+        widthPx / activeGeometry.croppedVisualWidthPt
+    } else {
+        widthPx / info.widthPt
+    }
+    val cropOffsetXPt = activeGeometry?.cropOffsetXPt ?: 0f
+    val cropOffsetYPt = activeGeometry?.cropOffsetYPt ?: 0f
+    val cropWidthFraction = if (activeGeometry != null) {
+        (activeGeometry.normalizedCropRight - activeGeometry.normalizedCropLeft).coerceIn(0.05f, 1f)
+    } else {
+        1f
+    }
 
     val coordSummary by (coordinator?.selectionSummary ?: EmptyContentSelectionSummaryFlow).collectAsStateWithLifecycle()
     val activeEditBlock = remember(mode, pageIndex, coordSummary.isEditingInPlace, coordSummary.selectedText) {
@@ -416,7 +432,9 @@ fun PdfPageItem(
 
     // Quantize render width into discrete buckets so pinch-zoom transitions use GPU scaling
     // instead of restarting PDFium on every frame across all phone resolutions.
-    val quantizedRenderWidthPx = remember(widthPx) { quantizeRenderWidthPx(widthPx) }
+    val quantizedRenderWidthPx = remember(widthPx, cropWidthFraction) {
+        quantizeRenderWidthPx((widthPx / cropWidthFraction).roundToInt())
+    }
 
     var renderRetryNonce by remember(session, pageIndex, version) { mutableIntStateOf(0) }
     var lastReadyBitmap by remember(session, pageIndex) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -552,14 +570,57 @@ fun PdfPageItem(
             ?: lastReadyBitmap?.takeIf { !it.isRecycled }
         val displayImageBitmap = remember(readyBitmap) { readyBitmap?.asImageBitmap() }
         if (displayImageBitmap != null) {
-            Image(
-                bitmap = displayImageBitmap,
-                contentDescription = stringResource(R.string.viewer_page_number_label, pageIndex + 1),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds,
-                colorFilter = pageColorFilter,
-                filterQuality = FilterQuality.Medium,
-            )
+            val viewCropRect = if (scope.geometry.hasViewCrop) {
+                RectF(
+                    scope.geometry.normalizedCropLeft,
+                    scope.geometry.normalizedCropTop,
+                    scope.geometry.normalizedCropRight,
+                    scope.geometry.normalizedCropBottom,
+                )
+            } else {
+                null
+            }
+            if (viewCropRect != null) {
+                val pageDesc = stringResource(R.string.viewer_page_number_label, pageIndex + 1)
+                val srcLeft = (viewCropRect.left * displayImageBitmap.width).roundToInt()
+                    .coerceIn(0, (displayImageBitmap.width - 1).coerceAtLeast(0))
+                val srcTop = (viewCropRect.top * displayImageBitmap.height).roundToInt()
+                    .coerceIn(0, (displayImageBitmap.height - 1).coerceAtLeast(0))
+                val srcRight = (viewCropRect.right * displayImageBitmap.width).roundToInt()
+                    .coerceIn(srcLeft + 1, displayImageBitmap.width.coerceAtLeast(1))
+                val srcBottom = (viewCropRect.bottom * displayImageBitmap.height).roundToInt()
+                    .coerceIn(srcTop + 1, displayImageBitmap.height.coerceAtLeast(1))
+                ComposeCanvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = pageDesc },
+                ) {
+                    drawImage(
+                        image = displayImageBitmap,
+                        srcOffset = IntOffset(srcLeft, srcTop),
+                        srcSize = IntSize(
+                            (srcRight - srcLeft).coerceAtLeast(1),
+                            (srcBottom - srcTop).coerceAtLeast(1),
+                        ),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(
+                            size.width.roundToInt().coerceAtLeast(1),
+                            size.height.roundToInt().coerceAtLeast(1),
+                        ),
+                        colorFilter = pageColorFilter,
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+            } else {
+                Image(
+                    bitmap = displayImageBitmap,
+                    contentDescription = stringResource(R.string.viewer_page_number_label, pageIndex + 1),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillBounds,
+                    colorFilter = pageColorFilter,
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
             // High-zoom (1.4x–8x) viewport-tiled rendering layer composited over the instant base bitmap.
             if (zoomBucket >= 2 && tiledBitmapCache != null && readyBitmap != null) {
                 PdfPageTileLayer(
@@ -573,6 +634,7 @@ fun PdfPageItem(
                     visibleNormRectProvider = visibleNormRectProvider,
                     tiledBitmapCache = tiledBitmapCache,
                     pageColorFilter = pageColorFilter,
+                    viewCropNorm = viewCropRect,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -613,8 +675,8 @@ fun PdfPageItem(
                 val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 val activeStrokeWidth = 1.75.dp.toPx()
                 searchHighlightRects.forEach { rect ->
-                    val left = (rect.left * scale).coerceIn(0f, size.width)
-                    val top = (rect.top * scale).coerceIn(0f, size.height)
+                    val left = ((rect.left - cropOffsetXPt) * scale).coerceIn(0f, size.width)
+                    val top = ((rect.top - cropOffsetYPt) * scale).coerceIn(0f, size.height)
                     val width = (rect.width() * scale).coerceIn(2f, (size.width - left).coerceAtLeast(2f))
                     val height = (rect.height() * scale).coerceIn(2f, (size.height - top).coerceAtLeast(2f))
                     drawRoundRect(
@@ -625,8 +687,8 @@ fun PdfPageItem(
                     )
                 }
                 activeSearchHighlightRects.forEach { rect ->
-                    val left = (rect.left * scale).coerceIn(0f, size.width)
-                    val top = (rect.top * scale).coerceIn(0f, size.height)
+                    val left = ((rect.left - cropOffsetXPt) * scale).coerceIn(0f, size.width)
+                    val top = ((rect.top - cropOffsetYPt) * scale).coerceIn(0f, size.height)
                     val width = (rect.width() * scale).coerceIn(2f, (size.width - left).coerceAtLeast(2f))
                     val height = (rect.height() * scale).coerceIn(2f, (size.height - top).coerceAtLeast(2f))
                     drawRoundRect(
@@ -1614,11 +1676,12 @@ internal fun BoxScope.PdfPageReadSelectionOverlay(
     ) {
         val activeSel = readSelectionResult
         if (activeSel != null && !activeSel.isEmpty) {
+            val mat = scope.converter.visualPdfToScreenMatrix
             activeSel.spans.forEach { span ->
-                val l = span.rectPt.left * scale
-                val t = span.rectPt.top * scale
-                val r = span.rectPt.right * scale
-                val b = span.rectPt.bottom * scale
+                val l = mat.mapX(span.rectPt.left, span.rectPt.top)
+                val t = mat.mapY(span.rectPt.left, span.rectPt.top)
+                val r = mat.mapX(span.rectPt.right, span.rectPt.bottom)
+                val b = mat.mapY(span.rectPt.right, span.rectPt.bottom)
                 drawRoundRect(
                     color = selectionHighlightColor,
                     topLeft = Offset(l - 1f * scale, t - 1f * scale),
@@ -2007,11 +2070,12 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
         ) {
             fun drawMarkupSpans(tool: AnnotateTool, argb: Int, alpha: Float, spans: List<SelectiveMarkupSpan>) {
                 val color = Color(argb or (0xFF shl 24)).copy(alpha = alpha)
+                val mat = scope.converter.visualPdfToScreenMatrix
                 spans.forEach { span ->
-                    val l = span.rectPt.left * scale
-                    val t = span.rectPt.top * scale
-                    val r = span.rectPt.right * scale
-                    val b = span.rectPt.bottom * scale
+                    val l = mat.mapX(span.rectPt.left, span.rectPt.top)
+                    val t = mat.mapY(span.rectPt.left, span.rectPt.top)
+                    val r = mat.mapX(span.rectPt.right, span.rectPt.bottom)
+                    val b = mat.mapY(span.rectPt.right, span.rectPt.bottom)
                     when (tool) {
                         AnnotateTool.Highlight -> drawRect(
                             color = color,
@@ -2312,10 +2376,13 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
                     if (ink.id in erasingHitIds) {
                         ink.paths.forEach { inkPath ->
                             if (inkPath.points.size >= 2) {
+                                val mat = scope.converter.visualPdfToScreenMatrix
                                 val dimPath = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(inkPath.points.first().x * scale, inkPath.points.first().y * scale)
+                                    val p0 = inkPath.points.first()
+                                    moveTo(mat.mapX(p0.x, p0.y), mat.mapY(p0.x, p0.y))
                                     for (i in 1 until inkPath.points.size) {
-                                        lineTo(inkPath.points[i].x * scale, inkPath.points[i].y * scale)
+                                        val pi = inkPath.points[i]
+                                        lineTo(mat.mapX(pi.x, pi.y), mat.mapY(pi.x, pi.y))
                                     }
                                 }
                                 drawPath(
@@ -2573,8 +2640,16 @@ internal fun PdfPageTileLayer(
     visibleNormRectProvider: () -> RectF?,
     tiledBitmapCache: TiledPageBitmapCache,
     pageColorFilter: ColorFilter?,
+    viewCropNorm: RectF? = null,
     modifier: Modifier = Modifier,
 ) {
+    val cropL = viewCropNorm?.left?.coerceIn(0f, 0.9f) ?: 0f
+    val cropT = viewCropNorm?.top?.coerceIn(0f, 0.9f) ?: 0f
+    val cropR = viewCropNorm?.right?.coerceIn(cropL + 0.05f, 1f) ?: 1f
+    val cropB = viewCropNorm?.bottom?.coerceIn(cropT + 0.05f, 1f) ?: 1f
+    val cropW = (cropR - cropL).coerceAtLeast(0.05f)
+    val cropH = (cropB - cropT).coerceAtLeast(0.05f)
+
     val visibleTilesState = remember(
         pageIndex,
         version,
@@ -2583,6 +2658,10 @@ internal fun PdfPageTileLayer(
         zoomBucket,
         zoomProvider,
         visibleNormRectProvider,
+        cropL,
+        cropT,
+        cropR,
+        cropB,
     ) {
         androidx.compose.runtime.derivedStateOf {
             if (zoomBucket < 2) {
@@ -2592,18 +2671,29 @@ internal fun PdfPageTileLayer(
                 if (activeZoom < TiledPageLayout.TILED_RENDER_MIN_ZOOM) {
                     emptyList()
                 } else {
-                    val rawBaseWidthPx = (widthPx / activeZoom.coerceAtLeast(1f)).roundToInt()
+                    val rawBaseWidthPx = (widthPx / (cropW * activeZoom.coerceAtLeast(1f))).roundToInt()
                     val base1xWidthPx = (((rawBaseWidthPx + 127) / 128) * 128)
                         .coerceIn(512, PdfDocumentSession.MAX_RENDER_WIDTH)
                     val base1xHeightPx = (base1xWidthPx * pageAspectRatio).roundToInt().coerceAtLeast(1)
-                    val effectiveVisible = visibleNormRectProvider() ?: RectF(0f, 0f, 1f, 1f)
+                    val localVisible = visibleNormRectProvider() ?: RectF(0f, 0f, 1f, 1f)
+                    val fullVisible = if (viewCropNorm != null) {
+                        RectF(
+                            cropL + localVisible.left.coerceIn(0f, 1f) * cropW,
+                            cropT + localVisible.top.coerceIn(0f, 1f) * cropH,
+                            cropL + localVisible.right.coerceIn(0f, 1f) * cropW,
+                            cropT + localVisible.bottom.coerceIn(0f, 1f) * cropH,
+                        )
+                    } else {
+                        localVisible
+                    }
                     TiledPageLayout.computeVisibleTileSpecs(
                         pageIndex = pageIndex,
                         docVersion = version,
                         zoom = activeZoom,
                         basePageWidthPx = base1xWidthPx,
                         basePageHeightPx = base1xHeightPx,
-                        visibleNormRect = effectiveVisible,
+                        visibleNormRect = fullVisible,
+                        viewCropNorm = viewCropNorm,
                     )
                 }
             }
@@ -2694,10 +2784,14 @@ internal fun PdfPageTileLayer(
                 tileBitmap.asImageBitmap().also { tileImageCache[spec.key] = tileBitmap to it }
             }
             // Snap tile edges to integer pixels to eliminate 1 px seams between adjacent tiles.
-            val leftPx = kotlin.math.floor(spec.normLeft * canvasWidth).toInt()
-            val topPx = kotlin.math.floor(spec.normTop * canvasHeight).toInt()
-            val rightPx = kotlin.math.ceil(spec.normRight * canvasWidth).toInt().coerceAtLeast(leftPx + 1)
-            val bottomPx = kotlin.math.ceil(spec.normBottom * canvasHeight).toInt().coerceAtLeast(topPx + 1)
+            val mappedLeft = (spec.normLeft - cropL) / cropW
+            val mappedTop = (spec.normTop - cropT) / cropH
+            val mappedRight = (spec.normRight - cropL) / cropW
+            val mappedBottom = (spec.normBottom - cropT) / cropH
+            val leftPx = kotlin.math.floor(mappedLeft * canvasWidth).toInt()
+            val topPx = kotlin.math.floor(mappedTop * canvasHeight).toInt()
+            val rightPx = kotlin.math.ceil(mappedRight * canvasWidth).toInt().coerceAtLeast(leftPx + 1)
+            val bottomPx = kotlin.math.ceil(mappedBottom * canvasHeight).toInt().coerceAtLeast(topPx + 1)
             drawImage(
                 image = tileImageBitmap,
                 dstOffset = IntOffset(leftPx, topPx),

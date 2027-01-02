@@ -561,6 +561,7 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 ocrPipeline = vm.ocrPipeline,
                 password = vm.getCachedPassword(sheet.doc.id),
+                initialScript = vm.userProfile.value.resolveScanExportOptions().ocrScript,
                 onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE && !controller.isSubmitting) state.dismiss() },
                 submittingAction = ocrSubmittingAction,
                 isCancelling = controller.isCancelling,

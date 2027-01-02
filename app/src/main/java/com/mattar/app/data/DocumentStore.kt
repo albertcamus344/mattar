@@ -17,9 +17,7 @@ import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mattar.app.R
 import com.mattar.app.model.DeepSearchHit
 import com.mattar.app.model.EncryptionConfig
@@ -34,6 +32,11 @@ import com.mattar.app.pdf.PdfDecryptResult
 import com.mattar.app.pdf.PdfInspectionResult
 import com.mattar.app.pdf.PdfPasswordHelper
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
+import com.mattar.app.pipelines.OcrRecognizerFactory
+import com.mattar.app.pipelines.OcrScript
+import com.mattar.app.pipelines.OcrSearchableTextLayerWriter
+import com.mattar.app.pipelines.OcrUnicodeFontResolver
+import com.mattar.app.pipelines.SearchableTextSpan
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.filter.FilterFactory
@@ -42,11 +45,11 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -149,6 +152,7 @@ data class ScanExportOptions(
     val quality: ScanPdfQuality = ScanPdfQuality.STANDARD,
     val embedOcrText: Boolean = false,
     val format: ScanExportFormat = ScanExportFormat.PDF,
+    val ocrScript: OcrScript = OcrScript.LATIN,
 )
 
 enum class ScanExportStage {
@@ -1355,7 +1359,7 @@ class DocumentStore private constructor(
         basePageSize: PDRectangle = if (exportOptions.pageSize == ScanPdfPageSize.LETTER) PDRectangle.LETTER else PDRectangle.A4,
         onProgress: (ScanExportProgress) -> Unit = {},
         checkCancelled: () -> Unit = {},
-        ocrFactory: () -> ScanOcr = ::ScannedPageOcr,
+        ocrFactory: () -> ScanOcr = { ScannedPageOcr(exportOptions.ocrScript) },
     ): ScannedPdfExport? {
         suspend fun ensureNotCancelled() {
             currentCoroutineContext().ensureActive()
@@ -1395,6 +1399,8 @@ class DocumentStore private constructor(
                     maxMainMemoryBytes = PdfBoxMemory.DEFAULT_MAIN_MEMORY_BYTES,
                     tempDir = scratchDir,
                 ).use { doc ->
+                    var embeddedUnicodeFont: PDFont? = null
+                    var attemptedUnicodeFont = false
                     coroutineScope {
                         val channel = Channel<PreparedExportPage>(
                             capacity = 1,
@@ -1517,12 +1523,20 @@ class DocumentStore private constructor(
                                         )
                                         val ocrBitmap = prepared.ocrBitmap ?: return@coroutineScope
                                         val lines = ocrSession.recognize(ocrBitmap).mapNotNull { line ->
-                                            val text = sanitizePdfWinAnsi(line.text).trim()
+                                            val text = OcrSearchableTextLayerWriter.sanitizeControlChars(line.text)
                                             if (text.isEmpty()) null else line.copy(text = text)
                                         }
                                         if (lines.isEmpty()) {
                                             imageOnlyPages++
                                         } else {
+                                            if (!attemptedUnicodeFont) {
+                                                attemptedUnicodeFont = true
+                                                embeddedUnicodeFont = OcrUnicodeFontResolver.loadFont(
+                                                    doc = doc,
+                                                    context = context,
+                                                    script = exportOptions.ocrScript,
+                                                )
+                                            }
                                             writeSearchableOcrText(
                                                 doc = doc,
                                                 page = page,
@@ -1533,6 +1547,7 @@ class DocumentStore private constructor(
                                                 drawY = y,
                                                 drawW = drawW,
                                                 drawH = drawH,
+                                                unicodeFont = embeddedUnicodeFont,
                                             )
                                         }
                                     }
@@ -1780,23 +1795,6 @@ class DocumentStore private constructor(
         return bestThreshold.coerceIn(MIN_BILEVEL_THRESHOLD, MAX_BILEVEL_THRESHOLD)
     }
 
-    private fun sanitizePdfWinAnsi(input: String): String {
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
-            when {
-                ch.code in 32..126 -> sb.append(ch)
-                ch == '\t' -> sb.append("    ")
-                ch == '•' || ch == '·' -> sb.append("-")
-                ch == '“' || ch == '”' -> sb.append('"')
-                ch == '‘' || ch == '’' -> sb.append('\'')
-                ch == '—' || ch == '–' -> sb.append('-')
-                ch.code in 160..255 -> sb.append(ch)
-                else -> sb.append(' ')
-            }
-        }
-        return sb.toString()
-    }
-
     /**
      * Appends an invisible (RenderingMode.NEITHER) searchable text layer for the OCR lines found
      * in [bitmapWidth] x [bitmapHeight]. Bounding boxes are mapped from bitmap pixels into the
@@ -1813,39 +1811,30 @@ class DocumentStore private constructor(
         drawY: Float,
         drawW: Float,
         drawH: Float,
+        unicodeFont: PDFont?,
     ) {
         if (lines.isEmpty() || bitmapWidth <= 0 || bitmapHeight <= 0 || drawW <= 0f || drawH <= 0f) {
             return
         }
         val scaleX = drawW / bitmapWidth.toFloat()
         val scaleY = drawH / bitmapHeight.toFloat()
-        val font = PDType1Font.HELVETICA
-        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-            cs.saveGraphicsState()
-            cs.setRenderingMode(RenderingMode.NEITHER)
-            for (line in lines) {
-                val text = line.text
-                val fontSize = ((line.bottom - line.top) * scaleY).coerceIn(2f, 96f)
-                val textX = (drawX + line.left * scaleX).coerceIn(drawX, drawX + drawW)
-                val baselineY = (drawY + drawH - line.bottom * scaleY).coerceIn(drawY, drawY + drawH)
-                val targetWidth = (line.right - line.left) * scaleX
-                val naturalWidth = runCatching { font.getStringWidth(text) }
-                    .getOrNull()
-                    ?.let { width -> width / 1000f * fontSize }
-                    ?: 0f
-                cs.beginText()
-                cs.setFont(font, fontSize)
-                cs.newLineAtOffset(textX, baselineY)
-                if (naturalWidth > 0f && targetWidth > 1f) {
-                    cs.setHorizontalScaling((targetWidth / naturalWidth * 100f).coerceIn(20f, 400f))
-                } else {
-                    cs.setHorizontalScaling(100f)
-                }
-                cs.showText(text)
-                cs.endText()
-            }
-            cs.restoreGraphicsState()
+        val spans = lines.map { line ->
+            SearchableTextSpan(
+                text = line.text,
+                pdfX = (drawX + line.left * scaleX).coerceIn(drawX, drawX + drawW),
+                pdfBaselineY = (drawY + drawH - line.bottom * scaleY).coerceIn(drawY, drawY + drawH),
+                fontSize = ((line.bottom - line.top) * scaleY).coerceIn(2f, 96f),
+                targetWidthPt = (line.right - line.left) * scaleX,
+            )
         }
+        OcrSearchableTextLayerWriter.writeSpans(
+            doc = doc,
+            page = page,
+            spans = spans,
+            unicodeFont = unicodeFont,
+            fallbackFont = PDType1Font.HELVETICA,
+            strictUnicodeFailure = false,
+        )
     }
 
     /**
@@ -3426,9 +3415,11 @@ internal fun interface ScanOcr : Closeable {
  * Any initialization or recognition failure degrades gracefully to an image-only scan, which
  * keeps export working on hosts without bundled ML Kit native libraries (e.g. Robolectric/JVM).
  */
-private class ScannedPageOcr : ScanOcr {
+private class ScannedPageOcr(
+    script: OcrScript = OcrScript.LATIN,
+) : ScanOcr {
     private val recognizer: TextRecognizer? = runCatching {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        OcrRecognizerFactory.createClient(script)
     }.getOrNull()
 
     override fun recognize(bitmap: Bitmap): List<ScannedOcrLine> {

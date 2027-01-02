@@ -236,11 +236,43 @@ data class AcroFormFieldInfo(
 }
 
 data class WatermarkConfig(
-    val text: String,
+    val text: String = "",
     val fontSize: Float = 46f,
     val colorArgb: Int = 0x33888888,
     val diagonal: Boolean = true,
-)
+    val opacity: Float = 0.25f,
+    val pageIndices: Set<Int>? = null,
+    val imageBytes: ByteArray? = null,
+    val imageScale: Float = 0.4f,
+) {
+    val isImageWatermark: Boolean
+        get() = imageBytes != null && imageBytes.isNotEmpty()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is WatermarkConfig) return false
+        return text == other.text &&
+            fontSize == other.fontSize &&
+            colorArgb == other.colorArgb &&
+            diagonal == other.diagonal &&
+            opacity == other.opacity &&
+            pageIndices == other.pageIndices &&
+            imageBytes.contentEquals(other.imageBytes) &&
+            imageScale == other.imageScale
+    }
+
+    override fun hashCode(): Int {
+        var result = text.hashCode()
+        result = 31 * result + fontSize.hashCode()
+        result = 31 * result + colorArgb
+        result = 31 * result + diagonal.hashCode()
+        result = 31 * result + opacity.hashCode()
+        result = 31 * result + (pageIndices?.hashCode() ?: 0)
+        result = 31 * result + (imageBytes?.contentHashCode() ?: 0)
+        result = 31 * result + imageScale.hashCode()
+        return result
+    }
+}
 
 data class EncryptionConfig(
     val userPassword: String,

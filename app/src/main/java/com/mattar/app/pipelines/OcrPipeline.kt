@@ -3,9 +3,16 @@ package com.mattar.app.pipelines
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
+import androidx.annotation.StringRes
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.TextRecognizerOptionsInterface
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mattar.app.R
 import com.mattar.app.data.runSuspendCatching
@@ -18,7 +25,10 @@ import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfPageRasterizer
 import com.mattar.app.pdf.PdfPasswordHelper
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
+import com.tom_roush.fontbox.ttf.TrueTypeCollection
+import com.tom_roush.fontbox.ttf.TrueTypeFont
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
@@ -33,6 +43,272 @@ import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
+
+enum class OcrScript(
+    val key: String,
+    @param:StringRes val labelRes: Int,
+) {
+    LATIN("LATIN", R.string.ocr_script_latin),
+    CHINESE("CHINESE", R.string.ocr_script_chinese),
+    JAPANESE("JAPANESE", R.string.ocr_script_japanese),
+    KOREAN("KOREAN", R.string.ocr_script_korean),
+    DEVANAGARI("DEVANAGARI", R.string.ocr_script_devanagari),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): OcrScript =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: LATIN
+    }
+}
+
+/**
+ * Shared offline ML Kit recognizer factory mapping [OcrScript] to its bundled recognizer options.
+ */
+object OcrRecognizerFactory {
+    fun createOptions(script: OcrScript): TextRecognizerOptionsInterface = when (script) {
+        OcrScript.LATIN -> TextRecognizerOptions.DEFAULT_OPTIONS
+        OcrScript.CHINESE -> ChineseTextRecognizerOptions.Builder().build()
+        OcrScript.JAPANESE -> JapaneseTextRecognizerOptions.Builder().build()
+        OcrScript.KOREAN -> KoreanTextRecognizerOptions.Builder().build()
+        OcrScript.DEVANAGARI -> DevanagariTextRecognizerOptions.Builder().build()
+    }
+
+    fun createClient(script: OcrScript): TextRecognizer =
+        TextRecognition.getClient(createOptions(script))
+}
+
+/**
+ * Resolves a script-appropriate Unicode [PDType0Font] (subset-embedded) from Android system fonts
+ * or bundled app font resources, falling back cleanly when a font file is unavailable.
+ */
+object OcrUnicodeFontResolver {
+    private val SYSTEM_FONT_DIR = File("/system/fonts")
+
+    fun candidateSystemFontNames(script: OcrScript): List<String> = when (script) {
+        OcrScript.CHINESE, OcrScript.JAPANESE, OcrScript.KOREAN -> listOf(
+            "NotoSansCJK-Regular.ttc",
+            "NotoSerifCJK-Regular.ttc",
+            "DroidSansFallback.ttf",
+            "NotoSansSC-Regular.otf",
+            "NotoSansJP-Regular.otf",
+            "NotoSansKR-Regular.otf",
+        )
+        OcrScript.DEVANAGARI -> listOf(
+            "NotoSansDevanagari-Regular.ttf",
+            "NotoSerifDevanagari-Regular.ttf",
+            "NotoSansDevanagariUI-Regular.ttf",
+            "DroidSansFallback.ttf",
+        )
+        OcrScript.LATIN -> listOf(
+            "Roboto-Regular.ttf",
+            "NotoSans-Regular.ttf",
+            "DroidSans.ttf",
+        )
+    }
+
+    fun loadFont(
+        doc: PDDocument,
+        context: Context?,
+        script: OcrScript = OcrScript.LATIN,
+        systemFontDirs: List<File> = listOf(SYSTEM_FONT_DIR),
+    ): PDType0Font? {
+        if (script == OcrScript.LATIN) {
+            loadBundledAppFont(doc, context)?.let { return it }
+        }
+        val candidates = candidateSystemFontNames(script)
+        for (dir in systemFontDirs) {
+            if (!dir.isDirectory) continue
+            for (fileName in candidates) {
+                val fontFile = File(dir, fileName)
+                if (!fontFile.isFile || !fontFile.canRead()) continue
+                loadFromFile(doc, fontFile)?.let { return it }
+            }
+        }
+        if (script != OcrScript.LATIN) {
+            loadBundledAppFont(doc, context)?.let { return it }
+        }
+        return null
+    }
+
+    private fun loadFromFile(doc: PDDocument, fontFile: File): PDType0Font? {
+        return if (fontFile.name.endsWith(".ttc", ignoreCase = true)) {
+            runCatching {
+                var selectedFont: TrueTypeFont? = null
+                val collection = TrueTypeCollection(fontFile)
+                collection.processAllFonts { ttf ->
+                    if (selectedFont == null) {
+                        selectedFont = ttf
+                    }
+                }
+                val ttf = selectedFont
+                if (ttf != null) {
+                    PDType0Font.load(doc, ttf, true)
+                } else {
+                    collection.close()
+                    null
+                }
+            }.getOrNull()
+        } else {
+            runCatching {
+                fontFile.inputStream().use { stream ->
+                    PDType0Font.load(doc, stream, true)
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun loadBundledAppFont(doc: PDDocument, context: Context?): PDType0Font? {
+        val ctx = context ?: return null
+        val fontResCandidates = listOf(R.font.plus_jakarta_sans, R.font.inter_variable)
+        for (resId in fontResCandidates) {
+            val loaded = runCatching {
+                ctx.resources.openRawResource(resId).use { stream ->
+                    PDType0Font.load(doc, stream, true)
+                }
+            }.getOrNull()
+            if (loaded != null) return loaded
+        }
+        return null
+    }
+}
+
+data class SearchableTextSpan(
+    val text: String,
+    val pdfX: Float,
+    val pdfBaselineY: Float,
+    val fontSize: Float,
+    val targetWidthPt: Float? = null,
+)
+
+/**
+ * Shared invisible searchable PDF text-layer writer (`RenderingMode.NEITHER` / `Tr 3`)
+ * used by both [OcrPipeline] and [com.mattar.app.data.DocumentStore].
+ */
+object OcrSearchableTextLayerWriter {
+    private val CONTROL_CHARS_REGEX = Regex("""[\r\n\t]+""")
+
+    fun sanitizeControlChars(input: String): String =
+        input.trim().replace(CONTROL_CHARS_REGEX, " ")
+
+    /**
+     * Writes [spans] onto [page] using [unicodeFont] when available, falling back to [fallbackFont]
+     * for ASCII-compatible strings. Returns `false` if [strictUnicodeFailure] is true and a line
+     * cannot be encoded with either font.
+     */
+    fun writeSpans(
+        doc: PDDocument,
+        page: PDPage,
+        spans: List<SearchableTextSpan>,
+        unicodeFont: PDFont?,
+        fallbackFont: PDFont = PDType1Font.HELVETICA,
+        strictUnicodeFailure: Boolean = false,
+    ): Boolean {
+        if (spans.isEmpty()) return true
+        var encodingFailed = false
+        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+            cs.saveGraphicsState()
+            for (span in spans) {
+                val cleaned = sanitizeControlChars(span.text)
+                if (cleaned.isBlank()) continue
+                val fontSize = span.fontSize.coerceIn(2f, 96f)
+
+                val wroteUnicode = if (unicodeFont != null) {
+                    writeSingleSpan(cs, unicodeFont, cleaned, span.pdfX, span.pdfBaselineY, fontSize, span.targetWidthPt) ||
+                        (
+                            !strictUnicodeFailure &&
+                                filterEncodable(unicodeFont, cleaned).takeIf { it.isNotEmpty() }?.let { safeUnicode ->
+                                    writeSingleSpan(
+                                        cs,
+                                        unicodeFont,
+                                        safeUnicode,
+                                        span.pdfX,
+                                        span.pdfBaselineY,
+                                        fontSize,
+                                        span.targetWidthPt,
+                                    )
+                                } == true
+                        )
+                } else {
+                    false
+                }
+
+                if (!wroteUnicode) {
+                    val hasNonAscii = cleaned.any { it.code !in 32..126 }
+                    if (hasNonAscii && strictUnicodeFailure) {
+                        encodingFailed = true
+                        break
+                    }
+                    val asciiFallback = if (hasNonAscii) cleaned.filter { it.code in 32..126 }.trim() else cleaned
+                    if (asciiFallback.isEmpty()) {
+                        continue
+                    }
+                    val wroteAscii = writeSingleSpan(
+                        cs,
+                        fallbackFont,
+                        asciiFallback,
+                        span.pdfX,
+                        span.pdfBaselineY,
+                        fontSize,
+                        span.targetWidthPt,
+                    )
+                    if (!wroteAscii && strictUnicodeFailure) {
+                        encodingFailed = true
+                        break
+                    }
+                }
+            }
+            cs.restoreGraphicsState()
+        }
+        return !encodingFailed
+    }
+
+    private fun filterEncodable(font: PDFont, text: String): String {
+        val sb = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val charStr = String(Character.toChars(cp))
+            if (runCatching { font.encode(charStr) }.isSuccess) {
+                sb.append(charStr)
+            } else if (sb.isNotEmpty() && sb.last() != ' ') {
+                sb.append(' ')
+            }
+            i += Character.charCount(cp)
+        }
+        return sb.toString().trim()
+    }
+
+    private fun writeSingleSpan(
+        cs: PDPageContentStream,
+        font: PDFont,
+        text: String,
+        pdfX: Float,
+        pdfBaselineY: Float,
+        fontSize: Float,
+        targetWidthPt: Float?,
+    ): Boolean = runCatching {
+        // Validate encoding before opening BT so a missing glyph never leaves the content stream
+        // in an unclosed text block.
+        font.encode(text)
+        val naturalWidth = runCatching { font.getStringWidth(text) }
+            .getOrNull()
+            ?.let { width -> width / 1000f * fontSize }
+            ?: 0f
+        cs.beginText()
+        try {
+            cs.setFont(font, fontSize)
+            cs.setRenderingMode(RenderingMode.NEITHER)
+            cs.newLineAtOffset(pdfX, pdfBaselineY)
+            if (targetWidthPt != null && naturalWidth > 0f && targetWidthPt > 1f) {
+                cs.setHorizontalScaling((targetWidthPt / naturalWidth * 100f).coerceIn(20f, 400f))
+            }
+            cs.showText(text)
+        } finally {
+            cs.endText()
+        }
+        true
+    }.getOrDefault(false)
+}
 
 data class OcrLineBox(
     val text: String,
@@ -54,6 +330,7 @@ data class OcrDocumentResult(
     val totalWords: Int,
     val totalChars: Int,
     val scannedPagesCount: Int,
+    val script: OcrScript = OcrScript.LATIN,
 ) {
     val nativePagesCount: Int
         get() = (pages.size - scannedPagesCount).coerceAtLeast(0)
@@ -69,8 +346,10 @@ interface OcrEngine : Closeable {
     override fun close() = Unit
 }
 
-private class MlKitOcrEngine : OcrEngine {
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+private class MlKitOcrEngine(
+    script: OcrScript = OcrScript.LATIN,
+) : OcrEngine {
+    private val recognizer = OcrRecognizerFactory.createClient(script)
 
     override suspend fun recognize(
         bitmap: Bitmap,
@@ -139,14 +418,25 @@ private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine {
 class OcrPipeline(
     private val context: Context? = null,
     private val textBackend: RustPdfEditingBackend? = RustPdfEditingBackend.tryCreate(),
-    private val ocrEngineFactory: () -> OcrEngine = { MlKitOcrEngine() },
+    private val scriptOcrEngineFactory: (OcrScript) -> OcrEngine = { script -> MlKitOcrEngine(script) },
 ) {
+    constructor(
+        context: Context? = null,
+        textBackend: RustPdfEditingBackend? = RustPdfEditingBackend.tryCreate(),
+        ocrEngineFactory: () -> OcrEngine,
+    ) : this(
+        context = context,
+        textBackend = textBackend,
+        scriptOcrEngineFactory = { ocrEngineFactory() },
+    )
+
     internal var rasterizerBackendOverride: PdfNativeBackend? = null
 
     suspend fun recognizeDocument(
         pdfFile: File,
         onProgress: ((currentPage: Int, totalPages: Int) -> Unit)? = null,
         password: String? = null,
+        script: OcrScript = OcrScript.LATIN,
     ): Result<OcrDocumentResult> = withContext(Dispatchers.IO) {
         runSuspendCatching {
             PdfBoxRuntime.ensureInitialized(context)
@@ -247,7 +537,7 @@ class OcrPipeline(
                             )
                             if (bitmap != null) {
                                 wasRaster = true
-                                val engine = lazyOcrEngine ?: ocrEngineFactory().also { lazyOcrEngine = it }
+                                val engine = lazyOcrEngine ?: scriptOcrEngineFactory(script).also { lazyOcrEngine = it }
                                 val scannedLines = try {
                                     engine.recognize(bitmap, pageInfo.widthPt, pageInfo.heightPt)
                                 } finally {
@@ -288,6 +578,7 @@ class OcrPipeline(
                 totalWords = pageResults.sumOf { it.wordCount },
                 totalChars = pageResults.sumOf { it.charCount },
                 scannedPagesCount = pageResults.count { it.wasRasterScanned },
+                script = script,
             )
         }
     }
@@ -371,7 +662,7 @@ class OcrPipeline(
                     }
                     if (!attemptedUnicodeFont) {
                         attemptedUnicodeFont = true
-                        embeddedUnicodeFont = loadUnicodeOcrFont(doc)
+                        embeddedUnicodeFont = loadUnicodeOcrFont(doc, ocrResult.script)
                     }
 
                     val page = doc.getPage(pageResult.pageIndex)
@@ -380,54 +671,28 @@ class OcrPipeline(
                     val cropX = crop.lowerLeftX
                     val cropY = crop.lowerLeftY
 
-                    var encodingFailed = false
-                    PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                        cs.saveGraphicsState()
-                        for (line in pageResult.lines) {
-                            val cleaned = line.text.trim().replace(LINE_CONTROL_CHARS_REGEX, " ")
-                            if (cleaned.isBlank()) continue
-                            val fontSize = line.boundsPt.height().coerceIn(8f, 24f)
-                            val pdfX = cropX + line.boundsPt.left
-                            val pdfY = cropY + pageH - line.boundsPt.bottom
-
-                            val wroteUnicode = if (embeddedUnicodeFont != null) {
-                                runSuspendCatching {
-                                    cs.beginText()
-                                    cs.setFont(embeddedUnicodeFont, fontSize)
-                                    cs.setRenderingMode(RenderingMode.NEITHER)
-                                    cs.newLineAtOffset(pdfX, pdfY)
-                                    cs.showText(cleaned)
-                                    cs.endText()
-                                    true
-                                }.getOrDefault(false)
-                            } else {
-                                false
-                            }
-
-                            if (!wroteUnicode) {
-                                val hasNonAscii = cleaned.any { it.code !in 32..126 }
-                                if (hasNonAscii) {
-                                    encodingFailed = true
-                                    break
-                                }
-                                val wroteAscii = runSuspendCatching {
-                                    cs.beginText()
-                                    cs.setFont(fallbackFont, fontSize)
-                                    cs.setRenderingMode(RenderingMode.NEITHER)
-                                    cs.newLineAtOffset(pdfX, pdfY)
-                                    cs.showText(cleaned)
-                                    cs.endText()
-                                    true
-                                }.getOrDefault(false)
-                                if (!wroteAscii) {
-                                    encodingFailed = true
-                                    break
-                                }
-                            }
+                    val spans = pageResult.lines.mapNotNull { line ->
+                        val cleaned = OcrSearchableTextLayerWriter.sanitizeControlChars(line.text)
+                        if (cleaned.isBlank()) {
+                            null
+                        } else {
+                            SearchableTextSpan(
+                                text = cleaned,
+                                pdfX = cropX + line.boundsPt.left,
+                                pdfBaselineY = cropY + pageH - line.boundsPt.bottom,
+                                fontSize = line.boundsPt.height().coerceIn(8f, 24f),
+                            )
                         }
-                        cs.restoreGraphicsState()
                     }
-                    if (encodingFailed) {
+                    val wrotePage = OcrSearchableTextLayerWriter.writeSpans(
+                        doc = doc,
+                        page = page,
+                        spans = spans,
+                        unicodeFont = embeddedUnicodeFont,
+                        fallbackFont = fallbackFont,
+                        strictUnicodeFailure = true,
+                    )
+                    if (!wrotePage) {
                         return@runSuspendCatching false
                     }
                     onProgress?.invoke(0.1f + 0.7f * ((idx + 1).toFloat() / totalPages.toFloat()))
@@ -479,23 +744,11 @@ class OcrPipeline(
         return File(base, ".tmp_${prefix}_scratch_${java.util.UUID.randomUUID()}").apply { mkdirs() }
     }
 
-    private fun loadUnicodeOcrFont(doc: PDDocument): PDType0Font? {
-        val ctx = context ?: return null
-        val fontResCandidates = listOf(R.font.plus_jakarta_sans, R.font.inter_variable)
-        for (resId in fontResCandidates) {
-            val loaded = runCatching {
-                ctx.resources.openRawResource(resId).use { stream ->
-                    PDType0Font.load(doc, stream, true)
-                }
-            }.getOrNull()
-            if (loaded != null) return loaded
-        }
-        return null
-    }
+    private fun loadUnicodeOcrFont(doc: PDDocument, script: OcrScript = OcrScript.LATIN): PDType0Font? =
+        OcrUnicodeFontResolver.loadFont(doc, context, script)
 
     companion object {
         private const val RASTER_OCR_SCALE = 216f / 72f
         private val WHITESPACE_REGEX = Regex("""\s+""")
-        private val LINE_CONTROL_CHARS_REGEX = Regex("""[\r\n\t]+""")
     }
 }

@@ -85,11 +85,16 @@ import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.designsystem.theme.PdfPageThemeTokens
 import com.mattar.app.designsystem.theme.contrastInkFor
+import com.mattar.app.model.CustomMarginTrimConfig
+import com.mattar.app.model.MarginTrimMode
 import com.mattar.app.model.PdfPageColorTheme
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfViewLayoutMode
 import com.mattar.app.model.ReflowLineSpacing
 import com.mattar.app.model.UserProfilePreferences
+import com.mattar.app.pdf.MarginTrimDetector
+import com.mattar.app.pdf.PageMarginTrimCache
+import com.mattar.app.pdf.PageMarginTrimCacheKey
 import com.mattar.app.pdf.PdfDocumentSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -120,6 +125,9 @@ fun PdfViewportCanvas(
     layoutMode: PdfViewLayoutMode = PdfViewLayoutMode.CONTINUOUS_VERTICAL,
     twoPageCoverSeparate: Boolean = true,
     fitToWidthLocked: Boolean = false,
+    marginTrimMode: MarginTrimMode = MarginTrimMode.OFF,
+    marginTrimPaddingFraction: Float = UserProfilePreferences.DEFAULT_MARGIN_TRIM_PADDING,
+    customMarginTrim: CustomMarginTrimConfig = CustomMarginTrimConfig(),
     isReadMode: Boolean = true,
     pageColorTheme: PdfPageColorTheme = PdfPageColorTheme.DAY,
     reflowFontSizeSp: Float = UserProfilePreferences.DEFAULT_REFLOW_FONT_SIZE_SP,
@@ -141,6 +149,7 @@ fun PdfViewportCanvas(
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val controllerImpl = controller as? PdfViewportControllerImpl
+    val autoCropCache = remember(session) { PageMarginTrimCache() }
 
     var internalShowPopover by remember { mutableStateOf(false) }
     val popoverVisible = showPageZoomPopover ?: internalShowPopover
@@ -386,6 +395,10 @@ fun PdfViewportCanvas(
                 viewportWidthDp = viewportWidthDp,
                 viewportHeightDp = viewportHeightDp,
                 contentPadding = contentPadding,
+                marginTrimMode = marginTrimMode,
+                marginTrimPaddingFraction = marginTrimPaddingFraction,
+                customMarginTrim = customMarginTrim,
+                autoCropCache = autoCropCache,
                 onPageTap = onPageTap,
                 onDoubleTap = onDoubleTap,
                 pageItemContent = pageItemContent,
@@ -403,6 +416,10 @@ fun PdfViewportCanvas(
                 viewportWidthDp = viewportWidthDp,
                 viewportHeightDp = viewportHeightDp,
                 contentPadding = contentPadding,
+                marginTrimMode = marginTrimMode,
+                marginTrimPaddingFraction = marginTrimPaddingFraction,
+                customMarginTrim = customMarginTrim,
+                autoCropCache = autoCropCache,
                 onPageTap = onPageTap,
                 onDoubleTap = onDoubleTap,
                 pageItemContent = pageItemContent,
@@ -422,6 +439,10 @@ fun PdfViewportCanvas(
                 contentPadding = contentPadding,
                 pageSpacing = pageSpacing,
                 fitToWidthLocked = fitToWidthLocked,
+                marginTrimMode = marginTrimMode,
+                marginTrimPaddingFraction = marginTrimPaddingFraction,
+                customMarginTrim = customMarginTrim,
+                autoCropCache = autoCropCache,
                 onPageTap = onPageTap,
                 onDoubleTap = onDoubleTap,
                 pageItemContent = pageItemContent,
@@ -778,6 +799,65 @@ internal fun ReflowPdfPageViewport(
     }
 }
 
+private val FULL_PAGE_CROP_RECT = android.graphics.RectF(0f, 0f, 1f, 1f)
+
+@Composable
+private fun rememberEffectivePageCropNorm(
+    session: PdfDocumentSession,
+    pageIndex: Int,
+    version: Int,
+    marginTrimMode: MarginTrimMode,
+    marginTrimPaddingFraction: Float,
+    customMarginTrim: CustomMarginTrimConfig,
+    autoCropCache: PageMarginTrimCache,
+): android.graphics.RectF {
+    if (marginTrimMode == MarginTrimMode.OFF) return FULL_PAGE_CROP_RECT
+    if (marginTrimMode == MarginTrimMode.CUSTOM) {
+        return remember(customMarginTrim, pageIndex) {
+            val insets = customMarginTrim.insetsForPage(pageIndex)
+            android.graphics.RectF(
+                insets.left,
+                insets.top,
+                (1f - insets.right).coerceAtLeast(insets.left + 0.05f),
+                (1f - insets.bottom).coerceAtLeast(insets.top + 0.05f),
+            )
+        }
+    }
+    val paddingPercent = (marginTrimPaddingFraction * 100f).roundToInt().coerceIn(0, 10)
+    val cacheKey = remember(session, version, pageIndex, paddingPercent) {
+        PageMarginTrimCacheKey(
+            docId = session.file.absolutePath,
+            docVersion = version,
+            pageIndex = pageIndex,
+            paddingPercent = paddingPercent,
+        )
+    }
+    val cached = remember(autoCropCache, cacheKey) { autoCropCache.get(cacheKey) }
+    val detected by androidx.compose.runtime.produceState(
+        initialValue = cached ?: FULL_PAGE_CROP_RECT,
+        key1 = session,
+        key2 = cacheKey,
+    ) {
+        val hit = autoCropCache.get(cacheKey)
+        if (hit != null) {
+            value = hit
+            return@produceState
+        }
+        val bounds = withContext(Dispatchers.Default) {
+            val lowRes = withContext(Dispatchers.IO) {
+                session.renderPageSuspend(pageIndex, 200)
+            } ?: return@withContext FULL_PAGE_CROP_RECT
+            MarginTrimDetector.detectNormalizedContentBounds(
+                bitmap = lowRes,
+                paddingFraction = marginTrimPaddingFraction,
+            )
+        }
+        autoCropCache.put(cacheKey, bounds)
+        value = bounds
+    }
+    return detected
+}
+
 @Composable
 private fun TwoPageHorizontalPdfViewport(
     session: PdfDocumentSession,
@@ -792,6 +872,10 @@ private fun TwoPageHorizontalPdfViewport(
     viewportWidthDp: Dp,
     viewportHeightDp: Dp,
     contentPadding: PaddingValues,
+    marginTrimMode: MarginTrimMode,
+    marginTrimPaddingFraction: Float,
+    customMarginTrim: CustomMarginTrimConfig,
+    autoCropCache: PageMarginTrimCache,
     onPageTap: ((Int) -> Unit)?,
     onDoubleTap: ((Int) -> Unit)?,
     pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
@@ -872,16 +956,36 @@ private fun TwoPageHorizontalPdfViewport(
                     val info = remember(session, pageIndex, version, pageInfoVersion) {
                         session.pageInfo(pageIndex)
                     }
-                    val pageHeightDp = singleSlotWidthDp * (info.heightPt / info.widthPt)
-                    val exactWidthPx = with(density) { singleSlotWidthDp.toPx() }.coerceAtLeast(80f)
-                    val scaleFactor = exactWidthPx / info.widthPt
-                    val geometry = remember(pageIndex, info) {
+                    val cropNorm = rememberEffectivePageCropNorm(
+                        session = session,
+                        pageIndex = pageIndex,
+                        version = version,
+                        marginTrimMode = marginTrimMode,
+                        marginTrimPaddingFraction = marginTrimPaddingFraction,
+                        customMarginTrim = customMarginTrim,
+                        autoCropCache = autoCropCache,
+                    )
+                    val geometry = remember(
+                        pageIndex,
+                        info,
+                        cropNorm.left,
+                        cropNorm.top,
+                        cropNorm.right,
+                        cropNorm.bottom,
+                    ) {
                         PageGeometry(
                             pageIndex = pageIndex,
                             widthPt = info.widthPt,
                             heightPt = info.heightPt,
+                            cropLeftNorm = cropNorm.left,
+                            cropTopNorm = cropNorm.top,
+                            cropRightNorm = cropNorm.right,
+                            cropBottomNorm = cropNorm.bottom,
                         )
                     }
+                    val pageHeightDp = singleSlotWidthDp * (geometry.croppedVisualHeightPt / geometry.croppedVisualWidthPt)
+                    val exactWidthPx = with(density) { singleSlotWidthDp.toPx() }.coerceAtLeast(80f)
+                    val scaleFactor = exactWidthPx / geometry.croppedVisualWidthPt
                     val visibleBoundsState = remember(
                         singleSlotWidthDp,
                         pageHeightDp,
@@ -954,6 +1058,10 @@ private fun HorizontalPdfPageViewport(
     viewportWidthDp: Dp,
     viewportHeightDp: Dp,
     contentPadding: PaddingValues,
+    marginTrimMode: MarginTrimMode,
+    marginTrimPaddingFraction: Float,
+    customMarginTrim: CustomMarginTrimConfig,
+    autoCropCache: PageMarginTrimCache,
     onPageTap: ((Int) -> Unit)?,
     onDoubleTap: ((Int) -> Unit)?,
     pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
@@ -978,17 +1086,36 @@ private fun HorizontalPdfPageViewport(
     ) { pageIndex ->
         if (pageIndex !in 0 until pageCount) return@HorizontalPager
         val info = remember(session, pageIndex, version, pageInfoVersion) { session.pageInfo(pageIndex) }
-        val pageHeightDp = pageWidth * (info.heightPt / info.widthPt)
-        val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
-        val scaleFactor = exactWidthPx / info.widthPt
-
-        val geometry = remember(pageIndex, info) {
+        val cropNorm = rememberEffectivePageCropNorm(
+            session = session,
+            pageIndex = pageIndex,
+            version = version,
+            marginTrimMode = marginTrimMode,
+            marginTrimPaddingFraction = marginTrimPaddingFraction,
+            customMarginTrim = customMarginTrim,
+            autoCropCache = autoCropCache,
+        )
+        val geometry = remember(
+            pageIndex,
+            info,
+            cropNorm.left,
+            cropNorm.top,
+            cropNorm.right,
+            cropNorm.bottom,
+        ) {
             PageGeometry(
                 pageIndex = pageIndex,
                 widthPt = info.widthPt,
                 heightPt = info.heightPt,
+                cropLeftNorm = cropNorm.left,
+                cropTopNorm = cropNorm.top,
+                cropRightNorm = cropNorm.right,
+                cropBottomNorm = cropNorm.bottom,
             )
         }
+        val pageHeightDp = pageWidth * (geometry.croppedVisualHeightPt / geometry.croppedVisualWidthPt)
+        val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
+        val scaleFactor = exactWidthPx / geometry.croppedVisualWidthPt
         val pageVerticalScroll = rememberScrollState()
         val pageHorizontalScroll = rememberScrollState()
         val isZoomedIn = zoom > 1.01f
@@ -1095,6 +1222,10 @@ private fun VerticalPdfPageViewport(
     contentPadding: PaddingValues,
     pageSpacing: Dp,
     fitToWidthLocked: Boolean,
+    marginTrimMode: MarginTrimMode,
+    marginTrimPaddingFraction: Float,
+    customMarginTrim: CustomMarginTrimConfig,
+    autoCropCache: PageMarginTrimCache,
     onPageTap: ((Int) -> Unit)?,
     onDoubleTap: ((Int) -> Unit)?,
     pageItemContent: @Composable (pageIndex: Int, widthDp: Dp, hostScope: PageOverlayHostScope) -> Unit,
@@ -1138,17 +1269,36 @@ private fun VerticalPdfPageViewport(
                 contentType = { "pdf_page" },
             ) { pageIndex ->
                 val info = remember(session, pageIndex, version, pageInfoVersion) { session.pageInfo(pageIndex) }
-                val pageHeightDp = pageWidth * (info.heightPt / info.widthPt)
-                val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
-                val scaleFactor = exactWidthPx / info.widthPt
-
-                val geometry = remember(pageIndex, info) {
+                val cropNorm = rememberEffectivePageCropNorm(
+                    session = session,
+                    pageIndex = pageIndex,
+                    version = version,
+                    marginTrimMode = marginTrimMode,
+                    marginTrimPaddingFraction = marginTrimPaddingFraction,
+                    customMarginTrim = customMarginTrim,
+                    autoCropCache = autoCropCache,
+                )
+                val geometry = remember(
+                    pageIndex,
+                    info,
+                    cropNorm.left,
+                    cropNorm.top,
+                    cropNorm.right,
+                    cropNorm.bottom,
+                ) {
                     PageGeometry(
                         pageIndex = pageIndex,
                         widthPt = info.widthPt,
                         heightPt = info.heightPt,
+                        cropLeftNorm = cropNorm.left,
+                        cropTopNorm = cropNorm.top,
+                        cropRightNorm = cropNorm.right,
+                        cropBottomNorm = cropNorm.bottom,
                     )
                 }
+                val pageHeightDp = pageWidth * (geometry.croppedVisualHeightPt / geometry.croppedVisualWidthPt)
+                val exactWidthPx = with(density) { pageWidth.toPx() }.coerceAtLeast(120f)
+                val scaleFactor = exactWidthPx / geometry.croppedVisualWidthPt
 
                 val visibleBoundsState = remember(
                     pageIndex,

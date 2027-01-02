@@ -2452,6 +2452,7 @@ internal fun ScanExportOptionsDialog(
     var pageSize by remember(options) { mutableStateOf(options.pageSize) }
     var quality by remember(options) { mutableStateOf(options.quality) }
     var embedOcr by remember(options) { mutableStateOf(options.embedOcrText) }
+    var ocrScript by remember(options) { mutableStateOf(options.ocrScript) }
     var saveAsDefault by remember(options) { mutableStateOf(false) }
 
     val formats = ScanExportFormat.entries
@@ -2475,6 +2476,7 @@ internal fun ScanExportOptionsDialog(
                         quality = quality,
                         embedOcrText = embedOcr,
                         format = format,
+                        ocrScript = ocrScript,
                     )
                     if (saveAsDefault) {
                         onSaveAsDefault?.invoke(updated)
@@ -2551,6 +2553,31 @@ internal fun ScanExportOptionsDialog(
                 titleFontWeight = FontWeight.SemiBold,
                 contentPadding = PaddingValues(vertical = 4.dp),
             )
+            if (embedOcr) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.ocr_script_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("scan_export_ocr_script_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.mattar.app.pipelines.OcrScript.entries.forEach { scriptOption ->
+                            com.mattar.app.designsystem.components.MattarFilterChip(
+                                selected = ocrScript == scriptOption,
+                                onClick = { ocrScript = scriptOption },
+                                label = stringResource(scriptOption.labelRes),
+                                modifier = Modifier.testTag("scan_export_ocr_script_${scriptOption.key.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (onSaveAsDefault != null) {

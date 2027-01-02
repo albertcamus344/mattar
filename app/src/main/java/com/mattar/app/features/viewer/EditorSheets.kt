@@ -134,6 +134,9 @@ import com.mattar.app.features.tools.PageThumbnailPickerGrid
 import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.features.viewer.editor.textAlignmentControlItems
 import com.mattar.app.features.viewer.viewport.defaultFormatting
+import com.mattar.app.model.CustomMarginTrimConfig
+import com.mattar.app.model.MarginTrimInsets
+import com.mattar.app.model.MarginTrimMode
 import com.mattar.app.model.PdfBookmark
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfOutlineItem
@@ -2036,6 +2039,10 @@ fun ViewSettingsSheet(
     reflowAvailable: Boolean = true,
     twoPageCoverSeparate: Boolean = true,
     onTwoPageCoverSeparateChange: ((Boolean) -> Unit)? = null,
+    marginTrimMode: MarginTrimMode = MarginTrimMode.OFF,
+    onMarginTrimModeChange: ((MarginTrimMode) -> Unit)? = null,
+    customMarginTrim: CustomMarginTrimConfig = CustomMarginTrimConfig(),
+    onCustomMarginTrimChange: ((CustomMarginTrimConfig) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     MattarActionSheetScaffold(
@@ -2259,6 +2266,135 @@ fun ViewSettingsSheet(
         Spacer(Modifier.height(6.dp))
 
         if (layoutMode != PdfViewLayoutMode.REFLOW) {
+            if (onMarginTrimModeChange != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.editor_margin_trim_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                ConnectedButtonGroup(
+                    options = listOf(
+                        stringResource(R.string.editor_margin_trim_off),
+                        stringResource(R.string.editor_margin_trim_auto),
+                        stringResource(R.string.editor_margin_trim_custom),
+                    ),
+                    selectedIndex = when (marginTrimMode) {
+                        MarginTrimMode.OFF -> 0
+                        MarginTrimMode.AUTO -> 1
+                        MarginTrimMode.CUSTOM -> 2
+                    },
+                    onSelect = { idx ->
+                        val nextMode = when (idx) {
+                            1 -> MarginTrimMode.AUTO
+                            2 -> MarginTrimMode.CUSTOM
+                            else -> MarginTrimMode.OFF
+                        }
+                        onMarginTrimModeChange(nextMode)
+                    },
+                    itemTestTag = { idx, _ ->
+                        when (idx) {
+                            1 -> "view_margin_trim_auto"
+                            2 -> "view_margin_trim_custom"
+                            else -> "view_margin_trim_off"
+                        }
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.editor_margin_trim_view_only_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+
+                if (marginTrimMode == MarginTrimMode.CUSTOM && onCustomMarginTrimChange != null) {
+                    var editingEvenPages by remember { mutableStateOf(false) }
+                    Spacer(Modifier.height(6.dp))
+                    MattarSwitchRow(
+                        title = stringResource(R.string.editor_margin_trim_odd_even_title),
+                        subtitle = stringResource(R.string.editor_margin_trim_odd_even_subtitle),
+                        checked = customMarginTrim.separateOddEven,
+                        onCheckedChange = { separate ->
+                            onCustomMarginTrimChange(customMarginTrim.copy(separateOddEven = separate))
+                        },
+                        modifier = Modifier.testTag("view_margin_trim_odd_even_switch"),
+                        titleStyle = MaterialTheme.typography.bodyMedium,
+                        titleFontWeight = FontWeight.SemiBold,
+                        contentPadding = PaddingValues(vertical = 6.dp),
+                    )
+                    if (customMarginTrim.separateOddEven) {
+                        Spacer(Modifier.height(4.dp))
+                        ConnectedButtonGroup(
+                            options = listOf(
+                                stringResource(R.string.editor_margin_trim_target_odd),
+                                stringResource(R.string.editor_margin_trim_target_even),
+                            ),
+                            selectedIndex = if (editingEvenPages) 1 else 0,
+                            onSelect = { idx -> editingEvenPages = idx == 1 },
+                            itemTestTag = { idx, _ ->
+                                if (idx == 1) "view_margin_trim_target_even" else "view_margin_trim_target_odd"
+                            },
+                        )
+                    }
+                    val activeInsets = if (customMarginTrim.separateOddEven && editingEvenPages) {
+                        customMarginTrim.evenInsets
+                    } else {
+                        customMarginTrim.oddInsets
+                    }
+
+                    fun updateActiveInsets(transform: (MarginTrimInsets) -> MarginTrimInsets) {
+                        val updated = transform(activeInsets).normalized()
+                        onCustomMarginTrimChange(
+                            if (customMarginTrim.separateOddEven && editingEvenPages) {
+                                customMarginTrim.copy(evenInsets = updated)
+                            } else {
+                                customMarginTrim.copy(oddInsets = updated)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    MarginTrimInsetSlider(
+                        label = stringResource(R.string.editor_margin_trim_left_value, (activeInsets.left * 100f).roundToInt()),
+                        value = activeInsets.left,
+                        onValueChange = { v -> updateActiveInsets { it.copy(left = v) } },
+                        testTag = "view_margin_trim_left_slider",
+                    )
+                    MarginTrimInsetSlider(
+                        label = stringResource(R.string.editor_margin_trim_right_value, (activeInsets.right * 100f).roundToInt()),
+                        value = activeInsets.right,
+                        onValueChange = { v -> updateActiveInsets { it.copy(right = v) } },
+                        testTag = "view_margin_trim_right_slider",
+                    )
+                    MarginTrimInsetSlider(
+                        label = stringResource(R.string.editor_margin_trim_top_value, (activeInsets.top * 100f).roundToInt()),
+                        value = activeInsets.top,
+                        onValueChange = { v -> updateActiveInsets { it.copy(top = v) } },
+                        testTag = "view_margin_trim_top_slider",
+                    )
+                    MarginTrimInsetSlider(
+                        label = stringResource(R.string.editor_margin_trim_bottom_value, (activeInsets.bottom * 100f).roundToInt()),
+                        value = activeInsets.bottom,
+                        onValueChange = { v -> updateActiveInsets { it.copy(bottom = v) } },
+                        testTag = "view_margin_trim_bottom_slider",
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = { onCustomMarginTrimChange(CustomMarginTrimConfig()) },
+                            modifier = Modifier.testTag("view_margin_trim_reset_button"),
+                        ) {
+                            Text(stringResource(R.string.editor_margin_trim_reset))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(4.dp))
+            }
+
             MattarSwitchRow(
                 title = stringResource(R.string.viewer_view_fit_width_lock_title),
                 subtitle = stringResource(R.string.viewer_view_fit_width_lock_subtitle),
@@ -2281,5 +2417,29 @@ fun ViewSettingsSheet(
                 contentPadding = PaddingValues(vertical = 8.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun MarginTrimInsetSlider(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = value.coerceIn(0f, 0.35f),
+            onValueChange = onValueChange,
+            valueRange = 0f..0.35f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+        )
     }
 }

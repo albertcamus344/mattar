@@ -2,6 +2,7 @@ package com.mattar.app.features.tools
 
 import android.content.ClipData
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.RectF
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -139,6 +140,7 @@ import com.mattar.app.pdf.BoundedCertificateReadResult
 import com.mattar.app.pdf.CertificateInspection
 import com.mattar.app.pdf.CertificateInspectionResult
 import com.mattar.app.pdf.DigitalCertConfig
+import com.mattar.app.pdf.PageNumberingMode
 import com.mattar.app.pdf.PagePreviewResult
 import com.mattar.app.pdf.PatternMatchDetail
 import com.mattar.app.pdf.PdfBoxMemory
@@ -146,12 +148,15 @@ import com.mattar.app.pdf.PdfDocumentOperations
 import com.mattar.app.pdf.PdfSigningSupport
 import com.mattar.app.pdf.PrecomputedRedactionMatches
 import com.mattar.app.pdf.SigningCertificateSource
+import com.mattar.app.pdf.StandardPageNumberFormat
+import com.mattar.app.pdf.formatPageNumberText
 import com.mattar.app.pipelines.CompressionConfig
 import com.mattar.app.pipelines.CompressionLevel
 import com.mattar.app.pipelines.ImagePdfOrientation
 import com.mattar.app.pipelines.ImagePdfQuality
 import com.mattar.app.pipelines.OcrDocumentResult
 import com.mattar.app.pipelines.OcrPipeline
+import com.mattar.app.pipelines.OcrScript
 import com.mattar.app.pipelines.PageSizePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1245,6 +1250,7 @@ fun OcrToolboxSheet(
     onExportTxt: () -> Unit = {},
     onNotify: (String) -> Unit,
     password: String? = null,
+    initialScript: OcrScript = OcrScript.LATIN,
     onEmbedSearchablePdfWithCopy: ((OcrDocumentResult, Boolean) -> Unit)? = null,
     onExportDocxResult: ((OcrDocumentResult) -> Unit)? = null,
     onExportTxtResult: ((OcrDocumentResult) -> Unit)? = null,
@@ -1262,11 +1268,12 @@ fun OcrToolboxSheet(
 ) {
     var scanning by remember { mutableStateOf(true) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    var selectedScript by rememberSaveable(doc.id) { mutableStateOf(initialScript) }
     var progressPage by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(doc.pageCount.coerceAtLeast(1)) }
     var ocrResult by remember { mutableStateOf<OcrDocumentResult?>(null) }
 
-    LaunchedEffect(doc.id, password, retryNonce) {
+    LaunchedEffect(doc.id, password, retryNonce, selectedScript) {
         scanning = true
         progressPage = 0
         val res = ocrPipeline.recognizeDocument(
@@ -1276,6 +1283,7 @@ fun OcrToolboxSheet(
                 totalPages = tot
             },
             password = password,
+            script = selectedScript,
         )
         ocrResult = res.getOrNull()
         scanning = false
@@ -1291,6 +1299,12 @@ fun OcrToolboxSheet(
             progressPage = progressPage,
             totalPages = totalPages,
             ocrResult = ocrResult,
+            selectedScript = selectedScript,
+            onSelectScript = { script ->
+                if (script != selectedScript) {
+                    selectedScript = script
+                }
+            },
             onRetry = { retryNonce += 1 },
             onDismiss = onDismiss,
             onEmbedSearchablePdf = onEmbedSearchablePdf,
@@ -1322,6 +1336,8 @@ internal fun OcrToolboxSheetContent(
     progressPage: Int,
     totalPages: Int,
     ocrResult: OcrDocumentResult?,
+    selectedScript: OcrScript = OcrScript.LATIN,
+    onSelectScript: (OcrScript) -> Unit = {},
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onEmbedSearchablePdf: (OcrDocumentResult) -> Unit = {},
@@ -1459,6 +1475,34 @@ internal fun OcrToolboxSheetContent(
             null
         },
     ) {
+        Text(
+            text = stringResource(R.string.ocr_script_label),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ocr_script_chips_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(
+                items = OcrScript.entries,
+                key = { it.name },
+            ) { script ->
+                MattarFilterChip(
+                    selected = selectedScript == script,
+                    onClick = { onSelectScript(script) },
+                    enabled = !isAnySubmitting,
+                    label = stringResource(script.labelRes),
+                    modifier = Modifier.testTag("ocr_script_chip_${script.name.lowercase()}"),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         if (scanning) {
             com.mattar.app.designsystem.components.DelayedIndicator {
                 Column(
@@ -1536,9 +1580,13 @@ internal fun OcrToolboxSheetContent(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = stringResource(R.string.tools_ocr_no_text_found),
+                            text = stringResource(
+                                R.string.tools_ocr_zero_text_script_hint,
+                                stringResource(selectedScript.labelRes),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("ocr_zero_text_script_hint"),
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -3081,6 +3129,7 @@ fun WatermarkBatesToolboxSheet(
         WatermarkBatesToolboxSheetContent(
             docName = doc.name,
             docId = doc.id,
+            pageCount = doc.pageCount.coerceAtLeast(1),
             preview = preview,
             onDismiss = onDismiss,
             onApplyWatermark = onApplyWatermark,
@@ -3095,6 +3144,120 @@ fun WatermarkBatesToolboxSheet(
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
+        )
+    }
+}
+
+private enum class ToolboxPageRangeMode {
+    ALL,
+    ODD,
+    EVEN,
+    CUSTOM,
+}
+
+private data class ResolvedPageSelection(
+    val pageIndices: Set<Int>?,
+    val targetCount: Int,
+    val isSubset: Boolean,
+    val errorUiText: UiText? = null,
+)
+
+private fun resolvePageRangeSelection(
+    mode: ToolboxPageRangeMode,
+    customInput: String,
+    pageCount: Int,
+    skipCoverPage: Boolean = false,
+): ResolvedPageSelection {
+    val safeTotal = pageCount.coerceAtLeast(1)
+    val baseIndices: Set<Int>? = when (mode) {
+        ToolboxPageRangeMode.ALL -> null
+        ToolboxPageRangeMode.ODD -> (0 until safeTotal).filter { it % 2 == 0 }.toSet()
+        ToolboxPageRangeMode.EVEN -> (0 until safeTotal).filter { it % 2 == 1 }.toSet()
+        ToolboxPageRangeMode.CUSTOM -> {
+            val validation = parsePageRangesValidated(customInput, safeTotal)
+            if (validation.errorUiText != null || validation.errorMessage != null) {
+                return ResolvedPageSelection(
+                    pageIndices = emptySet(),
+                    targetCount = 0,
+                    isSubset = true,
+                    errorUiText = validation.errorUiText ?: UiText.DynamicString(validation.errorMessage.orEmpty()),
+                )
+            }
+            validation.ranges.flatMap { range -> range.map { it - 1 } }.filter { it in 0 until safeTotal }.toSet()
+        }
+    }
+    val effectiveIndices = if (baseIndices == null) {
+        if (skipCoverPage) (1 until safeTotal).toSet() else (0 until safeTotal).toSet()
+    } else {
+        if (skipCoverPage) baseIndices - 0 else baseIndices
+    }
+    if (effectiveIndices.isEmpty()) {
+        return ResolvedPageSelection(
+            pageIndices = emptySet(),
+            targetCount = 0,
+            isSubset = true,
+            errorUiText = UiText.res(R.string.tools_page_range_no_matching_pages),
+        )
+    }
+    val isSubset = effectiveIndices.size < safeTotal
+    return ResolvedPageSelection(
+        pageIndices = if (mode == ToolboxPageRangeMode.ALL) null else baseIndices,
+        targetCount = effectiveIndices.size,
+        isSubset = isSubset,
+        errorUiText = null,
+    )
+}
+
+@Composable
+private fun ToolboxPageRangeSelector(
+    mode: ToolboxPageRangeMode,
+    onModeChange: (ToolboxPageRangeMode) -> Unit,
+    customInput: String,
+    onCustomInputChange: (String) -> Unit,
+    errorUiText: UiText?,
+    enabled: Boolean,
+    testTagPrefix: String,
+) {
+    Text(
+        text = stringResource(R.string.tools_page_range_label),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+    val modes = ToolboxPageRangeMode.entries
+    ConnectedButtonGroup(
+        options = listOf(
+            stringResource(R.string.tools_page_range_all),
+            stringResource(R.string.tools_page_range_odd),
+            stringResource(R.string.tools_page_range_even),
+            stringResource(R.string.tools_page_range_custom),
+        ),
+        selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
+        onSelect = { idx -> onModeChange(modes[idx]) },
+        enabled = enabled,
+        itemTestTag = { idx, _ -> "${testTagPrefix}_range_${modes[idx].name.lowercase(Locale.ROOT)}" },
+    )
+    if (mode == ToolboxPageRangeMode.CUSTOM) {
+        Spacer(Modifier.height(8.dp))
+        MattarOutlinedTextField(
+            value = customInput,
+            onValueChange = onCustomInputChange,
+            enabled = enabled,
+            label = { Text(stringResource(R.string.tools_page_range_custom_label)) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${testTagPrefix}_custom_range_input"),
+            colors = toolboxFieldColors,
+            singleLine = true,
+        )
+    }
+    if (errorUiText != null) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = errorUiText.asString(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("${testTagPrefix}_range_error"),
         )
     }
 }
@@ -3117,52 +3280,166 @@ internal fun WatermarkBatesToolboxSheetContent(
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     docId: String = docName,
+    pageCount: Int = 1,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val safePageCount = pageCount.coerceAtLeast(1)
+
     var selectedTab by rememberSaveable(docId) { mutableIntStateOf(0) }
     var saveAsCopy by rememberSaveable(docId) { mutableStateOf(true) }
 
-    // Tab 0: Watermark
+    // Tab 0: Watermark (Text or Image)
+    var wmIsImage by rememberSaveable(docId) { mutableStateOf(false) }
     var wmText by rememberSaveable(docId) { mutableStateOf("CONFIDENTIAL") }
     var wmDiagonal by rememberSaveable(docId) { mutableStateOf(true) }
     var wmFontSize by rememberSaveable(docId) { mutableFloatStateOf(44f) }
     var wmColor by rememberSaveable(docId) { mutableIntStateOf(0xFF9E9E9E.toInt()) }
+    var wmOpacity by rememberSaveable(docId) { mutableFloatStateOf(0.25f) }
+    var wmImageScale by rememberSaveable(docId) { mutableFloatStateOf(0.4f) }
+    var wmImageBytes by remember(docId) { mutableStateOf<ByteArray?>(null) }
+    var wmImageLoadError by remember(docId) { mutableStateOf<String?>(null) }
+    var wmRangeMode by rememberSaveable(
+        docId,
+        stateSaver = enumNameSaver(ToolboxPageRangeMode.entries, ToolboxPageRangeMode.ALL),
+    ) { mutableStateOf(ToolboxPageRangeMode.ALL) }
+    var wmCustomRange by rememberSaveable(docId) { mutableStateOf("1") }
 
-    // Tab 1: Bates Numbering
+    val wmImagePreviewBitmap = remember(wmImageBytes) {
+        val bytes = wmImageBytes ?: return@remember null
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                sample *= 2
+            }
+            BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        }.getOrNull()
+    }
+    DisposableEffect(wmImagePreviewBitmap) {
+        val current = wmImagePreviewBitmap
+        onDispose {
+            if (current != null && !current.isRecycled) {
+                current.recycle()
+            }
+        }
+    }
+
+    val imageLoadErrorMsg = stringResource(R.string.tools_watermark_image_load_error)
+    val wmImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        wmImageLoadError = null
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.readBytes()
+                    }
+                }.getOrNull()
+            }
+            if (bytes != null && bytes.isNotEmpty()) {
+                wmImageBytes = bytes
+            } else {
+                wmImageLoadError = imageLoadErrorMsg
+            }
+        }
+    }
+
+    // Tab 1: Page Numbering (Standard or Bates)
+    var numberingMode by rememberSaveable(
+        docId,
+        stateSaver = enumNameSaver(PageNumberingMode.entries, PageNumberingMode.BATES),
+    ) { mutableStateOf(PageNumberingMode.BATES) }
+    var standardFormat by rememberSaveable(
+        docId,
+        stateSaver = enumNameSaver(StandardPageNumberFormat.entries, StandardPageNumberFormat.PLAIN),
+    ) { mutableStateOf(StandardPageNumberFormat.PLAIN) }
     var batesPrefix by rememberSaveable(docId) { mutableStateOf("DOC-") }
     var batesSuffix by rememberSaveable(docId) { mutableStateOf("") }
     var batesStart by rememberSaveable(docId) { mutableStateOf("1") }
     var batesDigits by rememberSaveable(docId) { mutableIntStateOf(6) }
+    var batesFontSize by rememberSaveable(docId) { mutableFloatStateOf(10f) }
+    var batesColor by rememberSaveable(docId) { mutableIntStateOf(0xFF333333.toInt()) }
+    var skipCoverPage by rememberSaveable(docId) { mutableStateOf(false) }
     var batesPos by rememberSaveable(
         docId,
         stateSaver = enumNameSaver(BatesPosition.entries, BatesPosition.BottomRight),
     ) { mutableStateOf(BatesPosition.BottomRight) }
+    var batesRangeMode by rememberSaveable(
+        docId,
+        stateSaver = enumNameSaver(ToolboxPageRangeMode.entries, ToolboxPageRangeMode.ALL),
+    ) { mutableStateOf(ToolboxPageRangeMode.ALL) }
+    var batesCustomRange by rememberSaveable(docId) { mutableStateOf("1") }
 
-    val previewBates = "${batesPrefix}${String.format(Locale.ROOT, "%0${batesDigits}d", batesStart.toIntOrNull() ?: 1)}$batesSuffix"
+    val wmSelection = remember(wmRangeMode, wmCustomRange, safePageCount) {
+        resolvePageRangeSelection(wmRangeMode, wmCustomRange, safePageCount)
+    }
+    val batesSelection = remember(batesRangeMode, batesCustomRange, safePageCount, skipCoverPage) {
+        resolvePageRangeSelection(batesRangeMode, batesCustomRange, safePageCount, skipCoverPage = skipCoverPage)
+    }
+
+    val currentBatesConfig = BatesNumberingConfig(
+        prefix = batesPrefix,
+        suffix = batesSuffix,
+        startNumber = batesStart.toIntOrNull() ?: 1,
+        numberOfDigits = batesDigits,
+        fontSize = batesFontSize.coerceIn(8f, 24f),
+        position = batesPos,
+        mode = numberingMode,
+        standardFormat = standardFormat,
+        colorArgb = batesColor,
+        skipCoverPage = skipCoverPage,
+        pageIndices = batesSelection.pageIndices,
+    )
+    val previewPageIndex = if (skipCoverPage && safePageCount > 1) 1 else 0
+    val previewBates = formatPageNumberText(previewPageIndex, safePageCount, currentBatesConfig)
+
     val watermarkSwatches = remember {
         buildList {
             add(MattarColorSwatch(0xFF9E9E9E.toInt(), "Gray"))
             addAll(MattarEditorSwatches.penPalette)
         }
     }
+    val numberingSwatches = remember {
+        buildList {
+            add(MattarColorSwatch(0xFF333333.toInt(), "Charcoal"))
+            addAll(MattarEditorSwatches.penPalette)
+        }
+    }
     val batesDigitOptions = remember { listOf(4, 5, 6, 8) }
 
+    val canSubmitWatermark = wmSelection.errorUiText == null &&
+        if (wmIsImage) wmImageBytes?.isNotEmpty() == true else wmText.isNotBlank()
+    val canSubmitBates = batesSelection.errorUiText == null
+
     fun submitWatermark(asCopy: Boolean) {
-        if (wmText.isBlank()) return
+        if (!canSubmitWatermark) return
         if (dismissOnSubmit) onDismiss()
-        val cfg = WatermarkConfig(text = wmText, fontSize = wmFontSize, colorArgb = wmColor, diagonal = wmDiagonal)
+        val cfg = WatermarkConfig(
+            text = if (wmIsImage) "" else wmText,
+            fontSize = wmFontSize,
+            colorArgb = wmColor,
+            diagonal = wmDiagonal,
+            opacity = wmOpacity.coerceIn(0.05f, 1.0f),
+            pageIndices = wmSelection.pageIndices,
+            imageBytes = if (wmIsImage) wmImageBytes else null,
+            imageScale = wmImageScale.coerceIn(0.15f, 0.85f),
+        )
         onApplyWatermarkWithCopy?.invoke(cfg, asCopy) ?: onApplyWatermark(cfg)
     }
 
     fun submitBates(asCopy: Boolean) {
+        if (!canSubmitBates) return
         if (dismissOnSubmit) onDismiss()
-        val cfg = BatesNumberingConfig(
-            prefix = batesPrefix,
-            suffix = batesSuffix,
-            startNumber = batesStart.toIntOrNull() ?: 1,
-            numberOfDigits = batesDigits,
-            position = batesPos,
-        )
-        onApplyBatesWithCopy?.invoke(cfg, asCopy) ?: onApplyBates(cfg)
+        onApplyBatesWithCopy?.invoke(currentBatesConfig, asCopy) ?: onApplyBates(currentBatesConfig)
     }
 
     MattarActionSheetContent(
@@ -3179,7 +3456,7 @@ internal fun WatermarkBatesToolboxSheetContent(
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
         infoMessage = infoMessage,
-        errorMessage = errorMessage,
+        errorMessage = errorMessage ?: wmImageLoadError,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
@@ -3193,43 +3470,52 @@ internal fun WatermarkBatesToolboxSheetContent(
             } else if (selectedTab == 0) {
                 MattarSheetPrimaryButton(
                     onClick = {
-                        if (wmText.isNotBlank()) {
+                        if (canSubmitWatermark) {
                             submitWatermark(if (showSaveDestinationToggle) saveAsCopy else true)
                         }
                     },
-                    enabled = wmText.isNotBlank(),
+                    enabled = canSubmitWatermark,
+                    modifier = Modifier.testTag("watermark_apply_button"),
                 ) {
                     Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(
-                            if (showSaveDestinationToggle && !saveAsCopy) {
-                                R.string.tools_watermark_overwrite_action
-                            } else {
-                                R.string.tools_watermark_apply_action
-                            },
-                        ),
-                        fontWeight = FontWeight.Bold,
-                    )
+                    val overwrite = showSaveDestinationToggle && !saveAsCopy
+                    val label = when {
+                        wmSelection.isSubset && overwrite ->
+                            stringResource(R.string.tools_watermark_overwrite_subset_action, wmSelection.targetCount)
+                        wmSelection.isSubset ->
+                            stringResource(R.string.tools_watermark_apply_subset_action, wmSelection.targetCount)
+                        overwrite ->
+                            stringResource(R.string.tools_watermark_overwrite_action)
+                        else ->
+                            stringResource(R.string.tools_watermark_apply_action)
+                    }
+                    Text(label, fontWeight = FontWeight.Bold)
                 }
             } else {
                 MattarSheetPrimaryButton(
-                    onClick = { submitBates(if (showSaveDestinationToggle) saveAsCopy else true) },
-                    enabled = true,
+                    onClick = {
+                        if (canSubmitBates) {
+                            submitBates(if (showSaveDestinationToggle) saveAsCopy else true)
+                        }
+                    },
+                    enabled = canSubmitBates,
+                    modifier = Modifier.testTag("bates_apply_button"),
                 ) {
                     Icon(MaterialSymbols.BrandingWatermark, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(
-                            if (showSaveDestinationToggle && !saveAsCopy) {
-                                R.string.tools_bates_overwrite_action
-                            } else {
-                                R.string.tools_bates_add_action
-                            },
-                            previewBates,
-                        ),
-                        fontWeight = FontWeight.Bold,
-                    )
+                    val overwrite = showSaveDestinationToggle && !saveAsCopy
+                    val label = when {
+                        batesSelection.isSubset && overwrite ->
+                            stringResource(R.string.tools_numbering_overwrite_subset_action, batesSelection.targetCount, previewBates)
+                        batesSelection.isSubset ->
+                            stringResource(R.string.tools_numbering_add_subset_action, batesSelection.targetCount, previewBates)
+                        overwrite ->
+                            stringResource(R.string.tools_bates_overwrite_action, previewBates)
+                        else ->
+                            stringResource(R.string.tools_bates_add_action, previewBates)
+                    }
+                    Text(label, fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -3246,7 +3532,7 @@ internal fun WatermarkBatesToolboxSheetContent(
 
         Spacer(Modifier.height(12.dp))
 
-        // Live First-Page Preview with Watermark / Bates Overlay
+        // Live First-Page Preview with Watermark / Page Numbering Overlay
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3298,21 +3584,42 @@ internal fun WatermarkBatesToolboxSheetContent(
                     }
 
                     if (selectedTab == 0) {
-                        val scaledFontSp = with(density) { (wmFontSize * scalePtToPx).coerceIn(8f, 34f).toSp() }
-                        Text(
-                            text = wmText.ifBlank { stringResource(R.string.tools_watermark_preview_fallback) },
-                            color = Color(wmColor).copy(alpha = if (wmText.isBlank()) 0.14f else 0.34f),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = scaledFontSp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .graphicsLayer {
-                                    rotationZ = if (wmDiagonal) -45f else 0f
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag("watermark_preview_overlay"),
-                        )
+                        val effectiveAlpha = wmOpacity.coerceIn(0.05f, 1.0f)
+                        if (wmIsImage) {
+                            val imgBmp = wmImagePreviewBitmap?.takeUnless { it.isRecycled }
+                            if (imgBmp != null) {
+                                Image(
+                                    bitmap = imgBmp.asImageBitmap(),
+                                    contentDescription = stringResource(R.string.tools_watermark_image_selected_cd),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .width(fittedWidth * wmImageScale.coerceIn(0.15f, 0.85f))
+                                        .graphicsLayer {
+                                            alpha = effectiveAlpha
+                                            rotationZ = if (wmDiagonal) -45f else 0f
+                                        }
+                                        .testTag("watermark_image_preview_overlay"),
+                                )
+                            }
+                        } else {
+                            val scaledFontSp = with(density) { (wmFontSize * scalePtToPx).coerceIn(8f, 34f).toSp() }
+                            Text(
+                                text = wmText.ifBlank { stringResource(R.string.tools_watermark_preview_fallback) },
+                                color = Color(wmColor).copy(
+                                    alpha = if (wmText.isBlank()) 0.14f else effectiveAlpha,
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = scaledFontSp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        rotationZ = if (wmDiagonal) -45f else 0f
+                                    }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("watermark_preview_overlay"),
+                            )
+                        }
                     } else {
                         val batesAlignment = when (batesPos) {
                             BatesPosition.TopLeft -> Alignment.TopStart
@@ -3323,11 +3630,13 @@ internal fun WatermarkBatesToolboxSheetContent(
                             BatesPosition.BottomRight -> Alignment.BottomEnd
                         }
                         val marginDp = with(density) { (24f * scalePtToPx).coerceIn(4f, 16f).toDp() }
-                        val batesFontSp = with(density) { (10f * scalePtToPx).coerceIn(8f, 14f).toSp() }
+                        val batesFontSp = with(density) {
+                            (batesFontSize.coerceIn(8f, 24f) * scalePtToPx).coerceIn(7f, 18f).toSp()
+                        }
                         Text(
                             text = previewBates,
-                            color = LocalMattarExtendedColors.current.onDocumentPaper,
-                            fontWeight = FontWeight.Bold,
+                            color = Color(batesColor),
+                            fontWeight = if (numberingMode == PageNumberingMode.STANDARD) FontWeight.Normal else FontWeight.Bold,
                             fontSize = batesFontSp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -3345,58 +3654,161 @@ internal fun WatermarkBatesToolboxSheetContent(
 
         when (selectedTab) {
             0 -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("CONFIDENTIAL", "DRAFT", "DO NOT COPY", "SAMPLE", "APPROVED").forEach { preset ->
-                        MattarFilterChip(
-                            selected = wmText == preset,
-                            onClick = { wmText = preset },
-                            label = preset,
-                            enabled = !isSubmitting,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                MattarOutlinedTextField(
-                    value = wmText,
-                    onValueChange = { wmText = it.take(40) },
+                ConnectedButtonGroup(
+                    options = listOf(
+                        stringResource(R.string.tools_watermark_mode_text),
+                        stringResource(R.string.tools_watermark_mode_image),
+                    ),
+                    selectedIndex = if (wmIsImage) 1 else 0,
+                    onSelect = { idx -> wmIsImage = idx == 1 },
                     enabled = !isSubmitting,
-                    label = { Text(stringResource(R.string.tools_watermark_text_label)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = toolboxFieldColors,
-                    singleLine = true,
+                    itemTestTag = { idx, _ -> if (idx == 1) "watermark_mode_image" else "watermark_mode_text" },
                 )
                 Spacer(Modifier.height(10.dp))
+
+                if (!wmIsImage) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("CONFIDENTIAL", "DRAFT", "DO NOT COPY", "SAMPLE", "APPROVED").forEach { preset ->
+                            MattarFilterChip(
+                                selected = wmText == preset,
+                                onClick = { wmText = preset },
+                                label = preset,
+                                enabled = !isSubmitting,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    MattarOutlinedTextField(
+                        value = wmText,
+                        onValueChange = { wmText = it.take(40) },
+                        enabled = !isSubmitting,
+                        label = { Text(stringResource(R.string.tools_watermark_text_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = toolboxFieldColors,
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.tools_watermark_color_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        watermarkSwatches.forEach { swatch ->
+                            val isSelected = wmColor == swatch.argb
+                            AccessibleColorSwatch(
+                                color = Color(swatch.argb),
+                                selected = isSelected,
+                                contentDescription = swatch.label,
+                                onClick = { wmColor = swatch.argb },
+                                enabled = !isSubmitting,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.tools_watermark_font_size, wmFontSize.roundToInt()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = wmFontSize,
+                        onValueChange = { wmFontSize = it },
+                        enabled = !isSubmitting,
+                        valueRange = 20f..72f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val thumb = wmImagePreviewBitmap?.takeUnless { it.isRecycled }
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb.asImageBitmap(),
+                                contentDescription = stringResource(R.string.tools_watermark_image_selected_cd),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small),
+                            )
+                        }
+                        MattarSheetSecondaryButton(
+                            onClick = {
+                                wmImagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !isSubmitting,
+                            fillMaxWidth = thumb == null,
+                            modifier = Modifier
+                                .then(if (thumb != null) Modifier.weight(1f) else Modifier)
+                                .testTag("watermark_pick_image_button"),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (thumb != null) R.string.tools_watermark_change_image else R.string.tools_watermark_pick_image,
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.tools_watermark_image_scale_label, (wmImageScale * 100f).roundToInt()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = wmImageScale,
+                        onValueChange = { wmImageScale = it },
+                        enabled = !isSubmitting,
+                        valueRange = 0.15f..0.85f,
+                        modifier = Modifier.testTag("watermark_image_scale_slider"),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                }
+
                 Text(
-                    text = stringResource(R.string.tools_watermark_color_label),
+                    stringResource(R.string.tools_watermark_opacity_label, (wmOpacity * 100f).roundToInt()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    watermarkSwatches.forEach { swatch ->
-                        val isSelected = wmColor == swatch.argb
-                        AccessibleColorSwatch(
-                            color = Color(swatch.argb),
-                            selected = isSelected,
-                            contentDescription = swatch.label,
-                            onClick = { wmColor = swatch.argb },
-                            enabled = !isSubmitting,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
+                Slider(
+                    value = wmOpacity,
+                    onValueChange = { wmOpacity = it },
+                    enabled = !isSubmitting,
+                    valueRange = 0.05f..1.0f,
+                    modifier = Modifier.testTag("watermark_opacity_slider"),
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                )
+
                 MattarSwitchRow(
                     title = stringResource(R.string.tools_watermark_diagonal_stamp_title),
                     checked = wmDiagonal,
@@ -3406,18 +3818,18 @@ internal fun WatermarkBatesToolboxSheetContent(
                     titleFontWeight = FontWeight.Normal,
                     contentPadding = PaddingValues(vertical = 4.dp),
                 )
-                Text(
-                    stringResource(R.string.tools_watermark_font_size, wmFontSize.roundToInt()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = wmFontSize,
-                    onValueChange = { wmFontSize = it },
+
+                Spacer(Modifier.height(8.dp))
+                ToolboxPageRangeSelector(
+                    mode = wmRangeMode,
+                    onModeChange = { wmRangeMode = it },
+                    customInput = wmCustomRange,
+                    onCustomInputChange = { wmCustomRange = it },
+                    errorUiText = wmSelection.errorUiText,
                     enabled = !isSubmitting,
-                    valueRange = 20f..72f,
-                    colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
+                    testTagPrefix = "watermark",
                 )
+
                 if (showSaveDestinationToggle) {
                     Spacer(Modifier.height(8.dp))
                     SaveDestinationSection(
@@ -3428,50 +3840,108 @@ internal fun WatermarkBatesToolboxSheetContent(
                 }
             }
             1 -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MattarOutlinedTextField(
-                        value = batesPrefix,
-                        onValueChange = { batesPrefix = it },
-                        enabled = !isSubmitting,
-                        label = { Text(stringResource(R.string.tools_bates_prefix_label)) },
-                        modifier = Modifier.weight(1f),
-                        colors = toolboxFieldColors,
-                        singleLine = true,
-                    )
-                    MattarOutlinedTextField(
-                        value = batesSuffix,
-                        onValueChange = { batesSuffix = it },
-                        enabled = !isSubmitting,
-                        label = { Text(stringResource(R.string.tools_bates_suffix_label)) },
-                        modifier = Modifier.weight(1f),
-                        colors = toolboxFieldColors,
-                        singleLine = true,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                MattarOutlinedTextField(
-                    value = batesStart,
-                    onValueChange = { batesStart = it.filter { ch -> ch.isDigit() } },
+                ConnectedButtonGroup(
+                    options = listOf(
+                        stringResource(R.string.tools_numbering_mode_standard),
+                        stringResource(R.string.tools_numbering_mode_bates),
+                    ),
+                    selectedIndex = if (numberingMode == PageNumberingMode.STANDARD) 0 else 1,
+                    onSelect = { idx ->
+                        numberingMode = if (idx == 0) PageNumberingMode.STANDARD else PageNumberingMode.BATES
+                    },
                     enabled = !isSubmitting,
-                    label = { Text(stringResource(R.string.tools_bates_starting_number_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = toolboxFieldColors,
-                    singleLine = true,
+                    itemTestTag = { idx, _ -> if (idx == 0) "numbering_mode_standard" else "numbering_mode_bates" },
                 )
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    stringResource(R.string.tools_bates_number_length_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                ConnectedButtonGroup(
-                    options = batesDigitOptions.map { "$it" },
-                    selectedIndex = batesDigitOptions.indexOf(batesDigits).coerceAtLeast(0),
-                    onSelect = { idx -> batesDigits = batesDigitOptions[idx] },
-                    enabled = !isSubmitting,
-                )
+
+                if (numberingMode == PageNumberingMode.STANDARD) {
+                    Text(
+                        text = stringResource(R.string.tools_numbering_format_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val standardFormatOptions = listOf(
+                        StandardPageNumberFormat.PLAIN to stringResource(R.string.tools_numbering_format_plain),
+                        StandardPageNumberFormat.PAGE_OF_TOTAL to stringResource(R.string.tools_numbering_format_page_of_total),
+                        StandardPageNumberFormat.SLASH_TOTAL to stringResource(R.string.tools_numbering_format_slash_total),
+                        StandardPageNumberFormat.ROMAN_LOWER to stringResource(R.string.tools_numbering_format_roman_lower),
+                        StandardPageNumberFormat.ROMAN_UPPER to stringResource(R.string.tools_numbering_format_roman_upper),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        standardFormatOptions.forEach { (fmt, label) ->
+                            MattarFilterChip(
+                                selected = standardFormat == fmt,
+                                onClick = { standardFormat = fmt },
+                                label = label,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.testTag("standard_format_${fmt.name.lowercase(Locale.ROOT)}"),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    MattarOutlinedTextField(
+                        value = batesStart,
+                        onValueChange = { batesStart = it.filter { ch -> ch.isDigit() } },
+                        enabled = !isSubmitting,
+                        label = { Text(stringResource(R.string.tools_bates_starting_number_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = toolboxFieldColors,
+                        singleLine = true,
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MattarOutlinedTextField(
+                            value = batesPrefix,
+                            onValueChange = { batesPrefix = it },
+                            enabled = !isSubmitting,
+                            label = { Text(stringResource(R.string.tools_bates_prefix_label)) },
+                            modifier = Modifier.weight(1f),
+                            colors = toolboxFieldColors,
+                            singleLine = true,
+                        )
+                        MattarOutlinedTextField(
+                            value = batesSuffix,
+                            onValueChange = { batesSuffix = it },
+                            enabled = !isSubmitting,
+                            label = { Text(stringResource(R.string.tools_bates_suffix_label)) },
+                            modifier = Modifier.weight(1f),
+                            colors = toolboxFieldColors,
+                            singleLine = true,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    MattarOutlinedTextField(
+                        value = batesStart,
+                        onValueChange = { batesStart = it.filter { ch -> ch.isDigit() } },
+                        enabled = !isSubmitting,
+                        label = { Text(stringResource(R.string.tools_bates_starting_number_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = toolboxFieldColors,
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.tools_bates_number_length_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    ConnectedButtonGroup(
+                        options = batesDigitOptions.map { "$it" },
+                        selectedIndex = batesDigitOptions.indexOf(batesDigits).coerceAtLeast(0),
+                        onSelect = { idx -> batesDigits = batesDigitOptions[idx] },
+                        enabled = !isSubmitting,
+                    )
+                }
+
                 Spacer(Modifier.height(10.dp))
                 Text(
                     stringResource(R.string.tools_bates_position_label),
@@ -3530,6 +4000,74 @@ internal fun WatermarkBatesToolboxSheetContent(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.tools_watermark_font_size, batesFontSize.roundToInt()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = batesFontSize,
+                    onValueChange = { batesFontSize = it },
+                    enabled = !isSubmitting,
+                    valueRange = 8f..24f,
+                    modifier = Modifier.testTag("numbering_font_size_slider"),
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                )
+
+                Text(
+                    text = stringResource(R.string.tools_watermark_color_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    numberingSwatches.forEach { swatch ->
+                        val isSelected = batesColor == swatch.argb
+                        AccessibleColorSwatch(
+                            color = Color(swatch.argb),
+                            selected = isSelected,
+                            contentDescription = swatch.label,
+                            onClick = { batesColor = swatch.argb },
+                            enabled = !isSubmitting,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                MattarSwitchRow(
+                    title = stringResource(R.string.tools_numbering_skip_cover_title),
+                    subtitle = stringResource(R.string.tools_numbering_skip_cover_subtitle),
+                    checked = skipCoverPage,
+                    onCheckedChange = { skipCoverPage = it },
+                    enabled = !isSubmitting,
+                    modifier = Modifier.testTag("numbering_skip_cover_switch"),
+                    titleStyle = MaterialTheme.typography.bodyLarge,
+                    titleFontWeight = FontWeight.Normal,
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                )
+
+                Spacer(Modifier.height(8.dp))
+                ToolboxPageRangeSelector(
+                    mode = batesRangeMode,
+                    onModeChange = { batesRangeMode = it },
+                    customInput = batesCustomRange,
+                    onCustomInputChange = { batesCustomRange = it },
+                    errorUiText = batesSelection.errorUiText,
+                    enabled = !isSubmitting,
+                    testTagPrefix = "numbering",
+                )
                 if (showSaveDestinationToggle) {
                     Spacer(Modifier.height(10.dp))
                     SaveDestinationSection(

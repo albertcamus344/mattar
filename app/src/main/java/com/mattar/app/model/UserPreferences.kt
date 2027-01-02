@@ -4,6 +4,7 @@ import com.mattar.app.data.ScanExportFormat
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanPdfPageSize
 import com.mattar.app.data.ScanPdfQuality
+import com.mattar.app.pipelines.OcrScript
 
 enum class ThemeMode(val key: String, val label: String) {
     SYSTEM("SYSTEM", "System"),
@@ -91,6 +92,74 @@ enum class ReflowLineSpacing(
     }
 }
 
+enum class MarginTrimMode(val key: String) {
+    OFF("OFF"),
+    AUTO("AUTO"),
+    CUSTOM("CUSTOM"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): MarginTrimMode =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: OFF
+    }
+}
+
+/**
+ * Normalized view-only margin trim insets (0.0..0.32 per edge) preserving at least 35% of page width/height.
+ */
+data class MarginTrimInsets(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 0f,
+    val bottom: Float = 0f,
+) {
+    fun normalized(): MarginTrimInsets {
+        val maxSingle = 0.32f
+        val minRemaining = 0.35f
+        var l = left.coerceIn(0f, maxSingle)
+        var r = right.coerceIn(0f, maxSingle)
+        if (1f - l - r < minRemaining) {
+            val scale = (1f - minRemaining) / (l + r).coerceAtLeast(0.001f)
+            l *= scale
+            r *= scale
+        }
+        var t = top.coerceIn(0f, maxSingle)
+        var b = bottom.coerceIn(0f, maxSingle)
+        if (1f - t - b < minRemaining) {
+            val scale = (1f - minRemaining) / (t + b).coerceAtLeast(0.001f)
+            t *= scale
+            b *= scale
+        }
+        return MarginTrimInsets(left = l, top = t, right = r, bottom = b)
+    }
+
+    val isZero: Boolean
+        get() = left <= 0.001f && top <= 0.001f && right <= 0.001f && bottom <= 0.001f
+}
+
+/**
+ * Session-scoped custom view-only margin trim settings (never persisted to disk or written to the PDF).
+ */
+data class CustomMarginTrimConfig(
+    val separateOddEven: Boolean = false,
+    val allInsets: MarginTrimInsets = MarginTrimInsets(),
+    val oddInsets: MarginTrimInsets = MarginTrimInsets(),
+    val evenInsets: MarginTrimInsets = MarginTrimInsets(),
+) {
+    fun insetsForPage(pageIndex: Int): MarginTrimInsets {
+        val raw = if (!separateOddEven) {
+            allInsets
+        } else if (pageIndex % 2 == 0) {
+            // 1-based odd page (page 1, 3, 5...)
+            oddInsets
+        } else {
+            // 1-based even page (page 2, 4, 6...)
+            evenInsets
+        }
+        return raw.normalized()
+    }
+}
+
 data class UserProfilePreferences(
     val displayName: String = "",
     val email: String = "",
@@ -114,6 +183,9 @@ data class UserProfilePreferences(
     val scanExportQuality: String = ScanPdfQuality.STANDARD.name,
     val scanEmbedOcrText: Boolean = false,
     val scanExportFormat: String = ScanExportFormat.PDF.name,
+    val scanOcrScript: String = OcrScript.LATIN.key,
+    val marginTrimMode: String = MarginTrimMode.OFF.key,
+    val marginTrimPaddingFraction: Float = DEFAULT_MARGIN_TRIM_PADDING,
 ) {
     fun defaultScanPdfPageSize(): ScanPdfPageSize = when {
         defaultPageSize.equals("US Letter", ignoreCase = true) ||
@@ -133,6 +205,7 @@ data class UserProfilePreferences(
             scanExportQuality = options.quality.name,
             scanEmbedOcrText = options.embedOcrText,
             scanExportFormat = options.format.name,
+            scanOcrScript = options.ocrScript.key,
         )
     }
 
@@ -150,11 +223,13 @@ data class UserProfilePreferences(
         val resolvedFormat = ScanExportFormat.entries
             .firstOrNull { it.name.equals(scanExportFormat.trim(), ignoreCase = true) }
             ?: ScanExportFormat.PDF
+        val resolvedOcrScript = OcrScript.fromKey(scanOcrScript)
         return ScanExportOptions(
             pageSize = resolvedPageSize,
             quality = resolvedQuality,
             embedOcrText = scanEmbedOcrText,
             format = resolvedFormat,
+            ocrScript = resolvedOcrScript,
         )
     }
 
@@ -162,8 +237,14 @@ data class UserProfilePreferences(
         const val MIN_REFLOW_FONT_SIZE_SP = 14f
         const val MAX_REFLOW_FONT_SIZE_SP = 28f
         const val DEFAULT_REFLOW_FONT_SIZE_SP = 18f
+        const val MIN_MARGIN_TRIM_PADDING = 0f
+        const val MAX_MARGIN_TRIM_PADDING = 0.10f
+        const val DEFAULT_MARGIN_TRIM_PADDING = 0.02f
 
         fun clampReflowFontSizeSp(sizeSp: Float): Float =
             sizeSp.coerceIn(MIN_REFLOW_FONT_SIZE_SP, MAX_REFLOW_FONT_SIZE_SP)
+
+        fun clampMarginTrimPadding(padding: Float): Float =
+            if (padding.isFinite()) padding.coerceIn(MIN_MARGIN_TRIM_PADDING, MAX_MARGIN_TRIM_PADDING) else DEFAULT_MARGIN_TRIM_PADDING
     }
 }

@@ -95,6 +95,7 @@ import com.mattar.app.model.ThemeMode
 import com.mattar.app.model.UserProfilePreferences
 import com.mattar.app.model.formatBackupTimestampText
 import com.mattar.app.model.formatBytes
+import com.mattar.app.pipelines.OcrScript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +107,7 @@ private enum class SettingsPickerSheet {
     PageSize,
     ScanExportPageSize,
     ScanExportQuality,
+    ScanOcrScript,
     LibraryLayout,
     OpeningMode,
     Signatures,
@@ -350,6 +352,18 @@ fun ProfileSettingsSheet(
                             shape = itemShape,
                             testTag = "settings_scan_export_quality_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.ScanExportQuality },
+                        )
+                    },
+                    { itemShape ->
+                        val resolvedScanOcrScript = profile.resolveScanExportOptions().ocrScript
+                        SettingsRowCard(
+                            icon = MaterialSymbols.DocumentScanner,
+                            title = stringResource(R.string.settings_default_ocr_script_title),
+                            subtitle = stringResource(resolvedScanOcrScript.labelRes),
+                            showChevron = true,
+                            shape = itemShape,
+                            testTag = "settings_default_ocr_script_row",
+                            onClick = { activePickerSheet = SettingsPickerSheet.ScanOcrScript },
                         )
                     },
                     { itemShape ->
@@ -747,6 +761,26 @@ fun ProfileSettingsSheet(
                         testTag = "scan_quality_${qualityOption.name.lowercase()}",
                         onClick = {
                             onUpdateProfile { it.copy(scanExportQuality = qualityOption.name) }
+                            activePickerSheet = null
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsPickerSheet.ScanOcrScript -> {
+            val resolvedOcrScript = profile.resolveScanExportOptions().ocrScript
+            SettingsRadioDialog(
+                title = stringResource(R.string.settings_default_ocr_script_title),
+                onDismiss = { activePickerSheet = null },
+            ) {
+                OcrScript.entries.forEach { scriptOption ->
+                    SettingsRadioOptionRow(
+                        label = stringResource(scriptOption.labelRes),
+                        selected = resolvedOcrScript == scriptOption,
+                        testTag = "scan_ocr_script_${scriptOption.name.lowercase()}",
+                        onClick = {
+                            onUpdateProfile { it.copy(scanOcrScript = scriptOption.name) }
                             activePickerSheet = null
                         },
                     )

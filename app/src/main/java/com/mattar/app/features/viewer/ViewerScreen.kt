@@ -238,6 +238,7 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var pendingAutoSelectImagePage by mutableStateOf<Int?>(null)
     var pendingAutoSelectImageKnownIds by mutableStateOf<Set<String>>(emptySet())
     var showViewSettings by mutableStateOf(false)
+    var customMarginTrim by mutableStateOf(com.mattar.app.model.CustomMarginTrimConfig())
     var showGoToPageDialog by mutableStateOf(false)
     var appliedInitialSearchDocId by mutableStateOf<String?>(null)
     var showOutlineBookmarks by mutableStateOf(false)

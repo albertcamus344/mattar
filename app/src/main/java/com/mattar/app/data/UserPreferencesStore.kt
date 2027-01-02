@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.core.content.edit
 import com.mattar.app.model.DocumentSortField
 import com.mattar.app.model.EditorMode
+import com.mattar.app.model.MarginTrimMode
 import com.mattar.app.model.PdfPageColorTheme
 import com.mattar.app.model.PdfViewLayoutMode
 import com.mattar.app.model.ReflowLineSpacing
 import com.mattar.app.model.UserProfilePreferences
+import com.mattar.app.pipelines.OcrScript
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -179,6 +181,15 @@ class UserPreferencesStore(
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: ScanExportFormat.PDF.name,
+            scanOcrScript = OcrScript.fromKey(
+                prefs.getString(KEY_SCAN_OCR_SCRIPT, OcrScript.LATIN.key),
+            ).key,
+            marginTrimMode = MarginTrimMode.fromKey(
+                prefs.getString(KEY_MARGIN_TRIM_MODE, MarginTrimMode.OFF.key),
+            ).key,
+            marginTrimPaddingFraction = UserProfilePreferences.clampMarginTrimPadding(
+                prefs.getFloat(KEY_MARGIN_TRIM_PADDING, UserProfilePreferences.DEFAULT_MARGIN_TRIM_PADDING),
+            ),
         )
     }
 
@@ -217,6 +228,9 @@ class UserPreferencesStore(
             scanExportPageSize = normalizedScanPageSize,
             scanExportQuality = normalizedScanQuality,
             scanExportFormat = normalizedScanFormat,
+            scanOcrScript = OcrScript.fromKey(updated.scanOcrScript).key,
+            marginTrimMode = MarginTrimMode.fromKey(updated.marginTrimMode).key,
+            marginTrimPaddingFraction = UserProfilePreferences.clampMarginTrimPadding(updated.marginTrimPaddingFraction),
         )
         prefs.edit {
             putString("display_name", trimmed.displayName)
@@ -245,6 +259,9 @@ class UserPreferencesStore(
             putString(KEY_SCAN_EXPORT_QUALITY, trimmed.scanExportQuality)
             putBoolean(KEY_SCAN_EMBED_OCR_TEXT, trimmed.scanEmbedOcrText)
             putString(KEY_SCAN_EXPORT_FORMAT, trimmed.scanExportFormat)
+            putString(KEY_SCAN_OCR_SCRIPT, trimmed.scanOcrScript)
+            putString(KEY_MARGIN_TRIM_MODE, trimmed.marginTrimMode)
+            putFloat(KEY_MARGIN_TRIM_PADDING, trimmed.marginTrimPaddingFraction)
         }
         _profile.value = trimmed
     }
@@ -348,6 +365,9 @@ class UserPreferencesStore(
         const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
         const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"
         const val KEY_SCAN_EXPORT_FORMAT = "scan_export_format"
+        const val KEY_SCAN_OCR_SCRIPT = "scan_ocr_script"
+        const val KEY_MARGIN_TRIM_MODE = "margin_trim_mode"
+        const val KEY_MARGIN_TRIM_PADDING = "margin_trim_padding"
         const val KEY_LAST_FIXED_LAYOUT_MODE = "last_fixed_pdf_view_layout_mode"
         const val KEY_TWO_PAGE_COVER_SEPARATE = "two_page_cover_separate"
         const val KEY_REFLOW_FONT_SIZE_SP = "reflow_font_size_sp"

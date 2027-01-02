@@ -94,6 +94,7 @@ object TiledPageLayout {
         visibleNormRect: RectF,
         tileSizePx: Int = TILE_SIZE_PX,
         maxTiles: Int = MAX_VISIBLE_TILES_PER_PAGE,
+        viewCropNorm: RectF? = null,
     ): List<TileSpec> {
         if (zoom < TILED_RENDER_MIN_ZOOM) return emptyList()
         if (basePageWidthPx <= 0 || basePageHeightPx <= 0 || tileSizePx <= 0) return emptyList()
@@ -107,10 +108,20 @@ object TiledPageLayout {
         val fullW = (basePageWidthPx.toDouble() * uniformScale).toInt().coerceIn(1, MAX_VIRTUAL_PAGE_DIM_PX)
         val fullH = (basePageHeightPx.toDouble() * uniformScale).toInt().coerceIn(1, MAX_VIRTUAL_PAGE_DIM_PX)
 
-        val l = visibleNormRect.left.coerceIn(0f, 1f)
-        val t = visibleNormRect.top.coerceIn(0f, 1f)
-        val r = visibleNormRect.right.coerceIn(l, 1f)
-        val b = visibleNormRect.bottom.coerceIn(t, 1f)
+        var l = visibleNormRect.left.coerceIn(0f, 1f)
+        var t = visibleNormRect.top.coerceIn(0f, 1f)
+        var r = visibleNormRect.right.coerceIn(l, 1f)
+        var b = visibleNormRect.bottom.coerceIn(t, 1f)
+        if (viewCropNorm != null) {
+            val cl = viewCropNorm.left.coerceIn(0f, 0.9f)
+            val ct = viewCropNorm.top.coerceIn(0f, 0.9f)
+            val cr = viewCropNorm.right.coerceIn(cl + 0.05f, 1f)
+            val cb = viewCropNorm.bottom.coerceIn(ct + 0.05f, 1f)
+            l = max(l, cl)
+            t = max(t, ct)
+            r = min(r, cr)
+            b = min(b, cb)
+        }
         if (r - l <= 0.001f || b - t <= 0.001f) return emptyList()
 
         val numCols = ceil(fullW.toDouble() / tileSizePx).toInt().coerceAtLeast(1)

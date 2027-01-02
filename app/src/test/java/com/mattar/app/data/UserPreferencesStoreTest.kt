@@ -248,4 +248,36 @@ class UserPreferencesStoreTest {
         )
         assertEquals(ScanPdfPageSize.LETTER.name, keptExplicit.scanExportPageSize)
     }
+
+    @Test
+    fun ocrScriptAndMarginTrimPreferencesPersistAndFallbackSafely() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("mattar_user_preferences", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val initial = UserPreferencesStore(context)
+        assertEquals(com.mattar.app.pipelines.OcrScript.LATIN, initial.profile.value.resolveScanExportOptions().ocrScript)
+        assertEquals(com.mattar.app.model.MarginTrimMode.OFF.key, initial.profile.value.marginTrimMode)
+
+        initial.updateProfile {
+            it.copy(
+                scanOcrScript = com.mattar.app.pipelines.OcrScript.KOREAN.name,
+                marginTrimMode = com.mattar.app.model.MarginTrimMode.AUTO.key,
+                marginTrimPaddingFraction = 0.04f,
+            )
+        }
+
+        val afterRestart = UserPreferencesStore(context)
+        assertEquals(com.mattar.app.pipelines.OcrScript.KOREAN, afterRestart.profile.value.resolveScanExportOptions().ocrScript)
+        assertEquals(com.mattar.app.model.MarginTrimMode.AUTO.key, afterRestart.profile.value.marginTrimMode)
+        assertEquals(0.04f, afterRestart.profile.value.marginTrimPaddingFraction, 0.001f)
+
+        prefs.edit()
+            .putString("scan_ocr_script", "CORRUPT_SCRIPT")
+            .putString("margin_trim_mode", "CORRUPT_MODE")
+            .commit()
+        val recovered = UserPreferencesStore(context)
+        assertEquals(com.mattar.app.pipelines.OcrScript.LATIN, recovered.profile.value.resolveScanExportOptions().ocrScript)
+        assertEquals(com.mattar.app.model.MarginTrimMode.OFF, com.mattar.app.model.MarginTrimMode.fromKey(recovered.profile.value.marginTrimMode))
+    }
 }

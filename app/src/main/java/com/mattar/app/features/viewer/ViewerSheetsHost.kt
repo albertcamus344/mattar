@@ -366,6 +366,14 @@ internal fun ViewerSheetsHost(
             onTwoPageCoverSeparateChange = { separate ->
                 vm.prefsStore.updateProfile { it.copy(twoPageCoverSeparate = separate) }
             },
+            marginTrimMode = com.mattar.app.model.MarginTrimMode.fromKey(profile.marginTrimMode),
+            onMarginTrimModeChange = { trimMode ->
+                vm.prefsStore.updateProfile { it.copy(marginTrimMode = trimMode.key) }
+            },
+            customMarginTrim = uiState.customMarginTrim,
+            onCustomMarginTrimChange = { updated ->
+                uiState.customMarginTrim = updated
+            },
             fitToWidthLocked = profile.fitToWidthLocked,
             keepScreenOnWhileReading = profile.keepScreenOnWhileReading,
             reflowFontSizeSp = profile.reflowFontSizeSp,

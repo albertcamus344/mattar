@@ -2,6 +2,7 @@ package com.mattar.app.pdf
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.graphics.RectF
 import com.mattar.app.model.AcroFormFieldInfo
@@ -78,6 +79,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTerminalField
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
 import com.tom_roush.pdfbox.util.Matrix
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -90,6 +92,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 data class DigitalCertConfig(
@@ -129,6 +132,66 @@ data class PrecomputedRedactionMatches(
     val fileLength: Long,
 )
 
+enum class PageNumberingMode {
+    STANDARD,
+    BATES,
+}
+
+enum class StandardPageNumberFormat {
+    PLAIN,
+    PAGE_OF_TOTAL,
+    SLASH_TOTAL,
+    ROMAN_LOWER,
+    ROMAN_UPPER,
+}
+
+fun toRomanNumeral(number: Int, uppercase: Boolean = false): String {
+    if (number <= 0) return number.toString()
+    val values = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1)
+    val symbols = arrayOf("M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I")
+    var remaining = number.coerceAtMost(3999)
+    val sb = StringBuilder()
+    for (i in values.indices) {
+        while (remaining >= values[i]) {
+            sb.append(symbols[i])
+            remaining -= values[i]
+        }
+    }
+    val upper = sb.toString()
+    return if (uppercase) upper else upper.lowercase(Locale.ROOT)
+}
+
+fun formatPageNumberText(
+    pageIndex: Int,
+    totalPages: Int,
+    config: BatesNumberingConfig,
+): String {
+    return when (config.mode) {
+        PageNumberingMode.BATES -> {
+            val number = (config.startNumber + pageIndex).coerceAtLeast(0)
+            val digits = config.numberOfDigits.coerceIn(1, 12)
+            val formattedNumber = String.format(Locale.ROOT, "%0${digits}d", number)
+            "${config.prefix}$formattedNumber${config.suffix}"
+        }
+        PageNumberingMode.STANDARD -> {
+            val offset = if (config.skipCoverPage) (pageIndex - 1).coerceAtLeast(0) else pageIndex
+            val number = (config.startNumber + offset).coerceAtLeast(1)
+            val effectiveTotal = if (config.skipCoverPage) {
+                (totalPages - 1).coerceAtLeast(1)
+            } else {
+                totalPages.coerceAtLeast(1)
+            }
+            when (config.standardFormat) {
+                StandardPageNumberFormat.PLAIN -> "$number"
+                StandardPageNumberFormat.PAGE_OF_TOTAL -> "Page $number of $effectiveTotal"
+                StandardPageNumberFormat.SLASH_TOTAL -> "$number / $effectiveTotal"
+                StandardPageNumberFormat.ROMAN_LOWER -> toRomanNumeral(number, uppercase = false)
+                StandardPageNumberFormat.ROMAN_UPPER -> toRomanNumeral(number, uppercase = true)
+            }
+        }
+    }
+}
+
 data class BatesNumberingConfig(
     val prefix: String = "DOC-",
     val suffix: String = "",
@@ -136,6 +199,11 @@ data class BatesNumberingConfig(
     val numberOfDigits: Int = 6,
     val fontSize: Float = 10f,
     val position: BatesPosition = BatesPosition.BottomRight,
+    val mode: PageNumberingMode = PageNumberingMode.BATES,
+    val standardFormat: StandardPageNumberFormat = StandardPageNumberFormat.PLAIN,
+    val colorArgb: Int = 0xFF333333.toInt(),
+    val skipCoverPage: Boolean = false,
+    val pageIndices: Set<Int>? = null,
 )
 
 /**
@@ -3011,7 +3079,7 @@ class PdfDocumentOperations(
         value.map { ch -> if (ch.code in 0x20..0x7E) ch else ' ' }.joinToString("").trim()
 
     /**
-     * Sequential Bates Numbering across all document pages.
+     * Standard or Sequential Bates Page Numbering across selected document pages.
      */
     fun addBatesNumbering(
         file: File,
@@ -3020,7 +3088,25 @@ class PdfDocumentOperations(
     ): Boolean {
         return PdfBoxMemory.editDocument(file) { doc ->
             val totalPages = doc.numberOfPages
-            for (i in 0 until totalPages) {
+            if (totalPages <= 0) return@editDocument false
+            val targetIndices = (0 until totalPages).filter { idx ->
+                val inRange = config.pageIndices == null || idx in config.pageIndices
+                val skippedCover = config.skipCoverPage && idx == 0
+                inRange && !skippedCover
+            }
+            if (targetIndices.isEmpty()) return@editDocument false
+
+            val fontSize = config.fontSize.coerceIn(8f, 24f)
+            val r = ((config.colorArgb shr 16) and 0xFF) / 255f
+            val g = ((config.colorArgb shr 8) and 0xFF) / 255f
+            val b = (config.colorArgb and 0xFF) / 255f
+            val font = if (config.mode == PageNumberingMode.STANDARD) {
+                PDType1Font.HELVETICA
+            } else {
+                PDType1Font.HELVETICA_BOLD
+            }
+
+            for (i in targetIndices) {
                 ensureActive()
                 val page = doc.getPage(i)
                 val crop = page.cropBox
@@ -3029,12 +3115,9 @@ class PdfDocumentOperations(
                 val cropX = crop.lowerLeftX
                 val cropY = crop.lowerLeftY
 
-                val number = config.startNumber + i
-                val formattedNumber = String.format(Locale.ROOT, "%0${config.numberOfDigits}d", number)
-                val batesText = "${config.prefix}$formattedNumber${config.suffix}"
-
-                val font = PDType1Font.HELVETICA_BOLD
-                val textW = font.getStringWidth(batesText) / 1000f * config.fontSize
+                val labelText = sanitizePdfWinAnsiText(formatPageNumberText(i, totalPages, config))
+                if (labelText.isEmpty()) continue
+                val textW = font.getStringWidth(labelText) / 1000f * fontSize
 
                 val margin = 24f
                 val (tx, ty) = when (config.position) {
@@ -3048,11 +3131,11 @@ class PdfDocumentOperations(
 
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
                     cs.saveGraphicsState()
-                    cs.setNonStrokingColor(0.2f, 0.2f, 0.2f)
+                    cs.setNonStrokingColor(r, g, b)
                     cs.beginText()
-                    cs.setFont(font, config.fontSize)
+                    cs.setFont(font, fontSize)
                     cs.newLineAtOffset(tx, ty)
-                    cs.showText(batesText)
+                    cs.showText(labelText)
                     cs.endText()
                     cs.restoreGraphicsState()
                 }
@@ -3065,53 +3148,149 @@ class PdfDocumentOperations(
     // Watermarking
     // ---------------------------------------------------------------------------------------------
 
+    private fun downscaleWatermarkImageBytes(rawBytes: ByteArray, maxEdgePx: Int = 1024): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        if (srcW <= 0 || srcH <= 0) return rawBytes
+        if (srcW <= maxEdgePx && srcH <= maxEdgePx) return rawBytes
+
+        var sampleSize = 1
+        while ((srcW / sampleSize) > maxEdgePx * 2 || (srcH / sampleSize) > maxEdgePx * 2) {
+            sampleSize *= 2
+        }
+        val decoded = BitmapFactory.decodeByteArray(
+            rawBytes,
+            0,
+            rawBytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sampleSize },
+        ) ?: return rawBytes
+        val scaled = try {
+            val longest = max(decoded.width, decoded.height)
+            if (longest > maxEdgePx) {
+                val ratio = maxEdgePx.toFloat() / longest.toFloat()
+                val dstW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+                val dstH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, dstW, dstH, true)
+            } else {
+                decoded
+            }
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("PdfDocumentOperations", "Watermark image scaling failed; using original bitmap", e)
+            decoded
+        }
+        return try {
+            val out = ByteArrayOutputStream()
+            val hasAlpha = scaled.hasAlpha()
+            val format = if (hasAlpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            val quality = if (hasAlpha) 100 else 88
+            if (scaled.compress(format, quality, out)) {
+                out.toByteArray()
+            } else {
+                rawBytes
+            }
+        } finally {
+            if (scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+            if (!decoded.isRecycled) decoded.recycle()
+        }
+    }
+
     fun addWatermark(
         file: File,
         config: WatermarkConfig,
         ensureActive: () -> Unit = {},
     ): Boolean {
-        if (config.text.isBlank()) return false
+        val rawImageBytes = config.imageBytes?.takeIf { it.isNotEmpty() }
+        val isImage = rawImageBytes != null
+        if (!isImage && config.text.isBlank()) return false
         return PdfBoxMemory.editDocument(file) { doc ->
-            doc.pages.forEach { page ->
+            val totalPages = doc.numberOfPages
+            if (totalPages <= 0) return@editDocument false
+            val targetIndices = (0 until totalPages).filter { idx ->
+                config.pageIndices == null || idx in config.pageIndices
+            }
+            if (targetIndices.isEmpty()) return@editDocument false
+
+            val clampedOpacity = config.opacity.coerceIn(0.05f, 1.0f)
+            val sharedImageXObject: PDImageXObject? = if (rawImageBytes != null) {
+                val safeBytes = downscaleWatermarkImageBytes(rawImageBytes)
+                runCatching {
+                    PDImageXObject.createFromByteArray(doc, safeBytes, "watermark_logo")
+                }.getOrNull() ?: return@editDocument false
+            } else {
+                null
+            }
+            val imageScale = config.imageScale.coerceIn(0.15f, 0.85f)
+
+            for (pageIndex in targetIndices) {
                 ensureActive()
+                val page = doc.getPage(pageIndex)
                 val pageW = page.cropBox.width
                 val pageH = page.cropBox.height
                 val cropX = page.cropBox.lowerLeftX
                 val cropY = page.cropBox.lowerLeftY
+                val cx = cropX + pageW / 2f
+                val cy = cropY + pageH / 2f
 
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
                     cs.saveGraphicsState()
                     val gState = PDExtendedGraphicsState()
-                    gState.nonStrokingAlphaConstant = 0.22f
+                    gState.nonStrokingAlphaConstant = clampedOpacity
                     cs.setGraphicsStateParameters(gState)
 
-                    val r = ((config.colorArgb shr 16) and 0xFF) / 255f
-                    val g = ((config.colorArgb shr 8) and 0xFF) / 255f
-                    val b = (config.colorArgb and 0xFF) / 255f
-                    cs.setNonStrokingColor(r, g, b)
-
-                    runCatching {
-                        val fontSize = config.fontSize
-                        val font = PDType1Font.HELVETICA_BOLD
-                        val textW = font.getStringWidth(config.text) / 1000f * fontSize
-                        val cx = cropX + pageW / 2f
-                        val cy = cropY + pageH / 2f
-
-                        cs.beginText()
-                        cs.setFont(font, fontSize)
-
+                    if (sharedImageXObject != null) {
+                        val imgW = sharedImageXObject.width.coerceAtLeast(1).toFloat()
+                        val imgH = sharedImageXObject.height.coerceAtLeast(1).toFloat()
+                        val aspect = imgH / imgW
+                        var drawW = pageW * imageScale
+                        var drawH = drawW * aspect
+                        val maxH = pageH * 0.85f
+                        if (drawH > maxH) {
+                            drawH = maxH
+                            drawW = drawH / aspect
+                        }
                         if (config.diagonal) {
                             val angle = Math.toRadians(45.0)
                             val cosA = cos(angle).toFloat()
                             val sinA = sin(angle).toFloat()
-                            val tx = cx - (textW / 2f) * cosA
-                            val ty = cy - (textW / 2f) * sinA
-                            cs.setTextMatrix(Matrix(cosA, sinA, -sinA, cosA, tx, ty))
+                            // Translate to center, rotate 45 deg, then draw image centered at (-drawW/2, -drawH/2)
+                            val tx = cx - (drawW / 2f) * cosA + (drawH / 2f) * sinA
+                            val ty = cy - (drawW / 2f) * sinA - (drawH / 2f) * cosA
+                            cs.transform(Matrix(cosA, sinA, -sinA, cosA, tx, ty))
+                            cs.drawImage(sharedImageXObject, 0f, 0f, drawW, drawH)
                         } else {
-                            cs.newLineAtOffset(cx - textW / 2f, cy)
+                            cs.drawImage(sharedImageXObject, cx - drawW / 2f, cy - drawH / 2f, drawW, drawH)
                         }
-                        cs.showText(config.text)
-                        cs.endText()
+                    } else {
+                        val r = ((config.colorArgb shr 16) and 0xFF) / 255f
+                        val g = ((config.colorArgb shr 8) and 0xFF) / 255f
+                        val b = (config.colorArgb and 0xFF) / 255f
+                        cs.setNonStrokingColor(r, g, b)
+
+                        runCatching {
+                            val fontSize = config.fontSize
+                            val font = PDType1Font.HELVETICA_BOLD
+                            val sanitizedText = sanitizePdfWinAnsiText(config.text)
+                            if (sanitizedText.isNotEmpty()) {
+                                val textW = font.getStringWidth(sanitizedText) / 1000f * fontSize
+                                cs.beginText()
+                                cs.setFont(font, fontSize)
+
+                                if (config.diagonal) {
+                                    val angle = Math.toRadians(45.0)
+                                    val cosA = cos(angle).toFloat()
+                                    val sinA = sin(angle).toFloat()
+                                    val tx = cx - (textW / 2f) * cosA
+                                    val ty = cy - (textW / 2f) * sinA
+                                    cs.setTextMatrix(Matrix(cosA, sinA, -sinA, cosA, tx, ty))
+                                } else {
+                                    cs.newLineAtOffset(cx - textW / 2f, cy)
+                                }
+                                cs.showText(sanitizedText)
+                                cs.endText()
+                            }
+                        }
                     }
                     cs.restoreGraphicsState()
                 }

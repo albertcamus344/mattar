@@ -8011,6 +8011,8 @@ class AppViewModel internal constructor(
             notify(
                 if (saveAsCopy) {
                     UiText.StringResource(R.string.vm_page_numbering_saved_copy, updated.name)
+                } else if (config.mode == com.mattar.app.pdf.PageNumberingMode.STANDARD) {
+                    UiText.StringResource(R.string.vm_standard_page_numbering_added)
                 } else {
                     UiText.StringResource(R.string.vm_page_numbering_added, config.prefix)
                 },
@@ -8103,6 +8105,8 @@ class AppViewModel internal constructor(
             notify(
                 if (saveAsCopy) {
                     UiText.StringResource(R.string.vm_watermark_saved_copy, updated.name)
+                } else if (config.isImageWatermark) {
+                    UiText.StringResource(R.string.vm_watermark_image_applied, doc.name)
                 } else {
                     UiText.StringResource(R.string.vm_watermark_applied, config.text, doc.name)
                 },
