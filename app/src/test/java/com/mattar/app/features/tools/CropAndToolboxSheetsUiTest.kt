@@ -484,21 +484,21 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithText("Export Word").assertIsEnabled()
         composeRule.onNodeWithText("Make PDF searchable").assertIsEnabled()
 
-        // Export text spins only Export text and leaves primary label unspun but disabled
+        // Export text swaps footer actions for ToolboxSheetProgressSection and disables close
         submittingAction = OcrSubmitAction.EXPORT_TXT
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Close Scan text").assertIsNotEnabled()
         composeRule.onAllNodesWithText("Exporting text…").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithText("Export Word").assertIsNotEnabled()
-        composeRule.onNodeWithText("Make PDF searchable").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Export Word").assertDoesNotExist()
+        composeRule.onNodeWithText("Make PDF searchable").assertDoesNotExist()
         composeRule.onNodeWithText("Making PDF searchable…").assertDoesNotExist()
 
-        // Export Word spins only Export Word
+        // Export Word shows Exporting Word… progress section and hides footer actions
         submittingAction = OcrSubmitAction.EXPORT_DOCX
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("Exporting Word…").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithText("Export text").assertIsNotEnabled()
-        composeRule.onNodeWithText("Make PDF searchable").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Export text").assertDoesNotExist()
+        composeRule.onNodeWithText("Make PDF searchable").assertDoesNotExist()
 
         // Stats badges and Share/Save toggle are removed
         composeRule.onNodeWithText("1 Pages").assertDoesNotExist()
@@ -507,12 +507,12 @@ class CropAndToolboxSheetsUiTest {
         composeRule.onNodeWithText("Save to device").assertDoesNotExist()
         composeRule.onNodeWithText("Share").assertDoesNotExist()
 
-        // Embed PDF spins only Make PDF searchable
+        // Embed PDF shows Making PDF searchable… progress section and hides footer actions
         submittingAction = OcrSubmitAction.EMBED_PDF
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("Making PDF searchable…").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithText("Export text").assertIsNotEnabled()
-        composeRule.onNodeWithText("Export Word").assertIsNotEnabled()
+        composeRule.onNodeWithText("Export text").assertDoesNotExist()
+        composeRule.onNodeWithText("Export Word").assertDoesNotExist()
     }
 
     @Test

@@ -30,11 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.designsystem.components.MaterialSymbols
-import com.mattar.app.designsystem.components.MattarErrorBanner
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MattarSegmentedCard
-import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.theme.MattarSegmentedGroupDefaults
@@ -55,44 +53,67 @@ fun ExternalShareImportSheet(
     val hasLockedPdf = pendingShare.items.any { it.isEncrypted }
     val sheetTitle = pluralStringResource(R.plurals.external_share_title, count, count)
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = sheetTitle,
+        subtitle = stringResource(R.string.external_share_subtitle),
         onDismissRequest = onDismiss,
+        closeContentDescription = stringResource(R.string.external_share_close_cd),
         paneTitle = sheetTitle,
-        scrollable = true,
         bottomPadding = 24.dp,
+        errorMessage = if (hasLockedPdf) stringResource(R.string.external_share_locked_warning) else null,
+        footer = {
+            MattarSheetPrimaryButton(
+                onClick = onMergeIntoOne,
+                enabled = !isLoadingPreviews && !hasLockedPdf,
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.CallMerge,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.external_share_merge_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            MattarSheetSecondaryButton(
+                onClick = onImportSeparately,
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.DriveFileMove,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = pluralStringResource(R.plurals.external_share_import_separately_button, count, count),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        },
     ) {
-        MattarSheetHeader(
-            title = sheetTitle,
-            subtitle = stringResource(R.string.external_share_subtitle),
-            onDismiss = onDismiss,
-            closeContentDescription = stringResource(R.string.external_share_close_cd),
-        )
-
         if (isLoadingPreviews) {
-            Spacer(modifier = Modifier.height(12.dp))
-            MattarProgressBar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("external_share_loading_progress"),
-                activeColor = scheme.primary,
-                trackColor = scheme.surfaceContainerHigh,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.external_share_inspecting),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MattarProgressBar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("external_share_loading_progress"),
+                    activeColor = scheme.primary,
+                    trackColor = scheme.surfaceContainerHigh,
+                )
+                Text(
+                    text = stringResource(R.string.external_share_inspecting),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
-
-        if (hasLockedPdf) {
-            Spacer(modifier = Modifier.height(12.dp))
-            MattarErrorBanner(
-                message = stringResource(R.string.external_share_locked_warning),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -107,43 +128,6 @@ fun ExternalShareImportSheet(
                     SharedPdfPreviewRow(item = item)
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        MattarSheetPrimaryButton(
-            onClick = onMergeIntoOne,
-            enabled = !isLoadingPreviews && !hasLockedPdf,
-        ) {
-            Icon(
-                imageVector = MaterialSymbols.CallMerge,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.external_share_merge_button),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        MattarSheetSecondaryButton(
-            onClick = onImportSeparately,
-        ) {
-            Icon(
-                imageVector = MaterialSymbols.DriveFileMove,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = pluralStringResource(R.plurals.external_share_import_separately_button, count, count),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }

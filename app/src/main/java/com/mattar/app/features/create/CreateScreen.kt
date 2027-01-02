@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,7 +45,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -460,59 +462,72 @@ internal fun TemplateCreationSetupSheet(
     var isLandscape by rememberSaveable(template.key) { mutableStateOf(false) }
     var pageCountText by rememberSaveable(template.key) { mutableStateOf("1") }
     var titleText by rememberSaveable(template.key) { mutableStateOf("") }
-    val parsedPages = pageCountText.trim().toIntOrNull()?.coerceIn(1, 100) ?: 1
+    val rawPageCount = pageCountText.trim().toIntOrNull()
+    val isPageCountValid = rawPageCount != null && rawPageCount in 1..100
+    val pageCountError = if (isPageCountValid) null else stringResource(R.string.create_page_count_range_error)
 
-    com.mattar.app.designsystem.components.MattarModalBottomSheet(
+    com.mattar.app.designsystem.components.MattarActionSheetScaffold(
+        title = stringResource(R.string.create_new_template_title, template.label),
         onDismissRequest = onDismiss,
-        scrollable = true,
-        bottomPadding = 20.dp,
+        modifier = Modifier.testTag("template_setup_sheet"),
         paneTitle = stringResource(R.string.create_new_template_pane_title, template.label),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("template_setup_sheet"),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            com.mattar.app.designsystem.components.MattarSheetHeader(
-                title = stringResource(R.string.create_new_template_title, template.label),
-                onDismiss = onDismiss,
+        bottomPadding = 20.dp,
+        bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
+        footer = {
+            com.mattar.app.designsystem.components.MattarSheetPrimaryButton(
+                label = stringResource(R.string.create_action),
+                onClick = {
+                    val validPages = rawPageCount ?: return@MattarSheetPrimaryButton
+                    if (validPages !in 1..100) return@MattarSheetPrimaryButton
+                    onConfirm(
+                        TemplateCreationOptions(
+                            pageSize = selectedPageSize,
+                            isLandscape = isLandscape,
+                            pageCount = validPages,
+                            title = titleText.trim(),
+                        ),
+                    )
+                },
+                enabled = isPageCountValid,
+                modifier = Modifier.testTag("template_create_confirm"),
             )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.create_paper_size),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+            )
+            ConnectedButtonGroup(
+                options = listOf(
+                    stringResource(R.string.settings_page_size_a4),
+                    stringResource(R.string.settings_page_size_us_letter),
+                ),
+                selectedIndex = if (selectedPageSize == "US Letter") 1 else 0,
+                onSelect = { idx -> selectedPageSize = if (idx == 1) "US Letter" else "A4" },
+                itemTestTag = { idx, _ -> if (idx == 1) "template_size_letter" else "template_size_a4" },
+            )
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.create_paper_size),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant,
-                )
-                ConnectedButtonGroup(
-                    options = listOf(
-                        stringResource(R.string.settings_page_size_a4),
-                        stringResource(R.string.settings_page_size_us_letter),
-                    ),
-                    selectedIndex = if (selectedPageSize == "US Letter") 1 else 0,
-                    onSelect = { idx -> selectedPageSize = if (idx == 1) "US Letter" else "A4" },
-                    itemTestTag = { idx, _ -> if (idx == 1) "template_size_letter" else "template_size_a4" },
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.create_orientation),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+            )
+            ConnectedButtonGroup(
+                options = listOf(
+                    stringResource(R.string.create_orientation_portrait),
+                    stringResource(R.string.create_orientation_landscape),
+                ),
+                selectedIndex = if (isLandscape) 1 else 0,
+                onSelect = { idx -> isLandscape = idx == 1 },
+                itemTestTag = { idx, _ -> if (idx == 1) "template_orient_landscape" else "template_orient_portrait" },
+            )
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.create_orientation),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant,
-                )
-                ConnectedButtonGroup(
-                    options = listOf(
-                        stringResource(R.string.create_orientation_portrait),
-                        stringResource(R.string.create_orientation_landscape),
-                    ),
-                    selectedIndex = if (isLandscape) 1 else 0,
-                    onSelect = { idx -> isLandscape = idx == 1 },
-                    itemTestTag = { idx, _ -> if (idx == 1) "template_orient_landscape" else "template_orient_portrait" },
-                )
-            }
-
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -528,8 +543,11 @@ internal fun TemplateCreationSetupSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     androidx.compose.material3.FilledTonalIconButton(
-                        onClick = { pageCountText = (parsedPages - 1).coerceAtLeast(1).toString() },
-                        enabled = parsedPages > 1,
+                        onClick = {
+                            val next = ((rawPageCount ?: 1) - 1).coerceIn(1, 100)
+                            pageCountText = next.toString()
+                        },
+                        enabled = (rawPageCount ?: 0) > 1,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("template_pages_minus"),
@@ -546,6 +564,8 @@ internal fun TemplateCreationSetupSheet(
                                 pageCountText = next
                             }
                         },
+                        errorText = pageCountError,
+                        showInlineErrorDetails = false,
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -555,8 +575,11 @@ internal fun TemplateCreationSetupSheet(
                             .testTag("template_pages_input"),
                     )
                     androidx.compose.material3.FilledTonalIconButton(
-                        onClick = { pageCountText = (parsedPages + 1).coerceAtMost(100).toString() },
-                        enabled = parsedPages < 100,
+                        onClick = {
+                            val next = ((rawPageCount ?: 0) + 1).coerceIn(1, 100)
+                            pageCountText = next.toString()
+                        },
+                        enabled = (rawPageCount ?: 0) < 100,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("template_pages_plus"),
@@ -568,44 +591,49 @@ internal fun TemplateCreationSetupSheet(
                     }
                 }
             }
-
-            com.mattar.app.designsystem.components.MattarOutlinedTextField(
-                value = titleText,
-                onValueChange = { titleText = it },
-                label = { Text(stringResource(R.string.create_document_title_label)) },
-                placeholder = {
-                    Text(
-                        if (template == PageTemplate.BLANK) {
-                            stringResource(R.string.create_untitled_placeholder)
-                        } else {
-                            stringResource(R.string.create_template_note_placeholder, template.label)
+            if (pageCountError != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("template_pages_error")
+                        .semantics(mergeDescendants = true) {
+                            liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive
                         },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = com.mattar.app.designsystem.components.MaterialSymbols.Warning,
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(16.dp),
                     )
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("template_title_input"),
-            )
-
-            androidx.compose.material3.Button(
-                onClick = {
-                    onConfirm(
-                        TemplateCreationOptions(
-                            pageSize = selectedPageSize,
-                            isLandscape = isLandscape,
-                            pageCount = parsedPages,
-                            title = titleText.trim(),
-                        ),
+                    Text(
+                        text = pageCountError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
                     )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("template_create_confirm"),
-            ) {
-                Text(stringResource(R.string.create_action), fontWeight = FontWeight.SemiBold)
+                }
             }
         }
+
+        com.mattar.app.designsystem.components.MattarOutlinedTextField(
+            value = titleText,
+            onValueChange = { titleText = it },
+            label = { Text(stringResource(R.string.create_document_title_label)) },
+            placeholder = {
+                Text(
+                    if (template == PageTemplate.BLANK) {
+                        stringResource(R.string.create_untitled_placeholder)
+                    } else {
+                        stringResource(R.string.create_template_note_placeholder, template.label)
+                    },
+                )
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("template_title_input"),
+        )
     }
 }

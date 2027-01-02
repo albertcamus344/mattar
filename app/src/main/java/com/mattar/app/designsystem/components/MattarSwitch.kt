@@ -1,6 +1,7 @@
 package com.mattar.app.designsystem.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -86,6 +88,7 @@ fun MattarSwitchRow(
     switchModifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val contentAlpha = if (enabled) 1f else 0.38f
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -109,20 +112,26 @@ fun MattarSwitchRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (leadingIcon != null) {
-                leadingIcon()
+                Box(modifier = Modifier.alpha(contentAlpha)) {
+                    leadingIcon()
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
                     style = titleStyle,
                     fontWeight = titleFontWeight,
-                    color = scheme.onSurface,
+                    color = scheme.onSurface.copy(alpha = contentAlpha),
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = subtitleColor,
+                        color = if (enabled) {
+                            subtitleColor
+                        } else {
+                            subtitleColor.copy(alpha = subtitleColor.alpha * contentAlpha)
+                        },
                     )
                 }
             }

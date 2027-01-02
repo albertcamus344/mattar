@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.exclude
@@ -82,11 +81,9 @@ import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarDropdownMenu
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
-import com.mattar.app.designsystem.components.MattarSheetHeader
-import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
-import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
+import com.mattar.app.designsystem.components.MattarSheetActionRow
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarEditorSwatches
 import com.mattar.app.features.viewer.CircularTonalToolbarButton
@@ -443,69 +440,53 @@ private fun CustomTextColorSheet(
     val previewColor = Color(red, green, blue)
     val sheetTitle = stringResource(R.string.editor_custom_text_color_title)
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = sheetTitle,
         onDismissRequest = onDismiss,
         paneTitle = sheetTitle,
-        scrollable = true,
-    ) {
-        MattarSheetHeader(
-            title = sheetTitle,
-            onDismiss = onDismiss,
-        )
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(previewColor)
-                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Ink" to MattarEditorSwatches.Ink, "White" to MattarEditorSwatches.White).forEach { (name, preset) ->
-                    TextButton(
-                        onClick = {
-                            red = ((preset ushr 16) and 0xFF) / 255f
-                            green = ((preset ushr 8) and 0xFF) / 255f
-                            blue = (preset and 0xFF) / 255f
-                        },
-                    ) {
-                        Text(name, color = scheme.primary)
-                    }
-                }
-            }
-            Text(stringResource(R.string.editor_color_red_value, (red * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            Slider(value = red, onValueChange = { red = it })
-            Text(stringResource(R.string.editor_color_green_value, (green * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            Slider(value = green, onValueChange = { green = it })
-            Text(stringResource(R.string.editor_color_blue_value, (blue * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            Slider(value = blue, onValueChange = { blue = it })
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MattarSheetSecondaryButton(
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
-            MattarSheetPrimaryButton(
-                onClick = {
+        bodyVerticalArrangement = Arrangement.spacedBy(8.dp),
+        footer = {
+            MattarSheetActionRow(
+                secondaryLabel = stringResource(R.string.common_cancel),
+                onSecondaryClick = onDismiss,
+                primaryLabel = stringResource(R.string.common_apply),
+                onPrimaryClick = {
                     val r = (red * 255).roundToInt().coerceIn(0, 255)
                     val g = (green * 255).roundToInt().coerceIn(0, 255)
                     val b = (blue * 255).roundToInt().coerceIn(0, 255)
                     val newArgb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                     onApply(newArgb)
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.common_apply), fontWeight = FontWeight.SemiBold)
+            )
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(previewColor)
+                .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Ink" to MattarEditorSwatches.Ink, "White" to MattarEditorSwatches.White).forEach { (name, preset) ->
+                TextButton(
+                    onClick = {
+                        red = ((preset ushr 16) and 0xFF) / 255f
+                        green = ((preset ushr 8) and 0xFF) / 255f
+                        blue = (preset and 0xFF) / 255f
+                    },
+                ) {
+                    Text(name, color = scheme.primary)
+                }
             }
         }
+        Text(stringResource(R.string.editor_color_red_value, (red * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Slider(value = red, onValueChange = { red = it })
+        Text(stringResource(R.string.editor_color_green_value, (green * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Slider(value = green, onValueChange = { green = it })
+        Text(stringResource(R.string.editor_color_blue_value, (blue * 255).roundToInt()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Slider(value = blue, onValueChange = { blue = it })
     }
 }
 

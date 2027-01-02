@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -178,7 +178,7 @@ class ReaderAndLibraryStateTest {
         }
         composeRule.waitForIdle()
         // While loading, Contents tab is selected
-        composeRule.onNodeWithText("Contents (0)").assertIsSelected()
+        composeRule.onNodeWithText("Contents (0)").assertIsOn()
 
         // Once outline finishes loading with items, Contents stays selected and displays chapter
         composeRule.runOnIdle {
@@ -186,7 +186,7 @@ class ReaderAndLibraryStateTest {
             isOutlineLoading = false
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Contents (1)").assertIsSelected()
+        composeRule.onNodeWithText("Contents (1)").assertIsOn()
         composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
     }
 
@@ -214,7 +214,7 @@ class ReaderAndLibraryStateTest {
         // User manually switches to Bookmarks while outline is still loading
         composeRule.onNodeWithText("Bookmarks (0)").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Bookmarks (0)").assertIsSelected()
+        composeRule.onNodeWithText("Bookmarks (0)").assertIsOn()
 
         // Outline finishes loading: must NOT override user's manual switch
         composeRule.runOnIdle {
@@ -222,7 +222,7 @@ class ReaderAndLibraryStateTest {
             isOutlineLoading = false
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Bookmarks (0)").assertIsSelected()
+        composeRule.onNodeWithText("Bookmarks (0)").assertIsOn()
     }
 
     // Global Search Highlighting on Jump (editorRoute carries searchQuery + page 0)
@@ -375,7 +375,7 @@ class ReaderAndLibraryStateTest {
         composeRule.onNodeWithTag("template_pages_plus").performClick()
         composeRule.onNodeWithText("Landscape").performClick()
         composeRule.onNodeWithTag("template_title_input").performTextInput("Meeting Notes")
-        composeRule.onNodeWithTag("template_create_confirm").performScrollTo().performClick()
+        composeRule.onNodeWithTag("template_create_confirm").performClick()
 
         composeRule.runOnIdle {
             assertNotNull(confirmed)

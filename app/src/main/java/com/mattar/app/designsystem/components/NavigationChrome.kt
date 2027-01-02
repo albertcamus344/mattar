@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,9 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -351,7 +348,7 @@ fun <T> ConnectedButtonGroup(
         overflowIndicator = { menuState ->
             ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
         },
-        modifier = if (equalWeight) modifier.fillMaxWidth() else modifier,
+        modifier = (if (equalWeight) modifier.fillMaxWidth() else modifier).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         items.forEachIndexed { index, item ->
@@ -376,7 +373,7 @@ fun <T> ConnectedButtonGroup(
                     ToggleButton(
                         checked = selected,
                         onCheckedChange = { if (effectiveEnabled) onSelect(index) },
-                        modifier = baseModifier.semantics { this.selected = selected }.then(itemModifier(index, item)),
+                        modifier = baseModifier.then(itemModifier(index, item)),
                         enabled = effectiveEnabled,
                         shapes = shapes,
                         colors = toggleColors,
@@ -386,15 +383,16 @@ fun <T> ConnectedButtonGroup(
                     }
                 },
                 menuContent = { state ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
+                    MattarSelectableMenuItem(
+                        text = label,
+                        selected = selected,
+                        enabled = effectiveEnabled,
                         onClick = {
                             if (effectiveEnabled) {
                                 onSelect(index)
                             }
                             state.dismiss()
                         },
-                        enabled = effectiveEnabled,
                     )
                 },
             )

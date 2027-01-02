@@ -141,14 +141,13 @@ import com.mattar.app.data.ScannedPagePayload
 import com.mattar.app.data.ScannedPageSource
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarFilterChip
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MattarProgressBar
-import com.mattar.app.designsystem.components.MattarSheetHeader
-import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
+import com.mattar.app.designsystem.components.MattarSheetActionRow
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
@@ -2280,89 +2279,17 @@ internal fun ScanExportOptionsDialog(
     val qualities = ScanPdfQuality.entries
     val title = stringResource(R.string.scanner_pdf_export_settings)
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = title,
         onDismissRequest = onDismiss,
         paneTitle = title,
-        scrollable = true,
-    ) {
-        MattarSheetHeader(
-            title = title,
-            onDismiss = onDismiss,
-        )
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.tools_image_pdf_page_size),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                ConnectedButtonGroup(
-                    options = pageSizes.map { sizeOption ->
-                        when (sizeOption) {
-                            ScanPdfPageSize.A4 -> "A4"
-                            ScanPdfPageSize.LETTER -> "Letter"
-                            ScanPdfPageSize.FIT_SCAN -> "Fit to scan"
-                        }
-                    },
-                    selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
-                    onSelect = { index -> pageSize = pageSizes[index] },
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.scanner_quality),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                ConnectedButtonGroup(
-                    options = qualities.map { qualityOption ->
-                        when (qualityOption) {
-                            ScanPdfQuality.COMPACT -> "Compact"
-                            ScanPdfQuality.STANDARD -> "Standard"
-                            ScanPdfQuality.HIGH -> "High"
-                        }
-                    },
-                    selectedIndex = qualities.indexOf(quality).coerceAtLeast(0),
-                    onSelect = { index -> quality = qualities[index] },
-                )
-            }
-
-            MattarSwitchRow(
-                title = stringResource(R.string.scanner_searchable_pdf_title),
-                checked = embedOcr,
-                onCheckedChange = { embedOcr = it },
-                titleStyle = MaterialTheme.typography.labelLarge,
-                titleFontWeight = FontWeight.SemiBold,
-                contentPadding = PaddingValues(vertical = 4.dp),
-            )
-
-            if (onSaveAsDefault != null) {
-                MattarSwitchRow(
-                    title = stringResource(R.string.scanner_save_as_default_title),
-                    checked = saveAsDefault,
-                    onCheckedChange = { saveAsDefault = it },
-                    modifier = Modifier.testTag("scan_export_save_as_default_switch"),
-                    titleStyle = MaterialTheme.typography.labelLarge,
-                    titleFontWeight = FontWeight.SemiBold,
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MattarSheetSecondaryButton(
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
-            MattarSheetPrimaryButton(
-                onClick = {
+        bodyVerticalArrangement = Arrangement.spacedBy(12.dp),
+        footer = {
+            MattarSheetActionRow(
+                secondaryLabel = stringResource(R.string.common_cancel),
+                onSecondaryClick = onDismiss,
+                primaryLabel = stringResource(R.string.common_apply),
+                onPrimaryClick = {
                     val updated = ScanExportOptions(
                         pageSize = pageSize,
                         quality = quality,
@@ -2373,10 +2300,66 @@ internal fun ScanExportOptionsDialog(
                     }
                     onConfirm(updated)
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.common_apply), fontWeight = FontWeight.SemiBold)
-            }
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.tools_image_pdf_page_size),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            ConnectedButtonGroup(
+                options = pageSizes.map { sizeOption ->
+                    when (sizeOption) {
+                        ScanPdfPageSize.A4 -> stringResource(R.string.settings_page_size_a4)
+                        ScanPdfPageSize.LETTER -> stringResource(R.string.scanner_page_size_letter)
+                        ScanPdfPageSize.FIT_SCAN -> stringResource(R.string.settings_scan_page_size_fit_scan)
+                    }
+                },
+                selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
+                onSelect = { index -> pageSize = pageSizes[index] },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.scanner_quality),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            ConnectedButtonGroup(
+                options = qualities.map { qualityOption ->
+                    when (qualityOption) {
+                        ScanPdfQuality.COMPACT -> stringResource(R.string.settings_scan_quality_compact)
+                        ScanPdfQuality.STANDARD -> stringResource(R.string.settings_scan_quality_standard)
+                        ScanPdfQuality.HIGH -> stringResource(R.string.settings_scan_quality_high)
+                    }
+                },
+                selectedIndex = qualities.indexOf(quality).coerceAtLeast(0),
+                onSelect = { index -> quality = qualities[index] },
+            )
+        }
+
+        MattarSwitchRow(
+            title = stringResource(R.string.scanner_searchable_pdf_title),
+            checked = embedOcr,
+            onCheckedChange = { embedOcr = it },
+            titleStyle = MaterialTheme.typography.labelLarge,
+            titleFontWeight = FontWeight.SemiBold,
+            contentPadding = PaddingValues(vertical = 4.dp),
+        )
+
+        if (onSaveAsDefault != null) {
+            MattarSwitchRow(
+                title = stringResource(R.string.scanner_save_as_default_title),
+                checked = saveAsDefault,
+                onCheckedChange = { saveAsDefault = it },
+                modifier = Modifier.testTag("scan_export_save_as_default_switch"),
+                titleStyle = MaterialTheme.typography.labelLarge,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 4.dp),
+            )
         }
     }
 }

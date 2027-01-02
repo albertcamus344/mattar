@@ -2252,25 +2252,12 @@ internal fun EditorTopBar(
                     )
                 }
                 if (onToggleAutoSave != null) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.viewer_menu_autosave_edits),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingIcon = {
-                            com.mattar.app.designsystem.components.MattarSwitch(
-                                checked = autoSaveEnabled,
-                                onCheckedChange = null,
-                            )
-                        },
-                        onClick = {
+                    com.mattar.app.designsystem.components.MattarSwitchMenuItem(
+                        text = stringResource(R.string.viewer_menu_autosave_edits),
+                        checked = autoSaveEnabled,
+                        onCheckedChange = { nextChecked ->
                             onMoreDismiss()
-                            onToggleAutoSave(!autoSaveEnabled)
+                            onToggleAutoSave(nextChecked)
                         },
                         modifier = Modifier.testTag("viewer_menu_autosave_toggle"),
                     )

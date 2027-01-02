@@ -3,6 +3,7 @@ package com.mattar.app.designsystem.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,9 +94,9 @@ import com.mattar.app.model.formatBytes
  *
  * Enforces consistent `surfaceContainer` tone, `onSurface` content color, `extraLarge` top corners,
  * WCAG-compliant `outline` drag handle, navigation-bar inset padding, and `20.dp` horizontal margins.
- * Set [scrollable] to `true` for long forms; keep `false` (default) for sheets hosting `LazyColumn`
- * or managing their own internal scroll containers (optionally pass [bodyCanScroll] to opt into
- * non-dismiss-interfering upward stretch overscroll when a custom child container cannot scroll).
+ * For form or action sheets with a pinned header, scrollable body, and pinned footer, prefer
+ * [MattarActionSheetScaffold]. Pass [bodyCanScroll] only when hosting a custom scroll container
+ * that needs non-dismiss-interfering upward stretch overscroll.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +104,6 @@ fun MattarModalBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    scrollable: Boolean = false,
     bottomPadding: Dp = 20.dp,
     paneTitle: String? = null,
     bodyCanScroll: (() -> Boolean)? = null,
@@ -125,27 +125,18 @@ fun MattarModalBottomSheet(
         // Keep the pane on the translated content. A title on the outer sheet
         // masks the accessible dismiss area above it during layout.
         val pane = if (paneTitle.isNullOrBlank()) Modifier else Modifier.semantics { this.paneTitle = paneTitle }
-        val scrollState = if (scrollable) rememberScrollState() else null
         val bodyModifier = pane
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
             .let {
-                when {
-                    scrollState != null -> {
-                        it
-                            .alwaysVerticalStretchOverscroll(allowDownwardOverscroll = false) {
-                                scrollState.canScrollForward || scrollState.canScrollBackward
-                            }
-                            .verticalScroll(scrollState)
-                    }
-                    bodyCanScroll != null -> {
-                        it.alwaysVerticalStretchOverscroll(
-                            allowDownwardOverscroll = false,
-                            canScroll = bodyCanScroll,
-                        )
-                    }
-                    else -> it
+                if (bodyCanScroll != null) {
+                    it.alwaysVerticalStretchOverscroll(
+                        allowDownwardOverscroll = false,
+                        canScroll = bodyCanScroll,
+                    )
+                } else {
+                    it
                 }
             }
             .padding(horizontal = 20.dp)
@@ -392,7 +383,6 @@ fun MattarActionSheetScaffold(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        scrollable = false,
         bottomPadding = bottomPadding,
         paneTitle = paneTitle,
         bodyCanScroll = if (scrollableBody) null else bodyCanScroll,
@@ -881,6 +871,7 @@ fun MattarOutlinedTextField(
     trailingIcon: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     errorText: String? = null,
+    showInlineErrorDetails: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -905,7 +896,7 @@ fun MattarOutlinedTextField(
         label = label,
         placeholder = placeholder,
         leadingIcon = leadingIcon,
-        trailingIcon = if (hasError && trailingIcon == null) {
+        trailingIcon = if (hasError && showInlineErrorDetails && trailingIcon == null) {
             {
                 Icon(
                     imageVector = MaterialSymbols.Warning,
@@ -917,7 +908,7 @@ fun MattarOutlinedTextField(
         } else {
             trailingIcon
         },
-        supportingText = if (hasError) {
+        supportingText = if (hasError && showInlineErrorDetails) {
             {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1035,7 +1026,7 @@ fun MattarSheetSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     fillMaxWidth: Boolean = true,
-    minHeight: Dp = 48.dp,
+    minHeight: Dp = 52.dp,
     isDestructive: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -1065,6 +1056,96 @@ fun MattarSheetSecondaryButton(
         },
         content = content,
     )
+}
+
+/**
+ * Shared horizontal action row for paired secondary and primary sheet buttons.
+ *
+ * Enforces `10.dp` spacing and equal `52.dp` minimum heights across both buttons.
+ */
+@Composable
+fun MattarSheetActionRow(
+    secondaryLabel: String,
+    onSecondaryClick: () -> Unit,
+    primaryLabel: String,
+    onPrimaryClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryEnabled: Boolean = true,
+    primaryEnabled: Boolean = true,
+    secondaryDestructive: Boolean = false,
+    primaryDestructive: Boolean = false,
+    secondaryModifier: Modifier = Modifier,
+    primaryModifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MattarSheetSecondaryButton(
+            onClick = onSecondaryClick,
+            enabled = secondaryEnabled,
+            fillMaxWidth = false,
+            minHeight = 52.dp,
+            isDestructive = secondaryDestructive,
+            modifier = secondaryModifier.weight(1f),
+        ) {
+            Text(
+                text = secondaryLabel,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        MattarSheetPrimaryButton(
+            onClick = onPrimaryClick,
+            enabled = primaryEnabled,
+            fillMaxWidth = false,
+            isDestructive = primaryDestructive,
+            modifier = primaryModifier.weight(1f),
+        ) {
+            Text(
+                text = primaryLabel,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/**
+ * Shared visual-only selection badge matching Mattar check-badge tokens.
+ *
+ * Renders a `24.dp` rounded-square badge (`extraSmall` shape) with `primary` fill and `onPrimary`
+ * checkmark when [selected] is `true`, or a `1.5.dp` `outline` border when unselected.
+ * Intended for use inside containers that own their own selection/toggle semantics.
+ */
+@Composable
+fun MattarSelectionBadge(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+    unselectedContainerColor: Color = Color.Transparent,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(if (selected) scheme.primary else unselectedContainerColor)
+            .border(
+                width = if (selected) 0.dp else 1.5.dp,
+                color = if (selected) Color.Transparent else scheme.outline,
+                shape = MaterialTheme.shapes.extraSmall,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = MaterialSymbols.Check,
+                contentDescription = null,
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
 }
 
 /**

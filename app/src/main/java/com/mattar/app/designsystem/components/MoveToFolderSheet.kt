@@ -1,9 +1,9 @@
 package com.mattar.app.designsystem.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +44,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -123,54 +123,18 @@ fun MoveToFolderSheet(
         }
     }
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = sheetTitle,
         onDismissRequest = onDismiss,
-        scrollable = true,
-        bottomPadding = 20.dp,
+        modifier = Modifier.testTag("move_to_folder_sheet"),
         paneTitle = sheetTitle,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("move_to_folder_sheet"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MattarSheetHeader(
-                title = sheetTitle,
-                onDismiss = onDismiss,
-            )
-
-            FolderPickerRow(
-                label = stringResource(R.string.folders_unfiled_all),
-                count = unfiledCount,
-                selected = currentCommonFolder == null,
-                testTag = "move_folder_option_unfiled",
-                onClick = {
-                    onSelectFolder(null)
-                    onDismiss()
-                },
-            )
-
-            mergedFolders.forEach { folder ->
-                FolderPickerRow(
-                    label = folder,
-                    count = folderCounts[folder] ?: 0,
-                    selected = currentCommonFolder != null &&
-                        currentCommonFolder.isNotEmpty() &&
-                        currentCommonFolder.equals(folder, ignoreCase = true),
-                    testTag = "move_folder_option_${folder.lowercase()}",
-                    onClick = {
-                        onSelectFolder(folder)
-                        onDismiss()
-                    },
-                )
-            }
-
+        bottomPadding = 20.dp,
+        bodyVerticalArrangement = Arrangement.spacedBy(8.dp),
+        footer = {
             HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
                 color = scheme.outlineVariant.copy(alpha = 0.5f),
             )
-
             if (!showNewFolderInput) {
                 FilledTonalButton(
                     onClick = {
@@ -229,6 +193,39 @@ fun MoveToFolderSheet(
                     }
                 }
             }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FolderPickerRow(
+                label = stringResource(R.string.folders_unfiled_all),
+                count = unfiledCount,
+                selected = currentCommonFolder == null,
+                testTag = "move_folder_option_unfiled",
+                onClick = {
+                    onSelectFolder(null)
+                    onDismiss()
+                },
+            )
+
+            mergedFolders.forEach { folder ->
+                FolderPickerRow(
+                    label = folder,
+                    count = folderCounts[folder] ?: 0,
+                    selected = currentCommonFolder != null &&
+                        currentCommonFolder.isNotEmpty() &&
+                        currentCommonFolder.equals(folder, ignoreCase = true),
+                    testTag = "move_folder_option_${folder.lowercase()}",
+                    onClick = {
+                        onSelectFolder(folder)
+                        onDismiss()
+                    },
+                )
+            }
         }
     }
 }
@@ -242,54 +239,49 @@ private fun FolderPickerRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .clickable(role = Role.Button, onClick = onClick),
+    MattarSelectableOptionRow(
+        selected = selected,
+        onClick = onClick,
+        showRadioButton = false,
         shape = MaterialTheme.shapes.medium,
-        color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
+        containerColor = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.testTag(testTag),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = if (selected) MaterialSymbols.FolderFilled else MaterialSymbols.Folder,
-                contentDescription = null,
-                tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+        Icon(
+            imageVector = if (selected) MaterialSymbols.FolderFilled else MaterialSymbols.Folder,
+            contentDescription = null,
+            tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.folders_file_count, count, count),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) {
-                        scheme.onSecondaryContainer.copy(alpha = 0.78f)
-                    } else {
-                        scheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = MaterialSymbols.Check,
-                    contentDescription = null,
-                    tint = scheme.onSecondaryContainer,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Text(
+                text = pluralStringResource(R.plurals.folders_file_count, count, count),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (selected) {
+                    scheme.onSecondaryContainer.copy(alpha = 0.78f)
+                } else {
+                    scheme.onSurfaceVariant
+                },
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(12.dp))
+            Icon(
+                imageVector = MaterialSymbols.Check,
+                contentDescription = null,
+                tint = scheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -353,7 +345,6 @@ fun ManageFoldersSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrollable = false,
         bottomPadding = 20.dp,
         paneTitle = sheetTitle,
     ) {

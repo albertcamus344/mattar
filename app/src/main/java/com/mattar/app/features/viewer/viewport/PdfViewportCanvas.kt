@@ -654,6 +654,7 @@ internal fun ReflowPdfPageViewport(
                                         MattarSheetSecondaryButton(
                                             onClick = { retryNonce++ },
                                             fillMaxWidth = false,
+                                            minHeight = 48.dp,
                                             modifier = Modifier.testTag("reflow_retry_button_$pageIndex"),
                                         ) {
                                             Text(
@@ -665,6 +666,7 @@ internal fun ReflowPdfPageViewport(
                                             MattarSheetSecondaryButton(
                                                 onClick = { onViewOriginalPage(pageIndex) },
                                                 fillMaxWidth = false,
+                                                minHeight = 48.dp,
                                                 modifier = Modifier.testTag("reflow_error_view_original_button_$pageIndex"),
                                             ) {
                                                 Text(
@@ -705,6 +707,7 @@ internal fun ReflowPdfPageViewport(
                                         MattarSheetSecondaryButton(
                                             onClick = { onViewOriginalPage(pageIndex) },
                                             fillMaxWidth = false,
+                                            minHeight = 48.dp,
                                             modifier = Modifier.testTag("reflow_view_original_button_$pageIndex"),
                                         ) {
                                             Text(

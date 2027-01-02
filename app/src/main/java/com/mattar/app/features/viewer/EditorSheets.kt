@@ -49,7 +49,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -111,11 +110,13 @@ import com.mattar.app.designsystem.components.AccessibleIconAction
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MattarFullScreenDialog
 import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarOutlinedTextField
+import com.mattar.app.designsystem.components.MattarSelectionBadge
 import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
@@ -190,179 +191,50 @@ fun TextEditSheet(
     var isStrikethrough by remember(block.id) { mutableStateOf(initialFormatting.isStrikethrough) }
     var alignment by remember(block.id) { mutableStateOf(initialFormatting.alignment) }
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = stringResource(R.string.viewer_edit_text_title),
+        subtitle = stringResource(
+            R.string.viewer_edit_text_subtitle,
+            block.pageIndex + 1,
+            com.mattar.app.model.formatDisplayFontName(block.fontName),
+            block.fontSize.toInt(),
+        ),
         onDismissRequest = onDismiss,
-        scrollable = true,
+        closeContentDescription = "Close text editor",
         paneTitle = stringResource(R.string.viewer_edit_text_title),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onPreviewKeyEvent {
-                    if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
-                        onDismiss()
-                        true
-                    } else {
-                        false
-                    }
-                },
-        ) {
-            MattarSheetHeader(
-                title = stringResource(R.string.viewer_edit_text_title),
-                subtitle = stringResource(
-                    R.string.viewer_edit_text_subtitle,
-                    block.pageIndex + 1,
-                    com.mattar.app.model.formatDisplayFontName(block.fontName),
-                    block.fontSize.toInt(),
-                ),
-                onDismiss = onDismiss,
-                closeContentDescription = "Close text editor",
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(MaterialSymbols.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                    }
-                },
-                trailingAction = if (onOpenFontSubstitution != null) {
-                    {
-                        AccessibleIconAction(
-                            icon = MaterialSymbols.FontDownload,
-                            contentDescription = stringResource(R.string.viewer_edit_text_change_font_cd),
-                            onClick = onOpenFontSubstitution,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
-            if (onEditInPlace != null) {
-                TextButton(onClick = onEditInPlace) { Text(stringResource(R.string.editor_edit_on_page)) }
+        modifier = Modifier.onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
+                onDismiss()
+                true
+            } else {
+                false
             }
-            Spacer(Modifier.height(14.dp))
-            MattarOutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+        },
+        leadingIcon = {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
-                label = { Text(stringResource(R.string.form_field_kind_text)) },
-                shape = MaterialTheme.shapes.medium,
-                colors = textFieldColors,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            // Text Style & Alignment Toolbar
-            val styleToggleColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            val alignmentItems = textAlignmentControlItems()
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .size(36.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
             ) {
-                FilledTonalIconToggleButton(
-                    checked = isBold,
-                    onCheckedChange = { isBold = it },
-                    modifier = Modifier.size(48.dp),
-                    colors = styleToggleColors,
-                ) {
-                    Icon(MaterialSymbols.FormatBold, contentDescription = stringResource(R.string.viewer_format_bold_cd), modifier = Modifier.size(17.dp))
-                }
-                FilledTonalIconToggleButton(
-                    checked = isItalic,
-                    onCheckedChange = { isItalic = it },
-                    modifier = Modifier.size(48.dp),
-                    colors = styleToggleColors,
-                ) {
-                    Icon(MaterialSymbols.FormatItalic, contentDescription = stringResource(R.string.viewer_format_italic_cd), modifier = Modifier.size(17.dp))
-                }
-                FilledTonalIconToggleButton(
-                    checked = isUnderline,
-                    onCheckedChange = { isUnderline = it },
-                    modifier = Modifier.size(48.dp),
-                    colors = styleToggleColors,
-                ) {
-                    Icon(MaterialSymbols.FormatUnderlined, contentDescription = stringResource(R.string.viewer_format_underline_cd), modifier = Modifier.size(17.dp))
-                }
-                FilledTonalIconToggleButton(
-                    checked = isStrikethrough,
-                    onCheckedChange = { isStrikethrough = it },
-                    modifier = Modifier.size(48.dp),
-                    colors = styleToggleColors,
-                ) {
-                    Icon(MaterialSymbols.FormatStrikethrough, contentDescription = stringResource(R.string.viewer_format_strikethrough_cd), modifier = Modifier.size(17.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                ConnectedButtonGroup(
-                    items = alignmentItems,
-                    selectedIndex = alignmentItems.indexOfFirst { it.alignment == alignment }.coerceAtLeast(0),
-                    onSelect = { idx -> alignment = alignmentItems[idx].alignment },
-                    equalWeight = false,
-                    itemLabel = { _, item -> item.label },
-                ) { _, item, _ ->
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
+                Icon(MaterialSymbols.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Size & Color Controls
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.editor_size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = { scale = (scale - 0.1f).coerceAtLeast(0.5f) },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    Icon(MaterialSymbols.Remove, contentDescription = stringResource(R.string.viewer_format_smaller_cd), modifier = Modifier.size(16.dp))
-                }
-                Text(
-                    stringResource(R.string.common_points_unit, (block.fontSize * scale).toInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 8.dp),
+        },
+        trailingHeaderAction = if (onOpenFontSubstitution != null) {
+            {
+                AccessibleIconAction(
+                    icon = MaterialSymbols.FontDownload,
+                    contentDescription = stringResource(R.string.viewer_edit_text_change_font_cd),
+                    onClick = onOpenFontSubstitution,
+                    contentColor = MaterialTheme.colorScheme.primary,
                 )
-                IconButton(
-                    onClick = { scale = (scale + 0.1f).coerceAtMost(2.5f) },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    Icon(MaterialSymbols.Add, contentDescription = stringResource(R.string.viewer_format_larger_cd), modifier = Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    swatches.forEach { (value, label) ->
-                        // Compare RGB only: block colors carry an alpha byte; normalize before comparing.
-                        val isSelected = (color and 0xFFFFFF) == (value and 0xFFFFFF)
-                        AccessibleColorSwatch(
-                            color = Color(value or OPAQUE),
-                            selected = isSelected,
-                            contentDescription = stringResource(R.string.viewer_format_text_color_cd, label),
-                            onClick = { color = value },
-                        )
-                    }
-                }
             }
-            Spacer(Modifier.height(16.dp))
+        } else {
+            null
+        },
+        bodyVerticalArrangement = Arrangement.Top,
+        footer = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -408,6 +280,127 @@ fun TextEditSheet(
                     enabled = text.isNotBlank() && !applyInProgress,
                     fillMaxWidth = false,
                 )
+            }
+        },
+    ) {
+        if (onEditInPlace != null) {
+            TextButton(onClick = onEditInPlace) { Text(stringResource(R.string.editor_edit_on_page)) }
+        }
+        MattarOutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp),
+            label = { Text(stringResource(R.string.form_field_kind_text)) },
+            shape = MaterialTheme.shapes.medium,
+            colors = textFieldColors,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        // Text Style & Alignment Toolbar
+        val styleToggleColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        val alignmentItems = textAlignmentControlItems()
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilledTonalIconToggleButton(
+                checked = isBold,
+                onCheckedChange = { isBold = it },
+                modifier = Modifier.size(48.dp),
+                colors = styleToggleColors,
+            ) {
+                Icon(MaterialSymbols.FormatBold, contentDescription = stringResource(R.string.viewer_format_bold_cd), modifier = Modifier.size(17.dp))
+            }
+            FilledTonalIconToggleButton(
+                checked = isItalic,
+                onCheckedChange = { isItalic = it },
+                modifier = Modifier.size(48.dp),
+                colors = styleToggleColors,
+            ) {
+                Icon(MaterialSymbols.FormatItalic, contentDescription = stringResource(R.string.viewer_format_italic_cd), modifier = Modifier.size(17.dp))
+            }
+            FilledTonalIconToggleButton(
+                checked = isUnderline,
+                onCheckedChange = { isUnderline = it },
+                modifier = Modifier.size(48.dp),
+                colors = styleToggleColors,
+            ) {
+                Icon(MaterialSymbols.FormatUnderlined, contentDescription = stringResource(R.string.viewer_format_underline_cd), modifier = Modifier.size(17.dp))
+            }
+            FilledTonalIconToggleButton(
+                checked = isStrikethrough,
+                onCheckedChange = { isStrikethrough = it },
+                modifier = Modifier.size(48.dp),
+                colors = styleToggleColors,
+            ) {
+                Icon(MaterialSymbols.FormatStrikethrough, contentDescription = stringResource(R.string.viewer_format_strikethrough_cd), modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            ConnectedButtonGroup(
+                items = alignmentItems,
+                selectedIndex = alignmentItems.indexOfFirst { it.alignment == alignment }.coerceAtLeast(0),
+                onSelect = { idx -> alignment = alignmentItems[idx].alignment },
+                equalWeight = false,
+                itemLabel = { _, item -> item.label },
+            ) { _, item, _ ->
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.label,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Size & Color Controls
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.editor_size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = { scale = (scale - 0.1f).coerceAtLeast(0.5f) },
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                Icon(MaterialSymbols.Remove, contentDescription = stringResource(R.string.viewer_format_smaller_cd), modifier = Modifier.size(16.dp))
+            }
+            Text(
+                stringResource(R.string.common_points_unit, (block.fontSize * scale).toInt()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            IconButton(
+                onClick = { scale = (scale + 0.1f).coerceAtMost(2.5f) },
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                Icon(MaterialSymbols.Add, contentDescription = stringResource(R.string.viewer_format_larger_cd), modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                swatches.forEach { (value, label) ->
+                    // Compare RGB only: block colors carry an alpha byte; normalize before comparing.
+                    val isSelected = (color and 0xFFFFFF) == (value and 0xFFFFFF)
+                    AccessibleColorSwatch(
+                        color = Color(value or OPAQUE),
+                        selected = isSelected,
+                        contentDescription = stringResource(R.string.viewer_format_text_color_cd, label),
+                        onClick = { color = value },
+                    )
+                }
             }
         }
     }
@@ -1187,7 +1180,6 @@ private fun SourcePdfPagePickerSheet(
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
         paneTitle = title,
-        scrollable = false,
     ) {
         MattarSheetHeader(
             title = title,
@@ -1388,9 +1380,9 @@ private fun PageThumbCard(
                         .background(scheme.primary.copy(alpha = 0.12f)),
                 )
             }
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = null,
+            MattarSelectionBadge(
+                selected = isSelected,
+                unselectedContainerColor = scheme.surface.copy(alpha = 0.85f),
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             )
         }
@@ -1710,7 +1702,6 @@ fun OutlineAndBookmarksSheet(
     }
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrollable = false,
         bottomPadding = 16.dp,
         paneTitle = sheetTitle,
     ) {
@@ -2047,255 +2038,248 @@ fun ViewSettingsSheet(
     onTwoPageCoverSeparateChange: ((Boolean) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = stringResource(R.string.viewer_view_settings_title),
         onDismissRequest = onDismiss,
-        scrollable = true,
+        closeContentDescription = stringResource(R.string.common_close),
         bottomPadding = 18.dp,
         paneTitle = stringResource(R.string.viewer_view_settings_title),
+        bodyVerticalArrangement = Arrangement.Top,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            MattarSheetHeader(
-                title = stringResource(R.string.viewer_view_settings_title),
-                onDismiss = onDismiss,
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            Text(
-                text = stringResource(R.string.editor_page_theme),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                listOf(
-                    PdfPageColorTheme.DAY to "Day",
-                    PdfPageColorTheme.SEPIA to "Sepia",
-                    PdfPageColorTheme.NIGHT_INVERT to "Night",
-                ).forEach { (theme, label) ->
-                    val swatch = PdfPageThemeTokens.forTheme(theme).swatchPreview
-                    val selected = pageColorTheme == theme
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) scheme.primary else scheme.outlineVariant,
-                                shape = MaterialTheme.shapes.medium,
-                            )
-                            .selectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { onPageColorThemeChange(theme) },
-                            )
-                            .padding(vertical = 10.dp, horizontal = 8.dp)
-                            .testTag("view_theme_${theme.name.lowercase()}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(swatch)
-                                .border(1.dp, scheme.outlineVariant, CircleShape),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                text = stringResource(R.string.editor_page_layout),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            ConnectedButtonGroup(
-                options = listOf(
-                    stringResource(R.string.editor_layout_continuous),
-                    stringResource(R.string.editor_layout_horizontal),
-                ),
-                selectedIndex = when (layoutMode) {
-                    PdfViewLayoutMode.CONTINUOUS_VERTICAL -> 0
-                    PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL -> 1
-                    else -> -1
-                },
-                onSelect = { idx ->
-                    onLayoutModeChange(
-                        if (idx == 1) {
-                            PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
-                        } else {
-                            PdfViewLayoutMode.CONTINUOUS_VERTICAL
-                        },
-                    )
-                },
-                itemTestTag = { idx, _ ->
-                    if (idx == 1) "view_layout_horizontal" else "view_layout_continuous"
-                },
-            )
-            Spacer(Modifier.height(6.dp))
-            ConnectedButtonGroup(
-                options = listOf(
-                    stringResource(R.string.editor_layout_two_page_spread),
-                    stringResource(R.string.editor_layout_reflow),
-                ),
-                selectedIndex = when (layoutMode) {
-                    PdfViewLayoutMode.TWO_PAGE_SPREAD -> 0
-                    PdfViewLayoutMode.REFLOW -> 1
-                    else -> -1
-                },
-                onSelect = { idx ->
-                    onLayoutModeChange(
-                        if (idx == 1) {
-                            PdfViewLayoutMode.REFLOW
-                        } else {
-                            PdfViewLayoutMode.TWO_PAGE_SPREAD
-                        },
-                    )
-                },
-                itemTestTag = { idx, _ ->
-                    if (idx == 1) "view_layout_reflow" else "view_layout_two_page_spread"
-                },
-                itemEnabled = { idx, _ -> idx != 1 || reflowAvailable },
-            )
-            if (!reflowAvailable) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.editor_reflow_read_mode_only),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("view_layout_reflow_unavailable_caption"),
-                )
-            }
-
-            if (layoutMode == PdfViewLayoutMode.TWO_PAGE_SPREAD && onTwoPageCoverSeparateChange != null) {
-                Spacer(Modifier.height(8.dp))
-                MattarSwitchRow(
-                    title = stringResource(R.string.editor_two_page_cover_separate_title),
-                    subtitle = stringResource(R.string.editor_two_page_cover_separate_subtitle),
-                    checked = twoPageCoverSeparate,
-                    onCheckedChange = onTwoPageCoverSeparateChange,
-                    modifier = Modifier.testTag("view_two_page_cover_separate_switch"),
-                    titleStyle = MaterialTheme.typography.bodyMedium,
-                    titleFontWeight = FontWeight.SemiBold,
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                )
-            }
-
-            if (layoutMode == PdfViewLayoutMode.REFLOW) {
-                Spacer(Modifier.height(14.dp))
-                val clampedFontSize = UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.editor_reflow_font_size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.editor_reflow_font_size_value, clampedFontSize.roundToInt()),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        modifier = Modifier.testTag("view_reflow_font_size_value"),
-                    )
-                }
-                Slider(
-                    value = clampedFontSize,
-                    onValueChange = { updated ->
-                        onReflowFontSizeChange?.invoke(
-                            UserProfilePreferences.clampReflowFontSizeSp(updated.roundToInt().toFloat()),
-                        )
-                    },
-                    valueRange = UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP..UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP,
-                    steps = (UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP - UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP).toInt() - 1,
+        Text(
+            text = stringResource(R.string.editor_page_theme),
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            listOf(
+                PdfPageColorTheme.DAY to "Day",
+                PdfPageColorTheme.SEPIA to "Sepia",
+                PdfPageColorTheme.NIGHT_INVERT to "Night",
+            ).forEach { (theme, label) ->
+                val swatch = PdfPageThemeTokens.forTheme(theme).swatchPreview
+                val selected = pageColorTheme == theme
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("view_reflow_font_size_slider"),
-                )
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) scheme.primary else scheme.outlineVariant,
+                            shape = MaterialTheme.shapes.medium,
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = { onPageColorThemeChange(theme) },
+                        )
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                        .testTag("view_theme_${theme.name.lowercase()}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(1.dp, scheme.outlineVariant, CircleShape),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                    )
+                }
+            }
+        }
 
-                Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
+
+        Text(
+            text = stringResource(R.string.editor_page_layout),
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        ConnectedButtonGroup(
+            options = listOf(
+                stringResource(R.string.editor_layout_continuous),
+                stringResource(R.string.editor_layout_horizontal),
+            ),
+            selectedIndex = when (layoutMode) {
+                PdfViewLayoutMode.CONTINUOUS_VERTICAL -> 0
+                PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL -> 1
+                else -> -1
+            },
+            onSelect = { idx ->
+                onLayoutModeChange(
+                    if (idx == 1) {
+                        PdfViewLayoutMode.SINGLE_PAGE_HORIZONTAL
+                    } else {
+                        PdfViewLayoutMode.CONTINUOUS_VERTICAL
+                    },
+                )
+            },
+            itemTestTag = { idx, _ ->
+                if (idx == 1) "view_layout_horizontal" else "view_layout_continuous"
+            },
+        )
+        Spacer(Modifier.height(6.dp))
+        ConnectedButtonGroup(
+            options = listOf(
+                stringResource(R.string.editor_layout_two_page_spread),
+                stringResource(R.string.editor_layout_reflow),
+            ),
+            selectedIndex = when (layoutMode) {
+                PdfViewLayoutMode.TWO_PAGE_SPREAD -> 0
+                PdfViewLayoutMode.REFLOW -> 1
+                else -> -1
+            },
+            onSelect = { idx ->
+                onLayoutModeChange(
+                    if (idx == 1) {
+                        PdfViewLayoutMode.REFLOW
+                    } else {
+                        PdfViewLayoutMode.TWO_PAGE_SPREAD
+                    },
+                )
+            },
+            itemTestTag = { idx, _ ->
+                if (idx == 1) "view_layout_reflow" else "view_layout_two_page_spread"
+            },
+            itemEnabled = { idx, _ -> idx != 1 || reflowAvailable },
+        )
+        if (!reflowAvailable) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.editor_reflow_read_mode_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.testTag("view_layout_reflow_unavailable_caption"),
+            )
+        }
+
+        if (layoutMode == PdfViewLayoutMode.TWO_PAGE_SPREAD && onTwoPageCoverSeparateChange != null) {
+            Spacer(Modifier.height(8.dp))
+            MattarSwitchRow(
+                title = stringResource(R.string.editor_two_page_cover_separate_title),
+                subtitle = stringResource(R.string.editor_two_page_cover_separate_subtitle),
+                checked = twoPageCoverSeparate,
+                onCheckedChange = onTwoPageCoverSeparateChange,
+                modifier = Modifier.testTag("view_two_page_cover_separate_switch"),
+                titleStyle = MaterialTheme.typography.bodyMedium,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 8.dp),
+            )
+        }
+
+        if (layoutMode == PdfViewLayoutMode.REFLOW) {
+            Spacer(Modifier.height(14.dp))
+            val clampedFontSize = UserProfilePreferences.clampReflowFontSizeSp(reflowFontSizeSp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = stringResource(R.string.editor_reflow_line_spacing),
+                    text = stringResource(R.string.editor_reflow_font_size),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
-                ConnectedButtonGroup(
-                    options = listOf(
-                        stringResource(R.string.editor_reflow_spacing_compact),
-                        stringResource(R.string.editor_reflow_spacing_comfortable),
-                        stringResource(R.string.editor_reflow_spacing_relaxed),
-                    ),
-                    selectedIndex = when (reflowLineSpacing) {
-                        ReflowLineSpacing.COMPACT -> 0
-                        ReflowLineSpacing.COMFORTABLE -> 1
-                        ReflowLineSpacing.RELAXED -> 2
-                    },
-                    onSelect = { idx ->
-                        val spacing = when (idx) {
-                            0 -> ReflowLineSpacing.COMPACT
-                            2 -> ReflowLineSpacing.RELAXED
-                            else -> ReflowLineSpacing.COMFORTABLE
-                        }
-                        onReflowLineSpacingChange?.invoke(spacing)
-                    },
-                    itemTestTag = { idx, _ ->
-                        when (idx) {
-                            0 -> "view_reflow_spacing_compact"
-                            2 -> "view_reflow_spacing_relaxed"
-                            else -> "view_reflow_spacing_comfortable"
-                        }
-                    },
+                Text(
+                    text = stringResource(R.string.editor_reflow_font_size_value, clampedFontSize.roundToInt()),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.testTag("view_reflow_font_size_value"),
                 )
             }
+            Slider(
+                value = clampedFontSize,
+                onValueChange = { updated ->
+                    onReflowFontSizeChange?.invoke(
+                        UserProfilePreferences.clampReflowFontSizeSp(updated.roundToInt().toFloat()),
+                    )
+                },
+                valueRange = UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP..UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP,
+                steps = (UserProfilePreferences.MAX_REFLOW_FONT_SIZE_SP - UserProfilePreferences.MIN_REFLOW_FONT_SIZE_SP).toInt() - 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("view_reflow_font_size_slider"),
+            )
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.editor_reflow_line_spacing),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(6.dp))
+            ConnectedButtonGroup(
+                options = listOf(
+                    stringResource(R.string.editor_reflow_spacing_compact),
+                    stringResource(R.string.editor_reflow_spacing_comfortable),
+                    stringResource(R.string.editor_reflow_spacing_relaxed),
+                ),
+                selectedIndex = when (reflowLineSpacing) {
+                    ReflowLineSpacing.COMPACT -> 0
+                    ReflowLineSpacing.COMFORTABLE -> 1
+                    ReflowLineSpacing.RELAXED -> 2
+                },
+                onSelect = { idx ->
+                    val spacing = when (idx) {
+                        0 -> ReflowLineSpacing.COMPACT
+                        2 -> ReflowLineSpacing.RELAXED
+                        else -> ReflowLineSpacing.COMFORTABLE
+                    }
+                    onReflowLineSpacingChange?.invoke(spacing)
+                },
+                itemTestTag = { idx, _ ->
+                    when (idx) {
+                        0 -> "view_reflow_spacing_compact"
+                        2 -> "view_reflow_spacing_relaxed"
+                        else -> "view_reflow_spacing_comfortable"
+                    }
+                },
+            )
+        }
 
-            if (layoutMode != PdfViewLayoutMode.REFLOW) {
-                MattarSwitchRow(
-                    title = stringResource(R.string.viewer_view_fit_width_lock_title),
-                    subtitle = stringResource(R.string.viewer_view_fit_width_lock_subtitle),
-                    checked = fitToWidthLocked,
-                    onCheckedChange = onFitToWidthLockedChange,
-                    modifier = Modifier.testTag("view_fit_width_switch"),
-                    titleStyle = MaterialTheme.typography.bodyMedium,
-                    titleFontWeight = FontWeight.SemiBold,
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                )
-            }
-            if (onKeepScreenOnWhileReadingChange != null) {
-                MattarSwitchRow(
-                    title = stringResource(R.string.viewer_view_keep_screen_on_title),
-                    checked = keepScreenOnWhileReading,
-                    onCheckedChange = onKeepScreenOnWhileReadingChange,
-                    modifier = Modifier.testTag("view_keep_screen_on_switch"),
-                    titleStyle = MaterialTheme.typography.bodyMedium,
-                    titleFontWeight = FontWeight.SemiBold,
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                )
-            }
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+        Spacer(Modifier.height(6.dp))
+
+        if (layoutMode != PdfViewLayoutMode.REFLOW) {
+            MattarSwitchRow(
+                title = stringResource(R.string.viewer_view_fit_width_lock_title),
+                subtitle = stringResource(R.string.viewer_view_fit_width_lock_subtitle),
+                checked = fitToWidthLocked,
+                onCheckedChange = onFitToWidthLockedChange,
+                modifier = Modifier.testTag("view_fit_width_switch"),
+                titleStyle = MaterialTheme.typography.bodyMedium,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 8.dp),
+            )
+        }
+        if (onKeepScreenOnWhileReadingChange != null) {
+            MattarSwitchRow(
+                title = stringResource(R.string.viewer_view_keep_screen_on_title),
+                checked = keepScreenOnWhileReading,
+                onCheckedChange = onKeepScreenOnWhileReadingChange,
+                modifier = Modifier.testTag("view_keep_screen_on_switch"),
+                titleStyle = MaterialTheme.typography.bodyMedium,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 8.dp),
+            )
         }
     }
 }

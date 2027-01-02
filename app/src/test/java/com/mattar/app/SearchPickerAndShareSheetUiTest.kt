@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -433,12 +434,12 @@ class SearchPickerAndShareSheetUiTest {
 
         // Trailing badges remain visible alongside long filenames
         composeRule.onNodeWithText("Locked", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("12 pages", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("12 pages", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
         // Merged accessibility contentDescription preserves formatSharedPdfPreviewLabel
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longLocked)).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longPages)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longLocked)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longPages)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

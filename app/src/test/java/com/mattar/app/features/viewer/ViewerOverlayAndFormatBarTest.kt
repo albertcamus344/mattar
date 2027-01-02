@@ -15,7 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -197,7 +197,7 @@ class ViewerOverlayAndFormatBarTest {
 
         composeRule.onNodeWithTag("highlight_mode_text")
             .assertIsDisplayed()
-            .assertIsSelected()
+            .assertIsOn()
             .assertMinTouchTarget48dp()
         composeRule.onNodeWithTag("highlight_mode_freehand")
             .assertIsDisplayed()

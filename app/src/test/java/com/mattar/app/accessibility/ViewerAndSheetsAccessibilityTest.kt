@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -630,9 +631,11 @@ class ViewerAndSheetsAccessibilityTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         composeRule.onNodeWithContentDescription("Close")
             .assertMinTouchTarget48dp()
-        composeRule.onNode(
+        composeRule.onAllNodes(
             SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup),
-        ).assertExists()
+        ).fetchSemanticsNodes().let { nodes ->
+            assertTrue("Expected at least one SelectableGroup in ViewSettingsSheet", nodes.isNotEmpty())
+        }
 
         composeRule.onNodeWithTag("view_theme_day")
             .assertMinTouchTarget48dp()
@@ -872,7 +875,7 @@ class ViewerAndSheetsAccessibilityTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithContentDescription("Checkmark").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithContentDescription("Checkmark").assertIsDisplayed().assertIsOn()
         composeRule.onNodeWithContentDescription("Cross mark").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(SignTool.Cross, selectedSignTool)

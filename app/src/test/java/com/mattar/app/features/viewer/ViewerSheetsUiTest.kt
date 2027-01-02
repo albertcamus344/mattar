@@ -263,7 +263,7 @@ class ViewerSheetsUiTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .performClick()
         composeRule.onNodeWithText("Stamp label").performScrollTo().performTextInput("OK")
-        composeRule.onNodeWithText("Place custom stamp").performScrollTo().performClick()
+        composeRule.onNodeWithText("Place custom stamp").performClick()
         composeRule.waitForIdle()
 
         assertEquals(StampType.CONFIDENTIAL, placedType)
@@ -383,7 +383,7 @@ class ViewerSheetsUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Image").performScrollTo().assertMinTouchTarget48dp().performClick()
+        composeRule.onNodeWithText("Image").assertMinTouchTarget48dp().performClick()
         assertTrue(importedImage)
     }
 
@@ -539,7 +539,7 @@ class ViewerSheetsUiTest {
         composeRule.onNodeWithContentDescription("Italic").assertMinTouchTarget48dp().performClick()
         composeRule.onNodeWithContentDescription("Underline").assertMinTouchTarget48dp().performClick()
         composeRule.onNodeWithContentDescription("Align right").performScrollTo().assertMinTouchTarget48dp().performClick()
-        composeRule.onNodeWithText("Apply").performScrollTo().performClick()
+        composeRule.onNodeWithText("Apply").performClick()
         composeRule.waitForIdle()
 
         assertEquals(true, committedFormat?.isBold)

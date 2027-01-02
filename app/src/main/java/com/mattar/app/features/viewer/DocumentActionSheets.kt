@@ -110,6 +110,7 @@ import com.mattar.app.designsystem.components.ConnectedButtonGroup
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarActionSheetContent
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarCheckboxRow
 import com.mattar.app.designsystem.components.MattarCheckboxSelectionRow
@@ -179,255 +180,15 @@ fun SignaturePadSheet(
 
     val canConfirm = if (inputMode == 0) strokes.isNotEmpty() else typedName.isNotBlank()
 
-    MattarModalBottomSheet(
+    val sheetTitle = stringResource(if (isInitials) R.string.viewer_create_initials_title else R.string.viewer_create_signature_title)
+    MattarActionSheetScaffold(
+        title = sheetTitle,
+        subtitle = if (inputMode == 0) null else stringResource(R.string.viewer_create_signature_type_subtitle),
         onDismissRequest = onDismiss,
-        paneTitle = stringResource(if (isInitials) R.string.viewer_create_initials_title else R.string.viewer_create_signature_title),
-        scrollable = true,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MattarSheetHeader(
-                title = stringResource(if (isInitials) R.string.viewer_create_initials_title else R.string.viewer_create_signature_title),
-                subtitle = if (inputMode == 0) null else stringResource(R.string.viewer_create_signature_type_subtitle),
-                onDismiss = onDismiss,
-                closeContentDescription = if (isInitials) "Close initials creator" else "Close signature creator",
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            ConnectedButtonGroup(
-                options = listOf(
-                    stringResource(R.string.viewer_signature_mode_draw),
-                    stringResource(R.string.viewer_signature_mode_type),
-                ),
-                selectedIndex = inputMode,
-                onSelect = { inputMode = it },
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            if (inputMode == 0) {
-                // Signature drawing canvas container
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(extended.documentPaper)
-                        .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
-                ) {
-                    ComposeCanvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(strokeColor, strokeWidthPt, activeStrokeBuffer) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        activeStrokeBuffer.start(offset)
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        activeStrokeBuffer.append(change.position)
-                                    },
-                                    onDragEnd = {
-                                        activeStrokeBuffer.finish()?.let { strokes.add(it) }
-                                    },
-                                    onDragCancel = { activeStrokeBuffer.cancel() },
-                                )
-                            },
-                    ) {
-                        // Subtle signing baseline
-                        val baseY = size.height * 0.76f
-                        drawLine(
-                            color = scheme.outlineVariant,
-                            start = Offset(24.dp.toPx(), baseY),
-                            end = Offset(size.width - 24.dp.toPx(), baseY),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                        val strokeStyle = Stroke(
-                            width = strokeWidthPt,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        )
-                        strokes.forEach { stroke ->
-                            drawPath(
-                                path = stroke.path,
-                                color = strokeColor,
-                                style = strokeStyle,
-                            )
-                        }
-                        drawIncrementalActiveStroke(
-                            buffer = activeStrokeBuffer,
-                            color = strokeColor,
-                            strokeWidthPx = strokeWidthPt,
-                        )
-                    }
-
-                    if (strokes.isEmpty() && !activeStrokeBuffer.hasActiveStroke) {
-                        Text(
-                            stringResource(
-                                if (isInitials) R.string.viewer_draw_initials_hint else R.string.viewer_sign_here_hint,
-                            ),
-                            color = extended.onDocumentPaperVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (strokes.isNotEmpty()) {
-                                    strokes.removeAt(strokes.lastIndex)
-                                }
-                            },
-                            enabled = strokes.isNotEmpty(),
-                        ) {
-                            Icon(
-                                MaterialSymbols.Undo,
-                                contentDescription = stringResource(R.string.viewer_signature_undo_stroke_cd),
-                                tint = if (strokes.isNotEmpty()) {
-                                    extended.onDocumentPaperVariant
-                                } else {
-                                    extended.onDocumentPaperVariant.copy(alpha = 0.35f)
-                                },
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                strokes.clear()
-                                activeStrokeBuffer.clear()
-                            },
-                            enabled = strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke,
-                        ) {
-                            Icon(
-                                MaterialSymbols.Delete,
-                                contentDescription = stringResource(R.string.viewer_signature_clear_cd),
-                                tint = if (strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke) {
-                                    extended.onDocumentPaperVariant
-                                } else {
-                                    extended.onDocumentPaperVariant.copy(alpha = 0.35f)
-                                },
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Typed signature creator with live rendered preview
-                MattarOutlinedTextField(
-                    value = typedName,
-                    onValueChange = { typedName = it.take(if (isInitials) 6 else 36) },
-                    label = {
-                        Text(
-                            stringResource(
-                                if (isInitials) R.string.viewer_your_initials_label else R.string.viewer_full_name_label,
-                            ),
-                        )
-                    },
-                    placeholder = {
-                        Text(
-                            stringResource(
-                                if (isInitials) R.string.viewer_initials_placeholder else R.string.viewer_full_name_placeholder,
-                            ),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = sheetTextFieldColors,
-                    singleLine = true,
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                val previewBmp = remember(typedName, typedStyle, strokeColor) {
-                    if (typedName.isBlank()) {
-                        null
-                    } else {
-                        renderTypedSignatureToBitmap(typedName, strokeColor, typedStyle)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(106.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(extended.documentPaper)
-                        .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (previewBmp != null) {
-                        Image(
-                            bitmap = previewBmp.asImageBitmap(),
-                            contentDescription = stringResource(R.string.viewer_signature_typed_preview_cd),
-                            modifier = Modifier.fillMaxSize().padding(10.dp),
-                            contentScale = ContentScale.Fit,
-                        )
-                    } else {
-                        Text(stringResource(R.string.viewer_signature_preview), color = extended.onDocumentPaperVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                val typedStyles = remember { TypedSigStyle.entries }
-                com.mattar.app.designsystem.components.ConnectedButtonGroup(
-                    options = typedStyles.map { it.label },
-                    selectedIndex = typedStyles.indexOf(typedStyle).coerceAtLeast(0),
-                    onSelect = { idx -> typedStyle = typedStyles[idx] },
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Ink palette row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                extended.signatureInkPalette.forEachIndexed { idx, color ->
-                    val colorName = MattarEditorSwatches.signaturePalette.getOrNull(idx)?.label ?: "Color ${idx + 1}"
-                    AccessibleColorSwatch(
-                        color = color,
-                        selected = strokeColor == color,
-                        contentDescription = stringResource(R.string.viewer_signature_ink_color_cd, colorName),
-                        onClick = { strokeColor = color },
-                        visualSize = 28.dp,
-                        unselectedVisualSize = 28.dp,
-                    )
-                }
-            }
-
-            if (inputMode == 0) {
-                Spacer(Modifier.height(10.dp))
-                val widthOptions = remember { listOf(2.5f to "Thin", 4.5f to "Medium", 7f to "Thick") }
-                com.mattar.app.designsystem.components.ConnectedButtonGroup(
-                    options = widthOptions.map { it.second },
-                    selectedIndex = widthOptions.indexOfFirst { it.first == strokeWidthPt }.coerceAtLeast(0),
-                    onSelect = { idx -> strokeWidthPt = widthOptions[idx].first },
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            MattarCheckboxRow(
-                title = stringResource(if (isInitials) R.string.viewer_signature_save_initials_title else R.string.viewer_signature_save_signature_title),
-                checked = saveToLibrary,
-                onCheckedChange = { saveToLibrary = it },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-            )
-
-            Spacer(Modifier.height(12.dp))
-
+        closeContentDescription = if (isInitials) "Close initials creator" else "Close signature creator",
+        paneTitle = sheetTitle,
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        footer = {
             MattarSheetPrimaryButton(
                 label = stringResource(
                     if (isInitials) R.string.viewer_signature_use_initials else R.string.viewer_signature_use_signature,
@@ -445,7 +206,237 @@ fun SignaturePadSheet(
                 },
                 enabled = canConfirm,
             )
+        },
+    ) {
+        ConnectedButtonGroup(
+            options = listOf(
+                stringResource(R.string.viewer_signature_mode_draw),
+                stringResource(R.string.viewer_signature_mode_type),
+            ),
+            selectedIndex = inputMode,
+            onSelect = { inputMode = it },
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        if (inputMode == 0) {
+            // Signature drawing canvas container
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(extended.documentPaper)
+                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
+            ) {
+                ComposeCanvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(strokeColor, strokeWidthPt, activeStrokeBuffer) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    activeStrokeBuffer.start(offset)
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    activeStrokeBuffer.append(change.position)
+                                },
+                                onDragEnd = {
+                                    activeStrokeBuffer.finish()?.let { strokes.add(it) }
+                                },
+                                onDragCancel = { activeStrokeBuffer.cancel() },
+                            )
+                        },
+                ) {
+                    // Subtle signing baseline
+                    val baseY = size.height * 0.76f
+                    drawLine(
+                        color = scheme.outlineVariant,
+                        start = Offset(24.dp.toPx(), baseY),
+                        end = Offset(size.width - 24.dp.toPx(), baseY),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    val strokeStyle = Stroke(
+                        width = strokeWidthPt,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    strokes.forEach { stroke ->
+                        drawPath(
+                            path = stroke.path,
+                            color = strokeColor,
+                            style = strokeStyle,
+                        )
+                    }
+                    drawIncrementalActiveStroke(
+                        buffer = activeStrokeBuffer,
+                        color = strokeColor,
+                        strokeWidthPx = strokeWidthPt,
+                    )
+                }
+
+                if (strokes.isEmpty() && !activeStrokeBuffer.hasActiveStroke) {
+                    Text(
+                        stringResource(
+                            if (isInitials) R.string.viewer_draw_initials_hint else R.string.viewer_sign_here_hint,
+                        ),
+                        color = extended.onDocumentPaperVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (strokes.isNotEmpty()) {
+                                strokes.removeAt(strokes.lastIndex)
+                            }
+                        },
+                        enabled = strokes.isNotEmpty(),
+                    ) {
+                        Icon(
+                            MaterialSymbols.Undo,
+                            contentDescription = stringResource(R.string.viewer_signature_undo_stroke_cd),
+                            tint = if (strokes.isNotEmpty()) {
+                                extended.onDocumentPaperVariant
+                            } else {
+                                extended.onDocumentPaperVariant.copy(alpha = 0.35f)
+                            },
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            strokes.clear()
+                            activeStrokeBuffer.clear()
+                        },
+                        enabled = strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke,
+                    ) {
+                        Icon(
+                            MaterialSymbols.Delete,
+                            contentDescription = stringResource(R.string.viewer_signature_clear_cd),
+                            tint = if (strokes.isNotEmpty() || activeStrokeBuffer.hasActiveStroke) {
+                                extended.onDocumentPaperVariant
+                            } else {
+                                extended.onDocumentPaperVariant.copy(alpha = 0.35f)
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            // Typed signature creator with live rendered preview
+            MattarOutlinedTextField(
+                value = typedName,
+                onValueChange = { typedName = it.take(if (isInitials) 6 else 36) },
+                label = {
+                    Text(
+                        stringResource(
+                            if (isInitials) R.string.viewer_your_initials_label else R.string.viewer_full_name_label,
+                        ),
+                    )
+                },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (isInitials) R.string.viewer_initials_placeholder else R.string.viewer_full_name_placeholder,
+                        ),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                colors = sheetTextFieldColors,
+                singleLine = true,
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            val previewBmp = remember(typedName, typedStyle, strokeColor) {
+                if (typedName.isBlank()) {
+                    null
+                } else {
+                    renderTypedSignatureToBitmap(typedName, strokeColor, typedStyle)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(106.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(extended.documentPaper)
+                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (previewBmp != null) {
+                    Image(
+                        bitmap = previewBmp.asImageBitmap(),
+                        contentDescription = stringResource(R.string.viewer_signature_typed_preview_cd),
+                        modifier = Modifier.fillMaxSize().padding(10.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    Text(stringResource(R.string.viewer_signature_preview), color = extended.onDocumentPaperVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val typedStyles = remember { TypedSigStyle.entries }
+            com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                options = typedStyles.map { it.label },
+                selectedIndex = typedStyles.indexOf(typedStyle).coerceAtLeast(0),
+                onSelect = { idx -> typedStyle = typedStyles[idx] },
+            )
         }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Ink palette row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            extended.signatureInkPalette.forEachIndexed { idx, color ->
+                val colorName = MattarEditorSwatches.signaturePalette.getOrNull(idx)?.label ?: "Color ${idx + 1}"
+                AccessibleColorSwatch(
+                    color = color,
+                    selected = strokeColor == color,
+                    contentDescription = stringResource(R.string.viewer_signature_ink_color_cd, colorName),
+                    onClick = { strokeColor = color },
+                    visualSize = 28.dp,
+                    unselectedVisualSize = 28.dp,
+                )
+            }
+        }
+
+        if (inputMode == 0) {
+            Spacer(Modifier.height(10.dp))
+            val widthOptions = remember { listOf(2.5f to "Thin", 4.5f to "Medium", 7f to "Thick") }
+            com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                options = widthOptions.map { it.second },
+                selectedIndex = widthOptions.indexOfFirst { it.first == strokeWidthPt }.coerceAtLeast(0),
+                onSelect = { idx -> strokeWidthPt = widthOptions[idx].first },
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        MattarCheckboxRow(
+            title = stringResource(if (isInitials) R.string.viewer_signature_save_initials_title else R.string.viewer_signature_save_signature_title),
+            checked = saveToLibrary,
+            onCheckedChange = { saveToLibrary = it },
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -579,121 +570,14 @@ fun FillAndSignPickerSheet(
         }
     }
 
-    MattarModalBottomSheet(
+    val signaturesTitle = stringResource(R.string.viewer_signatures_title)
+    MattarActionSheetScaffold(
+        title = signaturesTitle,
         onDismissRequest = dismissSheet,
-        scrollable = true,
-        paneTitle = stringResource(R.string.viewer_signatures_title),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MattarSheetHeader(
-                title = stringResource(R.string.viewer_signatures_title),
-                onDismiss = dismissSheet,
-                closeContentDescription = "Close signatures",
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            ConnectedButtonGroup(
-                options = listOf(
-                    stringResource(R.string.viewer_tab_signatures_count, sigsOnly.size),
-                    stringResource(R.string.viewer_tab_initials_count, initialsOnly.size),
-                ),
-                selectedIndex = selectedTab,
-                onSelect = {
-                    selectedTab = it
-                    pendingDeleteSignature = null
-                },
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            if (activeList.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(124.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(scheme.surfaceContainerLow),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(
-                            if (selectedTab == 0) R.string.viewer_no_saved_signatures else R.string.viewer_no_saved_initials,
-                        ),
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                ) {
-                    items(activeList, key = { it.id }) { sig ->
-                        val bmp by produceState<Bitmap?>(initialValue = getCachedBitmap(sig.id), key1 = sig.id) {
-                            if (value == null) {
-                                value = loadBitmapAsync(sig)
-                            }
-                        }
-                        val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
-                        Box(
-                            modifier = Modifier
-                                .size(if (selectedTab == 0) 168.dp else 112.dp, 96.dp)
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(LocalMattarExtendedColors.current.documentPaper)
-                                .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium)
-                                .clickable(enabled = bmp != null) {
-                                    bmp?.let { loaded ->
-                                        onDismiss()
-                                        onSelectSignature(loaded)
-                                    }
-                                },
-                        ) {
-                            if (imageBitmap != null) {
-                                Image(
-                                    bitmap = imageBitmap,
-                                    contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_item_signature_cd else R.string.viewer_signatures_item_initials_cd),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(10.dp),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(scheme.surfaceContainerLow),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        MaterialSymbols.Draw,
-                                        contentDescription = null,
-                                        tint = scheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { pendingDeleteSignature = sig },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(48.dp),
-                            ) {
-                                Icon(
-                                    MaterialSymbols.Close,
-                                    contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_delete_signature_cd else R.string.viewer_signatures_delete_initials_cd),
-                                    tint = com.mattar.app.designsystem.theme.LocalMattarExtendedColors.current.onDocumentPaperVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
+        closeContentDescription = "Close signatures",
+        paneTitle = signaturesTitle,
+        bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -722,11 +606,105 @@ fun FillAndSignPickerSheet(
                         onImportImage()
                     },
                     fillMaxWidth = false,
-                    minHeight = 52.dp,
                 ) {
                     Icon(MaterialSymbols.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.viewer_image), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+    ) {
+        ConnectedButtonGroup(
+            options = listOf(
+                stringResource(R.string.viewer_tab_signatures_count, sigsOnly.size),
+                stringResource(R.string.viewer_tab_initials_count, initialsOnly.size),
+            ),
+            selectedIndex = selectedTab,
+            onSelect = {
+                selectedTab = it
+                pendingDeleteSignature = null
+            },
+        )
+
+        if (activeList.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(124.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(scheme.surfaceContainerLow),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(
+                        if (selectedTab == 0) R.string.viewer_no_saved_signatures else R.string.viewer_no_saved_initials,
+                    ),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                items(activeList, key = { it.id }) { sig ->
+                    val bmp by produceState<Bitmap?>(initialValue = getCachedBitmap(sig.id), key1 = sig.id) {
+                        if (value == null) {
+                            value = loadBitmapAsync(sig)
+                        }
+                    }
+                    val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
+                    Box(
+                        modifier = Modifier
+                            .size(if (selectedTab == 0) 168.dp else 112.dp, 96.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(LocalMattarExtendedColors.current.documentPaper)
+                            .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium)
+                            .clickable(enabled = bmp != null) {
+                                bmp?.let { loaded ->
+                                    onDismiss()
+                                    onSelectSignature(loaded)
+                                }
+                            },
+                    ) {
+                        if (imageBitmap != null) {
+                            Image(
+                                bitmap = imageBitmap,
+                                contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_item_signature_cd else R.string.viewer_signatures_item_initials_cd),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(10.dp),
+                                contentScale = ContentScale.Fit,
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(scheme.surfaceContainerLow),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    MaterialSymbols.Draw,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { pendingDeleteSignature = sig },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(48.dp),
+                        ) {
+                            Icon(
+                                MaterialSymbols.Close,
+                                contentDescription = stringResource(if (selectedTab == 0) R.string.viewer_signatures_delete_signature_cd else R.string.viewer_signatures_delete_initials_cd),
+                                tint = com.mattar.app.designsystem.theme.LocalMattarExtendedColors.current.onDocumentPaperVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -757,155 +735,149 @@ fun StampPickerSheet(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var customText by remember { mutableStateOf("") }
+    var selectedCustomStampType by remember { mutableStateOf(StampType.APPROVED) }
+    val stampsTitle = stringResource(R.string.viewer_rubber_stamps_title)
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = stampsTitle,
         onDismissRequest = onDismiss,
-        scrollable = true,
-        paneTitle = stringResource(R.string.viewer_rubber_stamps_title),
+        closeContentDescription = "Close rubber stamps",
+        paneTitle = stampsTitle,
+        bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
+        footer = if (selectedTab == 1) {
+            {
+                MattarSheetPrimaryButton(
+                    label = stringResource(R.string.viewer_stamp_place_custom),
+                    onClick = {
+                        if (customText.isNotBlank()) {
+                            onSelectStamp(selectedCustomStampType, customText.uppercase())
+                            onDismiss()
+                        }
+                    },
+                    enabled = customText.isNotBlank(),
+                )
+            }
+        } else {
+            null
+        },
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MattarSheetHeader(
-                title = stringResource(R.string.viewer_rubber_stamps_title),
-                onDismiss = onDismiss,
-                closeContentDescription = "Close rubber stamps",
-            )
+        ConnectedButtonGroup(
+            options = listOf(
+                stringResource(R.string.viewer_stamp_tab_presets),
+                stringResource(R.string.viewer_stamp_tab_custom),
+            ),
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+        )
 
-            Spacer(Modifier.height(12.dp))
-
-            ConnectedButtonGroup(
-                options = listOf(
-                    stringResource(R.string.viewer_stamp_tab_presets),
-                    stringResource(R.string.viewer_stamp_tab_custom),
-                ),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            when (selectedTab) {
-                0 -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        StampType.entries.chunked(2).forEach { rowStamps ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                rowStamps.forEach { stamp ->
-                                    val color = Color(stamp.colorArgb)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .clip(MaterialTheme.shapes.medium)
-                                            .background(color.copy(alpha = 0.14f))
-                                            .border(2.dp, color, MaterialTheme.shapes.medium)
-                                            .clickable(role = Role.Button) {
-                                                onSelectStamp(stamp, null)
-                                                onDismiss()
-                                            }
-                                            .padding(vertical = 16.dp, horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            stamp.label,
-                                            color = color,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    }
+        when (selectedTab) {
+            0 -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StampType.entries.chunked(2).forEach { rowStamps ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowStamps.forEach { stamp ->
+                                val color = Color(stamp.colorArgb)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(color.copy(alpha = 0.14f))
+                                        .border(2.dp, color, MaterialTheme.shapes.medium)
+                                        .clickable(role = Role.Button) {
+                                            onSelectStamp(stamp, null)
+                                            onDismiss()
+                                        }
+                                        .padding(vertical = 16.dp, horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        stamp.label,
+                                        color = color,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        textAlign = TextAlign.Center,
+                                    )
                                 }
-                                if (rowStamps.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                            }
+                            if (rowStamps.size == 1) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
-                1 -> {
-                    var selectedCustomStampType by remember { mutableStateOf(StampType.APPROVED) }
-                    val customStampStyles = remember { StampType.entries.distinctBy { it.colorArgb } }
-                    val previewColor = Color(selectedCustomStampType.colorArgb)
+            }
+            1 -> {
+                val customStampStyles = remember { StampType.entries.distinctBy { it.colorArgb } }
+                val previewColor = Color(selectedCustomStampType.colorArgb)
 
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MattarOutlinedTextField(
-                            value = customText,
-                            onValueChange = { customText = it.take(30) },
-                            label = { Text(stringResource(R.string.viewer_stamp_label)) },
-                            placeholder = { Text(stringResource(R.string.viewer_stamp_placeholder)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = sheetTextFieldColors,
-                            singleLine = true,
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MattarOutlinedTextField(
+                        value = customText,
+                        onValueChange = { customText = it.take(30) },
+                        label = { Text(stringResource(R.string.viewer_stamp_label)) },
+                        placeholder = { Text(stringResource(R.string.viewer_stamp_placeholder)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = sheetTextFieldColors,
+                        singleLine = true,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.viewer_stamp_color),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.viewer_stamp_color),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .selectableGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                customStampStyles.forEach { style ->
-                                    AccessibleColorSwatch(
-                                        color = Color(style.colorArgb),
-                                        selected = selectedCustomStampType == style,
-                                        contentDescription = stringResource(R.string.viewer_stamp_color_cd, style.label),
-                                        onClick = { selectedCustomStampType = style },
-                                        modifier = Modifier.testTag("custom_stamp_color_${style.name}"),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Live preview matching placed PDF stamp color
-                        if (customText.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(previewColor.copy(alpha = 0.14f))
-                                    .border(2.dp, previewColor, MaterialTheme.shapes.medium)
-                                    .padding(vertical = 18.dp)
-                                    .testTag("custom_stamp_preview"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    customText.uppercase(),
-                                    color = previewColor,
-                                    fontWeight = FontWeight.Black,
-                                    style = MaterialTheme.typography.titleLarge,
+                            customStampStyles.forEach { style ->
+                                AccessibleColorSwatch(
+                                    color = Color(style.colorArgb),
+                                    selected = selectedCustomStampType == style,
+                                    contentDescription = stringResource(R.string.viewer_stamp_color_cd, style.label),
+                                    onClick = { selectedCustomStampType = style },
+                                    modifier = Modifier.testTag("custom_stamp_color_${style.name}"),
                                 )
                             }
                         }
+                    }
 
-                        MattarSheetPrimaryButton(
-                            label = stringResource(R.string.viewer_stamp_place_custom),
-                            onClick = {
-                                if (customText.isNotBlank()) {
-                                    onSelectStamp(selectedCustomStampType, customText.uppercase())
-                                    onDismiss()
-                                }
-                            },
-                            enabled = customText.isNotBlank(),
-                        )
+                    // Live preview matching placed PDF stamp color
+                    if (customText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(previewColor.copy(alpha = 0.14f))
+                                .border(2.dp, previewColor, MaterialTheme.shapes.medium)
+                                .padding(vertical = 18.dp)
+                                .testTag("custom_stamp_preview"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                customText.uppercase(),
+                                color = previewColor,
+                                fontWeight = FontWeight.Black,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
                     }
                 }
             }
@@ -932,62 +904,14 @@ fun StickyNoteSheet(
 
     val colors = MattarEditorSwatches.stickyNotePalette
 
-    MattarModalBottomSheet(
+    MattarActionSheetScaffold(
+        title = stringResource(if (existingNote != null) R.string.viewer_sticky_note_edit_title else R.string.viewer_sticky_note_title),
+        subtitle = existingNote?.let { stringResource(R.string.viewer_page_number_label, it.pageIndex + 1) },
         onDismissRequest = onDismiss,
-        scrollable = true,
+        closeContentDescription = "Close sticky note",
         paneTitle = stringResource(R.string.viewer_sticky_note_title),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MattarSheetHeader(
-                title = stringResource(if (existingNote != null) R.string.viewer_sticky_note_edit_title else R.string.viewer_sticky_note_title),
-                subtitle = existingNote?.let { stringResource(R.string.viewer_page_number_label, it.pageIndex + 1) },
-                onDismiss = onDismiss,
-                closeContentDescription = "Close sticky note",
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            MattarOutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(R.string.viewer_note_comment_label)) },
-                placeholder = { Text(stringResource(R.string.viewer_note_placeholder)) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(130.dp),
-                shape = MaterialTheme.shapes.medium,
-                colors = sheetTextFieldColors,
-                maxLines = 6,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Text(stringResource(R.string.viewer_note_accent_color), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                colors.forEach { swatch ->
-                    AccessibleColorSwatch(
-                        color = Color(swatch.argb),
-                        selected = selectedColorArgb == swatch.argb,
-                        contentDescription = stringResource(R.string.viewer_note_color_cd, swatch.label),
-                        onClick = { selectedColorArgb = swatch.argb },
-                        visualSize = 32.dp,
-                        unselectedVisualSize = 32.dp,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
+        bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1015,8 +939,46 @@ fun StickyNoteSheet(
                             onDismiss()
                         }
                     },
+                    fillMaxWidth = false,
                     modifier = Modifier.weight(1f),
                     enabled = text.isNotBlank(),
+                )
+            }
+        },
+    ) {
+        MattarOutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(stringResource(R.string.viewer_note_comment_label)) },
+            placeholder = { Text(stringResource(R.string.viewer_note_placeholder)) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(130.dp),
+            shape = MaterialTheme.shapes.medium,
+            colors = sheetTextFieldColors,
+            maxLines = 6,
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        Text(stringResource(R.string.viewer_note_accent_color), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            colors.forEach { swatch ->
+                AccessibleColorSwatch(
+                    color = Color(swatch.argb),
+                    selected = selectedColorArgb == swatch.argb,
+                    contentDescription = stringResource(R.string.viewer_note_color_cd, swatch.label),
+                    onClick = { selectedColorArgb = swatch.argb },
+                    visualSize = 32.dp,
+                    unselectedVisualSize = 32.dp,
                 )
             }
         }
@@ -1243,7 +1205,6 @@ fun CommentsSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrollable = false,
         bottomPadding = 16.dp,
         paneTitle = stringResource(R.string.viewer_comments_title),
     ) {
@@ -1710,7 +1671,6 @@ fun ProtectDocumentSheet(
 ) {
     MattarModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        scrollable = false,
         paneTitle = stringResource(R.string.viewer_protect_pdf_title),
     ) {
         ProtectDocumentSheetContent(
@@ -2097,99 +2057,14 @@ fun DocumentMetadataSheet(
     var keywords by remember(metadata) { mutableStateOf(metadata.keywords) }
     var creator by remember(metadata) { mutableStateOf(metadata.creator) }
 
-    MattarModalBottomSheet(
+    val propertiesTitle = stringResource(R.string.viewer_document_properties_title)
+    MattarActionSheetScaffold(
+        title = propertiesTitle,
         onDismissRequest = onDismiss,
-        scrollable = true,
-        paneTitle = stringResource(R.string.viewer_document_properties_title),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            MattarSheetHeader(
-                title = stringResource(R.string.viewer_document_properties_title),
-                onDismiss = onDismiss,
-                closeContentDescription = "Close document properties",
-            )
-
-            if (sizeBytes != null || pageCount != null || isEncrypted) {
-                Spacer(Modifier.height(8.dp))
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val summaryParts = buildList {
-                    if (pageCount != null && pageCount > 0) add(com.mattar.app.model.pageLabel(context, pageCount))
-                    if (sizeBytes != null && sizeBytes >= 0L) add(com.mattar.app.model.formatBytes(sizeBytes))
-                    if (isEncrypted) add("Password protected")
-                }
-                if (summaryParts.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (isEncrypted) {
-                            Icon(
-                                imageVector = MaterialSymbols.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Text(
-                            text = summaryParts.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            MattarOutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(stringResource(R.string.viewer_metadata_title_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                colors = sheetTextFieldColors,
-                singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            MattarOutlinedTextField(
-                value = author,
-                onValueChange = { author = it },
-                label = { Text(stringResource(R.string.viewer_metadata_author_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                colors = sheetTextFieldColors,
-                singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            MattarOutlinedTextField(
-                value = subject,
-                onValueChange = { subject = it },
-                label = { Text(stringResource(R.string.viewer_metadata_subject_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                colors = sheetTextFieldColors,
-                singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            MattarOutlinedTextField(
-                value = keywords,
-                onValueChange = { keywords = it },
-                label = { Text(stringResource(R.string.viewer_metadata_keywords_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                colors = sheetTextFieldColors,
-                singleLine = true,
-            )
-
-            Spacer(Modifier.height(16.dp))
-
+        closeContentDescription = "Close document properties",
+        paneTitle = propertiesTitle,
+        bodyVerticalArrangement = Arrangement.spacedBy(8.dp),
+        footer = {
             MattarSheetPrimaryButton(
                 onClick = {
                     onSave(
@@ -2205,7 +2080,78 @@ fun DocumentMetadataSheet(
             ) {
                 Text(stringResource(R.string.viewer_metadata_save_details), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
             }
+        },
+    ) {
+        if (sizeBytes != null || pageCount != null || isEncrypted) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val summaryParts = buildList {
+                if (pageCount != null && pageCount > 0) add(com.mattar.app.model.pageLabel(context, pageCount))
+                if (sizeBytes != null && sizeBytes >= 0L) add(com.mattar.app.model.formatBytes(sizeBytes))
+                if (isEncrypted) add("Password protected")
+            }
+            if (summaryParts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isEncrypted) {
+                        Icon(
+                            imageVector = MaterialSymbols.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        text = summaryParts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
+
+        MattarOutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text(stringResource(R.string.viewer_metadata_title_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = sheetTextFieldColors,
+            singleLine = true,
+        )
+        MattarOutlinedTextField(
+            value = author,
+            onValueChange = { author = it },
+            label = { Text(stringResource(R.string.viewer_metadata_author_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = sheetTextFieldColors,
+            singleLine = true,
+        )
+        MattarOutlinedTextField(
+            value = subject,
+            onValueChange = { subject = it },
+            label = { Text(stringResource(R.string.viewer_metadata_subject_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = sheetTextFieldColors,
+            singleLine = true,
+        )
+        MattarOutlinedTextField(
+            value = keywords,
+            onValueChange = { keywords = it },
+            label = { Text(stringResource(R.string.viewer_metadata_keywords_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = sheetTextFieldColors,
+            singleLine = true,
+        )
     }
 }
 
@@ -2226,7 +2172,6 @@ fun FillAcroFormSheet(
 
     MattarModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrollable = false,
         paneTitle = stringResource(R.string.viewer_form_fields_title),
     ) {
         val formFieldsListState = rememberLazyListState()

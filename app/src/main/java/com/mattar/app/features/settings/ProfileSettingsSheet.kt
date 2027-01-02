@@ -75,12 +75,11 @@ import com.mattar.app.data.ScanPdfQuality
 import com.mattar.app.data.StoragePreflightChecker
 import com.mattar.app.designsystem.components.DeleteSavedSignatureDialog
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarSegmentedCard
 import com.mattar.app.designsystem.components.MattarSegmentedSection
 import com.mattar.app.designsystem.components.MattarSelectableOptionRow
-import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.MiniLoader
@@ -940,125 +939,116 @@ fun ProfileSettingsSheet(
         SettingsPickerSheet.Signatures -> {
             val paperBg = LocalMattarExtendedColors.current.documentPaper
             val signaturesTitle = stringResource(R.string.settings_saved_signatures_title)
-            MattarModalBottomSheet(
+            MattarActionSheetScaffold(
+                title = signaturesTitle,
                 onDismissRequest = { activePickerSheet = null },
-                scrollable = true,
-                bottomPadding = 16.dp,
+                modifier = Modifier.testTag("manage_signatures_sheet"),
                 paneTitle = signaturesTitle,
+                bottomPadding = 16.dp,
+                bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("manage_signatures_sheet"),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    MattarSheetHeader(
-                        title = signaturesTitle,
-                        onDismiss = { activePickerSheet = null },
-                    )
-                    if (savedSignatures.isEmpty()) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = scheme.surfaceContainerHigh,
+                if (savedSignatures.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = scheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_saved_signatures_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                } else {
+                    savedSignatures.forEach { sig ->
+                        val bitmapState by produceState<Pair<Boolean, Bitmap?>>(
+                            initialValue = false to null,
+                            key1 = sig.id,
+                            key2 = sig.filePath,
                         ) {
-                            Text(
-                                text = stringResource(R.string.settings_saved_signatures_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(20.dp),
-                            )
+                            value = true to onLoadSignatureBitmap(sig)
                         }
-                    } else {
-                        savedSignatures.forEach { sig ->
-                            val bitmapState by produceState<Pair<Boolean, Bitmap?>>(
-                                initialValue = false to null,
-                                key1 = sig.id,
-                                key2 = sig.filePath,
-                            ) {
-                                value = true to onLoadSignatureBitmap(sig)
-                            }
-                            Surface(
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("saved_signature_item_${sig.id}"),
+                            shape = MaterialTheme.shapes.large,
+                            color = scheme.surfaceContainerLow,
+                        ) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("saved_signature_item_${sig.id}"),
-                                shape = MaterialTheme.shapes.large,
-                                color = scheme.surfaceContainerLow,
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(
+                                Surface(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        .width(104.dp)
+                                        .height(52.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = paperBg,
                                 ) {
-                                    Surface(
+                                    Box(
                                         modifier = Modifier
-                                            .width(104.dp)
-                                            .height(52.dp),
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = paperBg,
+                                            .fillMaxSize()
+                                            .padding(6.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(6.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            val (loaded, bmp) = bitmapState
-                                            when {
-                                                !loaded -> MiniLoader(size = 20.dp)
-                                                bmp != null -> Image(
-                                                    bitmap = bmp.asImageBitmap(),
-                                                    contentDescription = stringResource(
-                                                        if (sig.isInitials) {
-                                                            R.string.settings_initials_preview_cd
-                                                        } else {
-                                                            R.string.settings_signature_preview_cd
-                                                        },
-                                                    ),
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                                else -> Icon(
-                                                    imageVector = MaterialSymbols.Draw,
-                                                    contentDescription = null,
-                                                    tint = scheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
+                                        val (loaded, bmp) = bitmapState
+                                        when {
+                                            !loaded -> MiniLoader(size = 20.dp)
+                                            bmp != null -> Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = stringResource(
+                                                    if (sig.isInitials) {
+                                                        R.string.settings_initials_preview_cd
+                                                    } else {
+                                                        R.string.settings_signature_preview_cd
+                                                    },
+                                                ),
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            else -> Icon(
+                                                imageVector = MaterialSymbols.Draw,
+                                                contentDescription = null,
+                                                tint = scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
                                     }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                if (sig.isInitials) R.string.common_initials else R.string.common_signature,
-                                            ),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = scheme.onSurface,
-                                        )
-                                        Text(
-                                            text = formatBackupTimestampText(sig.createdAt).asString(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { pendingDeleteSignature = sig },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .testTag("delete_signature_${sig.id}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = MaterialSymbols.Delete,
-                                            contentDescription = stringResource(R.string.settings_delete_signature_cd),
-                                            tint = scheme.error,
-                                        )
-                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (sig.isInitials) R.string.common_initials else R.string.common_signature,
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                    )
+                                    Text(
+                                        text = formatBackupTimestampText(sig.createdAt).asString(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { pendingDeleteSignature = sig },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("delete_signature_${sig.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Delete,
+                                        contentDescription = stringResource(R.string.settings_delete_signature_cd),
+                                        tint = scheme.error,
+                                    )
                                 }
                             }
                         }

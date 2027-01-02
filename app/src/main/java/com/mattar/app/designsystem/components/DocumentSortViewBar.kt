@@ -5,15 +5,15 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -125,43 +125,17 @@ fun DocumentSortViewBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
-                DocumentSortField.entries.forEach { field ->
-                    val selected = sortField == field
-                    val itemContentColor = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
+                Column(modifier = Modifier.selectableGroup()) {
+                    DocumentSortField.entries.forEach { field ->
+                        MattarSelectableMenuItem(
+                            text = stringResource(field.labelRes),
+                            selected = sortField == field,
+                            onClick = {
+                                onSortOrderChange(field, field.defaultAscending)
+                                sortMenuOpen = false
+                            },
+                        )
                     }
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            if (selected) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Check,
-                                    contentDescription = null,
-                                    tint = itemContentColor,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            } else {
-                                Spacer(Modifier.size(18.dp))
-                            }
-                        },
-                        text = {
-                            Text(
-                                text = stringResource(field.labelRes),
-                                color = itemContentColor,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = {
-                            onSortOrderChange(field, field.defaultAscending)
-                            sortMenuOpen = false
-                        },
-                        modifier = if (selected) {
-                            Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                        } else {
-                            Modifier
-                        },
-                    )
                 }
                 MattarMenuDivider()
                 val orderOptions = if (sortField.defaultAscending) {
@@ -169,43 +143,17 @@ fun DocumentSortViewBar(
                 } else {
                     listOf(false to sortField.descendingLabelRes, true to sortField.ascendingLabelRes)
                 }
-                orderOptions.forEach { (isAsc, labelRes) ->
-                    val selectedOrder = sortAscending == isAsc
-                    val orderContentColor = if (selectedOrder) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
+                Column(modifier = Modifier.selectableGroup()) {
+                    orderOptions.forEach { (isAsc, labelRes) ->
+                        MattarSelectableMenuItem(
+                            text = stringResource(labelRes),
+                            selected = sortAscending == isAsc,
+                            onClick = {
+                                onSortOrderChange(sortField, isAsc)
+                                sortMenuOpen = false
+                            },
+                        )
                     }
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            if (selectedOrder) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Check,
-                                    contentDescription = null,
-                                    tint = orderContentColor,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            } else {
-                                Spacer(Modifier.size(18.dp))
-                            }
-                        },
-                        text = {
-                            Text(
-                                text = stringResource(labelRes),
-                                color = orderContentColor,
-                                fontWeight = if (selectedOrder) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = {
-                            onSortOrderChange(sortField, isAsc)
-                            sortMenuOpen = false
-                        },
-                        modifier = if (selectedOrder) {
-                            Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                        } else {
-                            Modifier
-                        },
-                    )
                 }
             }
         }

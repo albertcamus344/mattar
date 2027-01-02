@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +48,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -119,7 +119,6 @@ import com.mattar.app.designsystem.components.MattarSelectableOptionCard
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
-import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.dragReorderContainer
 import com.mattar.app.designsystem.components.dragReorderItem
 import com.mattar.app.designsystem.components.mattarTextFieldColors
@@ -977,6 +976,36 @@ internal fun ToolboxSheetProgressSection(
     }
 }
 
+/**
+ * Shared submitting-footer wrapper for toolbox sheets.
+ *
+ * Renders [ToolboxSheetProgressSection] while [isSubmitting] is `true`, and renders [actions]
+ * otherwise so sheets never duplicate progress indicators with inline button loaders.
+ */
+@Composable
+internal fun ToolboxSheetSubmittingFooter(
+    isSubmitting: Boolean,
+    statusLabel: String,
+    progress: Float?,
+    isCancelling: Boolean,
+    onCancel: (() -> Unit)?,
+    actions: @Composable ColumnScope.() -> Unit,
+) {
+    if (isSubmitting) {
+        ToolboxSheetProgressSection(
+            statusLabel = statusLabel,
+            progress = progress,
+            isCancelling = isCancelling,
+            onCancel = onCancel,
+        )
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = actions,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompressToolboxSheet(
@@ -1064,24 +1093,17 @@ internal fun CompressToolboxSheetContent(
         infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
-            if (isSubmitting) {
-                ToolboxSheetProgressSection(
-                    statusLabel = stringResource(R.string.tools_compress_submitting),
-                    progress = progress,
-                    isCancelling = isCancelling,
-                    onCancel = onCancel,
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            MattarSheetPrimaryButton(
-                onClick = { submitCompression(saveAsCopy) },
-                enabled = !isSubmitting,
+            ToolboxSheetSubmittingFooter(
+                isSubmitting = isSubmitting,
+                statusLabel = stringResource(R.string.tools_compress_submitting),
+                progress = progress,
+                isCancelling = isCancelling,
+                onCancel = onCancel,
             ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_compress_submitting), fontWeight = FontWeight.Bold)
-                } else {
+                MattarSheetPrimaryButton(
+                    onClick = { submitCompression(saveAsCopy) },
+                    enabled = !isSubmitting,
+                ) {
                     Icon(MaterialSymbols.Compress, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1356,83 +1378,64 @@ internal fun OcrToolboxSheetContent(
         footer = if (readyResult != null) {
             {
                 val hasRecognizedText = readyResult.totalWords > 0
-                if (isAnySubmitting) {
-                    val statusLabel = when (effectiveSubmittingAction) {
-                        OcrSubmitAction.EXPORT_TXT -> stringResource(R.string.tools_ocr_exporting_text)
-                        OcrSubmitAction.EXPORT_DOCX -> stringResource(R.string.tools_ocr_exporting_word)
-                        else -> stringResource(R.string.tools_ocr_making_searchable)
-                    }
-                    ToolboxSheetProgressSection(
-                        statusLabel = statusLabel,
-                        progress = progress,
-                        isCancelling = isCancelling,
-                        onCancel = onCancel,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                val statusLabel = when (effectiveSubmittingAction) {
+                    OcrSubmitAction.EXPORT_TXT -> stringResource(R.string.tools_ocr_exporting_text)
+                    OcrSubmitAction.EXPORT_DOCX -> stringResource(R.string.tools_ocr_exporting_word)
+                    else -> stringResource(R.string.tools_ocr_making_searchable)
                 }
-                Text(
-                    text = stringResource(R.string.tools_ocr_export_heading),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ToolboxSheetSubmittingFooter(
+                    isSubmitting = isAnySubmitting,
+                    statusLabel = statusLabel,
+                    progress = progress,
+                    isCancelling = isCancelling,
+                    onCancel = onCancel,
                 ) {
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            if (dismissOnSubmit) onDismiss()
-                            onExportTxtResultWithSaveOption?.invoke(readyResult, true)
-                                ?: onExportTxtResult?.invoke(readyResult)
-                                ?: onExportTxt()
-                        },
-                        enabled = hasRecognizedText && !isAnySubmitting,
-                        fillMaxWidth = false,
-                        modifier = Modifier.weight(1f),
+                    Text(
+                        text = stringResource(R.string.tools_ocr_export_heading),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_TXT) {
-                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.tools_ocr_exporting_text), fontWeight = FontWeight.SemiBold)
-                        } else {
+                        MattarSheetSecondaryButton(
+                            onClick = {
+                                if (dismissOnSubmit) onDismiss()
+                                onExportTxtResultWithSaveOption?.invoke(readyResult, true)
+                                    ?: onExportTxtResult?.invoke(readyResult)
+                                    ?: onExportTxt()
+                            },
+                            enabled = hasRecognizedText && !isAnySubmitting,
+                            fillMaxWidth = false,
+                            modifier = Modifier.weight(1f),
+                        ) {
                             Text(stringResource(R.string.tools_ocr_export_text), fontWeight = FontWeight.SemiBold)
                         }
-                    }
-                    MattarSheetSecondaryButton(
-                        onClick = {
-                            if (dismissOnSubmit) onDismiss()
-                            onExportDocxResultWithSaveOption?.invoke(readyResult, true)
-                                ?: onExportDocxResult?.invoke(readyResult)
-                                ?: onExportDocx()
-                        },
-                        enabled = hasRecognizedText && !isAnySubmitting,
-                        fillMaxWidth = false,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (effectiveSubmittingAction == OcrSubmitAction.EXPORT_DOCX) {
-                            MiniLoader(size = 16.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.tools_ocr_exporting_word), fontWeight = FontWeight.SemiBold)
-                        } else {
+                        MattarSheetSecondaryButton(
+                            onClick = {
+                                if (dismissOnSubmit) onDismiss()
+                                onExportDocxResultWithSaveOption?.invoke(readyResult, true)
+                                    ?: onExportDocxResult?.invoke(readyResult)
+                                    ?: onExportDocx()
+                            },
+                            enabled = hasRecognizedText && !isAnySubmitting,
+                            fillMaxWidth = false,
+                            modifier = Modifier.weight(1f),
+                        ) {
                             Text(stringResource(R.string.tools_ocr_export_word), fontWeight = FontWeight.SemiBold)
                         }
                     }
-                }
 
-                Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
 
-                MattarSheetPrimaryButton(
-                    onClick = { submitEmbedSearchablePdf(readyResult, if (showSaveDestinationToggle) saveAsCopy else true) },
-                    enabled = hasRecognizedText && !isAnySubmitting,
-                ) {
-                    if (effectiveSubmittingAction == OcrSubmitAction.EMBED_PDF) {
-                        MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.tools_ocr_making_searchable), fontWeight = FontWeight.Bold)
-                    } else {
+                    MattarSheetPrimaryButton(
+                        onClick = { submitEmbedSearchablePdf(readyResult, if (showSaveDestinationToggle) saveAsCopy else true) },
+                        enabled = hasRecognizedText && !isAnySubmitting,
+                    ) {
                         Icon(MaterialSymbols.DocumentScanner, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -1827,28 +1830,17 @@ internal fun ConvertToolboxSheetContent(
         errorMessage = errorMessage,
         footer = {
             val needsPageSelection = isImageFormat && imagePageMode == 2 && resolvedImagePages.isNullOrEmpty()
-            if (isSubmitting) {
-                ToolboxSheetProgressSection(
-                    statusLabel = stringResource(R.string.tools_convert_submitting),
-                    progress = progress,
-                    isCancelling = isCancelling,
-                    onCancel = onCancel,
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            MattarSheetPrimaryButton(
-                onClick = { triggerConvert(selectedFormat, saveAsCopy) },
-                enabled = !isSubmitting && (!isImageFormat || imagePageMode == 0 || !resolvedImagePages.isNullOrEmpty()),
+            ToolboxSheetSubmittingFooter(
+                isSubmitting = isSubmitting,
+                statusLabel = stringResource(R.string.tools_convert_submitting),
+                progress = progress,
+                isCancelling = isCancelling,
+                onCancel = onCancel,
             ) {
-                if (isSubmitting) {
-                    MiniLoader(
-                        size = 18.dp,
-                        primaryColor = LocalContentColor.current,
-                        containerColor = Color.Transparent,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_convert_submitting), fontWeight = FontWeight.Bold)
-                } else {
+                MattarSheetPrimaryButton(
+                    onClick = { triggerConvert(selectedFormat, saveAsCopy) },
+                    enabled = !isSubmitting && (!isImageFormat || imagePageMode == 0 || !resolvedImagePages.isNullOrEmpty()),
+                ) {
                     Icon(MaterialSymbols.SwapHoriz, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -2187,28 +2179,21 @@ internal fun ImagePdfToolboxSheetContent(
         infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
-            if (isSubmitting) {
-                ToolboxSheetProgressSection(
-                    statusLabel = stringResource(R.string.tools_image_pdf_submitting),
-                    progress = progress,
-                    isCancelling = isCancelling,
-                    onCancel = onCancel,
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            MattarSheetPrimaryButton(
-                onClick = {
-                    val list = pickedEntries.map { it.uri }
-                    if (dismissOnSubmit) onDismiss()
-                    onCreatePdfFromImages(list, outputTitle, selectedPreset, marginPt)
-                },
-                enabled = pickedEntries.isNotEmpty() && !isSubmitting,
+            ToolboxSheetSubmittingFooter(
+                isSubmitting = isSubmitting,
+                statusLabel = stringResource(R.string.tools_image_pdf_submitting),
+                progress = progress,
+                isCancelling = isCancelling,
+                onCancel = onCancel,
             ) {
-                if (isSubmitting) {
-                    MiniLoader(size = 18.dp, primaryColor = LocalContentColor.current, containerColor = Color.Transparent)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_image_pdf_submitting), fontWeight = FontWeight.Bold)
-                } else {
+                MattarSheetPrimaryButton(
+                    onClick = {
+                        val list = pickedEntries.map { it.uri }
+                        if (dismissOnSubmit) onDismiss()
+                        onCreatePdfFromImages(list, outputTitle, selectedPreset, marginPt)
+                    },
+                    enabled = pickedEntries.isNotEmpty() && !isSubmitting,
+                ) {
                     Icon(MaterialSymbols.Image, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(

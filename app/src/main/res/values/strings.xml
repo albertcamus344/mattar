@@ -743,17 +743,7 @@
     <string name="tools_select_page">Select page</string>
     <string name="tools_deselect_page">Deselect page</string>
     <string name="tools_overwrite_warning">Replaces the original PDF in place. This can\'t be undone.</string>
-    <string name="tools_merge_error">Couldn\'t merge the selected documents.</string>
-    <string name="tools_split_error">Couldn\'t save the selected pages.</string>
-    <string name="tools_ocr_make_searchable_error">Couldn\'t make this PDF searchable.</string>
-    <string name="tools_flatten_error">Couldn\'t lock edits on this document.</string>
-    <string name="tools_protect_error">Couldn\'t lock this document.</string>
-    <string name="tools_sign_error">Couldn\'t sign this document. Check your certificate.</string>
-    <string name="tools_image_pdf_error">Couldn\'t create a PDF from the selected images.</string>
-    <string name="tools_crop_error">Couldn\'t apply crop to this document.</string>
-    <string name="tools_redact_error">Couldn\'t redact the matched patterns.</string>
     <string name="tools_watermark_error">Couldn\'t apply watermark.</string>
-    <string name="tools_bates_error">Couldn\'t add page numbering.</string>
     <!-- Page count label (e.g. "1 page" or "5 pages") -->
     <plurals name="tools_page_count">
         <item quantity="one">%1$d page</item>
@@ -1061,6 +1051,7 @@
     <!-- %1$s is inherited default page size -->
     <string name="settings_scan_page_size_match_default_summary">Match default (%1$s)</string>
     <string name="settings_scan_page_size_fit_scan">Fit to scan</string>
+    <string name="scanner_page_size_letter">Letter</string>
     <string name="settings_scan_export_quality_title">Scan export quality</string>
     <string name="settings_scan_quality_compact">Compact</string>
     <string name="settings_scan_quality_standard">Standard</string>
@@ -1507,6 +1498,7 @@
     <string name="create_new_template_title">New %1$s</string>
     <string name="create_decrease_pages_cd">Decrease pages</string>
     <string name="create_increase_pages_cd">Increase pages</string>
+    <string name="create_page_count_range_error">Enter a number between 1 and 100</string>
 
     <!-- FilesScreen -->
     <string name="files_screen_title">Files</string>

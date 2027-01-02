@@ -32,6 +32,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -1374,14 +1376,11 @@ class CameraScannerUiTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("A4")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        composeRule.onNodeWithText("A4").assertIsOn()
         composeRule.onNodeWithText("Letter").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Letter")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
-        composeRule.onNodeWithText("A4")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+        composeRule.onNodeWithText("Letter").assertIsOn()
+        composeRule.onNodeWithText("A4").assertIsOff()
 
         composeRule.onNodeWithText("Compact").performClick()
         composeRule.onNodeWithText("Searchable PDF").performClick()

@@ -469,6 +469,7 @@ private fun PageThumbnailPreviewDialog(
                         MattarSheetSecondaryButton(
                             onClick = onDismiss,
                             fillMaxWidth = false,
+                            minHeight = 48.dp,
                         ) {
                             Text(stringResource(R.string.common_close))
                         }

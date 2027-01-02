@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MiniLoader
 import java.util.Locale
 
 @Composable
@@ -85,12 +85,9 @@ internal fun ReadAloudMiniPlayer(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .testTag("read_aloud_loading_indicator"),
-                        strokeWidth = 2.dp,
-                        color = scheme.primary,
+                    MiniLoader(
+                        modifier = Modifier.testTag("read_aloud_loading_indicator"),
+                        size = 20.dp,
                     )
                 }
             } else {

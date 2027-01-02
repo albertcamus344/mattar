@@ -873,6 +873,7 @@ internal fun CropToolFullScreenContent(
                                 MattarSheetSecondaryButton(
                                     onClick = onRetryPreview,
                                     fillMaxWidth = false,
+                                    minHeight = 48.dp,
                                 ) {
                                     Icon(MaterialSymbols.Refresh, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))

@@ -31,9 +31,9 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.ConnectedButtonGroup
+import com.mattar.app.designsystem.components.MattarActionSheetScaffold
 import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
-import com.mattar.app.designsystem.components.MattarModalBottomSheet
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MattarSwitchRow
@@ -66,17 +66,18 @@ class SheetAndDialogChromeTest {
     fun mattarModalBottomSheet_rendersContentAndScrollableBody() {
         composeRule.setContent {
             MattarTheme {
-                MattarModalBottomSheet(
+                MattarActionSheetScaffold(
+                    title = "Shared Sheet Title",
                     onDismissRequest = {},
-                    scrollable = true,
                 ) {
-                    Text("Shared Sheet Title")
+                    Text("Scrollable Body Content")
                 }
             }
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Shared Sheet Title").assertIsDisplayed()
+        composeRule.onNodeWithText("Scrollable Body Content").assertIsDisplayed()
     }
 
     @Test
