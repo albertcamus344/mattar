@@ -40,8 +40,13 @@ interface PdfViewportController {
     val currentPageState: StateFlow<Int>
     val pageCountState: StateFlow<Int>
     val previousPageBeforeJump: StateFlow<Int?> get() = MutableStateFlow(null)
+    val nextPageAfterJumpBack: StateFlow<Int?> get() = MutableStateFlow(null)
 
     fun recordJumpOrigin(fromPage: Int) {}
+
+    fun stepJumpBack(fromCurrentPage: Int): Int? = null
+
+    fun stepJumpForward(fromCurrentPage: Int): Int? = null
 
     fun clearJumpBack() {}
 
@@ -109,8 +114,14 @@ class PdfViewportControllerImpl(
     private val _pageCountState = MutableStateFlow(0)
     override val pageCountState: StateFlow<Int> = _pageCountState.asStateFlow()
 
+    private val backStack = ArrayDeque<Int>()
+    private val forwardStack = ArrayDeque<Int>()
+
     private val _previousPageBeforeJump = MutableStateFlow<Int?>(null)
     override val previousPageBeforeJump: StateFlow<Int?> = _previousPageBeforeJump.asStateFlow()
+
+    private val _nextPageAfterJumpBack = MutableStateFlow<Int?>(null)
+    override val nextPageAfterJumpBack: StateFlow<Int?> = _nextPageAfterJumpBack.asStateFlow()
 
     internal var fitToWidthLocked: Boolean = false
     internal var horizontalPagerActive: Boolean = false
@@ -119,14 +130,53 @@ class PdfViewportControllerImpl(
     internal var pagerTwoFingerStepHandler: ((Int) -> Unit)? = null
     internal var activePagerScrollStates: Pair<ScrollState, ScrollState>? = null
 
-    override fun recordJumpOrigin(fromPage: Int) {
-        if (fromPage >= 0) {
-            _previousPageBeforeJump.value = fromPage
+    private fun pushBoundedHistory(stack: ArrayDeque<Int>, page: Int) {
+        if (page < 0) return
+        if (stack.lastOrNull() == page) return
+        stack.addLast(page)
+        while (stack.size > MAX_JUMP_HISTORY_ENTRIES) {
+            stack.removeFirst()
         }
     }
 
+    private fun syncJumpHistoryFlows() {
+        _previousPageBeforeJump.value = backStack.lastOrNull()
+        _nextPageAfterJumpBack.value = forwardStack.lastOrNull()
+    }
+
+    override fun recordJumpOrigin(fromPage: Int) {
+        if (fromPage < 0) return
+        pushBoundedHistory(backStack, fromPage)
+        forwardStack.clear()
+        syncJumpHistoryFlows()
+    }
+
+    override fun stepJumpBack(fromCurrentPage: Int): Int? {
+        val target = backStack.removeLastOrNull() ?: return null
+        if (fromCurrentPage >= 0 && fromCurrentPage != target) {
+            pushBoundedHistory(forwardStack, fromCurrentPage)
+        }
+        syncJumpHistoryFlows()
+        return target
+    }
+
+    override fun stepJumpForward(fromCurrentPage: Int): Int? {
+        val target = forwardStack.removeLastOrNull() ?: return null
+        if (fromCurrentPage >= 0 && fromCurrentPage != target) {
+            pushBoundedHistory(backStack, fromCurrentPage)
+        }
+        syncJumpHistoryFlows()
+        return target
+    }
+
     override fun clearJumpBack() {
-        _previousPageBeforeJump.value = null
+        backStack.clear()
+        forwardStack.clear()
+        syncJumpHistoryFlows()
+    }
+
+    private companion object {
+        private const val MAX_JUMP_HISTORY_ENTRIES = 20
     }
 
     internal fun updateCurrentPageFromPager(page: Int) {

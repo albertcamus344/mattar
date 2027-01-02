@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -144,6 +145,8 @@ import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.StampType
 import com.mattar.app.model.TextMarkupType
 import com.mattar.app.model.formatFormDateMillis
+import com.mattar.app.pdf.AnnotationDeleteRef
+import com.mattar.app.pdf.AnnotationDeleteType
 import androidx.compose.foundation.Canvas as ComposeCanvas
 
 private val sheetTextFieldColors
@@ -1046,6 +1049,15 @@ internal sealed class CommentEntry(
     )
 }
 
+private fun CommentEntry.toDeleteRef(): AnnotationDeleteRef = when (this) {
+    is CommentEntry.Note -> AnnotationDeleteRef(note.pageIndex, note.id, AnnotationDeleteType.NOTE)
+    is CommentEntry.Markup -> AnnotationDeleteRef(markup.pageIndex, markup.id, AnnotationDeleteType.MARKUP)
+    is CommentEntry.Ink -> AnnotationDeleteRef(ink.pageIndex, ink.id, AnnotationDeleteType.INK)
+    is CommentEntry.Shape -> AnnotationDeleteRef(shape.pageIndex, shape.id, AnnotationDeleteType.SHAPE)
+    is CommentEntry.Stamp -> AnnotationDeleteRef(stamp.pageIndex, stamp.id, AnnotationDeleteType.STAMP)
+    is CommentEntry.FreeText -> AnnotationDeleteRef(freeText.pageIndex, freeText.id, AnnotationDeleteType.FREE_TEXT)
+}
+
 internal fun formatAnnotationsExport(
     resources: Resources,
     documentName: String,
@@ -1192,12 +1204,14 @@ fun CommentsSheet(
     onDeleteFreeText: (PdfFreeTextAnnotation) -> Unit = {},
     isLoading: Boolean = false,
     onExportAnnotations: ((AnnotationExportFormat, String) -> Unit)? = null,
+    onClearAnnotations: ((List<AnnotationDeleteRef>) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var typeFilter by remember { mutableStateOf(CommentTypeFilter.All) }
     var colorFilter by remember { mutableStateOf<Int?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
 
     val allEntries = remember(notes, markups, inks, shapes, stamps, freeTexts) {
         buildList {
@@ -1238,6 +1252,12 @@ fun CommentsSheet(
     ) {
         val commentsListState = rememberLazyListState()
         Column(modifier = Modifier.fillMaxWidth()) {
+            val hasActiveFilter = typeFilter != CommentTypeFilter.All ||
+                colorFilter != null ||
+                searchQuery.isNotBlank()
+            val showClearAction = filteredEntries.isNotEmpty() && onClearAnnotations != null
+            val showExportAction = filteredEntries.isNotEmpty() && onExportAnnotations != null
+
             MattarSheetHeader(
                 title = stringResource(R.string.viewer_comments_title),
                 subtitle = if (isLoading && allEntries.isEmpty()) {
@@ -1246,11 +1266,13 @@ fun CommentsSheet(
                     pluralStringResource(R.plurals.viewer_comments_count, allEntries.size, allEntries.size)
                 },
                 onDismiss = onDismiss,
-                trailingAction = if (filteredEntries.isNotEmpty() && onExportAnnotations != null) {
+                trailingAction = if (showExportAction && !showClearAction) {
                     {
                         TextButton(
                             onClick = { showExportDialog = true },
-                            modifier = Modifier.testTag("comments_export_button"),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("comments_export_button"),
                         ) {
                             Text(
                                 text = stringResource(R.string.viewer_comments_export_action),
@@ -1264,6 +1286,51 @@ fun CommentsSheet(
                     null
                 },
             )
+
+            if (showClearAction) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { showClearConfirmDialog = true },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("comments_clear_button"),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (hasActiveFilter) {
+                                    R.string.viewer_comments_clear_filtered_action
+                                } else {
+                                    R.string.viewer_comments_clear_all_action
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.error,
+                        )
+                    }
+                    if (showExportAction) {
+                        TextButton(
+                            onClick = { showExportDialog = true },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("comments_export_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.viewer_comments_export_action),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(Modifier.height(10.dp))
 
@@ -1539,6 +1606,70 @@ fun CommentsSheet(
                 }
             }
         }
+    }
+
+    if (showClearConfirmDialog && onClearAnnotations != null && filteredEntries.isNotEmpty()) {
+        val hasActiveFilter = typeFilter != CommentTypeFilter.All ||
+            colorFilter != null ||
+            searchQuery.isNotBlank()
+        val clearTitle = stringResource(
+            if (hasActiveFilter) {
+                R.string.viewer_comments_clear_filtered_title
+            } else {
+                R.string.viewer_comments_clear_all_title
+            },
+        )
+        val clearActionLabel = stringResource(
+            if (hasActiveFilter) {
+                R.string.viewer_comments_clear_filtered_action
+            } else {
+                R.string.viewer_comments_clear_all_action
+            },
+        )
+        MattarAlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            paneTitle = clearTitle,
+            title = {
+                Text(
+                    text = clearTitle,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.viewer_comments_clear_confirm_body,
+                        filteredEntries.size,
+                        filteredEntries.size,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                MattarDestructiveDialogButton(
+                    label = clearActionLabel,
+                    onClick = {
+                        val refs = filteredEntries.map { it.toDeleteRef() }
+                        showClearConfirmDialog = false
+                        onClearAnnotations(refs)
+                    },
+                    modifier = Modifier.testTag("comments_clear_confirm"),
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearConfirmDialog = false },
+                    modifier = Modifier.testTag("comments_clear_cancel"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_cancel),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
     }
 
     if (showExportDialog && onExportAnnotations != null && filteredEntries.isNotEmpty()) {

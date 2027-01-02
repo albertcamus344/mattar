@@ -96,6 +96,7 @@ internal fun BoxScope.ViewerModeChrome(
     val resolvedBottomEnter = MattarMotion.enter(reducedMotion, bottomChromeEnter)
     val resolvedBottomExit = MattarMotion.exit(reducedMotion, bottomChromeExit)
     val jumpBackPage by viewportController.previousPageBeforeJump.collectAsStateWithLifecycle()
+    val jumpForwardPage by viewportController.nextPageAfterJumpBack.collectAsStateWithLifecycle()
 
     val showFillFormChip = shouldShowFillFormChip(
         mode = editor.mode,
@@ -116,9 +117,12 @@ internal fun BoxScope.ViewerModeChrome(
         readChromeVisible = uiState.readChromeVisible,
         isFormattingDocked = isFormattingDocked,
         jumpBackPage = jumpBackPage,
-        onJumpBack = { target ->
-            viewportController.clearJumpBack()
-            actions.jumpToPage(target)
+        onJumpBack = {
+            viewportController.stepJumpBack(viewportController.currentPage)?.let(actions.jumpToPage)
+        },
+        jumpForwardPage = jumpForwardPage,
+        onJumpForward = {
+            viewportController.stepJumpForward(viewportController.currentPage)?.let(actions.jumpToPage)
         },
         onDismissJumpBack = { viewportController.clearJumpBack() },
         readAloudState = readAloudState,
@@ -715,6 +719,8 @@ internal fun BoxScope.ViewerBottomOverlayStack(
     onReadAloudStop: () -> Unit,
     bottomChromeEnter: EnterTransition,
     bottomChromeExit: ExitTransition,
+    jumpForwardPage: Int? = null,
+    onJumpForward: (Int) -> Unit = {},
     primaryBottomContent: @Composable () -> Unit,
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -731,7 +737,9 @@ internal fun BoxScope.ViewerBottomOverlayStack(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AnimatedVisibility(
-            visible = jumpBackPage != null && !isFormattingDocked && (mode != EditorMode.Read || readChromeVisible),
+            visible = (jumpBackPage != null || jumpForwardPage != null) &&
+                !isFormattingDocked &&
+                (mode != EditorMode.Read || readChromeVisible),
             enter = resolvedBottomEnter,
             exit = resolvedBottomExit,
             modifier = Modifier
@@ -739,7 +747,8 @@ internal fun BoxScope.ViewerBottomOverlayStack(
                 .padding(start = 16.dp),
         ) {
             val targetJumpBack = jumpBackPage
-            if (targetJumpBack != null) {
+            val targetJumpForward = jumpForwardPage
+            if (targetJumpBack != null || targetJumpForward != null) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -747,20 +756,70 @@ internal fun BoxScope.ViewerBottomOverlayStack(
                     shadowElevation = 4.dp,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable { onJumpBack(targetJumpBack) }
-                            .padding(start = 12.dp, end = 0.dp)
-                            .testTag("viewer_jump_back_chip"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(MaterialSymbols.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = stringResource(R.string.viewer_jump_back_to_page, targetJumpBack + 1),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        if (targetJumpBack != null) {
+                            Row(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable { onJumpBack(targetJumpBack) }
+                                    .padding(start = 12.dp, end = if (targetJumpForward != null) 4.dp else 0.dp)
+                                    .testTag("viewer_jump_back_chip"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(MaterialSymbols.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = stringResource(R.string.viewer_jump_back_to_page, targetJumpBack + 1),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        if (targetJumpForward != null) {
+                            val forwardCd = stringResource(
+                                R.string.viewer_jump_forward_to_page_cd,
+                                targetJumpForward + 1,
+                            )
+                            if (targetJumpBack != null) {
+                                IconButton(
+                                    onClick = { onJumpForward(targetJumpForward) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("viewer_jump_forward_button"),
+                                ) {
+                                    Icon(
+                                        MaterialSymbols.ArrowForward,
+                                        contentDescription = forwardCd,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable { onJumpForward(targetJumpForward) }
+                                        .padding(start = 12.dp, end = 4.dp)
+                                        .testTag("viewer_jump_forward_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.viewer_jump_forward_to_page,
+                                            targetJumpForward + 1,
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Icon(
+                                        MaterialSymbols.ArrowForward,
+                                        contentDescription = forwardCd,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = onDismissJumpBack,
                             modifier = Modifier

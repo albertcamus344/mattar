@@ -484,6 +484,7 @@ internal fun ViewerSheetsHost(
             onDeleteShape = { shape -> vm.deleteShapeAnnotation(shape.pageIndex, shape.id) },
             onDeleteStamp = { stamp -> vm.deleteStampAnnotation(stamp.pageIndex, stamp.id) },
             onDeleteFreeText = { freeText -> vm.deleteFreeTextAnnotation(freeText.pageIndex, freeText.id) },
+            onClearAnnotations = { refs -> vm.deleteAnnotationsBatch(refs) },
             onExportAnnotations = { format, content ->
                 scope.launch {
                     val ok = exportTextFileAndShare(

@@ -731,4 +731,200 @@ class AutoSaveMarkupAndStylusEraserTest {
         composeRule.waitForIdle()
         assertEquals(AnnotateTool.Eraser, selectedTool)
     }
+
+    @Test
+    fun deleteAnnotationsBatchRemovesMultipleTypesAcrossPagesInOnePass() {
+        val pdfFile = createPdf("batch_clear.pdf", pages = 2)
+        val ops = PdfDocumentOperations()
+
+        val note0 = PdfNoteAnnotation(id = "n0", pageIndex = 0, x = 50f, y = 60f, contents = "Page 1 note")
+        val noteKeep = PdfNoteAnnotation(id = "n1-keep", pageIndex = 1, x = 60f, y = 70f, contents = "Keep me")
+        val highlight0 = PdfHighlightAnnotation(
+            id = "m0",
+            pageIndex = 0,
+            x = 40f,
+            y = 100f,
+            width = 120f,
+            height = 18f,
+            color = Color.YELLOW,
+        )
+        val ink1 = PdfInkAnnotation(
+            id = "i1",
+            pageIndex = 1,
+            paths = listOf(InkPath(listOf(InkPoint(10f, 20f), InkPoint(80f, 20f)), Color.BLUE, 3f)),
+        )
+        val shape0 = PdfShapeAnnotation(
+            id = "sh0",
+            pageIndex = 0,
+            type = ShapeType.Rectangle,
+            x = 20f,
+            y = 200f,
+            width = 80f,
+            height = 40f,
+        )
+        val stamp1 = PdfStampAnnotation(
+            id = "st1",
+            pageIndex = 1,
+            x = 100f,
+            y = 180f,
+            width = 90f,
+            height = 30f,
+            stampType = StampType.APPROVED,
+        )
+        val freeText1 = com.mattar.app.model.PdfFreeTextAnnotation(
+            id = "ft1",
+            pageIndex = 1,
+            x = 40f,
+            y = 260f,
+            width = 140f,
+            height = 32f,
+            contents = "Callout",
+        )
+
+        assertTrue(ops.addNoteAnnotation(pdfFile, note0))
+        assertTrue(ops.addNoteAnnotation(pdfFile, noteKeep))
+        assertTrue(ops.addHighlight(pdfFile, highlight0))
+        assertTrue(ops.addInkAnnotation(pdfFile, ink1))
+        assertTrue(ops.addShapeAnnotation(pdfFile, shape0))
+        assertTrue(ops.addStampAnnotation(pdfFile, stamp1))
+        assertTrue(ops.addFreeTextAnnotation(pdfFile, freeText1))
+
+        val refs = listOf(
+            com.mattar.app.pdf.AnnotationDeleteRef(0, "n0", com.mattar.app.pdf.AnnotationDeleteType.NOTE),
+            com.mattar.app.pdf.AnnotationDeleteRef(0, "m0", com.mattar.app.pdf.AnnotationDeleteType.MARKUP),
+            com.mattar.app.pdf.AnnotationDeleteRef(1, "i1", com.mattar.app.pdf.AnnotationDeleteType.INK),
+            com.mattar.app.pdf.AnnotationDeleteRef(0, "sh0", com.mattar.app.pdf.AnnotationDeleteType.SHAPE),
+            com.mattar.app.pdf.AnnotationDeleteRef(1, "st1", com.mattar.app.pdf.AnnotationDeleteType.STAMP),
+            com.mattar.app.pdf.AnnotationDeleteRef(1, "ft1", com.mattar.app.pdf.AnnotationDeleteType.FREE_TEXT),
+        )
+        assertEquals(6, ops.deleteAnnotationsBatch(pdfFile, refs))
+
+        PDDocument.load(pdfFile).use { doc ->
+            assertEquals(listOf("n1-keep"), ops.extractNoteAnnotations(doc).map { it.id })
+            assertTrue(ops.extractTextMarkupAnnotations(doc).isEmpty())
+            assertTrue(ops.extractInkAnnotations(doc).isEmpty())
+            assertTrue(ops.extractShapeAnnotations(doc).isEmpty())
+            assertTrue(ops.extractStampAnnotations(doc).isEmpty())
+            assertTrue(ops.extractFreeTextAnnotations(doc).isEmpty())
+        }
+
+        // Non-matching IDs return 0 without error
+        assertEquals(
+            0,
+            ops.deleteAnnotationsBatch(
+                pdfFile,
+                listOf(com.mattar.app.pdf.AnnotationDeleteRef(0, "missing", com.mattar.app.pdf.AnnotationDeleteType.NOTE)),
+            ),
+        )
+    }
+
+    @Test
+    fun deleteAnnotationsBatchInViewModelIsSingleAtomicUndoableTransaction() {
+        val store = DocumentStore(app)
+        val doc = runBlocking {
+            (store.importFromUriDetailed(android.net.Uri.fromFile(createPdf("bulk_undo.pdf", pages = 2))) as PdfImportResult.Success).document
+        }
+
+        val vm = createTestViewModel()
+        vm.openEditor(doc, EditorMode.Annotate)
+        waitUntil { vm.editor.value.doc?.id == doc.id && !vm.editor.value.isLoading }
+
+        val note = PdfNoteAnnotation(id = "bulk-n1", pageIndex = 0, x = 40f, y = 50f, contents = "Review")
+        val ink = PdfInkAnnotation(
+            id = "bulk-i1",
+            pageIndex = 1,
+            paths = listOf(InkPath(listOf(InkPoint(10f, 20f), InkPoint(80f, 20f)), Color.BLUE, 3f)),
+        )
+        vm.addNoteAnnotation(note)
+        waitUntil { vm.editor.value.noteAnnotations.size == 1 }
+        vm.addInkAnnotation(ink)
+        waitUntil { vm.editor.value.inkAnnotations.size == 1 }
+
+        vm.deleteAnnotationsBatch(
+            listOf(
+                com.mattar.app.pdf.AnnotationDeleteRef(0, "bulk-n1", com.mattar.app.pdf.AnnotationDeleteType.NOTE),
+                com.mattar.app.pdf.AnnotationDeleteRef(1, "bulk-i1", com.mattar.app.pdf.AnnotationDeleteType.INK),
+            ),
+        )
+        waitUntil { vm.editor.value.noteAnnotations.isEmpty() && vm.editor.value.inkAnnotations.isEmpty() }
+
+        // Single undo restores both annotations across both pages
+        vm.undo()
+        waitUntil { vm.editor.value.noteAnnotations.size == 1 && vm.editor.value.inkAnnotations.size == 1 }
+        assertEquals(listOf("bulk-n1"), vm.editor.value.noteAnnotations.map { it.id })
+        assertEquals(listOf("bulk-i1"), vm.editor.value.inkAnnotations.map { it.id })
+    }
+
+    @Test
+    fun commentsSheetClearButtonRespectsFilterShowsConfirmDialogAndInvokesCallback() {
+        var clearedRefs: List<com.mattar.app.pdf.AnnotationDeleteRef>? = null
+        val note = PdfNoteAnnotation(id = "n1", pageIndex = 0, x = 20f, y = 30f, contents = "Budget review")
+        val markup = PdfTextMarkupAnnotation(
+            id = "m1",
+            pageIndex = 0,
+            type = TextMarkupType.HIGHLIGHT,
+            x = 10f,
+            y = 10f,
+            width = 100f,
+            height = 16f,
+            color = Color.YELLOW,
+            contents = "Quarterly revenue",
+        )
+        val stamp = PdfStampAnnotation(
+            id = "st1",
+            pageIndex = 1,
+            x = 100f,
+            y = 200f,
+            width = 90f,
+            height = 30f,
+            stampType = StampType.CONFIDENTIAL,
+        )
+
+        composeRule.setContent {
+            MattarTheme {
+                CommentsSheet(
+                    notes = listOf(note),
+                    markups = listOf(markup),
+                    stamps = listOf(stamp),
+                    documentName = "Q4.pdf",
+                    onJumpToNote = {},
+                    onJumpToMarkup = {},
+                    onDeleteNote = {},
+                    onDeleteMarkup = {},
+                    onExportAnnotations = { _, _ -> },
+                    onClearAnnotations = { clearedRefs = it },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // Unfiltered: shows "Clear all" and confirmation dialog with exact count (3)
+        composeRule.onNodeWithTag("comments_clear_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear all annotations?").assertIsDisplayed()
+        composeRule.onNodeWithText("Remove 3 annotations from this document? You can undo this action.")
+            .assertIsDisplayed()
+
+        // Canceling closes dialog without invoking callback
+        composeRule.onNodeWithTag("comments_clear_cancel").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, clearedRefs)
+
+        // Filter via search -> label updates to "Clear filtered" and count drops to 1
+        composeRule.onNodeWithTag("comments_search_field").performTextInput("CONFIDENTIAL")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("comments_clear_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear filtered annotations?").assertIsDisplayed()
+        composeRule.onNodeWithText("Remove 1 annotation from this document? You can undo this action.")
+            .assertIsDisplayed()
+
+        // Confirming passes only the filtered annotation ref
+        composeRule.onNodeWithTag("comments_clear_confirm").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(com.mattar.app.pdf.AnnotationDeleteRef(1, "st1", com.mattar.app.pdf.AnnotationDeleteType.STAMP)),
+            clearedRefs,
+        )
+    }
 }

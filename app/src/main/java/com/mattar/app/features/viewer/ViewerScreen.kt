@@ -672,6 +672,7 @@ fun ViewerScreen(
     }
     LaunchedEffect(doc?.id) {
         readAloudController.stop()
+        viewportController.clearJumpBack()
     }
 
     suspend fun commitNewTextDraftIfPresentAwait(): Boolean {
@@ -1669,6 +1670,12 @@ fun ViewerScreen(
                         }
                         ViewerKeyboardAction.CloseTab -> {
                             requestCloseTab(doc.id)
+                        }
+                        ViewerKeyboardAction.JumpHistoryBack -> {
+                            viewportController.stepJumpBack(viewportController.currentPage)?.let(::jumpToPage)
+                        }
+                        ViewerKeyboardAction.JumpHistoryForward -> {
+                            viewportController.stepJumpForward(viewportController.currentPage)?.let(::jumpToPage)
                         }
                     }
                 },

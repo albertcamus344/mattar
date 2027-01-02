@@ -105,6 +105,21 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+enum class AnnotationDeleteType {
+    NOTE,
+    MARKUP,
+    INK,
+    SHAPE,
+    STAMP,
+    FREE_TEXT,
+}
+
+data class AnnotationDeleteRef(
+    val pageIndex: Int,
+    val id: String,
+    val type: AnnotationDeleteType,
+)
+
 data class DigitalCertConfig(
     val signerName: String,
     val reason: String = "Document Approval",
@@ -2628,6 +2643,80 @@ class PdfDocumentOperations(
                     readFreeTextId(annot, pi, idx) == annotationId
             },
         )
+
+    fun deleteAnnotationsBatch(file: File, items: Collection<AnnotationDeleteRef>): Int {
+        if (items.isEmpty()) return 0
+        val byPage = items.groupBy { it.pageIndex }
+        var removedCount = 0
+        val saved = PdfBoxMemory.editDocument(file) { doc ->
+            for ((pageIndex, refs) in byPage) {
+                if (pageIndex !in 0 until doc.numberOfPages) continue
+                val noteIds = mutableSetOf<String>()
+                val markupIds = mutableSetOf<String>()
+                val inkIds = mutableSetOf<String>()
+                val shapeIds = mutableSetOf<String>()
+                val stampIds = mutableSetOf<String>()
+                val freeTextIds = mutableSetOf<String>()
+                for (ref in refs) {
+                    when (ref.type) {
+                        AnnotationDeleteType.NOTE -> noteIds.add(ref.id)
+                        AnnotationDeleteType.MARKUP -> markupIds.add(ref.id)
+                        AnnotationDeleteType.INK -> inkIds.add(ref.id)
+                        AnnotationDeleteType.SHAPE -> shapeIds.add(ref.id)
+                        AnnotationDeleteType.STAMP -> stampIds.add(ref.id)
+                        AnnotationDeleteType.FREE_TEXT -> freeTextIds.add(ref.id)
+                    }
+                }
+                val page = doc.getPage(pageIndex)
+                val annots = page.annotations
+                val matchedIndices = mutableListOf<Int>()
+                annots.forEachIndexed { idx, annot ->
+                    val subtype = annot.subtype
+                    val cosSubtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
+                    val matched = (
+                        noteIds.isNotEmpty() &&
+                            (annot is PDAnnotationText || subtype == PDAnnotationText.SUB_TYPE) &&
+                            readNoteId(annot, pageIndex, idx) in noteIds
+                    ) || (
+                        markupIds.isNotEmpty() &&
+                            (
+                                subtype == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
+                                    subtype == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
+                                    subtype == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
+                            ) &&
+                            readMarkupId(annot, pageIndex, idx) in markupIds
+                    ) || (
+                        inkIds.isNotEmpty() &&
+                            cosSubtype == PDAnnotationMarkup.SUB_TYPE_INK &&
+                            readInkId(annot, pageIndex, idx) in inkIds
+                    ) || (
+                        shapeIds.isNotEmpty() &&
+                            isShapeSubtype(cosSubtype) &&
+                            readShapeId(annot, pageIndex, idx) in shapeIds
+                    ) || (
+                        stampIds.isNotEmpty() &&
+                            cosSubtype == PDAnnotationRubberStamp.SUB_TYPE &&
+                            readStampId(annot, pageIndex, idx) in stampIds
+                    ) || (
+                        freeTextIds.isNotEmpty() &&
+                            cosSubtype == "FreeText" &&
+                            readFreeTextId(annot, pageIndex, idx) in freeTextIds
+                    )
+                    if (matched) {
+                        matchedIndices.add(idx)
+                    }
+                }
+                if (matchedIndices.isNotEmpty()) {
+                    for (i in matchedIndices.asReversed()) {
+                        annots.removeAt(i)
+                    }
+                    removedCount += matchedIndices.size
+                }
+            }
+            removedCount > 0
+        }
+        return if (saved) removedCount else 0
+    }
 
     // ---------------------------------------------------------------------------------------------
     // Signatures & Form Filling

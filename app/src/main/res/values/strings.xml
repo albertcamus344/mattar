@@ -575,6 +575,10 @@
     <string name="viewer_saves_as_new_copy">Saves as new copy</string>
     <!-- %1$d is 1-based page number to jump back to -->
     <string name="viewer_jump_back_to_page">Back to %1$d</string>
+    <!-- %1$d is 1-based page number to jump forward to -->
+    <string name="viewer_jump_forward_to_page">Forward to %1$d</string>
+    <!-- %1$d is 1-based page number to jump forward to -->
+    <string name="viewer_jump_forward_to_page_cd">Forward to page %1$d</string>
     <string name="viewer_fill_form">Fill form</string>
     <string name="viewer_save_changes_title">Save your changes?</string>
     <string name="viewer_save_changes_before_closing">You\'ve edited this PDF. Save your changes before closing?</string>
@@ -1176,6 +1180,20 @@
     <string name="viewer_comments_stamp_subtitle">%1$s stamp on page %2$d</string>
     <string name="viewer_comments_edit_note_cd">Edit note</string>
     <string name="viewer_comments_export_action">Export</string>
+    <string name="viewer_comments_clear_all_action">Clear all</string>
+    <string name="viewer_comments_clear_filtered_action">Clear filtered</string>
+    <string name="viewer_comments_clear_all_title">Clear all annotations?</string>
+    <string name="viewer_comments_clear_filtered_title">Clear filtered annotations?</string>
+    <!-- %1$d is the number of annotations to remove -->
+    <plurals name="viewer_comments_clear_confirm_body">
+        <item quantity="one">Remove %1$d annotation from this document? You can undo this action.</item>
+        <item quantity="other">Remove %1$d annotations from this document? You can undo this action.</item>
+    </plurals>
+    <!-- %1$d is the number of annotations removed in a bulk clear -->
+    <plurals name="vm_annotations_cleared">
+        <item quantity="one">Cleared %1$d annotation</item>
+        <item quantity="other">Cleared %1$d annotations</item>
+    </plurals>
     <string name="viewer_comments_export_title">Export annotations</string>
     <string name="viewer_comments_export_markdown">Markdown (.md)</string>
     <string name="viewer_comments_export_plain_text">Plain text (.txt)</string>

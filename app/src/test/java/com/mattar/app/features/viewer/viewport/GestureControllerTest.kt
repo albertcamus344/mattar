@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.coroutines.CoroutineContext
@@ -381,5 +382,76 @@ class GestureControllerTest {
     fun testShouldShowViewportScrubberStaysVisibleAcrossToolsAndHidesWhenFormattingDocked() {
         assertTrue(shouldShowViewportScrubber(isFormattingDocked = false))
         assertFalse(shouldShowViewportScrubber(isFormattingDocked = true))
+    }
+
+    @Test
+    fun testMultiStepJumpHistoryBackForwardDedupAndBounds() = runTest(testDispatcher + TestFrameClock()) {
+        val testJob = Job()
+        val controllerScope = CoroutineScope(coroutineContext + testJob)
+        val controller = PdfViewportControllerImpl(
+            listState = LazyListState(0, 0),
+            horizontalScrollState = ScrollState(0),
+            sessionProvider = { null },
+            pageCountProvider = { 40 },
+            scope = controllerScope,
+        )
+
+        try {
+            assertNull(controller.previousPageBeforeJump.value)
+            assertNull(controller.nextPageAfterJumpBack.value)
+            assertNull(controller.stepJumpBack(fromCurrentPage = 0))
+            assertNull(controller.stepJumpForward(fromCurrentPage = 0))
+
+            // Record multiple jump origins with consecutive duplicate skipped
+            controller.recordJumpOrigin(0)
+            controller.recordJumpOrigin(3)
+            controller.recordJumpOrigin(7)
+            controller.recordJumpOrigin(7)
+            assertEquals(7, controller.previousPageBeforeJump.value)
+            assertNull(controller.nextPageAfterJumpBack.value)
+
+            // Step back twice from page 10 -> 7 -> 3
+            assertEquals(7, controller.stepJumpBack(fromCurrentPage = 10))
+            assertEquals(3, controller.previousPageBeforeJump.value)
+            assertEquals(10, controller.nextPageAfterJumpBack.value)
+
+            assertEquals(3, controller.stepJumpBack(fromCurrentPage = 7))
+            assertEquals(0, controller.previousPageBeforeJump.value)
+            assertEquals(7, controller.nextPageAfterJumpBack.value)
+
+            // Step forward from page 3 -> 7
+            assertEquals(7, controller.stepJumpForward(fromCurrentPage = 3))
+            assertEquals(3, controller.previousPageBeforeJump.value)
+            assertEquals(10, controller.nextPageAfterJumpBack.value)
+
+            // Recording a new jump clears the forward stack
+            controller.recordJumpOrigin(7)
+            assertEquals(7, controller.previousPageBeforeJump.value)
+            assertNull(controller.nextPageAfterJumpBack.value)
+
+            // Clear resets both stacks
+            controller.stepJumpBack(fromCurrentPage = 12)
+            assertEquals(12, controller.nextPageAfterJumpBack.value)
+            controller.clearJumpBack()
+            assertNull(controller.previousPageBeforeJump.value)
+            assertNull(controller.nextPageAfterJumpBack.value)
+
+            // Stack is bounded to 20 entries
+            for (page in 0 until 25) {
+                controller.recordJumpOrigin(page)
+            }
+            val popped = mutableListOf<Int>()
+            var current = 30
+            while (true) {
+                val target = controller.stepJumpBack(fromCurrentPage = current) ?: break
+                popped.add(target)
+                current = target
+            }
+            assertEquals(20, popped.size)
+            assertEquals(24, popped.first())
+            assertEquals(5, popped.last())
+        } finally {
+            testJob.cancel()
+        }
     }
 }

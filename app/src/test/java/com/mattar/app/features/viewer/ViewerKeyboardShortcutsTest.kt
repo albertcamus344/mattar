@@ -818,4 +818,77 @@ class ViewerKeyboardShortcutsTest {
         composeRule.waitForIdle()
         assertEquals(1, currentPage)
     }
+
+    @Test
+    fun resolvesAltLeftAndAltRightJumpHistoryShortcuts() {
+        assertEquals(
+            ViewerKeyboardAction.JumpHistoryBack,
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionLeft,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = true,
+                context = defaultContext,
+            ),
+        )
+        assertEquals(
+            ViewerKeyboardAction.JumpHistoryForward,
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionRight,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = true,
+                context = defaultContext,
+            ),
+        )
+        // Suppressed when text input is active, blocking modal is open, or extra modifiers are held
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionLeft,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = true,
+                context = defaultContext.copy(isTextInputActive = true),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionRight,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = true,
+                context = defaultContext.copy(hasBlockingModalOpen = true),
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionLeft,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = true,
+                isMetaPressed = false,
+                isShiftPressed = false,
+                isAltPressed = true,
+                context = defaultContext,
+            ),
+        )
+        assertNull(
+            resolveViewerKeyboardShortcut(
+                key = Key.DirectionRight,
+                type = KeyEventType.KeyDown,
+                isCtrlPressed = false,
+                isMetaPressed = false,
+                isShiftPressed = true,
+                isAltPressed = true,
+                context = defaultContext,
+            ),
+        )
+    }
 }

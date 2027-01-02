@@ -28,6 +28,8 @@ internal enum class ViewerKeyboardAction {
     NextTab,
     PreviousTab,
     CloseTab,
+    JumpHistoryBack,
+    JumpHistoryForward,
 }
 
 internal data class ViewerKeyboardShortcutContext(
@@ -66,7 +68,16 @@ internal fun resolveViewerKeyboardShortcut(
 ): ViewerKeyboardAction? {
     if (type != KeyEventType.KeyDown) return null
     if (context.hasBlockingModalOpen) return null
-    if (isAltPressed) return null
+    if (isAltPressed) {
+        if (isCtrlPressed || isMetaPressed || isShiftPressed || context.isTextInputActive) {
+            return null
+        }
+        return when (key) {
+            Key.DirectionLeft -> ViewerKeyboardAction.JumpHistoryBack
+            Key.DirectionRight -> ViewerKeyboardAction.JumpHistoryForward
+            else -> null
+        }
+    }
 
     val hasPrimaryModifier = isCtrlPressed || isMetaPressed
     if (hasPrimaryModifier) {

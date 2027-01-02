@@ -785,4 +785,66 @@ class ViewerChromeAndSearchBarUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("No replaceable text matched").assertIsDisplayed()
     }
+
+    @Test
+    fun viewerBottomOverlayStack_rendersBackAndForwardHistoryButtonsAndInvokesCallbacks() {
+        var jumpBackPage by mutableStateOf<Int?>(2)
+        var jumpForwardPage by mutableStateOf<Int?>(5)
+        var backClickedPage: Int? = null
+        var forwardClickedPage: Int? = null
+        var dismissCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                Box(Modifier.size(width = 360.dp, height = 780.dp)) {
+                    ViewerBottomOverlayStack(
+                        mode = EditorMode.Read,
+                        readChromeVisible = true,
+                        isFormattingDocked = false,
+                        jumpBackPage = jumpBackPage,
+                        onJumpBack = { backClickedPage = it },
+                        jumpForwardPage = jumpForwardPage,
+                        onJumpForward = { forwardClickedPage = it },
+                        onDismissJumpBack = { dismissCount++ },
+                        readAloudState = ReadAloudUiState(),
+                        onReadAloudPrevious = {},
+                        onReadAloudTogglePlayPause = {},
+                        onReadAloudNext = {},
+                        onReadAloudCycleSpeed = {},
+                        onReadAloudStop = {},
+                        bottomChromeEnter = fadeIn(),
+                        bottomChromeExit = fadeOut(),
+                    ) {}
+                }
+            }
+        }
+
+        // Both Back and Forward buttons plus Dismiss are shown with >= 48dp touch targets
+        composeRule.onNodeWithTag("viewer_jump_back_chip").assertIsDisplayed().performClick()
+        assertEquals(2, backClickedPage)
+
+        val forwardBounds = composeRule.onNodeWithTag("viewer_jump_forward_button")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected forward button height >= 48dp (was ${forwardBounds.bottom - forwardBounds.top})",
+            (forwardBounds.bottom - forwardBounds.top) >= 48.dp,
+        )
+        composeRule.onNodeWithTag("viewer_jump_forward_button").performClick()
+        assertEquals(5, forwardClickedPage)
+
+        composeRule.onNodeWithTag("viewer_jump_back_dismiss").assertIsDisplayed().performClick()
+        assertEquals(1, dismissCount)
+
+        // Forward-only state still renders pill with Forward label and dismiss button
+        composeRule.runOnIdle {
+            jumpBackPage = null
+            jumpForwardPage = 5
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_jump_back_chip").assertDoesNotExist()
+        composeRule.onNodeWithTag("viewer_jump_forward_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Forward to 6").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_jump_back_dismiss").assertIsDisplayed()
+    }
 }

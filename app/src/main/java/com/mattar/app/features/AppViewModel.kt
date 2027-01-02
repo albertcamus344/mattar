@@ -5467,6 +5467,41 @@ class AppViewModel internal constructor(
         }
     }
 
+    fun deleteAnnotationsBatch(items: Collection<com.mattar.app.pdf.AnnotationDeleteRef>) {
+        if (items.isEmpty()) return
+        val editedPages = items.mapTo(mutableSetOf()) { it.pageIndex }
+        val affectedDomains = items.mapTo(mutableSetOf()) { ref ->
+            when (ref.type) {
+                com.mattar.app.pdf.AnnotationDeleteType.NOTE -> EditorRefreshDomain.NOTES
+                com.mattar.app.pdf.AnnotationDeleteType.MARKUP -> EditorRefreshDomain.MARKUPS
+                com.mattar.app.pdf.AnnotationDeleteType.INK -> EditorRefreshDomain.INK
+                com.mattar.app.pdf.AnnotationDeleteType.SHAPE -> EditorRefreshDomain.SHAPES
+                com.mattar.app.pdf.AnnotationDeleteType.STAMP -> EditorRefreshDomain.STAMPS
+                com.mattar.app.pdf.AnnotationDeleteType.FREE_TEXT -> EditorRefreshDomain.FREE_TEXT
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            var removedCount = 0
+            mutate(
+                label = "Annotations cleared",
+                editedPages = editedPages,
+                affectedDomains = affectedDomains,
+                silentSuccess = false,
+                promoteReadModeTo = EditorMode.Annotate,
+                successMessage = {
+                    app.resources.getQuantityString(
+                        R.plurals.vm_annotations_cleared,
+                        removedCount,
+                        removedCount,
+                    )
+                },
+            ) { work ->
+                removedCount = pdfOps.deleteAnnotationsBatch(work, items)
+                removedCount > 0
+            }
+        }
+    }
+
     suspend fun addSignaturePlacementAwait(
         pageIndex: Int,
         bitmap: Bitmap,
