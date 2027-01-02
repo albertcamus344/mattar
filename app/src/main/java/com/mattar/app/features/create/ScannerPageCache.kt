@@ -255,6 +255,7 @@ internal class ScannerPageCache(
     private val isMainThreadCheck: () -> Boolean = ::isAndroidMainThread,
     private val isMainThread: () -> Boolean = ::isAndroidMainThread,
     private val cleanupExecutor: Executor = SCANNER_TEARDOWN_EXECUTOR,
+    private val rawDirOverride: File? = null,
 ) {
     internal data class RawCaptureMetadata(
         val fallbackRotationDegrees: Int = 0,
@@ -295,6 +296,7 @@ internal class ScannerPageCache(
     )
 
     private val sessionDir = File(cacheDir, "mattar_scan_${System.currentTimeMillis()}_${System.nanoTime()}").apply { mkdirs() }
+    private val rawDir: File = (rawDirOverride ?: sessionDir).apply { mkdirs() }
     private val activeExports = AtomicInteger(0)
     private val clearRequested = AtomicBoolean(false)
     private val prunePending = AtomicBoolean(false)
@@ -335,6 +337,9 @@ internal class ScannerPageCache(
 
     init {
         activeSessionDirPaths.add(sessionDirKey(sessionDir))
+        if (rawDirOverride != null) {
+            activeSessionDirPaths.add(sessionDirKey(rawDir))
+        }
         runCatching {
             diskWriterExecutor.execute { sweepOrphanedScanDirs() }
         }
@@ -354,7 +359,7 @@ internal class ScannerPageCache(
         }
     }
 
-    private fun rawFile(rawKey: String) = File(sessionDir, "raw_$rawKey.jpg")
+    private fun rawFile(rawKey: String) = File(rawDir, "raw_$rawKey.jpg")
 
     private fun procFile(
         pageId: String,
@@ -618,11 +623,13 @@ internal class ScannerPageCache(
         }
     }
 
+    fun awaitPendingRawWrites(timeoutMs: Long = 5_000L): Boolean = flushPendingRawWrites(timeoutMs)
+
     private fun executeRawDiskWrite(write: PendingRawJpegWrite): Boolean {
         return try {
             if (clearRequested.get() || write.cancelled) return false
             val target = rawFile(write.rawKey)
-            val tmpFile = File(sessionDir, "${target.name}.${System.nanoTime()}.tmp")
+            val tmpFile = File(target.parentFile ?: rawDir, "${target.name}.${System.nanoTime()}.tmp")
             val published = runCatching {
                 if (clearRequested.get() || write.cancelled) return@runCatching false
                 rawJpegWriter(tmpFile, write.bytes)
@@ -1622,6 +1629,9 @@ internal class ScannerPageCache(
             runCatching { sessionDir.deleteRecursively() }
         } finally {
             activeSessionDirPaths.remove(sessionDirKey(sessionDir))
+            if (rawDirOverride != null) {
+                activeSessionDirPaths.remove(sessionDirKey(rawDir))
+            }
             clearDoneLatch.countDown()
         }
     }

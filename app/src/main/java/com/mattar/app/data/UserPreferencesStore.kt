@@ -175,6 +175,10 @@ class UserPreferencesStore(
                 ?.takeIf { it.isNotEmpty() }
                 ?: ScanPdfQuality.STANDARD.name,
             scanEmbedOcrText = prefs.getBoolean(KEY_SCAN_EMBED_OCR_TEXT, false),
+            scanExportFormat = prefs.getString(KEY_SCAN_EXPORT_FORMAT, ScanExportFormat.PDF.name)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: ScanExportFormat.PDF.name,
         )
     }
 
@@ -191,6 +195,10 @@ class UserPreferencesStore(
             .firstOrNull { it.name.equals(updated.scanExportQuality.trim(), ignoreCase = true) }
             ?.name
             ?: ScanPdfQuality.STANDARD.name
+        val normalizedScanFormat = ScanExportFormat.entries
+            .firstOrNull { it.name.equals(updated.scanExportFormat.trim(), ignoreCase = true) }
+            ?.name
+            ?: ScanExportFormat.PDF.name
         val normalizedLayoutMode = PdfViewLayoutMode.fromKey(updated.pdfViewLayoutMode)
         val normalizedLastFixedLayout = if (normalizedLayoutMode.isFixedLayout) {
             normalizedLayoutMode
@@ -208,6 +216,7 @@ class UserPreferencesStore(
             reflowLineSpacing = ReflowLineSpacing.fromKey(updated.reflowLineSpacing).key,
             scanExportPageSize = normalizedScanPageSize,
             scanExportQuality = normalizedScanQuality,
+            scanExportFormat = normalizedScanFormat,
         )
         prefs.edit {
             putString("display_name", trimmed.displayName)
@@ -235,6 +244,7 @@ class UserPreferencesStore(
             }
             putString(KEY_SCAN_EXPORT_QUALITY, trimmed.scanExportQuality)
             putBoolean(KEY_SCAN_EMBED_OCR_TEXT, trimmed.scanEmbedOcrText)
+            putString(KEY_SCAN_EXPORT_FORMAT, trimmed.scanExportFormat)
         }
         _profile.value = trimmed
     }
@@ -337,6 +347,7 @@ class UserPreferencesStore(
         const val KEY_SCAN_EXPORT_PAGE_SIZE = "scan_export_page_size"
         const val KEY_SCAN_EXPORT_QUALITY = "scan_export_quality"
         const val KEY_SCAN_EMBED_OCR_TEXT = "scan_embed_ocr_text"
+        const val KEY_SCAN_EXPORT_FORMAT = "scan_export_format"
         const val KEY_LAST_FIXED_LAYOUT_MODE = "last_fixed_pdf_view_layout_mode"
         const val KEY_TWO_PAGE_COVER_SEPARATE = "two_page_cover_separate"
         const val KEY_REFLOW_FONT_SIZE_SP = "reflow_font_size_sp"

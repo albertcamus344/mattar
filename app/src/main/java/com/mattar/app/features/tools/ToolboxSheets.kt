@@ -67,8 +67,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,6 +148,8 @@ import com.mattar.app.pdf.PrecomputedRedactionMatches
 import com.mattar.app.pdf.SigningCertificateSource
 import com.mattar.app.pipelines.CompressionConfig
 import com.mattar.app.pipelines.CompressionLevel
+import com.mattar.app.pipelines.ImagePdfOrientation
+import com.mattar.app.pipelines.ImagePdfQuality
 import com.mattar.app.pipelines.OcrDocumentResult
 import com.mattar.app.pipelines.OcrPipeline
 import com.mattar.app.pipelines.PageSizePreset
@@ -2072,6 +2076,12 @@ internal fun ConvertToolboxSheetContent(
 private data class ImageQueueEntry(
     val uid: Long,
     val uri: Uri,
+    val rotationDegrees: Int = 0,
+)
+
+private val IntQueueSaver: Saver<SnapshotStateList<Int>, ArrayList<Int>> = Saver(
+    save = { list -> ArrayList(list) },
+    restore = { saved -> mutableStateListOf<Int>().apply { addAll(saved) } },
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2079,7 +2089,18 @@ private data class ImageQueueEntry(
 fun ImagePdfToolboxSheet(
     initialUris: List<Uri> = emptyList(),
     onDismiss: () -> Unit,
-    onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
+    onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit = { _, _, _, _ -> },
+    onCreatePdfFromImagesConfigured: (
+        (
+            uris: List<Uri>,
+            title: String,
+            preset: PageSizePreset,
+            marginPt: Float,
+            rotationsByIndex: List<Int>,
+            orientation: ImagePdfOrientation,
+            quality: ImagePdfQuality,
+        ) -> Unit
+    )? = null,
     isSubmitting: Boolean = false,
     isCancelling: Boolean = false,
     progress: Float? = null,
@@ -2096,6 +2117,7 @@ fun ImagePdfToolboxSheet(
             initialUris = initialUris,
             onDismiss = onDismiss,
             onCreatePdfFromImages = onCreatePdfFromImages,
+            onCreatePdfFromImagesConfigured = onCreatePdfFromImagesConfigured,
             isSubmitting = isSubmitting,
             isCancelling = isCancelling,
             progress = progress,
@@ -2111,7 +2133,18 @@ fun ImagePdfToolboxSheet(
 internal fun ImagePdfToolboxSheetContent(
     initialUris: List<Uri> = emptyList(),
     onDismiss: () -> Unit,
-    onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
+    onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit = { _, _, _, _ -> },
+    onCreatePdfFromImagesConfigured: (
+        (
+            uris: List<Uri>,
+            title: String,
+            preset: PageSizePreset,
+            marginPt: Float,
+            rotationsByIndex: List<Int>,
+            orientation: ImagePdfOrientation,
+            quality: ImagePdfQuality,
+        ) -> Unit
+    )? = null,
     isSubmitting: Boolean = false,
     isCancelling: Boolean = false,
     progress: Float? = null,
@@ -2126,24 +2159,37 @@ internal fun ImagePdfToolboxSheetContent(
     val savedUris = rememberSaveable(saver = UriQueueSaver) {
         mutableStateListOf<Uri>().apply { addAll(initialUris) }
     }
+    val savedRotations = rememberSaveable(saver = IntQueueSaver) {
+        mutableStateListOf<Int>().apply { repeat(initialUris.size) { add(0) } }
+    }
     var nextUid by remember(initialUris) { mutableLongStateOf(savedUris.size.toLong()) }
     val pickedEntries = remember(initialUris) {
         mutableStateListOf<ImageQueueEntry>().apply {
-            savedUris.forEachIndexed { idx, uri -> add(ImageQueueEntry(idx.toLong(), uri)) }
+            savedUris.forEachIndexed { idx, uri ->
+                val rotation = savedRotations.getOrElse(idx) { 0 }
+                add(ImageQueueEntry(idx.toLong(), uri, rotation))
+            }
         }
     }
     var outputTitle by rememberSaveable { mutableStateOf("Image Gallery") }
     var selectedPreset by rememberSaveable(
         stateSaver = enumNameSaver(PageSizePreset.entries, PageSizePreset.A4),
     ) { mutableStateOf(PageSizePreset.A4) }
+    var selectedOrientation by rememberSaveable(
+        stateSaver = enumNameSaver(ImagePdfOrientation.entries, ImagePdfOrientation.AUTO),
+    ) { mutableStateOf(ImagePdfOrientation.AUTO) }
+    var selectedQuality by rememberSaveable(
+        stateSaver = enumNameSaver(ImagePdfQuality.entries, ImagePdfQuality.STANDARD),
+    ) { mutableStateOf(ImagePdfQuality.STANDARD) }
     var marginPt by rememberSaveable { mutableFloatStateOf(24f) }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
         uris.forEach { uri ->
-            pickedEntries.add(ImageQueueEntry(nextUid++, uri))
+            pickedEntries.add(ImageQueueEntry(nextUid++, uri, rotationDegrees = 0))
             savedUris.add(uri)
+            savedRotations.add(0)
         }
     }
 
@@ -2157,6 +2203,10 @@ internal fun ImagePdfToolboxSheetContent(
             if (from in savedUris.indices && to in 0..savedUris.size) {
                 val movedUri = savedUris.removeAt(from)
                 savedUris.add(to.coerceAtMost(savedUris.size), movedUri)
+            }
+            if (from in savedRotations.indices && to in 0..savedRotations.size) {
+                val movedRot = savedRotations.removeAt(from)
+                savedRotations.add(to.coerceAtMost(savedRotations.size), movedRot)
             }
         },
         isVertical = false,
@@ -2189,8 +2239,21 @@ internal fun ImagePdfToolboxSheetContent(
                 MattarSheetPrimaryButton(
                     onClick = {
                         val list = pickedEntries.map { it.uri }
+                        val rotations = pickedEntries.map { it.rotationDegrees }
                         if (dismissOnSubmit) onDismiss()
-                        onCreatePdfFromImages(list, outputTitle, selectedPreset, marginPt)
+                        if (onCreatePdfFromImagesConfigured != null) {
+                            onCreatePdfFromImagesConfigured(
+                                list,
+                                outputTitle,
+                                selectedPreset,
+                                marginPt,
+                                rotations,
+                                selectedOrientation,
+                                selectedQuality,
+                            )
+                        } else {
+                            onCreatePdfFromImages(list, outputTitle, selectedPreset, marginPt)
+                        }
                     },
                     enabled = pickedEntries.isNotEmpty() && !isSubmitting,
                 ) {
@@ -2280,7 +2343,9 @@ internal fun ImagePdfToolboxSheetContent(
                         AsyncImage(
                             model = thumbRequest,
                             contentDescription = stringResource(R.string.tools_images_selected_cd, index + 1),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = entry.rotationDegrees.toFloat() },
                             contentScale = ContentScale.Fit,
                         )
                         Box(
@@ -2310,6 +2375,7 @@ internal fun ImagePdfToolboxSheetContent(
                                     if (idx >= 0) {
                                         pickedEntries.removeAt(idx)
                                         if (idx in savedUris.indices) savedUris.removeAt(idx)
+                                        if (idx in savedRotations.indices) savedRotations.removeAt(idx)
                                     }
                                 },
                             contentAlignment = Alignment.TopEnd,
@@ -2340,6 +2406,52 @@ internal fun ImagePdfToolboxSheetContent(
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(48.dp)
+                                .clickable(
+                                    enabled = !isSubmitting,
+                                    role = Role.Button,
+                                ) {
+                                    val idx = pickedEntries.indexOfFirst { it.uid == entry.uid }
+                                    if (idx >= 0) {
+                                        val nextRotation = (pickedEntries[idx].rotationDegrees + 90) % 360
+                                        pickedEntries[idx] = pickedEntries[idx].copy(rotationDegrees = nextRotation)
+                                        while (savedRotations.size <= idx) {
+                                            savedRotations.add(0)
+                                        }
+                                        savedRotations[idx] = nextRotation
+                                    }
+                                },
+                            contentAlignment = Alignment.BottomEnd,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!isSubmitting) {
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    MaterialSymbols.RotateRight,
+                                    contentDescription = stringResource(R.string.tools_images_rotate_cd, index + 1),
+                                    tint = if (!isSubmitting) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    },
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2348,11 +2460,61 @@ internal fun ImagePdfToolboxSheetContent(
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.tools_image_pdf_page_size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
-        val presets = PageSizePreset.values().toList()
+        val presets = PageSizePreset.entries
         ConnectedButtonGroup(
-            options = presets.map { it.label },
+            options = presets.map { preset ->
+                when (preset) {
+                    PageSizePreset.A4 -> stringResource(R.string.settings_page_size_a4)
+                    PageSizePreset.LETTER -> stringResource(R.string.settings_page_size_us_letter)
+                    PageSizePreset.FIT_IMAGE -> stringResource(R.string.tools_image_pdf_fit_image)
+                }
+            },
             selectedIndex = presets.indexOf(selectedPreset).coerceAtLeast(0),
             onSelect = { idx -> selectedPreset = presets[idx] },
+            enabled = !isSubmitting,
+        )
+
+        if (selectedPreset != PageSizePreset.FIT_IMAGE) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.tools_image_pdf_orientation),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            val orientations = ImagePdfOrientation.entries
+            ConnectedButtonGroup(
+                options = orientations.map { orient ->
+                    when (orient) {
+                        ImagePdfOrientation.AUTO -> stringResource(R.string.tools_image_pdf_orientation_auto)
+                        ImagePdfOrientation.PORTRAIT -> stringResource(R.string.tools_image_pdf_orientation_portrait)
+                        ImagePdfOrientation.LANDSCAPE -> stringResource(R.string.tools_image_pdf_orientation_landscape)
+                    }
+                },
+                selectedIndex = orientations.indexOf(selectedOrientation).coerceAtLeast(0),
+                onSelect = { idx -> selectedOrientation = orientations[idx] },
+                enabled = !isSubmitting,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            stringResource(R.string.tools_image_pdf_quality),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        val qualities = ImagePdfQuality.entries
+        ConnectedButtonGroup(
+            options = qualities.map { quality ->
+                when (quality) {
+                    ImagePdfQuality.COMPACT -> stringResource(R.string.tools_image_pdf_quality_compact)
+                    ImagePdfQuality.STANDARD -> stringResource(R.string.tools_image_pdf_quality_standard)
+                    ImagePdfQuality.ORIGINAL -> stringResource(R.string.tools_image_pdf_quality_original)
+                }
+            },
+            selectedIndex = qualities.indexOf(selectedQuality).coerceAtLeast(0),
+            onSelect = { idx -> selectedQuality = qualities[idx] },
             enabled = !isSubmitting,
         )
 

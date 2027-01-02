@@ -15,8 +15,10 @@ import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.data.ImportUriValidator
 import com.mattar.app.data.PdfImportResult
+import com.mattar.app.data.PendingSharedImageBatch
 import com.mattar.app.data.SafeFilePaths
 import com.mattar.app.data.ScanExportOptions
+import com.mattar.app.data.SharedImageImportStaging
 import com.mattar.app.data.SharedPdfPreview
 import com.mattar.app.data.SignatureStore
 import com.mattar.app.data.runSuspendCatching
@@ -26,6 +28,8 @@ import com.mattar.app.document.session.IncrementalPdfEditCommand
 import com.mattar.app.document.session.SnapshotEditCommand
 import com.mattar.app.document.session.linkOrCopyPdfSnapshot
 import com.mattar.app.document.session.movePdfRevision
+import com.mattar.app.features.create.scanner.ScanDraftRepository
+import com.mattar.app.features.create.scanner.ScanDraftSummary
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.DocumentMetadata
@@ -73,6 +77,8 @@ import com.mattar.app.pipelines.CompressionPipeline
 import com.mattar.app.pipelines.CompressionResult
 import com.mattar.app.pipelines.ExportImageFormat
 import com.mattar.app.pipelines.FormatConverter
+import com.mattar.app.pipelines.ImagePdfOrientation
+import com.mattar.app.pipelines.ImagePdfQuality
 import com.mattar.app.pipelines.OcrDocumentResult
 import com.mattar.app.pipelines.OcrPipeline
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -1023,6 +1029,15 @@ class AppViewModel internal constructor(
     internal var deferredMaintenanceJob: kotlinx.coroutines.Job? = null
         private set
 
+    private val _pendingSharedImages = MutableStateFlow<PendingSharedImageBatch?>(null)
+    val pendingSharedImages: StateFlow<PendingSharedImageBatch?> = _pendingSharedImages.asStateFlow()
+
+    private val _pendingScanDraft = MutableStateFlow<ScanDraftSummary?>(null)
+    val pendingScanDraft: StateFlow<ScanDraftSummary?> = _pendingScanDraft.asStateFlow()
+
+    private val _scanDraftToResume = MutableStateFlow<ScanDraftSummary?>(null)
+    val scanDraftToResume: StateFlow<ScanDraftSummary?> = _scanDraftToResume.asStateFlow()
+
     init {
         viewModelScope.launch(bootstrapDispatcher) {
             val maintenanceJob = viewModelScope.launch(
@@ -1032,6 +1047,11 @@ class AppViewModel internal constructor(
                 runCatching { PdfNotificationHelper.ensureChannel(application) }
                 checkCrashRecoveryOnStartup()
                 sweepWorkDirIfExists()
+                runCatching { SharedImageImportStaging.sweepStaleStagingDirs(application) }
+                runCatching { ScanDraftRepository.sweepAbandonedDraftsAndLegacyCache(application) }
+                runCatching {
+                    _pendingScanDraft.value = ScanDraftRepository.findLatestRecoverableDraft(application.filesDir)
+                }
                 sigStore.bootstrap()
                 val maintenanceChanged = runCatching { store.runDeferredMaintenance() }.getOrDefault(false)
                 if (maintenanceChanged) {
@@ -8990,11 +9010,101 @@ class AppViewModel internal constructor(
         }
     }
 
+    fun handleIncomingSharedImageUris(
+        uris: List<Uri>,
+        skippedNonImageCount: Int = 0,
+    ): Job = viewModelScope.launch(Dispatchers.IO) {
+        if (uris.isEmpty()) {
+            notify(app.getString(R.string.vm_shared_images_none_valid))
+            return@launch
+        }
+        val staged = SharedImageImportStaging.stageImageUris(app, uris)
+        val totalSkipped = skippedNonImageCount + staged.skippedCount
+        val batch = staged.batch
+        if (batch == null || batch.uris.isEmpty()) {
+            notify(app.getString(R.string.vm_shared_images_none_valid))
+            return@launch
+        }
+        val previous = _pendingSharedImages.value
+        _pendingSharedImages.value = batch
+        if (previous != null && previous.batchDir != batch.batchDir) {
+            SharedImageImportStaging.cleanupBatchDir(app, previous.batchDir.absolutePath)
+        }
+        if (totalSkipped > 0) {
+            notify(
+                app.resources.getQuantityString(
+                    R.plurals.vm_shared_images_skipped,
+                    totalSkipped,
+                    totalSkipped,
+                ),
+            )
+        }
+    }
+
+    fun consumePendingSharedImages(): PendingSharedImageBatch? {
+        val current = _pendingSharedImages.value ?: return null
+        _pendingSharedImages.value = null
+        return current
+    }
+
+    fun cleanupSharedImageBatch(batchDirPath: String?) {
+        if (batchDirPath.isNullOrBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            SharedImageImportStaging.cleanupBatchDir(app, batchDirPath)
+        }
+    }
+
+    fun refreshPendingScanDraft() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _pendingScanDraft.value = runCatching {
+                ScanDraftRepository.findLatestRecoverableDraft(app.filesDir)
+            }.getOrNull()
+        }
+    }
+
+    fun requestResumeScanDraft(draft: ScanDraftSummary) {
+        _scanDraftToResume.value = draft
+    }
+
+    fun consumeScanDraftToResume(): ScanDraftSummary? {
+        val draft = _scanDraftToResume.value ?: return null
+        _scanDraftToResume.value = null
+        return draft
+    }
+
+    fun discardPendingScanDraft(sessionId: String) {
+        if (_pendingScanDraft.value?.sessionId == sessionId) {
+            _pendingScanDraft.value = null
+        }
+        if (_scanDraftToResume.value?.sessionId == sessionId) {
+            _scanDraftToResume.value = null
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            ScanDraftRepository.deleteDraft(app.filesDir, sessionId)
+            _pendingScanDraft.value = runCatching {
+                ScanDraftRepository.findLatestRecoverableDraft(app.filesDir)
+            }.getOrNull()
+        }
+    }
+
+    fun onScanDraftCompletedOrDiscarded(sessionId: String) {
+        if (_pendingScanDraft.value?.sessionId == sessionId) {
+            _pendingScanDraft.value = null
+        }
+        if (_scanDraftToResume.value?.sessionId == sessionId) {
+            _scanDraftToResume.value = null
+        }
+        refreshPendingScanDraft()
+    }
+
     fun createPdfFromImagesConfigured(
         uris: List<Uri>,
         title: String,
         pageSize: com.tom_roush.pdfbox.pdmodel.common.PDRectangle?,
         marginPt: Float,
+        rotationsByIndex: List<Int> = emptyList(),
+        orientation: ImagePdfOrientation = ImagePdfOrientation.AUTO,
+        quality: ImagePdfQuality = ImagePdfQuality.STANDARD,
         onProgress: ((Float) -> Unit)? = null,
         onCancelled: (() -> Unit)? = null,
         onOutcome: ((ToolOperationOutcome<PdfDocument>) -> Unit)? = null,
@@ -9029,6 +9139,9 @@ class AppViewModel internal constructor(
                         outputFile = dest,
                         pageSize = pageSize,
                         marginPt = marginPt,
+                        rotationsByIndex = rotationsByIndex,
+                        orientation = orientation,
+                        quality = quality,
                         onProgress = { cur, tot ->
                             reportDeterminateProgress(cur.toFloat() / tot.coerceAtLeast(1).toFloat())
                         },

@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private fun shareFiles(
+internal fun shareFiles(
     context: Context,
     files: List<File>,
     chooserTitle: String,

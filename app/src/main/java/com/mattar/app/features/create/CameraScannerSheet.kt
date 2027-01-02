@@ -132,6 +132,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mattar.app.BuildConfig
 import com.mattar.app.R
+import com.mattar.app.data.ScanExportFormat
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScanExportStage
@@ -177,6 +178,8 @@ import com.mattar.app.features.create.scanner.LiveDetectionSnapshot
 import com.mattar.app.features.create.scanner.NativeScannerBridge
 import com.mattar.app.features.create.scanner.PageDetectionResult
 import com.mattar.app.features.create.scanner.ScanCaptureMode
+import com.mattar.app.features.create.scanner.ScanDraftRepository
+import com.mattar.app.features.create.scanner.ScanDraftSummary
 import com.mattar.app.features.create.scanner.ScannerCaptureCoordinator
 import com.mattar.app.features.create.scanner.ScannerCoordinateMapper
 import com.mattar.app.features.create.scanner.rememberCameraScannerState
@@ -227,6 +230,11 @@ fun CameraScannerSheet(
     onCancelScannedPdfExport: (() -> Unit)? = null,
     initialExportOptions: ScanExportOptions = ScanExportOptions(),
     onSaveExportDefaults: ((ScanExportOptions) -> Unit)? = null,
+    initialDraftToResume: ScanDraftSummary? = null,
+    recoverableDraftOnEntry: ScanDraftSummary? = null,
+    onDraftChanged: (() -> Unit)? = null,
+    onDraftDeletedOrCompleted: ((String) -> Unit)? = null,
+    onDiscardExternalDraft: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -234,14 +242,32 @@ fun CameraScannerSheet(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val scannerState = rememberCameraScannerState(initialExportOptions)
+    val scannerState = rememberCameraScannerState(
+        initialExportOptions = initialExportOptions,
+        initialDraftSessionId = initialDraftToResume?.sessionId,
+    )
+    var draftToRehydrate by remember { mutableStateOf(initialDraftToResume) }
+    LaunchedEffect(recoverableDraftOnEntry, initialDraftToResume) {
+        if (
+            initialDraftToResume == null &&
+            draftToRehydrate == null &&
+            recoverableDraftOnEntry != null &&
+            scannerState.pages.isEmpty() &&
+            scannerState.pendingDraftPromptOnEntry == null
+        ) {
+            scannerState.pendingDraftPromptOnEntry = recoverableDraftOnEntry
+        }
+    }
     // Live edge-detection (LiteRT DocAligner + fallback), sensor stability, autofocus & autoscan state
     val mlDetector = remember(context) { LitertDocumentDetector(context) }
-    val sessionResources = remember(context, mlDetector) {
+    val sessionResources = remember(context, mlDetector, scannerState.draftSessionId) {
         ScannerSessionResources(
             mlDetector = mlDetector,
             uvdocDewarper = LitertUvdocDewarper(context),
-            pageCache = ScannerPageCache(context.cacheDir),
+            pageCache = ScannerPageCache(
+                cacheDir = context.cacheDir,
+                rawDirOverride = ScanDraftRepository.sessionDir(context.filesDir, scannerState.draftSessionId),
+            ),
         )
     }
     val pageCache = sessionResources.pageCache
@@ -1339,9 +1365,115 @@ fun CameraScannerSheet(
         }
     }
 
+    LaunchedEffect(draftToRehydrate, pageCache) {
+        val targetDraft = draftToRehydrate ?: return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) {
+            ScanDraftRepository.rehydrateDraft(
+                draftDir = targetDraft.draftDir,
+                pageCache = pageCache,
+            )
+        }
+        draftToRehydrate = null
+        if (result == null || result.pages.isEmpty()) {
+            withContext(Dispatchers.IO) {
+                ScanDraftRepository.deleteDraft(context.filesDir, targetDraft.sessionId)
+            }
+            onDraftDeletedOrCompleted?.invoke(targetDraft.sessionId)
+            return@LaunchedEffect
+        }
+        scannerState.pages.clear()
+        scannerState.pages.addAll(result.pages)
+        scannerState.outputTitle = result.manifest.outputTitle
+        scannerState.exportOptions = result.manifest.exportOptions
+        scannerState.captureMode = result.manifest.captureMode
+        scannerState.selectedPageIndex = result.manifest.selectedPageIndex.coerceIn(0, result.pages.lastIndex)
+        scannerState.reviewMode = true
+        if (result.skippedPages > 0) {
+            scannerState.snackbarHostState.currentSnackbarData?.dismiss()
+            scannerState.snackbarHostState.showSnackbar(
+                resources.getQuantityString(
+                    R.plurals.scanner_draft_skipped_missing_pages,
+                    result.skippedPages,
+                    result.skippedPages,
+                ),
+            )
+        }
+    }
+
+    val draftPersistKey = remember(
+        scannerState.pages.toList(),
+        scannerState.outputTitle,
+        scannerState.exportOptions,
+        scannerState.selectedPageIndex,
+        scannerState.draftSessionId,
+    ) {
+        listOf(
+            scannerState.draftSessionId,
+            scannerState.outputTitle,
+            scannerState.exportOptions,
+            scannerState.selectedPageIndex,
+            scannerState.pages.map { page ->
+                listOf(
+                    page.id,
+                    page.rawCacheKey,
+                    page.processingSignature(),
+                    page.filter,
+                    page.rotationDeg,
+                    page.quad,
+                    page.cropLeftPct,
+                    page.cropTopPct,
+                    page.cropRightPct,
+                    page.cropBottomPct,
+                    page.cleanPage,
+                    page.cleanStrength,
+                    page.flattenPage,
+                    page.flattenStrength,
+                    page.removeFingers,
+                    page.isPendingProcessing,
+                )
+            },
+        )
+    }
+
+    LaunchedEffect(draftPersistKey) {
+        if (
+            scannerState.pages.isEmpty() ||
+            scannerState.hasCompletedOrDiscardedSession ||
+            scannerState.isSavingPdf ||
+            scannerState.isExportingJpeg ||
+            draftToRehydrate != null
+        ) {
+            return@LaunchedEffect
+        }
+        val snapshotPages = scannerState.pages.toList()
+        if (snapshotPages.none { !it.rawCacheKey.isNullOrBlank() }) return@LaunchedEffect
+        delay(350L)
+        val saved = withContext(Dispatchers.IO) {
+            ScanDraftRepository.saveDraft(
+                filesDir = context.filesDir,
+                pageCache = pageCache,
+                sessionId = scannerState.draftSessionId,
+                outputTitle = scannerState.outputTitle,
+                selectedPageIndex = scannerState.selectedPageIndex,
+                reviewMode = scannerState.reviewMode,
+                captureMode = scannerState.captureMode,
+                exportOptions = scannerState.exportOptions,
+                pages = snapshotPages,
+            )
+        }
+        if (saved) {
+            onDraftChanged?.invoke()
+        }
+    }
+
     fun cancelActiveExport() {
         if (!scannerState.isSavingPdf || scannerState.isCancellingExport) return
         scannerState.isCancellingExport = true
+        val jpegJob = scannerState.activeJpegExportJob
+        if (scannerState.isExportingJpeg && jpegJob != null) {
+            jpegJob.cancel()
+            return
+        }
         val externalCancel = onCancelScannedPdfExport
         if (externalCancel != null) {
             externalCancel()
@@ -1350,6 +1482,7 @@ fun CameraScannerSheet(
             scannerState.activeExportSource = null
             scannerState.exportProgress = null
             scannerState.isSavingPdf = false
+            scannerState.isExportingJpeg = false
             scannerState.isCancellingExport = false
         }
     }
@@ -1424,17 +1557,42 @@ fun CameraScannerSheet(
         }
     }
 
+    val entryDraft = scannerState.pendingDraftPromptOnEntry
+    if (entryDraft != null) {
+        ScanDraftRecoveryDialog(
+            draft = entryDraft,
+            onResume = {
+                scannerState.pendingDraftPromptOnEntry = null
+                scannerState.draftSessionId = entryDraft.sessionId
+                draftToRehydrate = entryDraft
+            },
+            onDiscard = {
+                scannerState.pendingDraftPromptOnEntry = null
+                onDiscardExternalDraft?.invoke(entryDraft.sessionId)
+            },
+            onDismiss = {
+                scannerState.pendingDraftPromptOnEntry = null
+            },
+        )
+    }
+
     if (scannerState.showDiscardDialog) {
         DiscardScanConfirmDialog(
             pageCount = scannerState.pages.size,
             onKeepScanning = { scannerState.showDiscardDialog = false },
             onConfirmDiscard = {
                 scannerState.showDiscardDialog = false
+                scannerState.hasCompletedOrDiscardedSession = true
                 scannerState.galleryImportJob?.cancel()
                 scannerState.galleryImportJob = null
                 captureCoordinator.cancelAll()
                 scannerState.pages.clear()
                 autoScanTracker.clearDuplicateGuard()
+                val sessionIdToDelete = scannerState.draftSessionId
+                scope.launch(Dispatchers.IO) {
+                    ScanDraftRepository.deleteDraft(context.filesDir, sessionIdToDelete)
+                }
+                onDraftDeletedOrCompleted?.invoke(sessionIdToDelete)
                 onDismiss()
             },
         )
@@ -1541,7 +1699,19 @@ fun CameraScannerSheet(
                     )
                     val progress = scannerState.exportProgress
                     if (progress == null) {
-                        Text(stringResource(R.string.scanner_saving_pdf))
+                        Text(
+                            stringResource(
+                                if (scannerState.isExportingJpeg) {
+                                    if (scannerState.pages.size > 1) {
+                                        R.string.scanner_save_jpeg_multiple
+                                    } else {
+                                        R.string.scanner_save_jpeg_single
+                                    }
+                                } else {
+                                    R.string.scanner_saving_pdf
+                                },
+                            ),
+                        )
                     } else {
                         Text(
                             text = progress.statusUiText().asString(),
@@ -1616,6 +1786,14 @@ fun CameraScannerSheet(
                 onSaveScannedPdfWithOptions = onSaveScannedPdfWithOptions,
                 onSaveScannedPdfWithProgress = onSaveScannedPdfWithProgress,
                 onSaveScannedPdfWithProgressAndError = onSaveScannedPdfWithProgressAndError,
+                onExportSucceeded = {
+                    scannerState.hasCompletedOrDiscardedSession = true
+                    val completedSessionId = scannerState.draftSessionId
+                    scope.launch(Dispatchers.IO) {
+                        ScanDraftRepository.deleteDraft(context.filesDir, completedSessionId)
+                    }
+                    onDraftDeletedOrCompleted?.invoke(completedSessionId)
+                },
                 onDismiss = onDismiss,
             )
         }
@@ -2270,14 +2448,16 @@ internal fun ScanExportOptionsDialog(
     onConfirm: (ScanExportOptions) -> Unit,
     onSaveAsDefault: ((ScanExportOptions) -> Unit)? = null,
 ) {
+    var format by remember(options) { mutableStateOf(options.format) }
     var pageSize by remember(options) { mutableStateOf(options.pageSize) }
     var quality by remember(options) { mutableStateOf(options.quality) }
     var embedOcr by remember(options) { mutableStateOf(options.embedOcrText) }
     var saveAsDefault by remember(options) { mutableStateOf(false) }
 
+    val formats = ScanExportFormat.entries
     val pageSizes = ScanPdfPageSize.entries
     val qualities = ScanPdfQuality.entries
-    val title = stringResource(R.string.scanner_pdf_export_settings)
+    val title = stringResource(R.string.scanner_export_settings)
 
     MattarActionSheetScaffold(
         title = title,
@@ -2294,6 +2474,7 @@ internal fun ScanExportOptionsDialog(
                         pageSize = pageSize,
                         quality = quality,
                         embedOcrText = embedOcr,
+                        format = format,
                     )
                     if (saveAsDefault) {
                         onSaveAsDefault?.invoke(updated)
@@ -2305,21 +2486,41 @@ internal fun ScanExportOptionsDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = stringResource(R.string.tools_image_pdf_page_size),
+                text = stringResource(R.string.scanner_export_format),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
             ConnectedButtonGroup(
-                options = pageSizes.map { sizeOption ->
-                    when (sizeOption) {
-                        ScanPdfPageSize.A4 -> stringResource(R.string.settings_page_size_a4)
-                        ScanPdfPageSize.LETTER -> stringResource(R.string.scanner_page_size_letter)
-                        ScanPdfPageSize.FIT_SCAN -> stringResource(R.string.settings_scan_page_size_fit_scan)
+                options = formats.map { fmt ->
+                    when (fmt) {
+                        ScanExportFormat.PDF -> stringResource(R.string.scanner_export_format_pdf)
+                        ScanExportFormat.JPEG -> stringResource(R.string.scanner_export_format_jpeg)
                     }
                 },
-                selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
-                onSelect = { index -> pageSize = pageSizes[index] },
+                selectedIndex = formats.indexOf(format).coerceAtLeast(0),
+                onSelect = { index -> format = formats[index] },
             )
+        }
+
+        if (format == ScanExportFormat.PDF) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.tools_image_pdf_page_size),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                ConnectedButtonGroup(
+                    options = pageSizes.map { sizeOption ->
+                        when (sizeOption) {
+                            ScanPdfPageSize.A4 -> stringResource(R.string.settings_page_size_a4)
+                            ScanPdfPageSize.LETTER -> stringResource(R.string.scanner_page_size_letter)
+                            ScanPdfPageSize.FIT_SCAN -> stringResource(R.string.settings_scan_page_size_fit_scan)
+                        }
+                    },
+                    selectedIndex = pageSizes.indexOf(pageSize).coerceAtLeast(0),
+                    onSelect = { index -> pageSize = pageSizes[index] },
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2341,14 +2542,16 @@ internal fun ScanExportOptionsDialog(
             )
         }
 
-        MattarSwitchRow(
-            title = stringResource(R.string.scanner_searchable_pdf_title),
-            checked = embedOcr,
-            onCheckedChange = { embedOcr = it },
-            titleStyle = MaterialTheme.typography.labelLarge,
-            titleFontWeight = FontWeight.SemiBold,
-            contentPadding = PaddingValues(vertical = 4.dp),
-        )
+        if (format == ScanExportFormat.PDF) {
+            MattarSwitchRow(
+                title = stringResource(R.string.scanner_searchable_pdf_title),
+                checked = embedOcr,
+                onCheckedChange = { embedOcr = it },
+                titleStyle = MaterialTheme.typography.labelLarge,
+                titleFontWeight = FontWeight.SemiBold,
+                contentPadding = PaddingValues(vertical = 4.dp),
+            )
+        }
 
         if (onSaveAsDefault != null) {
             MattarSwitchRow(
@@ -2362,6 +2565,57 @@ internal fun ScanExportOptionsDialog(
             )
         }
     }
+}
+
+@Composable
+internal fun ScanDraftRecoveryDialog(
+    draft: ScanDraftSummary,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val bodyText = pluralStringResource(
+        R.plurals.nav_scan_draft_recovery_body,
+        draft.pageCount,
+        draft.pageCount,
+    )
+    val resumeLabel = pluralStringResource(
+        R.plurals.nav_scan_draft_resume_action,
+        draft.pageCount,
+        draft.pageCount,
+    )
+    MattarAlertDialog(
+        onDismissRequest = onDismiss,
+        paneTitle = stringResource(R.string.nav_scan_draft_recovery_title),
+        title = {
+            Text(
+                text = stringResource(R.string.nav_scan_draft_recovery_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = bodyText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onResume,
+                shape = CircleShape,
+            ) {
+                Text(resumeLabel)
+            }
+        },
+        dismissButton = {
+            MattarDestructiveDialogButton(
+                label = stringResource(R.string.common_discard),
+                onClick = onDiscard,
+            )
+        },
+    )
 }
 
 @Composable

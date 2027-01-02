@@ -45,7 +45,10 @@ sealed interface ActiveToolboxSheet {
 
     data class Sign(val doc: PdfDocument) : ActiveToolboxSheet
 
-    data class ImagePdf(val initialUris: List<Uri> = emptyList()) : ActiveToolboxSheet
+    data class ImagePdf(
+        val initialUris: List<Uri> = emptyList(),
+        val stagedBatchDirPath: String? = null,
+    ) : ActiveToolboxSheet
 
     data class Crop(val doc: PdfDocument) : ActiveToolboxSheet
 
@@ -210,6 +213,7 @@ internal fun serializeActiveToolboxSheet(sheet: ActiveToolboxSheet?): List<Strin
         is ActiveToolboxSheet.Sign -> listOf("sign", sheet.doc.id)
         is ActiveToolboxSheet.ImagePdf -> buildList {
             add("image_pdf")
+            sheet.stagedBatchDirPath?.let { add("staged:$it") }
             sheet.initialUris.forEach { add(it.toString()) }
         }
         is ActiveToolboxSheet.Crop -> listOf("crop", sheet.doc.id)
@@ -245,7 +249,15 @@ internal fun restoreActiveToolboxSheet(
         "protect" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Protect(it) }
         "unlock" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Unlock(it) }
         "sign" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Sign(it) }
-        "image_pdf" -> ActiveToolboxSheet.ImagePdf(payload.drop(1).map { it.toUri() })
+        "image_pdf" -> {
+            val rest = payload.drop(1)
+            val stagedPath = rest.firstOrNull()?.takeIf { it.startsWith("staged:") }?.removePrefix("staged:")
+            val uriStrings = if (stagedPath != null) rest.drop(1) else rest
+            ActiveToolboxSheet.ImagePdf(
+                initialUris = uriStrings.map { it.toUri() },
+                stagedBatchDirPath = stagedPath,
+            )
+        }
         "crop" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Crop(it) }
         "redact" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Redact(it) }
         "watermark" -> payload.getOrNull(1)?.let { docsById[it] }?.let { ActiveToolboxSheet.Watermark(it) }
@@ -298,8 +310,11 @@ class ToolboxSheetHostState(
         update(ActiveToolboxSheet.Sign(doc))
     }
 
-    fun openImagePdf(initialUris: List<Uri> = emptyList()) {
-        update(ActiveToolboxSheet.ImagePdf(initialUris))
+    fun openImagePdf(
+        initialUris: List<Uri> = emptyList(),
+        stagedBatchDirPath: String? = null,
+    ) {
+        update(ActiveToolboxSheet.ImagePdf(initialUris, stagedBatchDirPath))
     }
 
     fun openCrop(doc: PdfDocument) {
@@ -797,25 +812,40 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.ImagePdf -> {
             ImagePdfToolboxSheet(
                 initialUris = sheet.initialUris,
-                onDismiss = { if (!controller.isSubmitting) state.dismiss() },
+                onDismiss = {
+                    if (!controller.isSubmitting) {
+                        sheet.stagedBatchDirPath?.let { vm.cleanupSharedImageBatch(it) }
+                        state.dismiss()
+                    }
+                },
                 isSubmitting = controller.isSubmitting,
                 isCancelling = controller.isCancelling,
                 progress = controller.progress,
                 infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
-                onCancel = controller::cancel,
+                onCancel = {
+                    controller.cancel()
+                    sheet.stagedBatchDirPath?.let { vm.cleanupSharedImageBatch(it) }
+                },
                 dismissOnSubmit = false,
-                onCreatePdfFromImages = { uris, title, preset, marginPt ->
+                onCreatePdfFromImagesConfigured = { uris, title, preset, marginPt, rotationsByIndex, orientation, quality ->
                     controller.start(initialProgress = 0f) {
                         vm.createPdfFromImagesConfigured(
                             uris = uris,
                             title = title,
                             pageSize = preset.rectangle,
                             marginPt = marginPt,
+                            rotationsByIndex = rotationsByIndex,
+                            orientation = orientation,
+                            quality = quality,
                             onProgress = controller::updateProgress,
-                            onCancelled = controller::onCancelled,
+                            onCancelled = {
+                                controller.onCancelled()
+                                sheet.stagedBatchDirPath?.let { vm.cleanupSharedImageBatch(it) }
+                            },
                             onOutcome = { outcome ->
                                 controller.completeOutcome(outcome) {
+                                    sheet.stagedBatchDirPath?.let { vm.cleanupSharedImageBatch(it) }
                                     state.dismiss()
                                 }
                             },

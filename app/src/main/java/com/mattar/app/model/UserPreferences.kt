@@ -1,5 +1,6 @@
 package com.mattar.app.model
 
+import com.mattar.app.data.ScanExportFormat
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanPdfPageSize
 import com.mattar.app.data.ScanPdfQuality
@@ -112,6 +113,7 @@ data class UserProfilePreferences(
     val scanExportPageSize: String? = null,
     val scanExportQuality: String = ScanPdfQuality.STANDARD.name,
     val scanEmbedOcrText: Boolean = false,
+    val scanExportFormat: String = ScanExportFormat.PDF.name,
 ) {
     fun defaultScanPdfPageSize(): ScanPdfPageSize = when {
         defaultPageSize.equals("US Letter", ignoreCase = true) ||
@@ -130,6 +132,7 @@ data class UserProfilePreferences(
             scanExportPageSize = nextScanExportPageSize,
             scanExportQuality = options.quality.name,
             scanEmbedOcrText = options.embedOcrText,
+            scanExportFormat = options.format.name,
         )
     }
 
@@ -144,10 +147,14 @@ data class UserProfilePreferences(
         val resolvedQuality = ScanPdfQuality.entries
             .firstOrNull { it.name.equals(scanExportQuality.trim(), ignoreCase = true) }
             ?: ScanPdfQuality.STANDARD
+        val resolvedFormat = ScanExportFormat.entries
+            .firstOrNull { it.name.equals(scanExportFormat.trim(), ignoreCase = true) }
+            ?: ScanExportFormat.PDF
         return ScanExportOptions(
             pageSize = resolvedPageSize,
             quality = resolvedQuality,
             embedOcrText = scanEmbedOcrText,
+            format = resolvedFormat,
         )
     }
 

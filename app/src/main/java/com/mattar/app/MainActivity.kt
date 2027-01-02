@@ -18,6 +18,7 @@ import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.mattar.app.data.ImportUriValidator
+import com.mattar.app.data.SharedImageImportStaging
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.navigation.MattarApp
 
@@ -85,12 +86,23 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val uris = extractIncomingUris(intent)
             .filter { uri -> ImportUriValidator.isAllowedExternalUri(this, uri) }
-        if (uris.isNotEmpty()) {
+        if (uris.isEmpty()) return
+        val classification = SharedImageImportStaging.classifyIncomingUris(this, intent, uris)
+        if (classification.imageUris.isNotEmpty()) {
+            val skippedNonImages = classification.pdfUris.size + classification.unsupportedCount
+            vm.handleIncomingSharedImageUris(
+                uris = classification.imageUris,
+                skippedNonImageCount = skippedNonImages,
+            )
+            return
+        }
+        val pdfUris = classification.pdfUris
+        if (pdfUris.isNotEmpty()) {
             val flags = intent?.flags ?: 0
-            val writableByUri = uris.associateWith { uri ->
+            val writableByUri = pdfUris.associateWith { uri ->
                 takePersistableUriPermissionAndCheckWritable(this, uri, flags)
             }
-            vm.handleIncomingExternalUris(uris, writableByUri)
+            vm.handleIncomingExternalUris(pdfUris, writableByUri)
         }
     }
 

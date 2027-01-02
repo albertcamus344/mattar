@@ -132,16 +132,23 @@ enum class ScanPdfQuality(
     HIGH(jpegQuality = 0.95f, decodeMaxLongEdge = 2800, outputMaxLongEdge = 2400),
 }
 
+/** Output format applied when exporting scanned pages from the Camera Scanner. */
+enum class ScanExportFormat {
+    PDF,
+    JPEG,
+}
+
 /**
- * Page size, compression, and searchable-text options for multi-page scanned PDF export.
+ * Page size, compression, searchable-text, and output format options for Camera Scanner export.
  *
  * All values are optional so existing export callers keep their current behaviour
- * (A4 pages, 85% JPEG quality, image-only output).
+ * (PDF, A4 pages, 85% JPEG quality, image-only output).
  */
 data class ScanExportOptions(
     val pageSize: ScanPdfPageSize = ScanPdfPageSize.A4,
     val quality: ScanPdfQuality = ScanPdfQuality.STANDARD,
     val embedOcrText: Boolean = false,
+    val format: ScanExportFormat = ScanExportFormat.PDF,
 )
 
 enum class ScanExportStage {

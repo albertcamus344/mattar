@@ -1,6 +1,7 @@
 package com.mattar.app.features.create.scanner
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -39,6 +40,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -87,13 +89,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mattar.app.R
+import com.mattar.app.data.ScanExportFormat
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScannedPagePayload
 import com.mattar.app.data.ScannedPageSource
 import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MaterialSymbols
+import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MattarFilterChip
+import com.mattar.app.designsystem.components.MattarSelectableMenuItem
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
@@ -118,6 +123,8 @@ import com.mattar.app.features.create.renderScannedPageForExport
 import com.mattar.app.features.create.resolveScanAutoCropQuad
 import com.mattar.app.features.create.sanitizeScanPdfTitle
 import com.mattar.app.features.create.shouldShowAlreadyFlatSubtitle
+import com.mattar.app.features.rememberConvertedFilesSaver
+import com.mattar.app.features.shareFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,6 +132,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Size as ComposeSize
 
@@ -174,12 +182,229 @@ internal fun CameraScannerReviewScreen(
             onFinished: (Boolean, String?) -> Unit,
         ) -> Unit
     )? = null,
+    onExportSucceeded: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
     val scope = sheetScope
+
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var pendingSafKeepReviewOpen by remember { mutableStateOf(false) }
+    var pendingSafTempFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    val saveJpegFilesViaSaf = rememberConvertedFilesSaver(
+        onSaved = { count ->
+            val keepOpen = pendingSafKeepReviewOpen
+            pendingSafKeepReviewOpen = false
+            val filesToClean = pendingSafTempFiles
+            pendingSafTempFiles = emptyList()
+            filesToClean.forEach { runCatching { it.delete() } }
+            if (!keepOpen) {
+                onExportSucceeded?.invoke()
+                onDismiss()
+            } else {
+                scope.launch {
+                    state.snackbarHostState.currentSnackbarData?.dismiss()
+                    state.snackbarHostState.showSnackbar(
+                        resources.getQuantityString(R.plurals.viewer_saved_converted_files, count, count),
+                    )
+                }
+            }
+        },
+        onError = { msg ->
+            pendingSafKeepReviewOpen = false
+            val filesToClean = pendingSafTempFiles
+            pendingSafTempFiles = emptyList()
+            filesToClean.forEach { runCatching { it.delete() } }
+            scope.launch {
+                state.snackbarHostState.currentSnackbarData?.dismiss()
+                state.snackbarHostState.showSnackbar(msg)
+            }
+        },
+    )
+
+    fun launchJpegExport(
+        targetPages: List<ScannedPageItem>,
+        keepReviewOpen: Boolean,
+        shareMode: Boolean,
+    ) {
+        if (state.isSavingPdf || state.isCapturing || state.isImportingGallery || targetPages.isEmpty()) return
+        state.exportProgress = null
+        state.isCancellingExport = false
+        state.isExportingJpeg = true
+        state.isSavingPdf = true
+        state.snackbarHostState.currentSnackbarData?.dismiss()
+
+        val title = sanitizeScanPdfTitle(state.outputTitle) ?: "Scanned Document"
+        val optionsSnapshot = state.exportOptions
+        val lowStorageMessage = resources.getString(R.string.scanner_export_insufficient_storage)
+        val saveFailedMessage = resources.getString(R.string.scanner_save_jpeg_failed)
+        val shareFailedMessage = resources.getString(R.string.scanner_share_jpeg_failed)
+        val shareChooserTitle = resources.getQuantityString(
+            R.plurals.scanner_share_jpegs_chooser,
+            targetPages.size,
+            targetPages.size,
+        )
+
+        val job = scope.launch {
+            var exportLease: ScannerSessionResources.ExportLease? = null
+            try {
+                captureCoordinator.awaitAllPending()
+                if (state.isCancellingExport) return@launch
+                exportLease = sessionResources.tryBeginExport() ?: return@launch
+                val lease = exportLease
+                val decodeMaxLongEdge = optionsSnapshot.quality.decodeMaxLongEdge
+                val outputMaxLongEdge = optionsSnapshot.quality.outputMaxLongEdge
+                val exportSource = object : ScannedPageSource {
+                    override val pageCount: Int = targetPages.size
+
+                    override fun renderPage(index: Int): ScannedPagePayload? {
+                        if (lease.isClosed) return null
+                        val page = targetPages.getOrNull(index) ?: return null
+                        return renderScannedPageForExport(
+                            page = page,
+                            pageCache = pageCache,
+                            sessionResources = sessionResources,
+                            decodeMaxLongEdge = decodeMaxLongEdge,
+                            outputMaxLongEdge = outputMaxLongEdge,
+                        )
+                    }
+
+                    override fun close() {
+                        lease.close()
+                    }
+                }
+                state.activeExportSource = exportSource
+                val onProgress: (ScanExportProgress) -> Unit = { progress ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (state.isSavingPdf && !state.isCancellingExport) {
+                            state.exportProgress = progress
+                        }
+                    }
+                }
+                val checkCancelled: () -> Unit = {
+                    if (state.isCancellingExport) {
+                        throw CancellationException("JPEG export cancelled")
+                    }
+                }
+                if (shareMode) {
+                    val shareDir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    val result = ScannerJpegExporter.exportPagesToTempJpegFiles(
+                        targetDir = shareDir,
+                        source = exportSource,
+                        baseName = title,
+                        quality = optionsSnapshot.quality,
+                        onProgress = onProgress,
+                        checkCancelled = checkCancelled,
+                    )
+                    result.onSuccess { files ->
+                        state.activeExportSource = null
+                        state.exportProgress = null
+                        state.isSavingPdf = false
+                        state.isExportingJpeg = false
+                        state.isCancellingExport = false
+                        shareFiles(
+                            context = context,
+                            files = files,
+                            chooserTitle = shareChooserTitle,
+                            mimeType = "image/jpeg",
+                        )
+                    }.onFailure { err ->
+                        val msg = if (err is ScannerJpegExporter.InsufficientStorageException) {
+                            lowStorageMessage
+                        } else {
+                            shareFailedMessage
+                        }
+                        state.snackbarHostState.currentSnackbarData?.dismiss()
+                        state.snackbarHostState.showSnackbar(msg)
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val result = ScannerJpegExporter.exportPagesToMediaStoreJpegs(
+                        context = context,
+                        source = exportSource,
+                        baseName = title,
+                        quality = optionsSnapshot.quality,
+                        onProgress = onProgress,
+                        checkCancelled = checkCancelled,
+                    )
+                    result.onSuccess { savedCount ->
+                        state.activeExportSource = null
+                        state.exportProgress = null
+                        state.isSavingPdf = false
+                        state.isExportingJpeg = false
+                        state.isCancellingExport = false
+                        if (!keepReviewOpen) {
+                            onExportSucceeded?.invoke()
+                            onDismiss()
+                        } else {
+                            state.snackbarHostState.currentSnackbarData?.dismiss()
+                            state.snackbarHostState.showSnackbar(
+                                resources.getQuantityString(
+                                    R.plurals.scanner_saved_jpegs_to_pictures,
+                                    savedCount,
+                                    savedCount,
+                                ),
+                            )
+                        }
+                    }.onFailure { err ->
+                        val msg = if (err is ScannerJpegExporter.InsufficientStorageException) {
+                            lowStorageMessage
+                        } else {
+                            saveFailedMessage
+                        }
+                        state.snackbarHostState.currentSnackbarData?.dismiss()
+                        state.snackbarHostState.showSnackbar(msg)
+                    }
+                } else {
+                    val safTempDir = File(context.cacheDir, "scan_jpeg_saf_export").apply { mkdirs() }
+                    val result = ScannerJpegExporter.exportPagesToTempJpegFiles(
+                        targetDir = safTempDir,
+                        source = exportSource,
+                        baseName = title,
+                        quality = optionsSnapshot.quality,
+                        onProgress = onProgress,
+                        checkCancelled = checkCancelled,
+                    )
+                    result.onSuccess { files ->
+                        pendingSafKeepReviewOpen = keepReviewOpen
+                        pendingSafTempFiles = files
+                        state.activeExportSource = null
+                        state.exportProgress = null
+                        state.isSavingPdf = false
+                        state.isExportingJpeg = false
+                        state.isCancellingExport = false
+                        saveJpegFilesViaSaf(files, "image/jpeg")
+                    }.onFailure { err ->
+                        val msg = if (err is ScannerJpegExporter.InsufficientStorageException) {
+                            lowStorageMessage
+                        } else {
+                            saveFailedMessage
+                        }
+                        state.snackbarHostState.currentSnackbarData?.dismiss()
+                        state.snackbarHostState.showSnackbar(msg)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("CameraScannerReview", "JPEG export failed", e)
+                if (!state.isCancellingExport) {
+                    state.snackbarHostState.currentSnackbarData?.dismiss()
+                    state.snackbarHostState.showSnackbar(saveFailedMessage)
+                }
+            } finally {
+                exportLease?.close()
+                state.activeExportSource = null
+                state.activeJpegExportJob = null
+                state.exportProgress = null
+                state.isSavingPdf = false
+                state.isExportingJpeg = false
+                state.isCancellingExport = false
+            }
+        }
+        state.activeJpegExportJob = job
+    }
 
     fun updatePageById(
         pageId: String,
@@ -600,7 +825,7 @@ internal fun CameraScannerReviewScreen(
                         }
 
                         val hasCustomExportOptions = state.exportOptions != state.sessionDefaultExportOptions
-                        val exportSettingsCd = stringResource(R.string.scanner_pdf_export_settings)
+                        val exportSettingsCd = stringResource(R.string.scanner_export_settings)
                         val customExportSettingsActiveState =
                             stringResource(R.string.scanner_export_custom_settings_active_state)
                         Surface(
@@ -653,13 +878,74 @@ internal fun CameraScannerReviewScreen(
                             }
                         }
 
-                        // Save PDF primary CTA pill
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                enabled = !state.isSavingPdf && !state.isCapturing && !state.isImportingGallery,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("scanner_review_overflow_button"),
+                            ) {
+                                Icon(
+                                    imageVector = MaterialSymbols.MoreVert,
+                                    contentDescription = stringResource(R.string.scanner_more_review_actions_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            MattarDropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                            ) {
+                                MattarSelectableMenuItem(
+                                    text = stringResource(R.string.scanner_save_page_as_jpeg),
+                                    selected = false,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        launchJpegExport(
+                                            targetPages = listOf(currentPage),
+                                            keepReviewOpen = true,
+                                            shareMode = false,
+                                        )
+                                    },
+                                )
+                                MattarSelectableMenuItem(
+                                    text = stringResource(
+                                        if (state.pages.size > 1) {
+                                            R.string.scanner_share_all_as_jpeg
+                                        } else {
+                                            R.string.scanner_share_page_as_jpeg
+                                        },
+                                    ),
+                                    selected = false,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        launchJpegExport(
+                                            targetPages = state.pages.toList(),
+                                            keepReviewOpen = true,
+                                            shareMode = true,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+
+                        // Primary Save CTA pill (Save PDF or Save JPEG / Save JPEGs)
                         val savePdfFailedMessage = stringResource(R.string.scanner_save_pdf_failed)
+                        val isJpegFormat = state.exportOptions.format == ScanExportFormat.JPEG
                         Button(
                             onClick = {
                                 if (state.isSavingPdf || state.isCapturing || state.isImportingGallery || state.pages.isEmpty()) return@Button
+                                if (state.exportOptions.format == ScanExportFormat.JPEG) {
+                                    launchJpegExport(
+                                        targetPages = state.pages.toList(),
+                                        keepReviewOpen = false,
+                                        shareMode = false,
+                                    )
+                                    return@Button
+                                }
                                 state.exportProgress = null
                                 state.isCancellingExport = false
+                                state.isExportingJpeg = false
                                 state.isSavingPdf = true
                                 state.snackbarHostState.currentSnackbarData?.dismiss()
                                 val title = sanitizeScanPdfTitle(state.outputTitle) ?: "Scanned Document.pdf"
@@ -722,6 +1008,7 @@ internal fun CameraScannerReviewScreen(
                                         state.isSavingPdf = false
                                         state.isCancellingExport = false
                                         if (saved) {
+                                            onExportSucceeded?.invoke()
                                             onDismiss()
                                         } else {
                                             exportSource.close()
@@ -785,7 +1072,20 @@ internal fun CameraScannerReviewScreen(
                         ) {
                             Icon(MaterialSymbols.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.scanner_save_pdf), fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (isJpegFormat) {
+                                    stringResource(
+                                        if (state.pages.size > 1) {
+                                            R.string.scanner_save_jpeg_multiple
+                                        } else {
+                                            R.string.scanner_save_jpeg_single
+                                        },
+                                    )
+                                } else {
+                                    stringResource(R.string.scanner_save_pdf)
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
 

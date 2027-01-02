@@ -1383,7 +1383,7 @@ class CameraScannerUiTest {
         composeRule.onNodeWithText("A4").assertIsOff()
 
         composeRule.onNodeWithText("Compact").performClick()
-        composeRule.onNodeWithText("Searchable PDF").performClick()
+        composeRule.onNodeWithText("Searchable PDF").performScrollTo().performClick()
         composeRule.onNodeWithText("Apply").performClick()
         composeRule.waitForIdle()
 
@@ -1419,8 +1419,8 @@ class CameraScannerUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("High").performClick()
-        composeRule.onNodeWithText("Searchable PDF").performClick()
-        composeRule.onNodeWithTag("scan_export_save_as_default_switch").performClick()
+        composeRule.onNodeWithText("Searchable PDF").performScrollTo().performClick()
+        composeRule.onNodeWithTag("scan_export_save_as_default_switch").performScrollTo().performClick()
         composeRule.onNodeWithText("Apply").performClick()
         composeRule.waitForIdle()
 
@@ -1446,26 +1446,26 @@ class CameraScannerUiTest {
         }
         composeRule.onNodeWithText("Sample scan").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("PDF export settings"))
+            composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Export settings"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         composeRule.onNodeWithTag("export_options_active_badge").assertDoesNotExist()
 
         // Enable a non-default option -> badge appears.
-        composeRule.onNodeWithContentDescription("PDF export settings").performClick()
+        composeRule.onNodeWithContentDescription("Export settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Letter").performClick()
         composeRule.onNodeWithText("Apply").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("PDF export settings")
+        composeRule.onNodeWithContentDescription("Export settings")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Custom export settings active"))
         val badgeNode = composeRule.onNodeWithTag("export_options_active_badge", useUnmergedTree = true)
         val badgeBounds = badgeNode.getUnclippedBoundsInRoot()
         assertTrue("Badge must have positive size, got $badgeBounds", badgeBounds.right > badgeBounds.left && badgeBounds.bottom > badgeBounds.top)
 
         // Restore default option -> badge disappears.
-        composeRule.onNodeWithContentDescription("PDF export settings").performClick()
+        composeRule.onNodeWithContentDescription("Export settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("A4").performClick()
         composeRule.onNodeWithText("Apply").performClick()
@@ -1948,7 +1948,7 @@ class CameraScannerUiTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
 
         listOf(
-            "Options" to composeRule.onNodeWithContentDescription("PDF export settings"),
+            "Options" to composeRule.onNodeWithContentDescription("Export settings"),
             "Retake" to composeRule.onNodeWithContentDescription("Retake page"),
             "Delete" to composeRule.onNodeWithContentDescription("Delete page"),
         ).forEach { (label, node) ->

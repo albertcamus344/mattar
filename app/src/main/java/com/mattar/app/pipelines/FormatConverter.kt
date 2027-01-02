@@ -2,6 +2,7 @@ package com.mattar.app.pipelines
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.PointF
 import android.net.Uri
@@ -9,6 +10,7 @@ import androidx.core.graphics.scale
 import com.mattar.app.data.BoundedBitmapDecoder
 import com.mattar.app.data.ImportUriValidator
 import com.mattar.app.data.SafeFilePaths
+import com.mattar.app.data.SharedImageImportStaging
 import com.mattar.app.data.runSuspendCatching
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.pdf.PdfBoxMemory
@@ -28,6 +30,7 @@ import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImage
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.rendering.PDFRenderer
@@ -45,6 +48,7 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -57,6 +61,21 @@ enum class PageSizePreset(val label: String, val rectangle: PDRectangle?) {
     A4("A4", PDRectangle.A4),
     LETTER("US Letter", PDRectangle.LETTER),
     FIT_IMAGE("Fit image", null),
+}
+
+enum class ImagePdfOrientation {
+    AUTO,
+    PORTRAIT,
+    LANDSCAPE,
+}
+
+enum class ImagePdfQuality(
+    val jpegQuality: Float,
+    val maxLongEdge: Int,
+) {
+    COMPACT(jpegQuality = 0.72f, maxLongEdge = 1600),
+    STANDARD(jpegQuality = 0.88f, maxLongEdge = 2400),
+    ORIGINAL(jpegQuality = 0.98f, maxLongEdge = BoundedBitmapDecoder.PDF_IMAGE_MAX_LONG_EDGE),
 }
 
 data class CreatedImagePdfResult(
@@ -807,6 +826,9 @@ class FormatConverter(
         outputFile: File,
         pageSize: PDRectangle? = PDRectangle.A4,
         marginPt: Float = 24f,
+        rotationsByIndex: List<Int> = emptyList(),
+        orientation: ImagePdfOrientation = ImagePdfOrientation.AUTO,
+        quality: ImagePdfQuality = ImagePdfQuality.ORIGINAL,
         onProgress: ((current: Int, total: Int) -> Unit)? = null,
     ): Result<CreatedImagePdfResult> = withContext(Dispatchers.IO) {
         runSuspendCatching {
@@ -824,21 +846,43 @@ class FormatConverter(
                     val itemScratchFile = File(scratchDir, "uri_item.tmp")
                     for ((index, uri) in imageUris.withIndex()) {
                         coroutineContext.ensureActive()
-                        if (!ImportUriValidator.isAllowedExternalUri(ctx, uri)) continue
+                        val isAllowedExternal = ImportUriValidator.isAllowedExternalUri(ctx, uri)
+                        val isAllowedStaged = !isAllowedExternal &&
+                            SharedImageImportStaging.isAllowedStagedImageUri(ctx, uri)
+                        if (!isAllowedExternal && !isAllowedStaged) continue
                         try {
                             val copiedBytes = runSuspendCatching {
-                                ctx.contentResolver.openInputStream(uri)?.use { input ->
-                                    FileOutputStream(itemScratchFile).use { output ->
-                                        input.copyTo(output)
+                                if (isAllowedStaged) {
+                                    val stagedFile = uri.path?.let(::File)
+                                    if (stagedFile != null && stagedFile.isFile) {
+                                        FileInputStream(stagedFile).use { input ->
+                                            FileOutputStream(itemScratchFile).use { output ->
+                                                input.copyTo(output)
+                                            }
+                                        }
+                                    } else {
+                                        0L
                                     }
-                                } ?: 0L
+                                } else {
+                                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                                        FileOutputStream(itemScratchFile).use { output ->
+                                            input.copyTo(output)
+                                        }
+                                    } ?: 0L
+                                }
                             }.getOrDefault(0L)
                             if (copiedBytes <= 0L || !itemScratchFile.exists() || itemScratchFile.length() <= 0L) {
                                 continue
                             }
                             coroutineContext.ensureActive()
-                            val prepared = prepareImageForPdf(doc, itemScratchFile) ?: continue
-                            embedPreparedImagePage(doc, prepared, pageSize, marginPt)
+                            val userRotation = ((rotationsByIndex.getOrNull(index) ?: 0) % 360 + 360) % 360
+                            val prepared = prepareImageForPdf(
+                                doc = doc,
+                                imgFile = itemScratchFile,
+                                userRotationDegrees = userRotation,
+                                quality = quality,
+                            ) ?: continue
+                            embedPreparedImagePage(doc, prepared, pageSize, marginPt, orientation)
                             embeddedPages++
                             onProgress?.invoke(index + 1, total)
                         } finally {
@@ -868,12 +912,28 @@ class FormatConverter(
         prepared: PreparedPdfImage,
         pageSize: PDRectangle?,
         marginPt: Float,
+        orientation: ImagePdfOrientation = ImagePdfOrientation.AUTO,
     ) {
         val pdImage = prepared.xObject
         val imgW = prepared.width
         val imgH = prepared.height
 
-        val targetRect = pageSize ?: PDRectangle(imgW + marginPt * 2f, imgH + marginPt * 2f)
+        val targetRect = if (pageSize == null) {
+            PDRectangle(imgW + marginPt * 2f, imgH + marginPt * 2f)
+        } else {
+            val shortSide = min(pageSize.width, pageSize.height)
+            val longSide = max(pageSize.width, pageSize.height)
+            val useLandscape = when (orientation) {
+                ImagePdfOrientation.AUTO -> imgW > imgH
+                ImagePdfOrientation.PORTRAIT -> false
+                ImagePdfOrientation.LANDSCAPE -> true
+            }
+            if (useLandscape) {
+                PDRectangle(longSide, shortSide)
+            } else {
+                PDRectangle(shortSide, longSide)
+            }
+        }
         val page = PDPage(targetRect)
         doc.addPage(page)
 
@@ -1210,13 +1270,24 @@ class FormatConverter(
         val height: Float,
     )
 
-    private fun prepareImageForPdf(doc: PDDocument, imgFile: File): PreparedPdfImage? {
+    private fun prepareImageForPdf(
+        doc: PDDocument,
+        imgFile: File,
+        userRotationDegrees: Int = 0,
+        quality: ImagePdfQuality = ImagePdfQuality.ORIGINAL,
+    ): PreparedPdfImage? {
         val bounds = BoundedBitmapDecoder.readBounds(imgFile) ?: return null
         if (!BoundedBitmapDecoder.isWithinRawBounds(bounds.width, bounds.height)) return null
         val isJpeg = bounds.mimeType.equals("image/jpeg", ignoreCase = true)
-        val orientation = BoundedBitmapDecoder.readExifOrientation(imgFile)
+        val exifOrientation = BoundedBitmapDecoder.readExifOrientation(imgFile)
+        val normalizedRotation = ((userRotationDegrees % 360) + 360) % 360
 
-        if (isJpeg && BoundedBitmapDecoder.isUprightExifOrientation(orientation)) {
+        if (
+            quality == ImagePdfQuality.ORIGINAL &&
+            isJpeg &&
+            BoundedBitmapDecoder.isUprightExifOrientation(exifOrientation) &&
+            normalizedRotation == 0
+        ) {
             val directImage = runSuspendCatching {
                 FileInputStream(imgFile).use { fis ->
                     JPEGFactory.createFromStream(doc, fis)
@@ -1233,22 +1304,45 @@ class FormatConverter(
 
         val rawBmp = BoundedBitmapDecoder.decodeFile(
             file = imgFile,
-            maxLongEdge = BoundedBitmapDecoder.PDF_IMAGE_MAX_LONG_EDGE,
+            maxLongEdge = quality.maxLongEdge,
         ) ?: return null
         var fixedBmp: Bitmap? = null
+        var rotatedBmp: Bitmap? = null
         return try {
             fixedBmp = BoundedBitmapDecoder.applyExifOrientation(
                 bitmap = rawBmp,
-                orientation = orientation,
+                orientation = exifOrientation,
                 recycleSource = false,
             )
-            val pdImage = JPEGFactory.createFromImage(doc, fixedBmp, 0.90f)
+            val finalBmp = if (normalizedRotation != 0) {
+                val matrix = Matrix().apply { postRotate(normalizedRotation.toFloat()) }
+                rotatedBmp = Bitmap.createBitmap(
+                    fixedBmp,
+                    0,
+                    0,
+                    fixedBmp.width,
+                    fixedBmp.height,
+                    matrix,
+                    true,
+                )
+                rotatedBmp
+            } else {
+                fixedBmp
+            }
+            val pdImage = if (quality == ImagePdfQuality.ORIGINAL && !isJpeg) {
+                LosslessFactory.createFromImage(doc, finalBmp)
+            } else {
+                JPEGFactory.createFromImage(doc, finalBmp, quality.jpegQuality)
+            }
             PreparedPdfImage(
                 xObject = pdImage,
-                width = fixedBmp.width.toFloat().coerceAtLeast(1f),
-                height = fixedBmp.height.toFloat().coerceAtLeast(1f),
+                width = finalBmp.width.toFloat().coerceAtLeast(1f),
+                height = finalBmp.height.toFloat().coerceAtLeast(1f),
             )
         } finally {
+            if (rotatedBmp != null && rotatedBmp !== fixedBmp && rotatedBmp !== rawBmp) {
+                recycleBitmap(rotatedBmp)
+            }
             if (fixedBmp != null && fixedBmp !== rawBmp) {
                 recycleBitmap(fixedBmp)
             }

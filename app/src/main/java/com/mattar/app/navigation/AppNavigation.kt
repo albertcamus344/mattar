@@ -104,6 +104,7 @@ import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.create.CameraScannerSheet
 import com.mattar.app.features.create.CreateScreen
+import com.mattar.app.features.create.ScanDraftRecoveryDialog
 import com.mattar.app.features.home.HomeScreen
 import com.mattar.app.features.library.FilesImportFab
 import com.mattar.app.features.library.FilesScreen
@@ -169,6 +170,9 @@ fun MattarApp(
     val pendingDuplicateImport by vm.pendingDuplicateImport.collectAsStateWithLifecycle()
     val pendingCrashRecovery by vm.pendingCrashRecovery.collectAsStateWithLifecycle()
     var dismissedCrashRecoveryPath by remember { mutableStateOf<String?>(null) }
+    val pendingSharedImages by vm.pendingSharedImages.collectAsStateWithLifecycle()
+    val pendingScanDraft by vm.pendingScanDraft.collectAsStateWithLifecycle()
+    var dismissedScanDraftId by remember { mutableStateOf<String?>(null) }
 
     var pendingScanExportCancelHook by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -282,6 +286,14 @@ fun MattarApp(
                 vm.openDocumentEvents.collect { doc ->
                     openDocument(doc)
                 }
+            }
+
+            LaunchedEffect(pendingSharedImages) {
+                val batch = vm.consumePendingSharedImages() ?: return@LaunchedEffect
+                rootToolboxHostState.openImagePdf(
+                    initialUris = batch.uris,
+                    stagedBatchDirPath = batch.batchDir.absolutePath,
+                )
             }
 
             val activeSystemSave by vm.activeSystemSave.collectAsStateWithLifecycle()
@@ -787,6 +799,7 @@ fun MattarApp(
                                 }
                                 composable("scanner") {
                                     RouteSurface {
+                                        val initialDraft = remember { vm.consumeScanDraftToResume() }
                                         CameraScannerSheet(
                                             onDismiss = { nav.popBackStack() },
                                             onDecodeUri = { uri -> vm.store.decodeBitmapFromUri(uri) },
@@ -919,6 +932,21 @@ fun MattarApp(
                                             initialExportOptions = userProfile.resolveScanExportOptions(),
                                             onSaveExportDefaults = { opts ->
                                                 vm.prefsStore.updateProfile { it.withScanExportDefaults(opts) }
+                                            },
+                                            initialDraftToResume = initialDraft,
+                                            recoverableDraftOnEntry = if (initialDraft == null) pendingScanDraft else null,
+                                            onDraftChanged = { vm.refreshPendingScanDraft() },
+                                            onDraftDeletedOrCompleted = { sessionId ->
+                                                if (dismissedScanDraftId == sessionId) {
+                                                    dismissedScanDraftId = null
+                                                }
+                                                vm.onScanDraftCompletedOrDiscarded(sessionId)
+                                            },
+                                            onDiscardExternalDraft = { sessionId ->
+                                                if (dismissedScanDraftId == sessionId) {
+                                                    dismissedScanDraftId = null
+                                                }
+                                                vm.discardPendingScanDraft(sessionId)
                                             },
                                         )
                                     }
@@ -1069,25 +1097,47 @@ fun MattarApp(
                                 )
                             }
 
-                            pendingCrashRecovery
+                            val activeCrashRecovery = pendingCrashRecovery
                                 ?.takeIf { it.workingPdfPath != dismissedCrashRecoveryPath }
-                                ?.let { recovery ->
-                                    CrashRecoveryDialog(
-                                        documentName = recovery.documentName,
-                                        summary = recovery.summary,
-                                        onRestore = {
-                                            dismissedCrashRecoveryPath = null
-                                            vm.restoreCrashRecovery()
-                                        },
-                                        onDiscard = {
-                                            dismissedCrashRecoveryPath = null
-                                            vm.discardCrashRecovery()
-                                        },
-                                        onDismissForSession = {
-                                            dismissedCrashRecoveryPath = recovery.workingPdfPath
-                                        },
-                                    )
-                                }
+                            activeCrashRecovery?.let { recovery ->
+                                CrashRecoveryDialog(
+                                    documentName = recovery.documentName,
+                                    summary = recovery.summary,
+                                    onRestore = {
+                                        dismissedCrashRecoveryPath = null
+                                        vm.restoreCrashRecovery()
+                                    },
+                                    onDiscard = {
+                                        dismissedCrashRecoveryPath = null
+                                        vm.discardCrashRecovery()
+                                    },
+                                    onDismissForSession = {
+                                        dismissedCrashRecoveryPath = recovery.workingPdfPath
+                                    },
+                                )
+                            }
+
+                            if (activeCrashRecovery == null && route != "scanner") {
+                                pendingScanDraft
+                                    ?.takeIf { it.sessionId != dismissedScanDraftId }
+                                    ?.let { draft ->
+                                        ScanDraftRecoveryDialog(
+                                            draft = draft,
+                                            onResume = {
+                                                dismissedScanDraftId = null
+                                                vm.requestResumeScanDraft(draft)
+                                                nav.navigate("scanner") { launchSingleTop = true }
+                                            },
+                                            onDiscard = {
+                                                dismissedScanDraftId = null
+                                                vm.discardPendingScanDraft(draft.sessionId)
+                                            },
+                                            onDismiss = {
+                                                dismissedScanDraftId = draft.sessionId
+                                            },
+                                        )
+                                    }
+                            }
                         }
                     }
                 }

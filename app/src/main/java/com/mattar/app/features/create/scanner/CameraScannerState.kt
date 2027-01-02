@@ -38,7 +38,11 @@ internal class CameraScannerState(
     initialHasCameraPermission: Boolean,
     initialExportOptions: ScanExportOptions,
     initialOutputTitle: String,
+    initialDraftSessionId: String = java.util.UUID.randomUUID().toString(),
 ) {
+    var draftSessionId by mutableStateOf(initialDraftSessionId)
+    var hasCompletedOrDiscardedSession by mutableStateOf(false)
+    var pendingDraftPromptOnEntry by mutableStateOf<ScanDraftSummary?>(null)
     var hasCameraPermission by mutableStateOf(initialHasCameraPermission)
     var isPermissionPermanentlyDenied by mutableStateOf(false)
     var cameraError by mutableStateOf<UiText?>(null)
@@ -61,6 +65,8 @@ internal class CameraScannerState(
     var galleryImportProgress by mutableStateOf<Pair<Int, Int>?>(null)
     var galleryImportJob by mutableStateOf<Job?>(null)
     var isSavingPdf by mutableStateOf(false)
+    var isExportingJpeg by mutableStateOf(false)
+    var activeJpegExportJob by mutableStateOf<Job?>(null)
     var isCancellingExport by mutableStateOf(false)
     var activeExportSource by mutableStateOf<ScannedPageSource?>(null)
     var exportProgress by mutableStateOf<ScanExportProgress?>(null)
@@ -110,6 +116,7 @@ internal class CameraScannerState(
 @Composable
 internal fun rememberCameraScannerState(
     initialExportOptions: ScanExportOptions,
+    initialDraftSessionId: String? = null,
 ): CameraScannerState {
     val context = LocalContext.current
     return remember {
@@ -121,6 +128,7 @@ internal fun rememberCameraScannerState(
             initialHasCameraPermission = granted,
             initialExportOptions = initialExportOptions,
             initialOutputTitle = "Scan ${formatFileTimestamp()}.pdf",
+            initialDraftSessionId = initialDraftSessionId ?: java.util.UUID.randomUUID().toString(),
         )
     }
 }

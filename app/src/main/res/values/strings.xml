@@ -1945,4 +1945,60 @@
     <string name="editor_align_center">Align center</string>
     <string name="editor_align_right">Align right</string>
     <string name="editor_align_justify">Justify</string>
+
+    <!-- Batch 56: Image share intents, Images-to-PDF controls, Scanner JPEG export, Scan draft recovery -->
+    <plurals name="vm_shared_images_skipped">
+        <item quantity="one">Skipped %1$d unsupported or unreadable item.</item>
+        <item quantity="other">Skipped %1$d unsupported or unreadable items.</item>
+    </plurals>
+    <string name="vm_shared_images_none_valid">Couldn\'t import any supported images.</string>
+    <!-- %1$d is 1-based image index -->
+    <string name="tools_images_rotate_cd">Rotate image %1$d 90 degrees clockwise</string>
+    <string name="tools_image_pdf_fit_image">Fit image</string>
+    <string name="tools_image_pdf_orientation">Page orientation</string>
+    <string name="tools_image_pdf_orientation_auto">Auto</string>
+    <string name="tools_image_pdf_orientation_portrait">Portrait</string>
+    <string name="tools_image_pdf_orientation_landscape">Landscape</string>
+    <string name="tools_image_pdf_quality">Image quality</string>
+    <string name="tools_image_pdf_quality_compact">Compact</string>
+    <string name="tools_image_pdf_quality_standard">Standard</string>
+    <string name="tools_image_pdf_quality_original">Original</string>
+
+    <string name="scanner_export_settings">Export settings</string>
+    <string name="scanner_export_format">Format</string>
+    <string name="scanner_export_format_pdf">PDF</string>
+    <string name="scanner_export_format_jpeg">JPEG Images</string>
+    <string name="scanner_save_jpeg_single">Save JPEG</string>
+    <string name="scanner_save_jpeg_multiple">Save JPEGs</string>
+    <string name="scanner_more_review_actions_cd">More review actions</string>
+    <string name="scanner_save_page_as_jpeg">Save page as JPEG</string>
+    <string name="scanner_share_as_jpeg">Share as JPEG</string>
+    <string name="scanner_share_page_as_jpeg">Share page as JPEG</string>
+    <string name="scanner_share_all_as_jpeg">Share all as JPEG</string>
+    <plurals name="scanner_saved_jpegs_to_pictures">
+        <item quantity="one">Saved %1$d JPEG to Pictures/Mattar</item>
+        <item quantity="other">Saved %1$d JPEGs to Pictures/Mattar</item>
+    </plurals>
+    <string name="scanner_save_jpeg_failed">Couldn\'t save JPEG image.</string>
+    <string name="scanner_share_jpeg_failed">Couldn\'t share JPEG image.</string>
+    <string name="scanner_export_insufficient_storage">Not enough free storage to export this scan.</string>
+    <plurals name="scanner_share_jpegs_chooser">
+        <item quantity="one">Share %1$d JPEG image</item>
+        <item quantity="other">Share %1$d JPEG images</item>
+    </plurals>
+
+    <string name="nav_scan_draft_recovery_title">Unfinished scan</string>
+    <plurals name="nav_scan_draft_recovery_body">
+        <item quantity="one">You have an unsaved %1$d-page scan. Would you like to resume it?</item>
+        <item quantity="other">You have an unsaved %1$d-page scan. Would you like to resume it?</item>
+    </plurals>
+    <plurals name="nav_scan_draft_resume_action">
+        <item quantity="one">Resume %1$d-page scan</item>
+        <item quantity="other">Resume %1$d-page scan</item>
+    </plurals>
+    <plurals name="scanner_draft_skipped_missing_pages">
+        <item quantity="one">Skipped %1$d missing or damaged page while restoring your scan.</item>
+        <item quantity="other">Skipped %1$d missing or damaged pages while restoring your scan.</item>
+    </plurals>
+    <string name="scanner_draft_restore_failed">Couldn\'t restore the saved scan draft.</string>
 </resources>
