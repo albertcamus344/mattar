@@ -25,10 +25,15 @@ class ContentFormatBarTest {
     }
 
     @Test
-    fun textStylePresets_coverAllExpectedEntries() {
-        assertEquals(
-            listOf("Title", "Heading 1", "Heading 2", "Normal text", "Caption"),
-            textStylePresets.map { it.label },
-        )
+    fun textStylePresets_roundTripThroughResolvePresetLabel() {
+        for (preset in textStylePresets) {
+            val resolved = resolvePresetLabel(
+                TextFormattingState(
+                    fontSize = preset.fontSizePt,
+                    isBold = preset.isBold,
+                ),
+            )
+            assertEquals("Preset ${preset.label} must round-trip through resolvePresetLabel", preset.label, resolved)
+        }
     }
 }

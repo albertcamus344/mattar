@@ -123,12 +123,10 @@ class AppViewModelScopedReloadTest {
     }
 
     private fun awaitCondition(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            predicate = predicate,
+        )
     }
 
     @Test

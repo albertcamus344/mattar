@@ -4,7 +4,6 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
@@ -74,7 +73,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -82,7 +80,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h800dp")
-class Batch16ProductExcellenceTest {
+class AutoSaveTabsCommentsAndReflowReliabilityTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -162,18 +160,15 @@ class Batch16ProductExcellenceTest {
         importDoc(store, createPdf(name, pages))
 
     private fun waitUntil(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            predicate = predicate,
+        )
     }
 
     // -------------------------------------------------------------------------
-    // Task 1: Auto-save does not block editing with modal busy overlay
+    // Auto-save does not block editing with modal busy overlay
     // -------------------------------------------------------------------------
 
     @Test
@@ -276,7 +271,7 @@ class Batch16ProductExcellenceTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 2: Tab switch preserves page 1 (page 0, offset 0) reading position
+    // Tab switch preserves page 1 (page 0, offset 0) reading position
     // -------------------------------------------------------------------------
 
     @Test
@@ -348,7 +343,7 @@ class Batch16ProductExcellenceTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 3: Comments sheet hydrates on-demand in Read mode & filtered export
+    // Comments sheet hydrates on-demand in Read mode & filtered export
     // -------------------------------------------------------------------------
 
     @Test
@@ -535,7 +530,7 @@ class Batch16ProductExcellenceTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 4: Multi-tab durability, cancel-pending-open, trash/rename sync, tab auto-scroll
+    // Multi-tab durability, cancel-pending-open, trash/rename sync, tab auto-scroll
     // -------------------------------------------------------------------------
 
     @Test
@@ -664,7 +659,7 @@ class Batch16ProductExcellenceTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 5: Reflow chrome tap toggle & distinct error state with Retry
+    // Reflow chrome tap toggle & distinct error state with Retry
     // -------------------------------------------------------------------------
 
     @Test

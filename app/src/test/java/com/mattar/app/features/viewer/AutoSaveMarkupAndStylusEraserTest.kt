@@ -3,7 +3,6 @@ package com.mattar.app.features.viewer
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -64,14 +63,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h800dp")
-class Batch9CompetitorParityTest {
+class AutoSaveMarkupAndStylusEraserTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -141,18 +139,16 @@ class Batch9CompetitorParityTest {
     }
 
     private fun waitUntil(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (predicate()) return
-            Thread.sleep(20L)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Condition did not become true within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            message = "Condition did not become true within ${timeoutMs}ms",
+            predicate = predicate,
+        )
     }
 
     // -------------------------------------------------------------------------
-    // Task 1: Auto-save switch flushing, lifecycle draft hook, and EditorTopBar UI
+    // Auto-save switch flushing, lifecycle draft hook, and EditorTopBar UI
     // -------------------------------------------------------------------------
 
     @Test
@@ -300,7 +296,7 @@ class Batch9CompetitorParityTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 2: Markup notes, extended CommentsSheet search/filtering & export
+    // Markup notes, extended CommentsSheet search/filtering & export
     // -------------------------------------------------------------------------
 
     @Test
@@ -560,7 +556,7 @@ class Batch9CompetitorParityTest {
     }
 
     // -------------------------------------------------------------------------
-    // Task 3: Stylus palm rejection, stylus-only mode, whole-stroke ink eraser
+    // Stylus palm rejection, stylus-only mode, whole-stroke ink eraser
     // -------------------------------------------------------------------------
 
     @Test

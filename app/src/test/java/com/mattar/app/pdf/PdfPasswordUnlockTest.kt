@@ -3,7 +3,6 @@ package com.mattar.app.pdf
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Looper
 import com.mattar.app.data.DocumentStore
 import com.mattar.app.data.PdfImportResult
 import com.mattar.app.features.AppViewModel
@@ -22,9 +21,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,7 +34,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -128,13 +124,12 @@ class PdfPasswordUnlockTest {
         }
     }
 
-    private suspend fun waitUntil(timeoutMs: Long = 8_000L, predicate: () -> Boolean) {
-        withTimeout(timeoutMs) {
-            while (!predicate()) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                delay(25L)
-            }
-        }
+    private fun waitUntil(timeoutMs: Long = 8_000L, predicate: () -> Boolean) {
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            predicate = predicate,
+        )
     }
 
     // ── 1. PdfPasswordHelper tests ───────────────────────────────────────────

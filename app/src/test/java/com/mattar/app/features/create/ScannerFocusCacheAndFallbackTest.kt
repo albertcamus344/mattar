@@ -152,11 +152,12 @@ class ScannerFocusCacheAndFallbackTest {
         assertFalse("saveRaw must return false once clear is requested", cache.saveRaw("k2", bmp))
         cache.endExport(asyncClear = true)
 
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (cache.sessionDirForTest().exists() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20L)
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = 5_000L,
+            message = "Session dir must be removed after endExport(asyncClear = true)",
+        ) {
+            !cache.sessionDirForTest().exists()
         }
-        assertFalse("Session dir must be removed after endExport(asyncClear = true)", cache.sessionDirForTest().exists())
         bmp.recycle()
     }
 

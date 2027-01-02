@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI and pre-commit guardrail enforcing Kotlin/Rust code-safety and offline privacy.
+r"""CI and pre-commit guardrail enforcing Kotlin/Rust code-safety and offline privacy.
 
 Checks:
 1. Android Kotlin production safety (`app/src/main/java/com/mattar/**/*.kt`):
@@ -19,6 +19,12 @@ Checks:
    - `offline-privacy-manifest`: `android.permission.INTERNET` and
      `android.permission.ACCESS_NETWORK_STATE` must both be explicitly declared
      with `tools:node="remove"` and must never appear without `tools:node="remove"`.
+4. Android Kotlin unit-test hygiene (`app/src/test/java/**/*.kt`):
+   - `test-batch-filename`: AI-batch filenames matching `Batch\d+.*Test\.kt$`
+   - `test-batch-section-comment`: `// Item N:` or `// Task N:` section headers
+   - `test-silent-throwable-catch`: silent `catch (_: Throwable)` blocks
+   - `test-thread-sleep`: unexempted `Thread.sleep` calls (exempt with
+     `// guardrail-allow: test-thread-sleep` on the same or preceding line)
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ import xml.etree.ElementTree as ET
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_KOTLIN_ROOT = REPO_ROOT / "app/src/main/java/com/mattar"
+DEFAULT_KOTLIN_TEST_ROOT = REPO_ROOT / "app/src/test/java"
 DEFAULT_RUST_ROOTS = (
     REPO_ROOT / "rust/mattar-core/src",
     REPO_ROOT / "rust/mattar-ffi-uniffi/src",
@@ -50,6 +57,11 @@ KOTLIN_RUN_BLOCKING_RE = re.compile(r"\brunBlocking\b")
 KOTLIN_GLOBAL_SCOPE_RE = re.compile(r"\bGlobalScope\b")
 KOTLIN_THREAD_SLEEP_RE = re.compile(r"\bThread\s*\.\s*sleep\b")
 KOTLIN_SILENT_THROWABLE_CATCH_RE = re.compile(r"\bcatch\s*\(\s*_\s*:\s*Throwable\s*\)")
+
+# Kotlin unit-test hygiene rules
+KOTLIN_TEST_BATCH_FILENAME_RE = re.compile(r"Batch\d+.*Test\.kt$")
+KOTLIN_TEST_BATCH_SECTION_COMMENT_RE = re.compile(r"//\s*(?:Item|Task)\s+\d+\s*:")
+KOTLIN_TEST_THREAD_SLEEP_ALLOW_RE = re.compile(r"//\s*guardrail-allow:\s*test-thread-sleep\b")
 
 # Rust rules
 RUST_UNWRAP_EXPECT_RE = re.compile(r"\.\s*(?:unwrap|expect)\s*\(")
@@ -301,6 +313,73 @@ def check_kotlin_files(
         rel_path = _rel_display(path)
         source = path.read_text(encoding="utf-8")
         violations.extend(check_kotlin_source(rel_path, source))
+    return violations, len(kt_files)
+
+
+def _has_thread_sleep_exemption(raw_lines: list[str], line_no: int) -> bool:
+    """Return True if `line_no` (1-indexed) or the preceding line carries a `test-thread-sleep` exemption."""
+    idx = line_no - 1
+    if 0 <= idx < len(raw_lines) and KOTLIN_TEST_THREAD_SLEEP_ALLOW_RE.search(raw_lines[idx]):
+        return True
+    if idx - 1 >= 0 and KOTLIN_TEST_THREAD_SLEEP_ALLOW_RE.search(raw_lines[idx - 1]):
+        return True
+    return False
+
+
+def check_kotlin_test_source(rel_path: str, source: str) -> list[str]:
+    """Check a single Kotlin unit-test file for test-suite hygiene violations."""
+    violations: list[str] = []
+    file_name = pathlib.Path(rel_path).name
+    if KOTLIN_TEST_BATCH_FILENAME_RE.search(file_name):
+        violations.append(
+            f"{rel_path}:1: [test-batch-filename] "
+            f"AI-batch test filename `{file_name}` is forbidden; use a descriptive domain `*Test.kt` name"
+        )
+
+    code_only, code_and_comments = strip_kotlin_source(source)
+    raw_lines = source.splitlines()
+
+    for match in KOTLIN_TEST_BATCH_SECTION_COMMENT_RE.finditer(code_and_comments):
+        line_no = _lineno_at(code_and_comments, match.start())
+        violations.append(
+            f"{rel_path}:{line_no}: [test-batch-section-comment] "
+            "AI-batch section header (`// Item N:` / `// Task N:`) is forbidden in unit tests"
+        )
+
+    for match in KOTLIN_SILENT_THROWABLE_CATCH_RE.finditer(code_only):
+        line_no = _lineno_at(code_only, match.start())
+        violations.append(
+            f"{rel_path}:{line_no}: [test-silent-throwable-catch] "
+            "Silent `catch (_: Throwable)` is forbidden in unit tests; assert the specific expected exception"
+        )
+
+    for match in KOTLIN_THREAD_SLEEP_RE.finditer(code_only):
+        line_no = _lineno_at(code_only, match.start())
+        if _has_thread_sleep_exemption(raw_lines, line_no):
+            continue
+        violations.append(
+            f"{rel_path}:{line_no}: [test-thread-sleep] "
+            "`Thread.sleep` is forbidden in unit tests; use deterministic latches, flows, or `awaitCondition`"
+        )
+
+    return violations
+
+
+def check_kotlin_test_files(
+    kotlin_test_root: pathlib.Path = DEFAULT_KOTLIN_TEST_ROOT,
+) -> tuple[list[str], int]:
+    """Check all Kotlin unit-test files under `kotlin_test_root`."""
+    if not kotlin_test_root.is_dir():
+        return [
+            f"{kotlin_test_root}:1: [kotlin-test-root-missing] Kotlin unit-test directory not found"
+        ], 0
+
+    violations: list[str] = []
+    kt_files = sorted(kotlin_test_root.rglob("*.kt"))
+    for path in kt_files:
+        rel_path = _rel_display(path)
+        source = path.read_text(encoding="utf-8")
+        violations.extend(check_kotlin_test_source(rel_path, source))
     return violations, len(kt_files)
 
 
@@ -836,21 +915,24 @@ def check_all(
     kotlin_root: pathlib.Path = DEFAULT_KOTLIN_ROOT,
     rust_roots: tuple[pathlib.Path, ...] = DEFAULT_RUST_ROOTS,
     manifest_path: pathlib.Path = DEFAULT_MANIFEST_XML,
-) -> tuple[list[str], int, int, int]:
-    """Run all guardrail categories and return `(violations, kt_count, rs_count, manifest_checks)`."""
+    kotlin_test_root: pathlib.Path = DEFAULT_KOTLIN_TEST_ROOT,
+) -> tuple[list[str], int, int, int, int]:
+    """Run all guardrail categories and return `(violations, kt_count, kt_test_count, rs_count, manifest_checks)`."""
     kt_violations, kt_count = check_kotlin_files(kotlin_root)
+    kt_test_violations, kt_test_count = check_kotlin_test_files(kotlin_test_root)
     rs_violations, rs_count = check_rust_files(rust_roots)
     manifest_violations, manifest_checks = check_android_manifest(manifest_path)
     return (
-        kt_violations + rs_violations + manifest_violations,
+        kt_violations + kt_test_violations + rs_violations + manifest_violations,
         kt_count,
+        kt_test_count,
         rs_count,
         manifest_checks,
     )
 
 
 def main() -> int:
-    violations, kt_count, rs_count, manifest_checks = check_all()
+    violations, kt_count, kt_test_count, rs_count, manifest_checks = check_all()
     if violations:
         print("Code-safety & offline-privacy guardrail failed:", file=sys.stderr)
         for violation in violations:
@@ -858,7 +940,7 @@ def main() -> int:
         return 1
     print(
         f"Code-safety & offline-privacy guardrail passed "
-        f"({kt_count} Kotlin files, {rs_count} Rust files, "
+        f"({kt_count} Kotlin files, {kt_test_count} Kotlin test files, {rs_count} Rust files, "
         f"{manifest_checks} manifest privacy guards verified)."
     )
     return 0

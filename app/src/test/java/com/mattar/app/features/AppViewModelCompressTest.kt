@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.pipelines.CompressionConfig
@@ -17,7 +16,6 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -30,7 +28,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.Collections
@@ -120,12 +117,9 @@ class AppViewModelCompressTest {
         )
 
         // Wait for background IO coroutine and pump Main looper for onComplete
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (latch.count > 0 && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            delay(25)
+        com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 10_000L, idleMainLooper = true) {
+            latch.count == 0L && capturedMessages.isNotEmpty()
         }
-        shadowOf(Looper.getMainLooper()).idle()
         collectJob.cancel()
         assertTrue("compressDocumentWithConfig should finish", latch.await(1, TimeUnit.SECONDS))
 
@@ -162,12 +156,9 @@ class AppViewModelCompressTest {
             },
         )
 
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-        while (latch.count > 0 && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            delay(25)
+        com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 15_000L, idleMainLooper = true) {
+            latch.count == 0L && capturedMessages.isNotEmpty()
         }
-        shadowOf(Looper.getMainLooper()).idle()
         collectJob.cancel()
         assertTrue("compressDocumentWithConfig should finish", latch.await(1, TimeUnit.SECONDS))
 
@@ -202,12 +193,9 @@ class AppViewModelCompressTest {
             },
         )
 
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (latch.count > 0 && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            delay(25)
+        com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 10_000L, idleMainLooper = true) {
+            latch.count == 0L
         }
-        shadowOf(Looper.getMainLooper()).idle()
         job.join()
 
         assertTrue("onOutcome should be invoked", latch.await(1, TimeUnit.SECONDS))
@@ -236,12 +224,9 @@ class AppViewModelCompressTest {
             onOutcome = { outcome -> outcomeRef.set(outcome) },
         )
         job.cancel()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (!job.isCompleted && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            delay(25)
+        com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 10_000L, idleMainLooper = true) {
+            job.isCompleted
         }
-        shadowOf(Looper.getMainLooper()).idle()
         job.join()
         collectJob.cancel()
 

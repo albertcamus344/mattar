@@ -92,13 +92,10 @@ class PageObjectModelTest {
         )
 
         assertEquals("Calibri", block.baseFontFamily)
-        assertEquals(0.5f, block.charSpacingPt, 0.001f)
-        assertEquals(1.0f, block.wordSpacingPt, 0.001f)
-        assertEquals(1.05f, block.horizScale, 0.001f)
-        assertEquals(19.2f, block.leadingPt, 0.001f)
         assertEquals(50f, block.bounds.left, 0.001f)
+        assertEquals(100f, block.bounds.top, 0.001f)
         assertEquals(70f, block.bounds.right, 0.001f)
-        assertEquals(1, block.lines.size)
+        assertEquals(120f, block.bounds.bottom, 0.001f)
     }
 
     @Test

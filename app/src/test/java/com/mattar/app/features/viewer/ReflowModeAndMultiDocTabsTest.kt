@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,14 +63,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h800dp")
-class Batch10CompetitorParityTest {
+class ReflowModeAndMultiDocTabsTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -159,18 +157,16 @@ class Batch10CompetitorParityTest {
     }
 
     private fun waitUntil(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (predicate()) return
-            Thread.sleep(20L)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Condition did not become true within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            message = "Condition did not become true within ${timeoutMs}ms",
+            predicate = predicate,
+        )
     }
 
     // =========================================================================
-    // Task 1: Compose-native text reflow mode
+    // Compose-native text reflow mode
     // =========================================================================
 
     @Test
@@ -461,7 +457,7 @@ class Batch10CompetitorParityTest {
     }
 
     // =========================================================================
-    // Task 2: Multi-document tab strip with lightweight session cache
+    // Multi-document tab strip with lightweight session cache
     // =========================================================================
 
     @Test

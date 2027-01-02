@@ -27,13 +27,14 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -353,15 +354,12 @@ class CropToolPreviewSessionTest {
             assertEquals("Encrypted PDF should be decrypted and opened only once", 1, diskLoads.get())
 
             // 3. Wrong password fails cleanly instead of silently returning corrupt pages
-            try {
+            assertThrows(InvalidPasswordException::class.java) {
                 PdfDocumentSession.openWithFallback(
                     context = app,
                     file = encryptedFile,
                     password = "wrong-password",
                 ).close()
-                fail("Expected opening encrypted PDF with wrong password to throw")
-            } catch (_: Throwable) {
-                // Expected
             }
         } finally {
             PdfBoxMemory.onLoadFile = previousHook

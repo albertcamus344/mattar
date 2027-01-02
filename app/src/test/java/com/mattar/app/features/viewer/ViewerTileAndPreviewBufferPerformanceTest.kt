@@ -18,7 +18,6 @@ import com.mattar.app.features.viewer.viewport.LiveCommitAttempt
 import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfPageInfo
-import com.mattar.app.model.PdfRect
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.pdf.LivePdfGlyphSession
 import com.mattar.app.pdf.PdfDocumentSession
@@ -26,13 +25,8 @@ import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfNativeDocument
 import com.mattar.app.pdf.TiledPageBitmapCache
 import com.mattar.app.pdf.TiledPageLayout
-import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativePagePreview
-import com.mattar.app.pdf.scene.NativePdfSession
-import com.mattar.app.pdf.scene.NativeRedactionResult
-import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
-import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class Batch2ViewerPerformanceTest {
+class ViewerTileAndPreviewBufferPerformanceTest {
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -167,106 +161,23 @@ class Batch2ViewerPerformanceTest {
     fun compilePreviewPdf_skipsNativeCompileWhenExpectedRevisionIsStale() {
         val compileCalls = AtomicInteger(0)
         var rev = 1L
-        val fakeNativeSession = object : NativePdfSession {
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(
-                pageIndex: Int,
-                nodeId: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(
-                pageIndex: Int,
-                nodeId: String,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(
-                pageIndex: Int,
-                rectPt: PdfRect,
-                fillColorArgb: Int,
-                timestampMs: Long,
-            ): NativeRedactionResult = NativeRedactionResult(
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false),
-                0,
-            )
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-save".toByteArray()
-
-            override fun compilePreviewPage(pageIndex: Int): NativePagePreview {
+        val fakeNativeSession = FakeNativePdfSession(
+            onPromoteNode = { pageIndex, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+            onSetSelection = { pageIndex, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+            onReplaceText = { pageIndex, _, _, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, true, false) },
+            onApplyInlineStyle = { pageIndex, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+            },
+            onCompileSave = { "%PDF-save".toByteArray() },
+            onCompilePreviewPage = { pageIndex ->
                 compileCalls.incrementAndGet()
-                return NativePagePreview(
+                NativePagePreview(
                     revision = rev,
                     pageIndex = pageIndex,
                     pdfBytes = "%PDF-preview-$rev".toByteArray(),
                 )
-            }
-
-            override fun checkTextCollision(pageIndex: Int, nodeId: String): String? = null
-
-            override fun close() = Unit
-        }
+            },
+        )
 
         val dummyFile = File.createTempFile("preview_stale", ".pdf").apply {
             writeBytes("%PDF-1.7\n".toByteArray())

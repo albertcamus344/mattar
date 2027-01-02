@@ -11,19 +11,15 @@ import com.mattar.app.model.InkPoint
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfPageInfo
-import com.mattar.app.model.PdfRect
 import com.mattar.app.pdf.PdfBoxMemory
 import com.mattar.app.pdf.PdfDocumentSession
 import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfNativeDocument
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
-import com.mattar.app.pdf.scene.NativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
 import com.mattar.app.pdf.scene.NativeRedactionResult
-import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -120,12 +116,10 @@ class AppViewModelSnapshotTest {
     }
 
     private fun awaitCondition(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            predicate = predicate,
+        )
     }
 
     private fun fileKeyOf(file: File): Any? =
@@ -270,91 +264,16 @@ class AppViewModelSnapshotTest {
         val redactedBytes = redactedPdf.readBytes()
         viewModel.rustBackendOverride = RustPdfEditingBackend(
             NativePdfSessionFactory {
-                object : NativePdfSession {
-                    override fun pageCount(): Int = 1
-
-                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-                    override fun promoteNode(pageIndex: Int, nodeId: String) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(redactedBytes, null)
-
-                    override fun setSelection(
-                        pageIndex: Int,
-                        nodeId: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun replaceText(
-                        pageIndex: Int,
-                        nodeId: String,
-                        newText: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun applyInlineStyle(
-                        pageIndex: Int,
-                        nodeId: String,
-                        startChar: Int,
-                        endChar: Int,
-                        bold: Boolean?,
-                        italic: Boolean?,
-                        underline: Boolean?,
-                        colorArgb: Int?,
-                        fontSizePt: Float?,
-                        timestampMs: Long,
-                        strikethrough: Boolean?,
-                        fontFamily: String?,
-                        highlightColorArgb: Int?,
-                        clearHighlight: Boolean,
-                        charSpacingPt: Float?,
-                        leadingPt: Float?,
-                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun transformNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        dxPt: Float,
-                        dyPt: Float,
-                        scaleX: Float,
-                        scaleY: Float,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                    override fun recolorVectorNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        fillArgb: Int?,
-                        strokeArgb: Int?,
-                        strokeWidthPt: Float?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun redactRegion(
-                        pageIndex: Int,
-                        rectPt: PdfRect,
-                        fillColorArgb: Int,
-                        timestampMs: Long,
-                    ) = NativeRedactionResult(
-                        mutation = SceneMutationResult(1, pageIndex, 1, null, true, false, true),
-                        strippedNodeCount = 1,
-                    )
-
-                    override fun compileSave(mode: SaveMode): ByteArray = redactedBytes
-
-                    override fun close() = Unit
-                }
+                FakeNativePdfSession(
+                    onBuildLayerPreviewPdfs = { NativeLayerPreviewPdfs(redactedBytes, null) },
+                    onRedactRegion = { pageIndex, _, _, _ ->
+                        NativeRedactionResult(
+                            mutation = SceneMutationResult(1, pageIndex, 1, null, true, false, true),
+                            strippedNodeCount = 1,
+                        )
+                    },
+                    onCompileSave = { redactedBytes },
+                )
             },
         )
 

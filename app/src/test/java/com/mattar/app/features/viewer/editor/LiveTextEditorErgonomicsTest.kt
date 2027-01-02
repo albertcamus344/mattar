@@ -20,13 +20,10 @@ import com.mattar.app.pdf.LivePdfGlyphSession
 import com.mattar.app.pdf.TextEditRequest
 import com.mattar.app.pdf.scene.DisplayListCodec
 import com.mattar.app.pdf.scene.DisplayListTestEncoder
-import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
-import com.mattar.app.pdf.scene.NativePdfSession
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativeTextNode
 import com.mattar.app.pdf.scene.NativeTextNodeDetail
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -99,121 +96,105 @@ class LiveTextEditorErgonomicsTest {
         var lastResizeWidth: Float? = null
         var emitRebake = false
 
-        val session = object : NativePdfSession {
-            private var rev = 1L
-            private var text = "Paragraph line one wrapped cleanly across column"
+        var rev = 1L
+        var text = "Paragraph line one wrapped cleanly across column"
 
-            override fun pageCount() = 1
-
-            override fun listTextNodes(pageIndex: Int) = listOf(
-                NativeTextNode(
-                    id = "p0_text_1",
-                    pageIndex = 0,
-                    text = text,
-                    leftPt = 72f,
-                    topPt = 80f,
-                    rightPt = 280f,
-                    bottomPt = 112f,
-                    pageWidthPt = 612f,
-                    pageHeightPt = 792f,
-                    fontKey = "Helvetica",
-                    fontSizePt = 12f,
-                    colorArgb = 0xFF000000.toInt(),
-                    isBold = false,
-                    isItalic = false,
+        fun frame(rebake: Boolean): SceneMutationResult {
+            val buf = DisplayListTestEncoder.encode(
+                revision = rev,
+                outlines = emptyList(),
+                glyphs = listOf(
+                    DisplayListCodec.PositionedGlyphRecord(
+                        outlineId = 0, xPt = 72f, baselinePt = 92f, fontSizePt = 12f,
+                        rotationDeg = 0f, colorArgb = 0xFF000000.toInt(),
+                        charIndex = 0, charUtf16 = 'P', renderMode = 0, styleFlags = 0,
+                    ),
                 ),
-            )
-
-            override fun listTextNodeDetails(pageIndex: Int) = listOf(
-                NativeTextNodeDetail(
-                    id = "p0_text_1",
-                    pageIndex = 0,
-                    alignmentCode = 3,
-                    wrapWidthPt = 208f,
-                    leadingPt = 15f,
-                    lineCount = 2,
-                    mcid = 4,
-                    structureTag = "P",
-                    columnLeftPt = 72f,
-                    columnRightPt = 280f,
+                caretStops = listOf(
+                    CaretGeometry(0, 72f, 80f, 12f, 0),
+                    CaretGeometry(1, 80f, 80f, 12f, 0),
                 ),
+                selectionRects = emptyList(),
+                underlines = emptyList(),
             )
+            return SceneMutationResult(rev, 0, 1, buf, canUndo = true, canRedo = false, needsStaticRebake = rebake)
+        }
 
-            override fun promoteNode(pageIndex: Int, nodeId: String) = frame(false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) = frame(false)
-
-            override fun replaceText(pageIndex: Int, nodeId: String, newText: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?, timestampMs: Long): SceneMutationResult {
+        val session = object : FakeNativePdfSession(
+            onListTextNodes = {
+                listOf(
+                    NativeTextNode(
+                        id = "p0_text_1",
+                        pageIndex = 0,
+                        text = text,
+                        leftPt = 72f,
+                        topPt = 80f,
+                        rightPt = 280f,
+                        bottomPt = 112f,
+                        pageWidthPt = 612f,
+                        pageHeightPt = 792f,
+                        fontKey = "Helvetica",
+                        fontSizePt = 12f,
+                        colorArgb = 0xFF000000.toInt(),
+                        isBold = false,
+                        isItalic = false,
+                    ),
+                )
+            },
+            onListTextNodeDetails = {
+                listOf(
+                    NativeTextNodeDetail(
+                        id = "p0_text_1",
+                        pageIndex = 0,
+                        alignmentCode = 3,
+                        wrapWidthPt = 208f,
+                        leadingPt = 15f,
+                        lineCount = 2,
+                        mcid = 4,
+                        structureTag = "P",
+                        columnLeftPt = 72f,
+                        columnRightPt = 280f,
+                    ),
+                )
+            },
+            onPromoteNode = { _, _ -> frame(false) },
+            onSetSelection = { _, _, _, _, _ -> frame(false) },
+            onReplaceText = { _, _, newText, _, _, _, _ ->
                 text = newText
                 rev++
-                return frame(emitRebake)
-            }
-
-            override fun applyInlineStyle(
-                pageIndex: Int, nodeId: String, startChar: Int, endChar: Int,
-                bold: Boolean?, italic: Boolean?, underline: Boolean?, colorArgb: Int?,
-                fontSizePt: Float?, timestampMs: Long, strikethrough: Boolean?, fontFamily: String?,
-                highlightColorArgb: Int?, clearHighlight: Boolean, charSpacingPt: Float?, leadingPt: Float?,
-            ) = frame(false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?,
-                strokeWidthPt: Float?, timestampMs: Long,
-            ): SceneMutationResult = error("Unexpected vector edit in text fixture")
-
+                frame(emitRebake)
+            },
+            onApplyInlineStyle = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> frame(false) },
+            onRecolorVectorNode = { _, _, _, _, _, _ -> error("Unexpected vector edit in text fixture") },
+            onTransformNode = { _, _, _, _, _, _, _ -> frame(false) },
+            onSetTextAlignment = { _, _, alignment, _ ->
+                lastAlign = alignment
+                rev++
+                frame(false)
+            },
+            onDeleteNode = { _, _, _ -> frame(true) },
+            onCompileSave = { ByteArray(16) },
+        ) {
             override fun moveVectorNode(
-                pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, timestampMs: Long,
+                pageIndex: Int,
+                nodeId: String,
+                dxPt: Float,
+                dyPt: Float,
+                timestampMs: Long,
             ): SceneMutationResult = error("Unexpected vector move in text fixture")
 
             override fun deleteVectorNode(pageIndex: Int, nodeId: String, timestampMs: Long): SceneMutationResult =
                 error("Unexpected vector deletion in text fixture")
 
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) = frame(false)
-
-            override fun resizeTextBoxWidth(pageIndex: Int, nodeId: String, newWidthPt: Float, timestampMs: Long): SceneMutationResult {
+            override fun resizeTextBoxWidth(
+                pageIndex: Int,
+                nodeId: String,
+                newWidthPt: Float,
+                timestampMs: Long,
+            ): SceneMutationResult {
                 lastResizeWidth = newWidthPt
                 rev++
                 return frame(true)
-            }
-
-            override fun setTextAlignment(pageIndex: Int, nodeId: String, alignment: TextAlignment, timestampMs: Long): SceneMutationResult {
-                lastAlign = alignment
-                rev++
-                return frame(false)
-            }
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) = frame(true)
-
-            override fun redactRegion(pageIndex: Int, rectPt: com.mattar.app.model.PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                throw UnsupportedOperationException()
-
-            override fun compileSave(mode: SaveMode) = ByteArray(16)
-
-            override fun close() = Unit
-
-            private fun frame(rebake: Boolean): SceneMutationResult {
-                val buf = DisplayListTestEncoder.encode(
-                    revision = rev,
-                    outlines = emptyList(),
-                    glyphs = listOf(
-                        DisplayListCodec.PositionedGlyphRecord(
-                            outlineId = 0, xPt = 72f, baselinePt = 92f, fontSizePt = 12f,
-                            rotationDeg = 0f, colorArgb = 0xFF000000.toInt(),
-                            charIndex = 0, charUtf16 = 'P', renderMode = 0, styleFlags = 0,
-                        ),
-                    ),
-                    caretStops = listOf(
-                        CaretGeometry(0, 72f, 80f, 12f, 0),
-                        CaretGeometry(1, 80f, 80f, 12f, 0),
-                    ),
-                    selectionRects = emptyList(),
-                    underlines = emptyList(),
-                )
-                return SceneMutationResult(rev, 0, 1, buf, canUndo = true, canRedo = false, needsStaticRebake = rebake)
             }
         }
 

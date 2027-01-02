@@ -38,7 +38,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class Batch58CompetitorParityTest {
+class FreeTextFormMarksAndAnnotationStyleTest {
     private lateinit var context: Context
     private lateinit var ops: PdfDocumentOperations
 
@@ -69,7 +69,7 @@ class Batch58CompetitorParityTest {
         }
 
     // ---------------------------------------------------------------------------------------------
-    // Task 1: Full PDF FreeText Annotation Tool & Styling
+    // Full PDF FreeText Annotation Tool & Styling
     // ---------------------------------------------------------------------------------------------
 
     @Test
@@ -216,7 +216,7 @@ class Batch58CompetitorParityTest {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Task 2: Movable Fill & Sign Form Marks in Interactive Draft & Tracked Sign Overlay
+    // Movable Fill & Sign Form Marks in Interactive Draft & Tracked Sign Overlay
     // ---------------------------------------------------------------------------------------------
 
     @Test
@@ -318,7 +318,7 @@ class Batch58CompetitorParityTest {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Task 3: Contextual Style Popover for Placed Annotations & Shape Fill
+    // Contextual Style Popover for Placed Annotations & Shape Fill
     // ---------------------------------------------------------------------------------------------
 
     @Test

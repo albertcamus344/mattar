@@ -3,7 +3,6 @@ package com.mattar.app.features
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.test.assertIsDisplayed
@@ -55,7 +54,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,7 +61,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp")
-class Batch1ReliabilityRegressionTest {
+class EditorAndToolReliabilityTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -139,18 +137,15 @@ class Batch1ReliabilityRegressionTest {
     }
 
     private fun awaitCondition(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            predicate = predicate,
+        )
     }
 
     // -------------------------------------------------------------------------
-    // Item 1: CropToolScreen Reset All + batchFeedback clearing
+    // CropToolScreen Reset All + batchFeedback clearing
     // -------------------------------------------------------------------------
 
     @Test
@@ -192,7 +187,7 @@ class Batch1ReliabilityRegressionTest {
     }
 
     // -------------------------------------------------------------------------
-    // Item 2: Password unlock cancellation + empty-list guards + encrypted Split
+    // Password unlock cancellation + empty-list guards + encrypted Split
     // -------------------------------------------------------------------------
 
     @Test
@@ -296,7 +291,7 @@ class Batch1ReliabilityRegressionTest {
     }
 
     // -------------------------------------------------------------------------
-    // Item 3: Reference-counted busy overlay & back press blocking
+    // Reference-counted busy overlay & back press blocking
     // -------------------------------------------------------------------------
 
     @Test
@@ -375,7 +370,7 @@ class Batch1ReliabilityRegressionTest {
     }
 
     // -------------------------------------------------------------------------
-    // Item 4: Working & snapshot dirs under filesDir + teardown preserves dirty edits
+    // Working & snapshot dirs under filesDir + teardown preserves dirty edits
     // -------------------------------------------------------------------------
 
     @Test
@@ -434,7 +429,7 @@ class Batch1ReliabilityRegressionTest {
     }
 
     // -------------------------------------------------------------------------
-    // Item 5: Read-only linked PDF save-as fallback & prompt helper
+    // Read-only linked PDF save-as fallback & prompt helper
     // -------------------------------------------------------------------------
 
     @Test

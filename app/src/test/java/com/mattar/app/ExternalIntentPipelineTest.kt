@@ -27,7 +27,6 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -101,9 +100,7 @@ class ExternalIntentPipelineTest {
 
     private suspend fun awaitIdle(vm: AppViewModel, timeoutMs: Long = 5_000L) {
         withTimeout(timeoutMs) {
-            while (vm.busy.value) {
-                delay(20)
-            }
+            vm.busy.first { !it }
         }
     }
 

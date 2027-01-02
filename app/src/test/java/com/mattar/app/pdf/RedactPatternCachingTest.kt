@@ -7,14 +7,13 @@ import com.mattar.app.features.AppViewModel
 import com.mattar.app.model.EncryptionConfig
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfRect
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
 import com.mattar.app.pdf.scene.NativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
 import com.mattar.app.pdf.scene.NativeRedactionResult
 import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -76,87 +75,62 @@ class RedactPatternCachingTest {
         ignoredRoot: File? = null,
     ): RustPdfEditingBackend = RustPdfEditingBackend(
         sessionFactory = object : NativePdfSessionFactory {
-            private fun buildSession(bytes: ByteArray, countReadingOrder: Boolean): NativePdfSession = object : NativePdfSession {
-                override fun pageCount(): Int = pageCount
-
-                override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = listOf(
-                    NativeTextNode(
-                        id = "n_$pageIndex",
-                        pageIndex = pageIndex,
-                        text = "Page ${pageIndex + 1} contact user$pageIndex@example.com SSN 123-45-6789 CONFIDENTIAL",
-                        leftPt = 72f,
-                        topPt = 80f,
-                        rightPt = 492f,
-                        bottomPt = 94f,
-                        pageWidthPt = 612f,
-                        pageHeightPt = 792f,
-                        fontKey = "Helvetica",
-                        fontFamily = "Helvetica",
-                        fontSizePt = 12f,
-                        colorArgb = 0xFF000000.toInt(),
-                        isBold = false,
-                        isItalic = false,
-                    ),
+            private fun buildSession(bytes: ByteArray, countReadingOrder: Boolean): NativePdfSession =
+                FakeNativePdfSession(
+                    pages = pageCount,
+                    onListTextNodes = { pageIndex ->
+                        listOf(
+                            NativeTextNode(
+                                id = "n_$pageIndex",
+                                pageIndex = pageIndex,
+                                text = "Page ${pageIndex + 1} contact user$pageIndex@example.com SSN 123-45-6789 CONFIDENTIAL",
+                                leftPt = 72f,
+                                topPt = 80f,
+                                rightPt = 492f,
+                                bottomPt = 94f,
+                                pageWidthPt = 612f,
+                                pageHeightPt = 792f,
+                                fontKey = "Helvetica",
+                                fontFamily = "Helvetica",
+                                fontSizePt = 12f,
+                                colorArgb = 0xFF000000.toInt(),
+                                isBold = false,
+                                isItalic = false,
+                            ),
+                        )
+                    },
+                    onListTextNodesReadingOrder = { pageIndex ->
+                        if (countReadingOrder) readingOrderCalls.incrementAndGet()
+                        listOf(
+                            NativeTextNode(
+                                id = "n_$pageIndex",
+                                pageIndex = pageIndex,
+                                text = "Page ${pageIndex + 1} contact user$pageIndex@example.com SSN 123-45-6789 CONFIDENTIAL",
+                                leftPt = 72f,
+                                topPt = 80f,
+                                rightPt = 492f,
+                                bottomPt = 94f,
+                                pageWidthPt = 612f,
+                                pageHeightPt = 792f,
+                                fontKey = "Helvetica",
+                                fontFamily = "Helvetica",
+                                fontSizePt = 12f,
+                                colorArgb = 0xFF000000.toInt(),
+                                isBold = false,
+                                isItalic = false,
+                            ),
+                        )
+                    },
+                    onBuildLayerPreviewPdfs = { NativeLayerPreviewPdfs(bytes, null) },
+                    onRedactRegion = { pageIndex, _, _, _ ->
+                        val count = redactRegionCalls.incrementAndGet()
+                        NativeRedactionResult(
+                            mutation = SceneMutationResult(count.toLong(), pageIndex, 1, null, true, false, true),
+                            strippedNodeCount = 1,
+                        )
+                    },
+                    onCompileSave = { bytes },
                 )
-
-                override fun listTextNodesReadingOrder(pageIndex: Int): List<NativeTextNode> {
-                    if (countReadingOrder) readingOrderCalls.incrementAndGet()
-                    return listTextNodes(pageIndex)
-                }
-
-                override fun promoteNode(pageIndex: Int, nodeId: String) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(bytes, null)
-
-                override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun replaceText(pageIndex: Int, nodeId: String, newText: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?, timestampMs: Long) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun applyInlineStyle(
-                    pageIndex: Int,
-                    nodeId: String,
-                    startChar: Int,
-                    endChar: Int,
-                    bold: Boolean?,
-                    italic: Boolean?,
-                    underline: Boolean?,
-                    colorArgb: Int?,
-                    fontSizePt: Float?,
-                    timestampMs: Long,
-                    strikethrough: Boolean?,
-                    fontFamily: String?,
-                    highlightColorArgb: Int?,
-                    clearHighlight: Boolean,
-                    charSpacingPt: Float?,
-                    leadingPt: Float?,
-                ) = SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                    SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long): NativeRedactionResult {
-                    val count = redactRegionCalls.incrementAndGet()
-                    return NativeRedactionResult(
-                        mutation = SceneMutationResult(count.toLong(), pageIndex, 1, null, true, false, true),
-                        strippedNodeCount = 1,
-                    )
-                }
-
-                override fun compileSave(mode: SaveMode): ByteArray = bytes
-
-                override fun close() = Unit
-            }
 
             override fun openBytes(pdfBytes: ByteArray): NativePdfSession = buildSession(pdfBytes, countReadingOrder = true)
 
@@ -410,84 +384,56 @@ class RedactPatternCachingTest {
         }
         val spyBackend = RustPdfEditingBackend(
             sessionFactory = NativePdfSessionFactory {
-                object : NativePdfSession {
-                    override fun pageCount(): Int = 1
-
-                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = listOf(
-                        NativeTextNode(
-                            id = "n_0",
-                            pageIndex = 0,
-                            text = lineText,
-                            leftPt = 50f,
-                            topPt = 100f,
-                            rightPt = 50f + lineText.length * 7f,
-                            bottomPt = 112f,
-                            pageWidthPt = 612f,
-                            pageHeightPt = 792f,
-                            fontKey = "F1",
-                            fontFamily = "Helvetica",
-                            fontSizePt = 12f,
-                            colorArgb = 0xFF000000.toInt(),
-                            isBold = false,
-                            isItalic = false,
-                        ),
-                    )
-
-                    override fun listTextNodeDetails(pageIndex: Int): List<com.mattar.app.pdf.scene.NativeTextNodeDetail> = listOf(
-                        com.mattar.app.pdf.scene.NativeTextNodeDetail(
-                            id = "n_0",
-                            pageIndex = 0,
-                            alignmentCode = 0,
-                            wrapWidthPt = 300f,
-                            leadingPt = 14f,
-                            lineCount = 1,
-                            lines = listOf(
-                                com.mattar.app.pdf.scene.NativeTextLineSummary(
-                                    lineIndex = 0,
-                                    text = lineText,
-                                    leftPt = 50f,
-                                    topPt = 100f,
-                                    rightPt = 50f + lineText.length * 7f,
-                                    bottomPt = 112f,
-                                    baselinePt = 110f,
-                                    charBounds = fakeCharBoxes,
+                FakeNativePdfSession(
+                    onListTextNodes = {
+                        listOf(
+                            NativeTextNode(
+                                id = "n_0",
+                                pageIndex = 0,
+                                text = lineText,
+                                leftPt = 50f,
+                                topPt = 100f,
+                                rightPt = 50f + lineText.length * 7f,
+                                bottomPt = 112f,
+                                pageWidthPt = 612f,
+                                pageHeightPt = 792f,
+                                fontKey = "F1",
+                                fontFamily = "Helvetica",
+                                fontSizePt = 12f,
+                                colorArgb = 0xFF000000.toInt(),
+                                isBold = false,
+                                isItalic = false,
+                            ),
+                        )
+                    },
+                    onListTextNodeDetails = {
+                        listOf(
+                            com.mattar.app.pdf.scene.NativeTextNodeDetail(
+                                id = "n_0",
+                                pageIndex = 0,
+                                alignmentCode = 0,
+                                wrapWidthPt = 300f,
+                                leadingPt = 14f,
+                                lineCount = 1,
+                                lines = listOf(
+                                    com.mattar.app.pdf.scene.NativeTextLineSummary(
+                                        lineIndex = 0,
+                                        text = lineText,
+                                        leftPt = 50f,
+                                        topPt = 100f,
+                                        rightPt = 50f + lineText.length * 7f,
+                                        bottomPt = 112f,
+                                        baselinePt = 110f,
+                                        charBounds = fakeCharBoxes,
+                                    ),
                                 ),
                             ),
-                        ),
-                    )
-
-                    override fun promoteNode(pageIndex: Int, nodeId: String) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0), null)
-
-                    override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun replaceText(pageIndex: Int, nodeId: String, newText: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?, timestampMs: Long) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun applyInlineStyle(pageIndex: Int, nodeId: String, startChar: Int, endChar: Int, bold: Boolean?, italic: Boolean?, underline: Boolean?, colorArgb: Int?, fontSizePt: Float?, timestampMs: Long, strikethrough: Boolean?, fontFamily: String?, highlightColorArgb: Int?, clearHighlight: Boolean, charSpacingPt: Float?, leadingPt: Float?) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                    override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                        SceneMutationResult(1, pageIndex, 0, null, false, false, false)
-
-                    override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
+                        )
+                    },
+                    onRedactRegion = { pageIndex, _, _, _ ->
                         NativeRedactionResult(SceneMutationResult(1, pageIndex, 0, null, true, false, true), 1)
-
-                    override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-                    override fun close() = Unit
-                }
+                    },
+                )
             },
         )
         val engine = PdfDocumentOperations(textBackend = spyBackend)

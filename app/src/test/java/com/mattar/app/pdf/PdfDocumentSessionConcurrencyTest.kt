@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -213,7 +212,7 @@ class PdfDocumentSessionConcurrencyTest {
                     pages = pages,
                     onRender = { _, _, _, _ ->
                         firstRenderEntered.countDown()
-                        Thread.sleep(renderSleepMs)
+                        java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(renderSleepMs))
                     },
                 )
             },
@@ -1046,7 +1045,7 @@ class PdfDocumentSessionConcurrencyTest {
                     pages = pages,
                     onReadPageInfo = {
                         eagerReads.incrementAndGet()
-                        Thread.sleep(simulatedPageOpenMs)
+                        java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(simulatedPageOpenMs))
                     },
                 )
             },
@@ -1069,7 +1068,7 @@ class PdfDocumentSessionConcurrencyTest {
                     pages = pages,
                     onReadPageInfo = {
                         lazyReads.incrementAndGet()
-                        Thread.sleep(simulatedPageOpenMs)
+                        java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(simulatedPageOpenMs))
                     },
                 )
             },
@@ -1156,13 +1155,15 @@ class PdfDocumentSessionConcurrencyTest {
             assertTrue("Page 0 did not enter native render", firstRenderStarted.await(2, TimeUnit.SECONDS))
 
             // Queue 10 intermediate off-screen pages behind page 0.
+            val queuedStarted = CountDownLatch(10)
             val queuedJobs = (1..10).map { pageIdx ->
                 async(Dispatchers.IO) {
+                    queuedStarted.countDown()
                     session.renderPageSuspend(index = pageIdx, targetWidthPx = 600)
                 }
             }
-            // Give coroutines a moment to suspend on renderMutex.
-            delay(50)
+            assertTrue("Queued render coroutines did not start", queuedStarted.await(2, TimeUnit.SECONDS))
+            kotlinx.coroutines.yield()
 
             // Cancel all 10 intermediate requests while page 0 is still rendering.
             queuedJobs.forEach { it.cancelAndJoin() }
@@ -1280,13 +1281,17 @@ class PdfDocumentSessionConcurrencyTest {
             }
             assertTrue("First render did not start", renderStarted.await(2, TimeUnit.SECONDS))
 
+            val waitersStarted = CountDownLatch(2)
             val second = async(Dispatchers.IO) {
+                waitersStarted.countDown()
                 session.renderPageSuspend(index = 0, targetWidthPx = 600)
             }
             val third = async(Dispatchers.IO) {
+                waitersStarted.countDown()
                 session.renderPageSuspend(index = 0, targetWidthPx = 600)
             }
-            delay(50)
+            assertTrue("Concurrent waiter coroutines did not start", waitersStarted.await(2, TimeUnit.SECONDS))
+            kotlinx.coroutines.yield()
             allowRenderFinish.countDown()
 
             val results = awaitAll(first, second, third)

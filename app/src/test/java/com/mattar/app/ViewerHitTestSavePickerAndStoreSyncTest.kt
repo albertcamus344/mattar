@@ -2,7 +2,6 @@ package com.mattar.app
 
 import android.app.Application
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -46,7 +45,6 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -61,7 +59,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.math.abs
@@ -354,11 +351,8 @@ class ViewerHitTestSavePickerAndStoreSyncTest {
             linkedDocResult = linked
             done.complete(Unit)
         }
-        withTimeout(5_000L) {
-            while (!done.isCompleted) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                delay(10L)
-            }
+        com.mattar.app.testing.awaitCondition(timeoutMs = 5_000L, idleMainLooper = true) {
+            done.isCompleted
         }
         assertNotNull(linkedDocResult)
         assertEquals(Uri.fromFile(destinationFile).toString(), linkedDocResult!!.sourceUri)
@@ -376,13 +370,10 @@ class ViewerHitTestSavePickerAndStoreSyncTest {
         vm.splitDocumentByRanges(created, listOf(0..0, 1..1), extractIntoSingleDoc = false) { parts ->
             splitDone.complete(parts)
         }
-        val parts = withTimeout(5_000L) {
-            while (!splitDone.isCompleted) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                delay(10L)
-            }
-            splitDone.await()
+        com.mattar.app.testing.awaitCondition(timeoutMs = 5_000L, idleMainLooper = true) {
+            splitDone.isCompleted
         }
+        val parts = splitDone.await()
         assertEquals(2, parts.size)
         val splitSave = withTimeout(5_000L) { vm.systemSaveEvents.first() }
         assertEquals(parts.map { it.id }, splitSave.documents.map { it.id })

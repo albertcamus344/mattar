@@ -17,7 +17,6 @@ import com.mattar.app.model.PdfDocument
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -74,8 +73,8 @@ class ThumbnailPipelineTest {
     private suspend fun awaitStartup(vm: AppViewModel) {
         withTimeout(10_000L) {
             vm.libraryLoaded.first { it }
-            while (vm.deferredMaintenanceJob == null) {
-                delay(5L)
+            com.mattar.app.testing.awaitCondition(timeoutMs = 10_000L) {
+                vm.deferredMaintenanceJob != null
             }
             vm.deferredMaintenanceJob?.join()
         }
@@ -117,8 +116,8 @@ class ThumbnailPipelineTest {
         val docCollector = launch(start = CoroutineStart.UNDISPATCHED) {
             vm.documents.collect { docEmissions.incrementAndGet() }
         }
-        withTimeout(5_000L) {
-            while (docEmissions.get() == 0) delay(5L)
+        com.mattar.app.testing.awaitCondition(timeoutMs = 5_000L) {
+            docEmissions.get() > 0
         }
         val baselineDocEmissions = docEmissions.get()
 
@@ -133,10 +132,8 @@ class ThumbnailPipelineTest {
             vm.thumbnailPaths.first { it.size == 50 }
         }
         // Wait for the single drained flush job to complete
-        withTimeout(5_000L) {
-            while (vm.pendingThumbnailPaths.isNotEmpty() || vm.thumbnailFlushJob?.isActive == true) {
-                delay(20L)
-            }
+        com.mattar.app.testing.awaitCondition(timeoutMs = 5_000L) {
+            vm.pendingThumbnailPaths.isEmpty() && vm.thumbnailFlushJob?.isActive != true
         }
 
         docCollector.cancel()

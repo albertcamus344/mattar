@@ -21,7 +21,6 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -222,10 +221,8 @@ class AppViewModelViewportAndOffLockSaveTest {
         vm.updateActiveTabViewportState(docId = doc3.id, currentPage = 1, scrollOffset = 50)
         assertNotNull(vm.tabViewportStates[doc3.id])
         vm.deleteDocument(doc3)
-        withTimeout(10_000L) {
-            while (vm.tabViewportStates.containsKey(doc3.id)) {
-                delay(20L)
-            }
+        com.mattar.app.testing.awaitCondition(timeoutMs = 10_000L) {
+            !vm.tabViewportStates.containsKey(doc3.id)
         }
         assertNull(vm.tabViewportStates[doc3.id])
 
@@ -318,12 +315,15 @@ class AppViewModelViewportAndOffLockSaveTest {
         withTimeout(5_000L) { saveEnteredPhase2.await() }
 
         // Start closing the tab while save is in Phase 2
+        val closeStarted = CompletableDeferred<Unit>()
         val closeDeferred = async(Dispatchers.IO) {
+            closeStarted.complete(Unit)
             vm.closeTabAwait(doc.id, flushAutoSave = false, discardDirty = true)
         }
 
-        // Give closeTabAwait a moment to reach the per-doc save mutex
-        delay(150L)
+        // Confirm closeTabAwait started and remains blocked on the per-doc save mutex
+        withTimeout(5_000L) { closeStarted.await() }
+        kotlinx.coroutines.yield()
         assertFalse("closeTabAwait must wait for in-flight save mutex", closeDeferred.isCompleted)
         assertTrue("workingFile must not be deleted while save holds mutex", workingFile?.exists() == true)
 

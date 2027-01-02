@@ -6,20 +6,16 @@ import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfPageInfo
-import com.mattar.app.model.PdfRect
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.TextAlignment
 import com.mattar.app.pdf.PdfDocumentSession
 import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfNativeDocument
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
-import com.mattar.app.pdf.scene.NativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
-import com.mattar.app.pdf.scene.NativeRedactionResult
 import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -179,109 +175,40 @@ class AppViewModelReplaceTest {
             NativePdfSessionFactory {
                 openCount.incrementAndGet()
                 val history = ArrayDeque<Map<String, NativeTextNode>>()
-                object : NativePdfSession {
-                    override fun pageCount(): Int = 2
-
-                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> {
+                FakeNativePdfSession(
+                    pages = 2,
+                    onListTextNodes = { pageIndex ->
                         listNodesCount.incrementAndGet()
-                        return nodes.values.filter { it.pageIndex == pageIndex }
-                    }
-
-                    override fun promoteNode(pageIndex: Int, nodeId: String) =
-                        SceneMutationResult(1L, pageIndex, 0, null, false, false, false)
-
-                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(validPdfBytes, null)
-
-                    override fun setSelection(
-                        pageIndex: Int,
-                        nodeId: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                    ) = SceneMutationResult(1L, pageIndex, 0, null, false, false, false)
-
-                    override fun replaceText(
-                        pageIndex: Int,
-                        nodeId: String,
-                        newText: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                        timestampMs: Long,
-                    ): SceneMutationResult {
+                        nodes.values.filter { it.pageIndex == pageIndex }
+                    },
+                    onBuildLayerPreviewPdfs = { NativeLayerPreviewPdfs(validPdfBytes, null) },
+                    onReplaceText = { pageIndex, nodeId, newText, _, _, _, _ ->
                         history.addLast(nodes.mapValues { it.value.copy() })
                         nodes[nodeId] = nodes.getValue(nodeId).copy(text = newText)
-                        return SceneMutationResult(1L, pageIndex, 0, null, true, false, true)
-                    }
-
-                    override fun applyInlineStyle(
-                        pageIndex: Int,
-                        nodeId: String,
-                        startChar: Int,
-                        endChar: Int,
-                        bold: Boolean?,
-                        italic: Boolean?,
-                        underline: Boolean?,
-                        colorArgb: Int?,
-                        fontSizePt: Float?,
-                        timestampMs: Long,
-                        strikethrough: Boolean?,
-                        fontFamily: String?,
-                        highlightColorArgb: Int?,
-                        clearHighlight: Boolean,
-                        charSpacingPt: Float?,
-                        leadingPt: Float?,
-                    ) = SceneMutationResult(1L, pageIndex, 0, null, true, false, false)
-
-                    override fun checkTextCollision(pageIndex: Int, nodeId: String): String? =
+                        SceneMutationResult(1L, pageIndex, 0, null, true, false, true)
+                    },
+                    onApplyInlineStyle = { pageIndex, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+                        SceneMutationResult(1L, pageIndex, 0, null, true, false, false)
+                    },
+                    onCheckTextCollision = { _, nodeId ->
                         if (nodeId == "p0_b1") "Overlaps next line" else null
-
-                    override fun undo(): SceneMutationResult? {
+                    },
+                    onUndo = {
                         undoCount.incrementAndGet()
-                        val prev = history.removeLastOrNull() ?: return null
-                        nodes.clear()
-                        nodes.putAll(prev)
-                        return SceneMutationResult(1L, 0, 0, null, history.isNotEmpty(), true, true)
-                    }
-
-                    override fun transformNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        dxPt: Float,
-                        dyPt: Float,
-                        scaleX: Float,
-                        scaleY: Float,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(1L, pageIndex, 0, null, false, false, false)
-
-                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                        SceneMutationResult(1L, pageIndex, 0, null, false, false, false)
-
-                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                    override fun recolorVectorNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        fillArgb: Int?,
-                        strokeArgb: Int?,
-                        strokeWidthPt: Float?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(1L, pageIndex, 0, null, false, false, false)
-
-                    override fun redactRegion(
-                        pageIndex: Int,
-                        rectPt: PdfRect,
-                        fillColorArgb: Int,
-                        timestampMs: Long,
-                    ) = NativeRedactionResult(SceneMutationResult(1L, pageIndex, 0, null, false, false, false), 0)
-
-                    override fun compileSave(mode: SaveMode): ByteArray {
+                        val prev = history.removeLastOrNull()
+                        if (prev == null) {
+                            null
+                        } else {
+                            nodes.clear()
+                            nodes.putAll(prev)
+                            SceneMutationResult(1L, 0, 0, null, history.isNotEmpty(), true, true)
+                        }
+                    },
+                    onCompileSave = {
                         compileSaveCount.incrementAndGet()
-                        return validPdfBytes
-                    }
-
-                    override fun close() = Unit
-                }
+                        validPdfBytes
+                    },
+                )
             },
         )
 
@@ -325,11 +252,9 @@ class AppViewModelReplaceTest {
             modifiedAt = now,
         )
         viewModel.openEditor(doc)
-        val deadline = System.currentTimeMillis() + 10_000L
-        while (System.currentTimeMillis() < deadline) {
+        com.mattar.app.testing.awaitCondition(timeoutMs = 10_000L) {
             val s = viewModel.editor.value
-            if (!s.isLoading && s.session != null && s.textBlocks.size == 3) break
-            Thread.sleep(20)
+            !s.isLoading && s.session != null && s.textBlocks.size == 3
         }
         assertEquals(3, viewModel.editor.value.textBlocks.size)
 

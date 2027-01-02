@@ -2209,105 +2209,41 @@ class RustPdfBridgeTest {
             deleteOnExit()
         }
         val styleBoldArgs = mutableListOf<Boolean?>()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = if (pageIndex == 0) {
-                listOf(
-                    NativeTextNode(
-                        id = "p0_t1",
-                        pageIndex = 0,
-                        text = "Plain Bold",
-                        leftPt = 72f,
-                        topPt = 100f,
-                        rightPt = 192f,
-                        bottomPt = 114f,
-                        pageWidthPt = 612f,
-                        pageHeightPt = 792f,
-                        fontKey = "Helvetica",
-                        fontSizePt = 12f,
-                        colorArgb = 0xFF000000.toInt(),
-                        isBold = false,
-                        isItalic = false,
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult {
+        var rev = 1L
+        val fakeSession = FakeNativePdfSession(
+            onListTextNodes = { pageIndex ->
+                if (pageIndex == 0) {
+                    listOf(
+                        NativeTextNode(
+                            id = "p0_t1",
+                            pageIndex = 0,
+                            text = "Plain Bold",
+                            leftPt = 72f,
+                            topPt = 100f,
+                            rightPt = 192f,
+                            bottomPt = 114f,
+                            pageWidthPt = 612f,
+                            pageHeightPt = 792f,
+                            fontKey = "Helvetica",
+                            fontSizePt = 12f,
+                            colorArgb = 0xFF000000.toInt(),
+                            isBold = false,
+                            isItalic = false,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                }
+            },
+            onPromoteNode = { pageIndex, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+            onSetSelection = { pageIndex, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+            onReplaceText = { pageIndex, _, _, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, true, false) },
+            onApplyInlineStyle = { pageIndex, _, _, _, bold, _, _, _, _, _, _, _, _, _, _, _ ->
                 styleBoldArgs += bold
-                return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-            }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
                 SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-1.4\n%%rev=$rev\n".toByteArray()
-
-            override fun close() = Unit
-        }
+            },
+            onCompileSave = { "%PDF-1.4\n%%rev=$rev\n".toByteArray() },
+        )
         val backend = RustPdfEditingBackend(
             sessionFactory = NativePdfSessionFactory { _ -> fakeSession },
         )
@@ -2374,118 +2310,58 @@ class RustPdfBridgeTest {
             sessionFactory = NativePdfSessionFactory { _ ->
                 val sessionIdx = openCount.incrementAndGet()
                 val sessionMutations = mutableListOf<String>()
-                object : NativePdfSession {
-                    private var rev = 1L
-
-                    override fun pageCount(): Int = 1
-
-                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = if (pageIndex == 0) {
-                        listOf(
-                            NativeTextNode(
-                                id = "p0_t1",
-                                pageIndex = 0,
-                                text = "Hello",
-                                leftPt = 72f,
-                                topPt = 100f,
-                                rightPt = 172f,
-                                bottomPt = 114f,
-                                pageWidthPt = 612f,
-                                pageHeightPt = 792f,
-                                fontKey = "Helvetica",
-                                fontSizePt = 12f,
-                                colorArgb = 0xFF000000.toInt(),
-                                isBold = false,
-                                isItalic = false,
-                            ),
-                        )
-                    } else {
-                        emptyList()
-                    }
-
-                    override fun promoteNode(pageIndex: Int, nodeId: String) =
-                        SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-                    override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                        SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-                    override fun replaceText(
-                        pageIndex: Int,
-                        nodeId: String,
-                        newText: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun applyInlineStyle(
-                        pageIndex: Int,
-                        nodeId: String,
-                        startChar: Int,
-                        endChar: Int,
-                        bold: Boolean?,
-                        italic: Boolean?,
-                        underline: Boolean?,
-                        colorArgb: Int?,
-                        fontSizePt: Float?,
-                        timestampMs: Long,
-                        strikethrough: Boolean?,
-                        fontFamily: String?,
-                        highlightColorArgb: Int?,
-                        clearHighlight: Boolean,
-                        charSpacingPt: Float?,
-                        leadingPt: Float?,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                    override fun recolorVectorNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        fillArgb: Int?,
-                        strokeArgb: Int?,
-                        strokeWidthPt: Float?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun transformNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        dxPt: Float,
-                        dyPt: Float,
-                        scaleX: Float,
-                        scaleY: Float,
-                        timestampMs: Long,
-                    ): SceneMutationResult {
+                var rev = 1L
+                FakeNativePdfSession(
+                    onListTextNodes = { pageIndex ->
+                        if (pageIndex == 0) {
+                            listOf(
+                                NativeTextNode(
+                                    id = "p0_t1",
+                                    pageIndex = 0,
+                                    text = "Hello",
+                                    leftPt = 72f,
+                                    topPt = 100f,
+                                    rightPt = 172f,
+                                    bottomPt = 114f,
+                                    pageWidthPt = 612f,
+                                    pageHeightPt = 792f,
+                                    fontKey = "Helvetica",
+                                    fontSizePt = 12f,
+                                    colorArgb = 0xFF000000.toInt(),
+                                    isBold = false,
+                                    isItalic = false,
+                                ),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    onPromoteNode = { pageIndex, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+                    onSetSelection = { pageIndex, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+                    onReplaceText = { pageIndex, _, _, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, true, false) },
+                    onApplyInlineStyle = { pageIndex, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+                        SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+                    },
+                    onTransformNode = { pageIndex, _, dxPt, dyPt, _, _, _ ->
                         sessionMutations += "move(s$sessionIdx,$dxPt,$dyPt)"
-                        return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-                    }
-
-                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long): SceneMutationResult {
+                        SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+                    },
+                    onDeleteNode = { pageIndex, nodeId, _ ->
                         sessionMutations += "delete(s$sessionIdx,$nodeId)"
-                        return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-                    }
-
-                    override fun setTextAlignment(pageIndex: Int, nodeId: String, alignment: TextAlignment, timestampMs: Long): SceneMutationResult {
+                        SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+                    },
+                    onSetTextAlignment = { pageIndex, _, alignment, _ ->
                         sessionMutations += "align(s$sessionIdx,$alignment)"
-                        return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-                    }
-
-                    override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                        NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-                    override fun compileSave(mode: SaveMode): ByteArray {
+                        SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+                    },
+                    onCompileSave = {
                         if (failNextSave) {
                             throw IllegalStateException("Simulated compileSave failure")
                         }
                         persistedMutations.addAll(sessionMutations)
-                        return "%PDF-1.4\n%%s=$sessionIdx\n".toByteArray()
-                    }
-
-                    override fun close() = Unit
-                }
+                        "%PDF-1.4\n%%s=$sessionIdx\n".toByteArray()
+                    },
+                )
             },
         )
         val block = PdfTextBlock(
@@ -2534,7 +2410,7 @@ class RustPdfBridgeTest {
             val active = inFlight.incrementAndGet()
             maxConcurrent.accumulateAndGet(active, ::maxOf)
             try {
-                Thread.sleep(2)
+                Thread.yield()
                 return block()
             } finally {
                 inFlight.decrementAndGet()
@@ -2543,109 +2419,49 @@ class RustPdfBridgeTest {
 
         val backend = RustPdfEditingBackend(
             sessionFactory = NativePdfSessionFactory { _ ->
-                object : NativePdfSession {
-                    private var rev = 1L
-
-                    override fun pageCount(): Int = enterGuarded { 1 }
-
-                    override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = enterGuarded {
-                        if (pageIndex == 0) {
-                            listOf(
-                                NativeTextNode(
-                                    id = "p0_t1",
-                                    pageIndex = 0,
-                                    text = "Hello",
-                                    leftPt = 72f,
-                                    topPt = 100f,
-                                    rightPt = 172f,
-                                    bottomPt = 114f,
-                                    pageWidthPt = 612f,
-                                    pageHeightPt = 792f,
-                                    fontKey = "Helvetica",
-                                    fontSizePt = 12f,
-                                    colorArgb = 0xFF000000.toInt(),
-                                    isBold = false,
-                                    isItalic = false,
-                                ),
-                            )
-                        } else {
-                            emptyList()
+                var rev = 1L
+                object : com.mattar.app.pdf.scene.FakeNativePdfSession(
+                    onListTextNodes = { pageIndex ->
+                        enterGuarded {
+                            if (pageIndex == 0) {
+                                listOf(
+                                    NativeTextNode(
+                                        id = "p0_t1",
+                                        pageIndex = 0,
+                                        text = "Hello",
+                                        leftPt = 72f,
+                                        topPt = 100f,
+                                        rightPt = 172f,
+                                        bottomPt = 114f,
+                                        pageWidthPt = 612f,
+                                        pageHeightPt = 792f,
+                                        fontKey = "Helvetica",
+                                        fontSizePt = 12f,
+                                        colorArgb = 0xFF000000.toInt(),
+                                        isBold = false,
+                                        isItalic = false,
+                                    ),
+                                )
+                            } else {
+                                emptyList()
+                            }
                         }
-                    }
-
-                    override fun listTextNodeDetails(pageIndex: Int): List<NativeTextNodeDetail> = enterGuarded { emptyList() }
-
-                    override fun promoteNode(pageIndex: Int, nodeId: String) =
-                        SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-                    override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-                    override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                        SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-                    override fun replaceText(
-                        pageIndex: Int,
-                        nodeId: String,
-                        newText: String,
-                        caretIndex: Int,
-                        selectionStart: Int?,
-                        selectionEnd: Int?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun applyInlineStyle(
-                        pageIndex: Int,
-                        nodeId: String,
-                        startChar: Int,
-                        endChar: Int,
-                        bold: Boolean?,
-                        italic: Boolean?,
-                        underline: Boolean?,
-                        colorArgb: Int?,
-                        fontSizePt: Float?,
-                        timestampMs: Long,
-                        strikethrough: Boolean?,
-                        fontFamily: String?,
-                        highlightColorArgb: Int?,
-                        clearHighlight: Boolean,
-                        charSpacingPt: Float?,
-                        leadingPt: Float?,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = enterGuarded { emptyList() }
-
-                    override fun recolorVectorNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        fillArgb: Int?,
-                        strokeArgb: Int?,
-                        strokeWidthPt: Float?,
-                        timestampMs: Long,
-                    ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun transformNode(
-                        pageIndex: Int,
-                        nodeId: String,
-                        dxPt: Float,
-                        dyPt: Float,
-                        scaleX: Float,
-                        scaleY: Float,
-                        timestampMs: Long,
-                    ): SceneMutationResult = enterGuarded {
+                    },
+                    onListTextNodeDetails = { enterGuarded { emptyList() } },
+                    onPromoteNode = { pageIndex, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+                    onSetSelection = { pageIndex, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, false, false) },
+                    onReplaceText = { pageIndex, _, _, _, _, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, true, false) },
+                    onApplyInlineStyle = { pageIndex, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
                         SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-                    }
-
-                    override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                        SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-                    override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                        NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-                    override fun compileSave(mode: SaveMode): ByteArray = enterGuarded {
-                        "%PDF-1.4\n%%rev=$rev\n".toByteArray()
-                    }
-
-                    override fun close() = Unit
+                    },
+                    onListVectorNodes = { enterGuarded { emptyList() } },
+                    onTransformNode = { pageIndex, _, _, _, _, _, _ ->
+                        enterGuarded { SceneMutationResult(++rev, pageIndex, 0, null, true, false) }
+                    },
+                    onDeleteNode = { pageIndex, _, _ -> SceneMutationResult(++rev, pageIndex, 0, null, true, false) },
+                    onCompileSave = { enterGuarded { "%PDF-1.4\n%%rev=$rev\n".toByteArray() } },
+                ) {
+                    override fun pageCount(): Int = enterGuarded { 1 }
                 }
             },
         )
@@ -2912,24 +2728,28 @@ class RustPdfBridgeTest {
                 ),
             )
 
-            fun stubSession(isViewer: Boolean): NativePdfSession = object : NativePdfSession {
-                override fun pageCount(): Int = 4
-
-                override fun listTextNodes(pageIndex: Int): List<NativeTextNode> {
+            fun stubSession(isViewer: Boolean): NativePdfSession = object : com.mattar.app.pdf.scene.FakeNativePdfSession(
+                pages = 4,
+                onListTextNodes = {
                     perPageCalls.incrementAndGet()
-                    return emptyList()
-                }
-
-                override fun listTextNodesReadingOrder(pageIndex: Int): List<NativeTextNode> {
+                    emptyList()
+                },
+                onListTextNodesReadingOrder = {
                     perPageCalls.incrementAndGet()
-                    return emptyList()
-                }
-
-                override fun listTextNodeDetails(pageIndex: Int): List<NativeTextNodeDetail> {
+                    emptyList()
+                },
+                onListTextNodeDetails = {
                     perPageCalls.incrementAndGet()
-                    return emptyList()
-                }
-
+                    emptyList()
+                },
+                onClose = {
+                    if (isViewer) {
+                        activeClosed.set(true)
+                    } else {
+                        isolatedClosed.incrementAndGet()
+                    }
+                },
+            ) {
                 override fun listTextBlocks(pageIndex: Int, readingOrder: Boolean): List<NativeTextBlock> =
                     listOf(makeBlock(pageIndex, "v_$pageIndex", "Viewer Page $pageIndex"))
 
@@ -2943,93 +2763,6 @@ class RustPdfBridgeTest {
                         )
                     }
                     return (0 until 4).map { p -> makeBlock(p, "bg_$p", "Background Page $p") }
-                }
-
-                override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                    throw UnsupportedOperationException()
-
-                override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                    throw UnsupportedOperationException()
-
-                override fun setSelection(
-                    pageIndex: Int,
-                    nodeId: String,
-                    caretIndex: Int,
-                    selectionStart: Int?,
-                    selectionEnd: Int?,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun replaceText(
-                    pageIndex: Int,
-                    nodeId: String,
-                    newText: String,
-                    caretIndex: Int,
-                    selectionStart: Int?,
-                    selectionEnd: Int?,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun applyInlineStyle(
-                    pageIndex: Int,
-                    nodeId: String,
-                    startChar: Int,
-                    endChar: Int,
-                    bold: Boolean?,
-                    italic: Boolean?,
-                    underline: Boolean?,
-                    colorArgb: Int?,
-                    fontSizePt: Float?,
-                    timestampMs: Long,
-                    strikethrough: Boolean?,
-                    fontFamily: String?,
-                    highlightColorArgb: Int?,
-                    clearHighlight: Boolean,
-                    charSpacingPt: Float?,
-                    leadingPt: Float?,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun transformNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    dxPt: Float,
-                    dyPt: Float,
-                    scaleX: Float,
-                    scaleY: Float,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun deleteNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                override fun recolorVectorNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    fillArgb: Int?,
-                    strokeArgb: Int?,
-                    strokeWidthPt: Float?,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun redactRegion(
-                    pageIndex: Int,
-                    rectPt: PdfRect,
-                    fillColorArgb: Int,
-                    timestampMs: Long,
-                ): NativeRedactionResult = throw UnsupportedOperationException()
-
-                override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-                override fun close() {
-                    if (isViewer) {
-                        activeClosed.set(true)
-                    } else {
-                        isolatedClosed.incrementAndGet()
-                    }
                 }
             }
 
@@ -3091,11 +2824,12 @@ class RustPdfBridgeTest {
             val isolatedExtractAllCalls = java.util.concurrent.atomic.AtomicInteger(0)
             val isolatedClosed = java.util.concurrent.atomic.AtomicInteger(0)
 
-            fun stubSession(isViewer: Boolean): NativePdfSession = object : NativePdfSession {
-                override fun pageCount(): Int = 2
-
-                override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
+            fun stubSession(isViewer: Boolean): NativePdfSession = object : com.mattar.app.pdf.scene.FakeNativePdfSession(
+                pages = 2,
+                onClose = {
+                    if (isViewer) activeClosed.set(true) else isolatedClosed.incrementAndGet()
+                },
+            ) {
                 override fun extractAllTextBlocks(readingOrder: Boolean): List<NativeTextBlock> {
                     if (!isViewer) isolatedExtractAllCalls.incrementAndGet()
                     return listOf(
@@ -3130,89 +2864,6 @@ class RustPdfBridgeTest {
                             ),
                         ),
                     )
-                }
-
-                override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                    throw UnsupportedOperationException()
-
-                override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                    throw UnsupportedOperationException()
-
-                override fun setSelection(
-                    pageIndex: Int,
-                    nodeId: String,
-                    caretIndex: Int,
-                    selectionStart: Int?,
-                    selectionEnd: Int?,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun replaceText(
-                    pageIndex: Int,
-                    nodeId: String,
-                    newText: String,
-                    caretIndex: Int,
-                    selectionStart: Int?,
-                    selectionEnd: Int?,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun applyInlineStyle(
-                    pageIndex: Int,
-                    nodeId: String,
-                    startChar: Int,
-                    endChar: Int,
-                    bold: Boolean?,
-                    italic: Boolean?,
-                    underline: Boolean?,
-                    colorArgb: Int?,
-                    fontSizePt: Float?,
-                    timestampMs: Long,
-                    strikethrough: Boolean?,
-                    fontFamily: String?,
-                    highlightColorArgb: Int?,
-                    clearHighlight: Boolean,
-                    charSpacingPt: Float?,
-                    leadingPt: Float?,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun transformNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    dxPt: Float,
-                    dyPt: Float,
-                    scaleX: Float,
-                    scaleY: Float,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun deleteNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-                override fun recolorVectorNode(
-                    pageIndex: Int,
-                    nodeId: String,
-                    fillArgb: Int?,
-                    strokeArgb: Int?,
-                    strokeWidthPt: Float?,
-                    timestampMs: Long,
-                ): SceneMutationResult = throw UnsupportedOperationException()
-
-                override fun redactRegion(
-                    pageIndex: Int,
-                    rectPt: PdfRect,
-                    fillColorArgb: Int,
-                    timestampMs: Long,
-                ): NativeRedactionResult = throw UnsupportedOperationException()
-
-                override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-                override fun close() {
-                    if (isViewer) activeClosed.set(true) else isolatedClosed.incrementAndGet()
                 }
             }
 

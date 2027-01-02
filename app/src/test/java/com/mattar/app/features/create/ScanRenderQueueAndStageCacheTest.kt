@@ -153,7 +153,7 @@ class ScanRenderQueueAndStageCacheTest {
                         firstStarted.countDown()
                         releaseFirst.await(3, TimeUnit.SECONDS)
                     } else {
-                        Thread.sleep(10)
+                        Thread.yield()
                     }
                     req * 10
                 } finally {

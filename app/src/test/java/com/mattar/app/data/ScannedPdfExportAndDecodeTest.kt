@@ -930,6 +930,7 @@ class ScannedPdfExportAndDecodeTest {
         val ownedBitmaps = mutableListOf<Bitmap>()
         val sourceClosed = java.util.concurrent.atomic.AtomicBoolean(false)
         val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val page1Buffered = java.util.concurrent.CountDownLatch(1)
 
         val source = object : ScannedPageSource {
             override val pageCount: Int = 5
@@ -937,6 +938,9 @@ class ScannedPdfExportAndDecodeTest {
             override fun renderPage(index: Int): ScannedPagePayload {
                 val bmp = createBitmap(160, 220)
                 synchronized(ownedBitmaps) { ownedBitmaps.add(bmp) }
+                if (index == 1) {
+                    page1Buffered.countDown()
+                }
                 return ScannedPagePayload(
                     bitmap = bmp,
                     encoding = ScannedPageEncoding.COLOR_JPEG,
@@ -960,9 +964,9 @@ class ScannedPdfExportAndDecodeTest {
                 },
                 ocrFactory = {
                     ScanOcr {
-                        // Cancel while consumer is on page 0 so producer may have buffered page 1.
+                        // Wait until producer buffers page 1 before cancelling consumer on page 0.
+                        page1Buffered.await(2, java.util.concurrent.TimeUnit.SECONDS)
                         cancelFlag.set(true)
-                        Thread.sleep(25L)
                         listOf(ScannedOcrLine("Page 1", 10f, 10f, 60f, 22f))
                     }
                 },

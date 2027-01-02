@@ -137,6 +137,9 @@ fun tabForRoute(route: String?): AppTab = when (route) {
     else -> AppTab.Home
 }
 
+internal fun parseEditorMode(modeName: String?): EditorMode =
+    modeName?.let { runCatching { EditorMode.valueOf(it) }.getOrNull() } ?: EditorMode.Edit
+
 fun editorRoute(
     docId: String,
     mode: EditorMode = EditorMode.Edit,
@@ -966,10 +969,9 @@ fun MattarApp(
                                 ) { entry ->
                                     RouteSurface {
                                         val docId = entry.arguments?.getString("docId")
-                                        val modeName = entry.arguments?.getString("mode") ?: EditorMode.Edit.name
                                         val initialPage = entry.arguments?.getInt("initialPage") ?: -1
                                         val initialSearchQuery = entry.arguments?.getString("searchQuery").orEmpty()
-                                        val mode = runCatching { EditorMode.valueOf(modeName) }.getOrDefault(EditorMode.Edit)
+                                        val mode = parseEditorMode(entry.arguments?.getString("mode"))
                                         val doc = documents.firstOrNull { it.id == docId }
                                         val editorState by vm.editor.collectAsStateWithLifecycle()
                                         val openTabs by vm.openTabs.collectAsStateWithLifecycle()

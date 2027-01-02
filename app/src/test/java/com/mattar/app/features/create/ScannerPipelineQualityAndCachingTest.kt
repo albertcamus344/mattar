@@ -22,7 +22,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -264,7 +263,7 @@ class ScannerPipelineQualityAndCachingTest {
 
         // Replacing ("left-half", "thumb") must NOT cancel ("left-half", "split")
         coordinator.enqueue(pageId = "left-half", tag = "thumb") {
-            delay(5L)
+            leftGate.await()
             if (isActive) synchronized(completed) { completed.add("left-thumb-v2") }
         }
         assertTrue(coordinator.isPending("left-half"))

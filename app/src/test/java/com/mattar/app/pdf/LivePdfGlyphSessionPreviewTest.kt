@@ -4,24 +4,18 @@ import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.features.viewer.viewport.DefaultContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.LiveCommitAttempt
 import com.mattar.app.features.viewer.viewport.defaultFormatting
-import com.mattar.app.model.PdfRect
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.TextAlignment
 import com.mattar.app.pdf.scene.BaseRevisionFileStamp
 import com.mattar.app.pdf.scene.CompiledSavePayload
 import com.mattar.app.pdf.scene.DirtyMask
-import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativePagePreview
-import com.mattar.app.pdf.scene.NativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
-import com.mattar.app.pdf.scene.NativeRedactionResult
-import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
 import com.mattar.app.pdf.scene.SaveMode
 import com.mattar.app.pdf.scene.SceneMutationResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -42,27 +36,7 @@ class LivePdfGlyphSessionPreviewTest {
     fun compilePreviewPdf_isRevisionKeyedAndGatesCollisionsAndUnsupportedInput() {
         var obstructed: String? = null
         var lastText = "Hello"
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(
-                pageIndex: Int,
-                nodeId: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun replaceText(
                 pageIndex: Int,
                 nodeId: String,
@@ -79,62 +53,6 @@ class LivePdfGlyphSessionPreviewTest {
                 return SceneMutationResult(++rev, pageIndex, mask, null, true, false)
             }
 
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(
-                pageIndex: Int,
-                nodeId: String,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(
-                pageIndex: Int,
-                rectPt: PdfRect,
-                fillColorArgb: Int,
-                timestampMs: Long,
-            ): NativeRedactionResult = NativeRedactionResult(
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false),
-                0,
-            )
-
             override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev-$lastText".toByteArray()
 
             override fun compilePreviewPage(pageIndex: Int): NativePagePreview =
@@ -145,8 +63,6 @@ class LivePdfGlyphSessionPreviewTest {
                 )
 
             override fun checkTextCollision(pageIndex: Int, nodeId: String): String? = obstructed
-
-            override fun close() = Unit
         }
 
         val block = PdfTextBlock(
@@ -246,21 +162,7 @@ class LivePdfGlyphSessionPreviewTest {
         var obstructed: String? = null
         var lastText = "Hello"
         var lastCaret = -1
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun replaceText(
                 pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
                 selectionStart: Int?, selectionEnd: Int?, timestampMs: Long,
@@ -272,32 +174,9 @@ class LivePdfGlyphSessionPreviewTest {
                 return SceneMutationResult(++rev, pageIndex, if (collides) DirtyMask.COLLISION else 0, null, true, false)
             }
 
-            override fun applyInlineStyle(
-                pageIndex: Int, nodeId: String, startChar: Int, endChar: Int,
-                bold: Boolean?, italic: Boolean?, underline: Boolean?, colorArgb: Int?,
-                fontSizePt: Float?, timestampMs: Long, strikethrough: Boolean?, fontFamily: String?,
-                highlightColorArgb: Int?, clearHighlight: Boolean, charSpacingPt: Float?, leadingPt: Float?,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
             override fun compileSave(mode: SaveMode): ByteArray = "%PDF-compiled-$rev-$lastText".toByteArray()
 
             override fun checkTextCollision(pageIndex: Int, nodeId: String): String? = obstructed
-
-            override fun close() = Unit
         }
 
         val sourceFile = File.createTempFile("live_commit_", ".pdf").apply {
@@ -391,21 +270,7 @@ class LivePdfGlyphSessionPreviewTest {
     fun layoutText_typingAfterInlineStyle_callsReplaceTextWithoutReplayingAppliedOps() {
         val replaceCalls = mutableListOf<String>()
         val styleCalls = mutableListOf<Triple<Int, Int, String>>()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun replaceText(
                 pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
                 selectionStart: Int?, selectionEnd: Int?, timestampMs: Long,
@@ -428,24 +293,6 @@ class LivePdfGlyphSessionPreviewTest {
                 styleCalls += Triple(startChar, endChar, tag)
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
         }
 
         val block = PdfTextBlock(
@@ -497,21 +344,7 @@ class LivePdfGlyphSessionPreviewTest {
     fun prepareCompiledCommit_catchupAppliesRebasedInlineStyleOpsToEditedCharacters() = runBlocking {
         val appliedStyles = mutableListOf<Triple<Int, Int, Boolean?>>()
         var lastText = "Hello World"
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun replaceText(
                 pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
                 selectionStart: Int?, selectionEnd: Int?, timestampMs: Long,
@@ -530,23 +363,7 @@ class LivePdfGlyphSessionPreviewTest {
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
 
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
             override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev-$lastText".toByteArray()
-
-            override fun close() = Unit
         }
 
         val sourceFile = File.createTempFile("live_rebase_", ".pdf").apply {
@@ -605,25 +422,11 @@ class LivePdfGlyphSessionPreviewTest {
     @Test
     fun layoutText_partialInlineStyleUndoAndRedo_resetsAndReplaysOnlySurvivingOps() {
         val events = mutableListOf<String>()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun resetTextNode(pageIndex: Int, nodeId: String, timestampMs: Long): SceneMutationResult {
                 events += "reset"
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
 
             override fun replaceText(
                 pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
@@ -657,24 +460,6 @@ class LivePdfGlyphSessionPreviewTest {
                 events += "style:$startChar..$endChar:$tag"
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
         }
 
         val block = PdfTextBlock(
@@ -740,25 +525,11 @@ class LivePdfGlyphSessionPreviewTest {
     @Test
     fun layoutText_undoFinalInlineStyle_resetsWithoutBlockStyleOverwriteUnlessStyleDiffersFromOriginal() {
         val events = mutableListOf<String>()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun resetTextNode(pageIndex: Int, nodeId: String, timestampMs: Long): SceneMutationResult {
                 events += "reset"
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
 
             override fun replaceText(
                 pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
@@ -777,24 +548,6 @@ class LivePdfGlyphSessionPreviewTest {
                 events += "style:$startChar..$endChar:color=$colorArgb:bold=$bold"
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
         }
 
         val block = PdfTextBlock(
@@ -842,31 +595,12 @@ class LivePdfGlyphSessionPreviewTest {
     fun prepareCompiledCommit_afterUndoInSession_resetsNodeAndCompilesWithoutUndoneStyle() = runBlocking {
         var resetCount = 0
         val activeStyles = mutableListOf<String>()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun resetTextNode(pageIndex: Int, nodeId: String, timestampMs: Long): SceneMutationResult {
                 resetCount++
                 activeStyles.clear()
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
-                selectionStart: Int?, selectionEnd: Int?, timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
 
             override fun applyInlineStyle(
                 pageIndex: Int, nodeId: String, startChar: Int, endChar: Int,
@@ -878,24 +612,8 @@ class LivePdfGlyphSessionPreviewTest {
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
 
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
             override fun compileSave(mode: SaveMode): ByteArray =
                 "%PDF-$rev-styles=${activeStyles.joinToString(",")}".toByteArray()
-
-            override fun close() = Unit
         }
 
         val sourceFile = File.createTempFile("live_undo_commit_", ".pdf").apply {
@@ -973,21 +691,7 @@ class LivePdfGlyphSessionPreviewTest {
     @Test
     fun prepareCompiledCommitAwaitingPreview_catchupLayoutSucceedsOncePreviewRenders() = runBlocking {
         var lastText = "Hello"
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun replaceText(
                 pageIndex: Int,
                 nodeId: String,
@@ -1001,55 +705,7 @@ class LivePdfGlyphSessionPreviewTest {
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
 
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
             override fun compileSave(mode: SaveMode): ByteArray = "%PDF-compiled-$rev-$lastText".toByteArray()
-
-            override fun close() = Unit
         }
 
         val sourceFile = File.createTempFile("live_await_", ".pdf").apply {
@@ -1124,31 +780,7 @@ class LivePdfGlyphSessionPreviewTest {
     @Test
     fun syncDraftForCommit_clampedFontSizeDoesNotTriggerSpuriousCatchupLayout() {
         var styleCalls = 0
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun applyInlineStyle(
                 pageIndex: Int,
                 nodeId: String,
@@ -1170,37 +802,6 @@ class LivePdfGlyphSessionPreviewTest {
                 styleCalls++
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
         }
 
         // Block with fontSize < 1pt exercises the coerceAtLeast(1f) clamp boundary.
@@ -1246,81 +847,7 @@ class LivePdfGlyphSessionPreviewTest {
 
     @Test
     fun prepareCompiledCommitAwaitingPreview_abortsOnPreviewErrorCloseAndTimeout() = runBlocking {
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
-        }
+        val fakeSession = RevisionTrackingFakeSession()
         val block = PdfTextBlock(
             id = "p0_text_1",
             pageIndex = 0,
@@ -1355,9 +882,10 @@ class LivePdfGlyphSessionPreviewTest {
             assertEquals("The live preview is still updating", (timedOut as LiveCommitAttempt.Blocked).reason)
 
             // 2. Preview error aborts immediately
+            val revBeforeError = live.contentRevision.value
             val previewErrorFlow = MutableStateFlow<String?>(null)
             val errJob = launch(Dispatchers.Default) {
-                delay(15L)
+                live.contentRevision.first { it > revBeforeError }
                 previewErrorFlow.value = "Render pipeline failed"
             }
             val errored = live.prepareCompiledCommitAwaitingPreview(
@@ -1373,8 +901,9 @@ class LivePdfGlyphSessionPreviewTest {
             assertEquals("Render pipeline failed", (errored as LiveCommitAttempt.Blocked).reason)
 
             // 3. Closing session while awaiting aborts cleanly
+            val revBeforeClose = live.contentRevision.value
             val closeJob = launch(Dispatchers.Default) {
-                delay(15L)
+                live.contentRevision.first { it > revBeforeClose }
                 live.close()
             }
             val closed = live.prepareCompiledCommitAwaitingPreview(
@@ -1395,27 +924,11 @@ class LivePdfGlyphSessionPreviewTest {
     fun mixedStyleSelectionAndSyncDraftForCommit_neverMutateWithoutExplicitOps() = runBlocking {
         var setSelectionCalls = 0
         var applyInlineStyleCalls = 0
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?): SceneMutationResult {
                 setSelectionCalls++
                 return SceneMutationResult(++rev, pageIndex, 0, null, false, false)
             }
-
-            override fun replaceText(
-                pageIndex: Int, nodeId: String, newText: String, caretIndex: Int,
-                selectionStart: Int?, selectionEnd: Int?, timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
 
             override fun applyInlineStyle(
                 pageIndex: Int, nodeId: String, startChar: Int, endChar: Int,
@@ -1426,24 +939,6 @@ class LivePdfGlyphSessionPreviewTest {
                 applyInlineStyleCalls++
                 return SceneMutationResult(++rev, pageIndex, 0, null, true, false)
             }
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(pageIndex: Int, nodeId: String, fillArgb: Int?, strokeArgb: Int?, strokeWidthPt: Float?, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(pageIndex: Int, nodeId: String, dxPt: Float, dyPt: Float, scaleX: Float, scaleY: Float, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
-            override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
-
-            override fun close() = Unit
         }
 
         val sourceFile = File.createTempFile("live_readonly_sel_", ".pdf").apply {
@@ -1520,77 +1015,7 @@ class LivePdfGlyphSessionPreviewTest {
         var compileSaveCalls = 0
         val compileDeltaModes = mutableListOf<SaveMode>()
         val deltaBytes = "\n%delta-update\n".toByteArray()
-        val fakeSession = object : NativePdfSession {
-            private var rev = 1L
-
-            override fun pageCount(): Int = 1
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> = emptyList()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int) = NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(pageIndex: Int, nodeId: String, caretIndex: Int, selectionStart: Int?, selectionEnd: Int?) =
-                SceneMutationResult(++rev, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ) = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun deleteNode(pageIndex: Int, nodeId: String, timestampMs: Long) =
-                SceneMutationResult(++rev, pageIndex, 0, null, true, false)
-
-            override fun redactRegion(pageIndex: Int, rectPt: PdfRect, fillColorArgb: Int, timestampMs: Long) =
-                NativeRedactionResult(SceneMutationResult(++rev, pageIndex, 0, null, true, false), 0)
-
+        val fakeSession = object : RevisionTrackingFakeSession() {
             override fun compileSave(mode: SaveMode): ByteArray {
                 compileSaveCalls++
                 throw AssertionError("compilePreparedCommit must use compileSaveDelta, not compileSave")
@@ -1600,8 +1025,6 @@ class LivePdfGlyphSessionPreviewTest {
                 compileDeltaModes.add(mode)
                 return CompiledSavePayload.IncrementalDelta(deltaBytes)
             }
-
-            override fun close() = Unit
         }
 
         val baseBytes = "%PDF-1.4\n%base-content\n".toByteArray()
@@ -1671,5 +1094,51 @@ class LivePdfGlyphSessionPreviewTest {
             live.close()
             backend.close()
         }
+    }
+
+    private open class RevisionTrackingFakeSession : FakeNativePdfSession() {
+        protected var rev = 1L
+
+        override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
+            SceneMutationResult(++rev, pageIndex, 0, null, false, false)
+
+        override fun setSelection(
+            pageIndex: Int,
+            nodeId: String,
+            caretIndex: Int,
+            selectionStart: Int?,
+            selectionEnd: Int?,
+        ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, false, false)
+
+        override fun replaceText(
+            pageIndex: Int,
+            nodeId: String,
+            newText: String,
+            caretIndex: Int,
+            selectionStart: Int?,
+            selectionEnd: Int?,
+            timestampMs: Long,
+        ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+
+        override fun applyInlineStyle(
+            pageIndex: Int,
+            nodeId: String,
+            startChar: Int,
+            endChar: Int,
+            bold: Boolean?,
+            italic: Boolean?,
+            underline: Boolean?,
+            colorArgb: Int?,
+            fontSizePt: Float?,
+            timestampMs: Long,
+            strikethrough: Boolean?,
+            fontFamily: String?,
+            highlightColorArgb: Int?,
+            clearHighlight: Boolean,
+            charSpacingPt: Float?,
+            leadingPt: Float?,
+        ): SceneMutationResult = SceneMutationResult(++rev, pageIndex, 0, null, true, false)
+
+        override fun compileSave(mode: SaveMode): ByteArray = "%PDF-$rev".toByteArray()
     }
 }

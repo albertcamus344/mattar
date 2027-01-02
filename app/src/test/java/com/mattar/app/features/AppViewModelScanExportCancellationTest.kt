@@ -12,7 +12,6 @@ import com.mattar.app.data.StoragePreflightChecker
 import com.mattar.app.model.PdfDocument
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -102,12 +101,9 @@ class AppViewModelScanExportCancellationTest {
             vm.cancelScannedDocumentExport()
             allowPage1Finish.countDown()
 
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (completed.count > 0 && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                delay(25)
+            com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 5_000L, idleMainLooper = true) {
+                completed.count == 0L && !vm.busy.value
             }
-            shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals("onComplete should be invoked once after cancellation", 0L, completed.count)
             assertNull("Cancelled export must complete with null document", resultDoc.get())
@@ -214,12 +210,9 @@ class AppViewModelScanExportCancellationTest {
                 onFailureMessage = { msg -> forwardedError.set(msg) },
                 onComplete = { completed1.countDown() },
             )
-            val deadline1 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (completed1.count > 0 && System.nanoTime() < deadline1) {
-                shadowOf(Looper.getMainLooper()).idle()
-                delay(20)
+            com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 5_000L, idleMainLooper = true) {
+                completed1.count == 0L
             }
-            shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals("First low-storage export should complete", 0L, completed1.count)
             assertTrue(
@@ -240,12 +233,9 @@ class AppViewModelScanExportCancellationTest {
                 suppressFailureNotification = false,
                 onComplete = { completed2.countDown() },
             )
-            val deadline2 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (completed2.count > 0 && System.nanoTime() < deadline2) {
-                shadowOf(Looper.getMainLooper()).idle()
-                delay(20)
+            com.mattar.app.testing.awaitConditionSuspending(timeoutMs = 5_000L, idleMainLooper = true) {
+                completed2.count == 0L && notifications.isNotEmpty()
             }
-            shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals("Second low-storage export should complete", 0L, completed2.count)
             assertTrue(

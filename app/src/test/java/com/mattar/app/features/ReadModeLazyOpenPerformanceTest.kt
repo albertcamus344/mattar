@@ -282,12 +282,10 @@ class ReadModeLazyOpenPerformanceTest {
     }
 
     private fun awaitCondition(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            Thread.sleep(15)
-        }
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            predicate = predicate,
+        )
     }
 
     @Test
@@ -378,7 +376,7 @@ class ReadModeLazyOpenPerformanceTest {
 
         // Closing Read mode must NEVER delete doc.file
         readVm.closeEditor()
-        Thread.sleep(700)
+        awaitCondition { readVm.editor.value.doc == null && readVm.editor.value.session == null }
         assertTrue("Closing Read mode must never delete doc.file", pdfFile.exists())
 
         // 2. Compare against Edit mode open on the same 20 MB / 100-page PDF
@@ -519,7 +517,7 @@ class ReadModeLazyOpenPerformanceTest {
         assertTrue("doc.file must remain intact after discard", pdfFile.exists())
 
         vm.closeEditor()
-        Thread.sleep(700)
+        awaitCondition { vm.editor.value.doc == null && vm.editor.value.session == null }
         assertTrue("doc.file must remain intact after close", pdfFile.exists())
     }
 
@@ -667,7 +665,7 @@ class ReadModeLazyOpenPerformanceTest {
         assertEquals("Encrypted Read mode must defer metadata loading", 0, metadataLoads.get())
 
         vm.closeEditor()
-        Thread.sleep(700)
+        awaitCondition { vm.editor.value.doc == null && vm.editor.value.session == null }
         assertTrue("Encrypted source doc.file must never be deleted", encryptedPdf.exists())
     }
 }

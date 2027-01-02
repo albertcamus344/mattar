@@ -34,7 +34,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class Batch57PaginationWatermarkAndMarginTrimTest {
+class PaginationWatermarkAndMarginTrimTest {
     private lateinit var context: Context
     private lateinit var ops: PdfDocumentOperations
 

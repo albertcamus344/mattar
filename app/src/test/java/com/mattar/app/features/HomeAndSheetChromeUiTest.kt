@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp")
-class Batch14AiSlopCleanupTest {
+class HomeAndSheetChromeUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 

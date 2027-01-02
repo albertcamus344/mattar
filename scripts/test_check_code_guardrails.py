@@ -327,6 +327,75 @@ class AndroidManifestGuardrailsTest(unittest.TestCase):
             self.assertIn("Malformed XML", violations[0])
 
 
+class KotlinUnitTestGuardrailsTest(unittest.TestCase):
+    def test_detects_batch_filename_section_comments_silent_catch_and_thread_sleep(self) -> None:
+        source = """\
+package com.mattar.app
+
+// Item 1: reliability check
+// Task 42: follow-up regression
+fun badTest() {
+    try {
+        Thread.sleep(25L)
+    } catch (_: Throwable) {
+    }
+}
+"""
+        violations = checker.check_kotlin_test_source("app/src/test/java/com/mattar/app/Batch99RegressionTest.kt", source)
+        rules = [v.split("[", 1)[1].split("]", 1)[0] for v in violations]
+        self.assertIn("test-batch-filename", rules)
+        self.assertEqual(rules.count("test-batch-section-comment"), 2)
+        self.assertIn("test-thread-sleep", rules)
+        self.assertIn("test-silent-throwable-catch", rules)
+
+    def test_detects_embedded_batch_number_filename(self) -> None:
+        violations = checker.check_kotlin_test_source(
+            "app/src/test/java/com/mattar/app/AppViewModelBatch52ReliabilityTest.kt",
+            "package com.mattar.app\nclass AppViewModelBatch52ReliabilityTest\n",
+        )
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn("[test-batch-filename]", violations[0])
+
+    def test_allows_domain_batch_filenames_prose_comments_and_exempt_thread_sleep(self) -> None:
+        source = """\
+package com.mattar.app
+
+// Item 1 moves to inFlight while batch redaction runs
+fun goodTest() {
+    val msg = "// Item 1: string literal is ignored"
+    // guardrail-allow: test-thread-sleep
+    Thread.sleep(1L)
+    Thread.sleep(1L) // guardrail-allow: test-thread-sleep
+    try {
+        println(msg)
+    } catch (e: IllegalArgumentException) {
+        println(e.message)
+    }
+}
+"""
+        for filename in (
+            "DocumentStoreBatchAndSearchIndexTest.kt",
+            "PadesSigningAndBatchRedactionTest.kt",
+            "PdfDocumentSessionTileBatchTest.kt",
+        ):
+            violations = checker.check_kotlin_test_source(f"app/src/test/java/com/mattar/app/{filename}", source)
+            self.assertEqual(violations, [], f"Unexpected violations for {filename}: {violations}")
+
+    def test_scans_kotlin_test_directory_recursively(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "test/java"
+            sub = root / "com/mattar/app"
+            sub.mkdir(parents=True)
+            (sub / "CleanDomainTest.kt").write_text("fun ok() = Unit\n", encoding="utf-8")
+            (sub / "Batch7SlopTest.kt").write_text("fun bad() { Thread.sleep(5) }\n", encoding="utf-8")
+
+            violations, count = checker.check_kotlin_test_files(root)
+            self.assertEqual(count, 2)
+            self.assertEqual(len(violations), 2, violations)
+            self.assertTrue(any("[test-batch-filename]" in v for v in violations))
+            self.assertTrue(any("[test-thread-sleep]" in v for v in violations))
+
+
 class LiveRepoSmokeTest(unittest.TestCase):
     def test_default_rust_roots_cover_all_workspace_crates_including_wasm(self) -> None:
         wasm_src = checker.REPO_ROOT / "rust/mattar-wasm/src"
@@ -341,9 +410,10 @@ class LiveRepoSmokeTest(unittest.TestCase):
         self.assertEqual(checker.DEFAULT_RUST_ROOTS, expected_roots)
 
     def test_repository_passes_all_guardrails(self) -> None:
-        violations, kt_count, rs_count, manifest_checks = checker.check_all()
+        violations, kt_count, kt_test_count, rs_count, manifest_checks = checker.check_all()
         self.assertEqual(violations, [], "\n".join(violations))
         self.assertGreaterEqual(kt_count, 50)
+        self.assertGreaterEqual(kt_test_count, 50)
         self.assertGreaterEqual(rs_count, 20)
         self.assertEqual(manifest_checks, 2)
 

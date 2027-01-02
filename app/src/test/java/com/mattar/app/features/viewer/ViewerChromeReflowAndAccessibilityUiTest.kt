@@ -62,7 +62,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class Batch11UiUxCoherencyTest {
+class ViewerChromeReflowAndAccessibilityUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 

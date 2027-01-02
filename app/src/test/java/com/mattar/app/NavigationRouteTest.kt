@@ -3,6 +3,7 @@ package com.mattar.app
 import com.mattar.app.model.AppTab
 import com.mattar.app.model.EditorMode
 import com.mattar.app.navigation.editorRoute
+import com.mattar.app.navigation.parseEditorMode
 import com.mattar.app.navigation.route
 import com.mattar.app.navigation.tabForRoute
 import org.junit.Assert.assertEquals
@@ -63,13 +64,17 @@ class NavigationRouteTest {
         assertEquals(3, parts.size)
         assertEquals("editor", parts[0])
         assertEquals("doc_test", parts[1])
-        assertEquals(EditorMode.Organize, EditorMode.valueOf(parts[2]))
+        assertEquals(EditorMode.Organize, parseEditorMode(parts[2]))
     }
 
     @Test
-    fun editorRoute_fallbackOnInvalidMode() {
-        val mode = runCatching { EditorMode.valueOf("UnknownModeXYZ") }.getOrDefault(EditorMode.Edit)
-        assertEquals(EditorMode.Edit, mode)
+    fun parseEditorMode_resolvesValidModesAndFallsBackToEdit() {
+        for (mode in EditorMode.entries) {
+            assertEquals(mode, parseEditorMode(mode.name))
+        }
+        assertEquals(EditorMode.Edit, parseEditorMode(null))
+        assertEquals(EditorMode.Edit, parseEditorMode(""))
+        assertEquals(EditorMode.Edit, parseEditorMode("UnknownModeXYZ"))
     }
 
     @Test

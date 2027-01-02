@@ -47,6 +47,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume
@@ -2183,13 +2184,10 @@ class NativeEditingEngineIntegrationTest {
         val factory = requireNativeFactory()
         val pdfFile = createSingleTextPdf()
         factory.openBytes(pdfFile.readBytes()).use { session ->
-            var threw = false
-            try {
+            val thrown = assertThrows(FfiPdfException.PageOutOfBounds::class.java) {
                 session.listTextNodes(50)
-            } catch (_: Throwable) {
-                threw = true
             }
-            assertTrue("Out-of-bounds page index must throw mapped error", threw)
+            assertEquals(50, thrown.index)
         }
     }
 

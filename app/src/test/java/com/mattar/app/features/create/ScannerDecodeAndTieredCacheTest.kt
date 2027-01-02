@@ -413,7 +413,7 @@ class ScannerDecodeAndTieredCacheTest {
             maxPendingDiskWriteBytes = maxQueueBytes,
             maxPendingDiskWriteEntries = maxQueueEntries,
             diskWriteCompressor = { bitmap, quality, out ->
-                Thread.sleep(2)
+                java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2L))
                 bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
             },
             isMainThreadCheck = { false },
@@ -832,18 +832,15 @@ class ScannerDecodeAndTieredCacheTest {
                 producerFinished.await(100, TimeUnit.MILLISECONDS),
             )
 
-            // Release the blocked in-flight write shortly after clear() begins so performClear()
-            // terminates promptly while clear() immediately unblocks the waiting producer.
-            thread(name = "test-release-inflight") {
-                Thread.sleep(50)
-                releaseCompressor.countDown()
-            }
+            // clear() must immediately unblock the waiting producer even while the in-flight
+            // write is still blocked; then release the in-flight write so performClear() finishes.
             cache.clear()
 
             assertTrue(
                 "clear() must unblock waiting producer cleanly",
                 producerFinished.await(5, TimeUnit.SECONDS),
             )
+            releaseCompressor.countDown()
             assertNull("Waiting producer must not throw when unblocked by clear()", producerError.get())
             assertTrue("Async clear() must complete cleanly", cache.awaitClearForTest())
             assertEquals(0, cache.pendingWriteCountForTest())

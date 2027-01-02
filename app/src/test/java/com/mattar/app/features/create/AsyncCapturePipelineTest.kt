@@ -12,7 +12,6 @@ import com.mattar.app.features.create.scanner.resolveCaptureQuads
 import com.mattar.app.features.create.scanner.shouldAutoFlattenPage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -260,7 +259,7 @@ class AsyncCapturePipelineTest {
             p1Started.complete(Unit)
             try {
                 gate.await()
-                delay(20L)
+                kotlinx.coroutines.yield()
                 synchronized(committedPages) { committedPages.add("p1") }
             } finally {
                 inFlight.decrementAndGet()
@@ -271,7 +270,7 @@ class AsyncCapturePipelineTest {
             val active = inFlight.incrementAndGet()
             maxObservedConcurrency.accumulateAndGet(active, ::maxOf)
             try {
-                delay(20L)
+                kotlinx.coroutines.yield()
                 if (isActive) {
                     synchronized(committedPages) { committedPages.add("p2") }
                 }
@@ -283,7 +282,7 @@ class AsyncCapturePipelineTest {
             val active = inFlight.incrementAndGet()
             maxObservedConcurrency.accumulateAndGet(active, ::maxOf)
             try {
-                delay(20L)
+                kotlinx.coroutines.yield()
                 synchronized(committedPages) { committedPages.add("p3") }
             } finally {
                 inFlight.decrementAndGet()

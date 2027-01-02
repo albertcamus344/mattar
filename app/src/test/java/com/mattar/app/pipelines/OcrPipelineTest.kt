@@ -4,17 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
-import com.mattar.app.model.PdfRect
 import com.mattar.app.pdf.PdfBoxMemory
-import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
-import com.mattar.app.pdf.scene.NativePdfSession
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
-import com.mattar.app.pdf.scene.NativeRedactionResult
 import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
-import com.mattar.app.pdf.scene.SceneMutationResult
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -259,93 +253,10 @@ class OcrPipelineTest {
         pageCount: Int,
         nodesByPage: Map<Int, List<NativeTextNode>>,
     ): RustPdfEditingBackend {
-        val session = object : NativePdfSession {
-            override fun pageCount(): Int = pageCount
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> =
-                nodesByPage[pageIndex].orEmpty()
-
-            override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                throw UnsupportedOperationException()
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                throw UnsupportedOperationException()
-
-            override fun setSelection(
-                pageIndex: Int,
-                nodeId: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun deleteNode(
-                pageIndex: Int,
-                nodeId: String,
-                timestampMs: Long,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ): SceneMutationResult = throw UnsupportedOperationException()
-
-            override fun redactRegion(
-                pageIndex: Int,
-                rectPt: PdfRect,
-                fillColorArgb: Int,
-                timestampMs: Long,
-            ): NativeRedactionResult = throw UnsupportedOperationException()
-
-            override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-            override fun close() = Unit
-        }
+        val session = FakeNativePdfSession(
+            pages = pageCount,
+            onListTextNodes = { pageIndex -> nodesByPage[pageIndex].orEmpty() },
+        )
         return RustPdfEditingBackend(NativePdfSessionFactory { session })
     }
 

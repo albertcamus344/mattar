@@ -1,7 +1,6 @@
 package com.mattar.app.features.tools
 
 import android.app.Application
-import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.R
@@ -25,7 +24,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class AppViewModelBatch52ReliabilityTest {
+class ToolCancellationAndSavedStateReliabilityTest {
     private lateinit var app: Application
 
     @Before
@@ -44,12 +42,11 @@ class AppViewModelBatch52ReliabilityTest {
     }
 
     private fun drainMainUntil(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && !condition()) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(25L)
-        }
-        shadowOf(Looper.getMainLooper()).idle()
+        com.mattar.app.testing.awaitCondition(
+            timeoutMs = timeoutMs,
+            idleMainLooper = true,
+            predicate = condition,
+        )
     }
 
     @Test

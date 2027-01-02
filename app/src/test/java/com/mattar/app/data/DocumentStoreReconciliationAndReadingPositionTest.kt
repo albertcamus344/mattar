@@ -231,19 +231,17 @@ class DocumentStoreReconciliationAndReadingPositionTest {
             assertNotNull(doc)
             vm.refresh()
 
-            // Wait briefly for refresh() to publish _documents
-            val deadline = System.currentTimeMillis() + 3_000L
-            while (vm.documents.value.none { it.id == "vm-doc-1" } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20)
+            // Wait for refresh() to publish _documents
+            com.mattar.app.testing.awaitCondition(timeoutMs = 3_000L) {
+                vm.documents.value.any { it.id == "vm-doc-1" }
             }
             val listBefore = vm.documents.value
             assertTrue(listBefore.any { it.id == "vm-doc-1" })
 
             vm.updateReadingPosition("vm-doc-1", pageIndex = 5, scrollOffset = 310)
 
-            val posDeadline = System.currentTimeMillis() + 3_000L
-            while (vm.store.getReadingPosition("vm-doc-1") != ReadingPosition(5, 310) && System.currentTimeMillis() < posDeadline) {
-                Thread.sleep(20)
+            com.mattar.app.testing.awaitCondition(timeoutMs = 3_000L) {
+                vm.store.getReadingPosition("vm-doc-1") == ReadingPosition(5, 310)
             }
             assertEquals(ReadingPosition(5, 310), vm.store.getReadingPosition("vm-doc-1"))
             // _documents list reference must remain unchanged (no list clone/emission on scroll)

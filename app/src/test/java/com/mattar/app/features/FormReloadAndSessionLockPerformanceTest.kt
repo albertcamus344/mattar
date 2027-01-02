@@ -6,7 +6,6 @@ import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfPageInfo
-import com.mattar.app.model.PdfRect
 import com.mattar.app.pdf.EditorMetadataLoader
 import com.mattar.app.pdf.PdfBoxContentEngine
 import com.mattar.app.pdf.PdfBoxMemory
@@ -14,16 +13,11 @@ import com.mattar.app.pdf.PdfDocumentOperations
 import com.mattar.app.pdf.PdfDocumentSession
 import com.mattar.app.pdf.PdfNativeBackend
 import com.mattar.app.pdf.PdfNativeDocument
-import com.mattar.app.pdf.scene.NativeLayerPreviewPdfs
+import com.mattar.app.pdf.scene.FakeNativePdfSession
 import com.mattar.app.pdf.scene.NativePagePreview
-import com.mattar.app.pdf.scene.NativePdfSession
 import com.mattar.app.pdf.scene.NativePdfSessionFactory
-import com.mattar.app.pdf.scene.NativeRedactionResult
-import com.mattar.app.pdf.scene.NativeTextNode
-import com.mattar.app.pdf.scene.NativeVectorNode
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
-import com.mattar.app.pdf.scene.SaveMode
-import com.mattar.app.pdf.scene.SceneMutationResult
+import com.mattar.app.testing.awaitCondition
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -54,7 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class Batch2PerformanceOptimizationTest {
+class FormReloadAndSessionLockPerformanceTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -157,15 +151,6 @@ class Batch2PerformanceOptimizationTest {
             doc.save(file)
         }
         return file
-    }
-
-    private fun awaitCondition(timeoutMs: Long = 10_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
     }
 
     @Test
@@ -322,117 +307,32 @@ class Batch2PerformanceOptimizationTest {
     fun rustEditingBackend_fairSessionLock_preemptsBackgroundLoopForInteractiveCaller() {
         val file = tempFolder.newFile("fair_lock.pdf").apply { writeBytes(byteArrayOf(0x25, 0x50, 0x44, 0x46)) }
         val page0Started = CountDownLatch(1)
+        val allowPage0Finish = CountDownLatch(1)
         val pagesExtractedBeforeInteractive = AtomicInteger(0)
         val interactiveCompleted = CountDownLatch(1)
         val interactivePageOrder = AtomicInteger(-1)
         val bgCounter = AtomicInteger(0)
 
-        val fakeNativeSession = object : NativePdfSession {
-            override fun pageCount(): Int = 10
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> {
+        val fakeNativeSession = FakeNativePdfSession(
+            pages = 10,
+            onListTextNodes = { pageIndex ->
                 if (pageIndex == 0) {
                     page0Started.countDown()
+                    allowPage0Finish.await(5, TimeUnit.SECONDS)
                 }
                 if (pageIndex == 99) {
                     interactivePageOrder.set(bgCounter.get())
                     interactiveCompleted.countDown()
-                    return emptyList()
+                    emptyList()
+                } else {
+                    bgCounter.incrementAndGet()
+                    emptyList()
                 }
-                Thread.sleep(30)
-                bgCounter.incrementAndGet()
-                return emptyList()
-            }
-
-            override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(
-                pageIndex: Int,
-                nodeId: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun deleteNode(
-                pageIndex: Int,
-                nodeId: String,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun redactRegion(
-                pageIndex: Int,
-                rectPt: PdfRect,
-                fillColorArgb: Int,
-                timestampMs: Long,
-            ): NativeRedactionResult = NativeRedactionResult(
-                SceneMutationResult(1L, pageIndex, 0, null, false, false),
-                0,
-            )
-
-            override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-            override fun compilePreviewPage(pageIndex: Int): NativePagePreview =
+            },
+            onCompilePreviewPage = { pageIndex ->
                 NativePagePreview(revision = 1L, pageIndex = pageIndex, pdfBytes = ByteArray(0))
-
-            override fun checkTextCollision(pageIndex: Int, nodeId: String): String? = null
-
-            override fun close() = Unit
-        }
+            },
+        )
 
         val backend = RustPdfEditingBackend(
             sessionFactory = NativePdfSessionFactory { fakeNativeSession },
@@ -446,12 +346,17 @@ class Batch2PerformanceOptimizationTest {
         bgThread.start()
         assertTrue(page0Started.await(5, TimeUnit.SECONDS))
 
-        // Wait slightly so bgThread is inside page 0, then enqueue interactive caller on fair lock.
-        Thread.sleep(5)
+        // Enqueue interactive caller while bgThread holds the fair lock on page 0.
         val interactiveThread = Thread {
             backend.extractTextBlocksForPage(file, 99)
         }
         interactiveThread.start()
+        awaitCondition(timeoutMs = 5_000L) {
+            interactiveThread.state == Thread.State.WAITING ||
+                interactiveThread.state == Thread.State.TIMED_WAITING ||
+                interactiveThread.state == Thread.State.BLOCKED
+        }
+        allowPage0Finish.countDown()
 
         assertTrue(interactiveCompleted.await(5, TimeUnit.SECONDS))
         pagesExtractedBeforeInteractive.set(interactivePageOrder.get())
@@ -472,108 +377,23 @@ class Batch2PerformanceOptimizationTest {
         val extractedPages = CopyOnWriteArrayList<Int>()
         val page1Started = CountDownLatch(1)
         val allowPage1Finish = CountDownLatch(1)
+        val page1Finished = CountDownLatch(1)
 
-        val fakeNativeSession = object : NativePdfSession {
-            override fun pageCount(): Int = 4
-
-            override fun listTextNodes(pageIndex: Int): List<NativeTextNode> {
+        val fakeNativeSession = FakeNativePdfSession(
+            pages = 4,
+            onListTextNodes = { pageIndex ->
                 extractedPages.add(pageIndex)
                 if (pageIndex == 1) {
                     page1Started.countDown()
                     allowPage1Finish.await(3, TimeUnit.SECONDS)
+                    page1Finished.countDown()
                 }
-                return emptyList()
-            }
-
-            override fun promoteNode(pageIndex: Int, nodeId: String): SceneMutationResult =
-                SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun buildLayerPreviewPdfs(pageIndex: Int): NativeLayerPreviewPdfs =
-                NativeLayerPreviewPdfs(ByteArray(0))
-
-            override fun setSelection(
-                pageIndex: Int,
-                nodeId: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun replaceText(
-                pageIndex: Int,
-                nodeId: String,
-                newText: String,
-                caretIndex: Int,
-                selectionStart: Int?,
-                selectionEnd: Int?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun applyInlineStyle(
-                pageIndex: Int,
-                nodeId: String,
-                startChar: Int,
-                endChar: Int,
-                bold: Boolean?,
-                italic: Boolean?,
-                underline: Boolean?,
-                colorArgb: Int?,
-                fontSizePt: Float?,
-                timestampMs: Long,
-                strikethrough: Boolean?,
-                fontFamily: String?,
-                highlightColorArgb: Int?,
-                clearHighlight: Boolean,
-                charSpacingPt: Float?,
-                leadingPt: Float?,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun listVectorNodes(pageIndex: Int): List<NativeVectorNode> = emptyList()
-
-            override fun recolorVectorNode(
-                pageIndex: Int,
-                nodeId: String,
-                fillArgb: Int?,
-                strokeArgb: Int?,
-                strokeWidthPt: Float?,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun transformNode(
-                pageIndex: Int,
-                nodeId: String,
-                dxPt: Float,
-                dyPt: Float,
-                scaleX: Float,
-                scaleY: Float,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun deleteNode(
-                pageIndex: Int,
-                nodeId: String,
-                timestampMs: Long,
-            ): SceneMutationResult = SceneMutationResult(1L, pageIndex, 0, null, false, false)
-
-            override fun redactRegion(
-                pageIndex: Int,
-                rectPt: PdfRect,
-                fillColorArgb: Int,
-                timestampMs: Long,
-            ): NativeRedactionResult = NativeRedactionResult(
-                SceneMutationResult(1L, pageIndex, 0, null, false, false),
-                0,
-            )
-
-            override fun compileSave(mode: SaveMode): ByteArray = ByteArray(0)
-
-            override fun compilePreviewPage(pageIndex: Int): NativePagePreview =
+                emptyList()
+            },
+            onCompilePreviewPage = { pageIndex ->
                 NativePagePreview(revision = 1L, pageIndex = pageIndex, pdfBytes = ByteArray(0))
-
-            override fun checkTextCollision(pageIndex: Int, nodeId: String): String? = null
-
-            override fun close() = Unit
-        }
+            },
+        )
 
         val viewModel = AppViewModel(app)
         val fakeBackend = CountingFakePdfBackend()
@@ -608,8 +428,8 @@ class Batch2PerformanceOptimizationTest {
             job == null || !job.isActive
         }
         allowPage1Finish.countDown()
+        assertTrue("Page 1 extraction should finish cleanly", page1Finished.await(5, TimeUnit.SECONDS))
         awaitCondition { viewModel.editor.value.doc == null }
-        Thread.sleep(50)
 
         assertFalse("Page 2 must not be extracted after hydration cancellation", extractedPages.contains(2))
         assertFalse("Page 3 must not be extracted after hydration cancellation", extractedPages.contains(3))
