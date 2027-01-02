@@ -4106,6 +4106,11 @@ impl SceneHistory {
         !self.redo_stack.is_empty()
     }
 
+    pub fn references_page(&self, page_index: usize) -> bool {
+        self.undo_stack.iter().any(|e| e.page_index == page_index)
+            || self.redo_stack.iter().any(|e| e.page_index == page_index)
+    }
+
     pub fn undo(&mut self) -> Option<HistoryEntry> {
         let entry = self.undo_stack.pop_back()?;
         self.redo_stack.push_back(entry.clone());
@@ -4760,7 +4765,7 @@ mod tests {
             .next()
             .expect("tf");
         let orig_node = session
-            .get_page_scene(0)
+            .ensure_page_scene(0)
             .expect("scene")
             .find_text_node(&orig_tf.id)
             .expect("node")

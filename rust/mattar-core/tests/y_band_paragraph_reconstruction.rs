@@ -34,7 +34,7 @@ fn single_column_wide_lines_and_short_final_line_merge_in_one_y_band() {
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open single-column PDF");
     let nodes = session.list_text_nodes(0).expect("list nodes");
     let details = session.list_text_node_details(0).expect("details");
-    let scene = session.get_page_scene(0).expect("page scene");
+    let scene = session.ensure_page_scene(0).expect("page scene");
 
     // Exactly 1 contiguous ColumnRegion per horizontal-rule section (2 sections total).
     assert_eq!(

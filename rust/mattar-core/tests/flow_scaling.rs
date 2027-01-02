@@ -79,7 +79,7 @@ fn measure_parse_ms(pdf_bytes: Arc<Vec<u8>>, runs: usize) -> (f64, usize) {
         let t0 = Instant::now();
         let _ = session.list_text_nodes(0).expect("list_text_nodes");
         times.push(t0.elapsed().as_secs_f64() * 1000.0);
-        let scene = session.get_page_scene(0).expect("get_page_scene");
+        let scene = session.ensure_page_scene(0).expect("ensure_page_scene");
         cols = scene.columns.len();
     }
     (median_ms(times), cols)
@@ -110,7 +110,7 @@ fn vertical_rule_and_shaded_card_gutter_geometry_preserved() {
     let pdf = Arc::new(build_single_page_pdf(stream.as_bytes(), 612.0, 792.0));
     let mut session = PdfSession::open(pdf, None).expect("open pdf");
     let nodes = session.list_text_nodes(0).expect("list_text_nodes");
-    let scene = session.get_page_scene(0).expect("get_page_scene");
+    let scene = session.ensure_page_scene(0).expect("ensure_page_scene");
 
     // Upper band: 2 columns split by uncrossed VerticalRule at x=300;
     // lower band: 1 column NOT split by crossed VerticalRule at x=250.
@@ -285,7 +285,7 @@ fn scaling_dense_table_obstacles_and_buckets() {
 
     let mut session = PdfSession::open(pdf_400, None).expect("open dense grid pdf");
     let nodes = session.list_text_nodes(0).expect("list_text_nodes");
-    let scene = session.get_page_scene(0).expect("get_page_scene");
+    let scene = session.ensure_page_scene(0).expect("ensure_page_scene");
 
     assert!(
         nodes.len() >= 400,

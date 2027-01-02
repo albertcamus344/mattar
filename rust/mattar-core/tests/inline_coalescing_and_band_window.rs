@@ -53,7 +53,7 @@ fn coalesced_inline_ops_preserve_spans_bt_span_tokens_direct_show_and_splice() {
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open pdf");
     let _ = session.list_text_nodes(0).expect("list page 0");
-    let scene = session.get_page_scene(0).expect("scene 0");
+    let scene = session.ensure_page_scene(0).expect("scene 0");
     let frames = all_text_frames(&scene);
 
     let hello_frame = frames
@@ -119,7 +119,7 @@ fn coalesced_inline_ops_preserve_spans_bt_span_tokens_direct_show_and_splice() {
         .expect("save edited pdf");
     let mut reopened = PdfSession::open(Arc::new(saved), None).expect("reopen saved pdf");
     let _ = reopened.list_text_nodes(0).expect("list reopened page 0");
-    let reopened_scene = reopened.get_page_scene(0).expect("reopened scene 0");
+    let reopened_scene = reopened.ensure_page_scene(0).expect("reopened scene 0");
     let reopened_text: String = all_text_frames(&reopened_scene)
         .iter()
         .map(|tf| tf.text.as_str())
@@ -157,7 +157,7 @@ fn incompatible_inline_ops_preserve_distinct_styles_render_modes_and_mcids() {
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open pdf");
     let _ = session.list_text_nodes(0).expect("list page 0");
-    let scene = session.get_page_scene(0).expect("scene 0");
+    let scene = session.ensure_page_scene(0).expect("scene 0");
     let frames = all_text_frames(&scene);
 
     let line = frames
@@ -224,7 +224,7 @@ fn bounded_band_clustering_handles_many_bands_superscripts_dividers_and_clip_wal
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open multi-band pdf");
     let _ = session.list_text_nodes(0).expect("list page 0");
-    let scene = session.get_page_scene(0).expect("scene 0");
+    let scene = session.ensure_page_scene(0).expect("scene 0");
     let frames = all_text_frames(&scene);
 
     let all_texts: Vec<&str> = frames.iter().map(|tf| tf.text.as_str()).collect();
@@ -282,7 +282,7 @@ fn inline_glyph_storage_and_shared_arc_font_keys() {
     let pdf = build_single_page_pdf(stream.as_bytes());
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open pdf");
     let _ = session.list_text_nodes(0).expect("list page 0");
-    let scene = session.get_page_scene(0).expect("scene 0");
+    let scene = session.ensure_page_scene(0).expect("scene 0");
     let frames = all_text_frames(&scene);
     assert!(!frames.is_empty());
 

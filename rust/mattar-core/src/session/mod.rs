@@ -4,8 +4,8 @@ use thiserror::Error;
 
 use crate::display_list::encode_display_list;
 use crate::pdf::compiler::{
-    CompiledSaveOutput, LayerPreviewPdfs, PreviewPageTemplate, SaveCompileOptions,
-    SceneToPdfCompiler,
+    CompiledSaveOutput, LayerPreviewPdfs, PageContentCache, PreviewTemplateCache,
+    SaveCompileOptions, SceneToPdfCompiler,
 };
 use crate::pdf::cos::{CosValue, PdfDocumentReader};
 use crate::pdf::parser::PageSceneParser;
@@ -244,19 +244,166 @@ pub struct CompiledPagePreview {
     pub pdf_bytes: Vec<u8>,
 }
 
+/// Default maximum number of clean (unpinned) `PageScene`s retained per `PdfSession`.
+const DEFAULT_CLEAN_SCENE_CACHE_CAPACITY: usize = 8;
+
+/// Dirty-aware bounded tick-based LRU cache for retained `PageScene` graphs.
+///
+/// Pages with unsaved mutations (`has_effective_mutations()`), active live-editing promotions
+/// (`!promoted_node_ids.is_empty()`), or active `SceneHistory` undo/redo references are pinned
+/// and never evicted.
+struct PageSceneCache {
+    max_clean_entries: usize,
+    tick: u64,
+    entries: HashMap<usize, (u64, Arc<PageScene>)>,
+}
+
+impl PageSceneCache {
+    fn new(max_clean_entries: usize) -> Self {
+        Self {
+            max_clean_entries,
+            tick: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn is_pinned(page_index: usize, scene: &PageScene, history: &SceneHistory) -> bool {
+        scene.has_effective_mutations()
+            || !scene.promoted_node_ids.is_empty()
+            || history.references_page(page_index)
+    }
+
+    fn get_cloned_and_touch(&mut self, page_index: usize) -> Option<Arc<PageScene>> {
+        if let Some((last_used, scene)) = self.entries.get_mut(&page_index) {
+            self.tick = self.tick.wrapping_add(1);
+            *last_used = self.tick;
+            Some(Arc::clone(scene))
+        } else {
+            None
+        }
+    }
+
+    fn peek(&self, page_index: usize) -> Option<&Arc<PageScene>> {
+        self.entries.get(&page_index).map(|(_, scene)| scene)
+    }
+
+    fn insert(
+        &mut self,
+        page_index: usize,
+        scene: Arc<PageScene>,
+        history: &SceneHistory,
+    ) -> Vec<Arc<PageScene>> {
+        self.tick = self.tick.wrapping_add(1);
+        self.entries.insert(page_index, (self.tick, scene));
+        self.evict_excess_clean(history)
+    }
+
+    fn evict_excess_clean(&mut self, history: &SceneHistory) -> Vec<Arc<PageScene>> {
+        let mut evicted = Vec::new();
+        loop {
+            let mut clean_count = 0usize;
+            let mut lru_clean: Option<(usize, u64)> = None;
+            for (&page_idx, (last_used, scene)) in &self.entries {
+                if !Self::is_pinned(page_idx, scene, history) {
+                    clean_count += 1;
+                    if lru_clean.is_none_or(|(_, min_tick)| *last_used < min_tick) {
+                        lru_clean = Some((page_idx, *last_used));
+                    }
+                }
+            }
+            if clean_count <= self.max_clean_entries {
+                break;
+            }
+            let Some((evict_page, _)) = lru_clean else {
+                break;
+            };
+            if let Some((_, scene)) = self.entries.remove(&evict_page) {
+                evicted.push(scene);
+            }
+        }
+        evicted
+    }
+
+    fn fork_pinned(&self) -> Self {
+        let mut forked = Self::new(self.max_clean_entries);
+        for (&page_idx, &(last_used, ref scene)) in &self.entries {
+            if scene.has_effective_mutations() || !scene.promoted_node_ids.is_empty() {
+                forked
+                    .entries
+                    .insert(page_idx, (last_used, Arc::clone(scene)));
+                if last_used > forked.tick {
+                    forked.tick = last_used;
+                }
+            }
+        }
+        forked
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Arc<PageScene>> {
+        self.entries.values().map(|(_, scene)| scene)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&usize, &Arc<PageScene>)> {
+        self.entries.iter().map(|(idx, (_, scene))| (idx, scene))
+    }
+
+    fn to_scene_map(&self) -> HashMap<usize, Arc<PageScene>> {
+        self.entries
+            .iter()
+            .map(|(&idx, (_, scene))| (idx, Arc::clone(scene)))
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(test)]
+    fn contains_key(&self, page_index: &usize) -> bool {
+        self.entries.contains_key(page_index)
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SessionCacheStats {
+    pub(crate) scene_entries: usize,
+    pub(crate) layout_entries: usize,
+    pub(crate) page_content_entries: usize,
+    pub(crate) page_content_bytes: usize,
+    pub(crate) preview_template_entries: usize,
+    pub(crate) preview_template_bytes: usize,
+}
+
+fn collect_group_text_node_ids(group: &GroupNode, out: &mut Vec<String>) {
+    for child in &group.children {
+        match child.as_ref() {
+            SceneNode::TextFrame(tf) => out.push(tf.id.clone()),
+            SceneNode::Group(sub) => collect_group_text_node_ids(sub, out),
+            _ => {}
+        }
+    }
+}
+
 /// Portable editing session owning the zero-copy PDF reader, retained per-page scene graphs,
 /// font atlas, delta-synced outline tracker, and persistent O(1) undo/redo history.
 pub struct PdfSession {
     source: Arc<dyn ByteSource>,
     reader: Arc<PdfDocumentReader>,
-    scenes: HashMap<usize, Arc<PageScene>>,
+    scenes: PageSceneCache,
     layouts: HashMap<String, Arc<ShapedTextLayout>>,
     history: SceneHistory,
     font_atlas: FontAtlas,
     synced_outlines: HashSet<u32>,
-    page_content_cache: HashMap<usize, Arc<[u8]>>,
+    page_content_cache: PageContentCache,
     subset_font_cache: SubsetFontCache,
-    preview_template_cache: HashMap<usize, Arc<PreviewPageTemplate>>,
+    preview_template_cache: PreviewTemplateCache,
     revision: u64,
 }
 
@@ -311,31 +458,48 @@ impl PdfSession {
         Ok(Self {
             source,
             reader,
-            scenes: HashMap::new(),
+            scenes: PageSceneCache::new(DEFAULT_CLEAN_SCENE_CACHE_CAPACITY),
             layouts: HashMap::new(),
             history: SceneHistory::new(64, 900),
             font_atlas: FontAtlas::new(font_provider),
             synced_outlines: HashSet::new(),
-            page_content_cache: HashMap::new(),
+            page_content_cache: PageContentCache::new(),
             subset_font_cache: SubsetFontCache::new(),
-            preview_template_cache: HashMap::new(),
+            preview_template_cache: PreviewTemplateCache::new(),
             revision: 1,
         })
     }
 
     /// Create an independent draft at the current revision without reading the file again.
+    ///
+    /// Clones only pinned dirty/promoted scenes (and their associated text layouts) and starts
+    /// `page_content_cache` and `preview_template_cache` empty so clean pages do not duplicate
+    /// native heap caches across drafts.
     pub fn fork_for_edit(&self) -> Self {
+        let forked_scenes = self.scenes.fork_pinned();
+        let mut retained_node_ids = HashSet::new();
+        for scene in forked_scenes.values() {
+            let mut ids = Vec::new();
+            collect_group_text_node_ids(&scene.root, &mut ids);
+            retained_node_ids.extend(ids);
+        }
+        let forked_layouts = self
+            .layouts
+            .iter()
+            .filter(|(node_id, _)| retained_node_ids.contains(node_id.as_str()))
+            .map(|(node_id, layout)| (node_id.clone(), Arc::clone(layout)))
+            .collect();
         Self {
             source: Arc::clone(&self.source),
             reader: Arc::clone(&self.reader),
-            scenes: self.scenes.clone(),
-            layouts: self.layouts.clone(),
+            scenes: forked_scenes,
+            layouts: forked_layouts,
             history: SceneHistory::new(64, 900),
             font_atlas: self.font_atlas.fork_for_edit(),
             synced_outlines: HashSet::new(),
-            page_content_cache: self.page_content_cache.clone(),
+            page_content_cache: PageContentCache::new(),
             subset_font_cache: self.subset_font_cache.clone(),
-            preview_template_cache: self.preview_template_cache.clone(),
+            preview_template_cache: PreviewTemplateCache::new(),
             revision: self.revision,
         }
     }
@@ -354,15 +518,70 @@ impl PdfSession {
         &self.font_atlas
     }
 
-    /// Lazily parses and caches the retained Z-ordered `PageScene` for a single page.
-    pub fn ensure_page_scene(&mut self, page_index: usize) -> PdfResult<Arc<PageScene>> {
-        if let Some(existing) = self.scenes.get(&page_index) {
-            return Ok(Arc::clone(existing));
+    #[cfg(test)]
+    pub(crate) fn cache_entry_stats(&self) -> SessionCacheStats {
+        SessionCacheStats {
+            scene_entries: self.scenes.len(),
+            layout_entries: self.layouts.len(),
+            page_content_entries: self.page_content_cache.len(),
+            page_content_bytes: self.page_content_cache.total_bytes(),
+            preview_template_entries: self.preview_template_cache.len(),
+            preview_template_bytes: self.preview_template_cache.total_bytes(),
+        }
+    }
+
+    fn insert_scene(&mut self, page_index: usize, scene: Arc<PageScene>) {
+        let evicted = self.scenes.insert(page_index, scene, &self.history);
+        if !evicted.is_empty() && !self.layouts.is_empty() {
+            let mut node_ids = Vec::new();
+            for evicted_scene in evicted {
+                node_ids.clear();
+                collect_group_text_node_ids(&evicted_scene.root, &mut node_ids);
+                for node_id in &node_ids {
+                    self.layouts.remove(node_id);
+                }
+            }
+        }
+    }
+
+    fn with_page_scene_readonly<T>(
+        &mut self,
+        page_index: usize,
+        f: impl FnOnce(&PageScene, &FontAtlas) -> T,
+    ) -> PdfResult<T> {
+        if let Some(scene) = self.scenes.peek(page_index) {
+            return Ok(f(scene, &self.font_atlas));
         }
         let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
         let resolved_page = self.reader.page(pdf_slice, page_index)?.clone();
-        let raw_content = if let Some(cached) = self.page_content_cache.get(&page_index) {
-            Arc::clone(cached)
+        let owned_content;
+        let raw_content: &[u8] = if let Some(cached) = self.page_content_cache.peek(page_index) {
+            cached
+        } else {
+            owned_content = self
+                .reader
+                .read_page_content_bytes(pdf_slice, &resolved_page)?;
+            &owned_content
+        };
+        let transient_scene = PageSceneParser::parse_page_with_source_and_content(
+            &self.reader,
+            &self.source,
+            &resolved_page,
+            raw_content,
+            &mut self.font_atlas,
+        )?;
+        Ok(f(&transient_scene, &self.font_atlas))
+    }
+
+    /// Lazily parses and caches the retained Z-ordered `PageScene` for a single page.
+    pub fn ensure_page_scene(&mut self, page_index: usize) -> PdfResult<Arc<PageScene>> {
+        if let Some(existing) = self.scenes.get_cloned_and_touch(page_index) {
+            return Ok(existing);
+        }
+        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
+        let resolved_page = self.reader.page(pdf_slice, page_index)?.clone();
+        let raw_content = if let Some(cached) = self.page_content_cache.get(page_index) {
+            cached
         } else {
             let decoded: Arc<[u8]> = Arc::from(
                 self.reader
@@ -379,22 +598,26 @@ impl PdfSession {
             &raw_content,
             &mut self.font_atlas,
         )?);
-        self.scenes.insert(page_index, Arc::clone(&parsed));
+        self.insert_scene(page_index, Arc::clone(&parsed));
         Ok(parsed)
     }
 
     /// Lists all `TextFrameNode`s on `page_index` with exact coordinates and styles.
+    ///
+    /// Reuses an already-cached `PageScene` when present so unsaved edits remain visible;
+    /// otherwise parses transiently without pinning the page in `PdfSession` caches.
     pub fn list_text_nodes(&mut self, page_index: usize) -> PdfResult<Vec<TextNodeSummary>> {
-        let scene = self.ensure_page_scene(page_index)?;
-        let mut out = Vec::new();
-        collect_text_summaries(
-            &scene.root,
-            scene.width_pt,
-            scene.height_pt,
-            &self.font_atlas,
-            &mut out,
-        );
-        Ok(out)
+        self.with_page_scene_readonly(page_index, |scene, font_atlas| {
+            let mut out = Vec::new();
+            collect_text_summaries(
+                &scene.root,
+                scene.width_pt,
+                scene.height_pt,
+                font_atlas,
+                &mut out,
+            );
+            out
+        })
     }
 
     /// Lists `TextNodeSummary` items on `page_index` ordered by Tagged PDF structure tree
@@ -403,13 +626,14 @@ impl PdfSession {
         &mut self,
         page_index: usize,
     ) -> PdfResult<Vec<TextNodeSummary>> {
-        let scene = self.ensure_page_scene(page_index)?;
-        let frames = reading_order_text_frames(&scene.root);
-        Ok(frames
-            .into_iter()
-            .filter(|tf| !tf.is_invisible())
-            .map(|tf| summarize_text_frame(tf, scene.width_pt, scene.height_pt, &self.font_atlas))
-            .collect())
+        self.with_page_scene_readonly(page_index, |scene, font_atlas| {
+            let frames = reading_order_text_frames(&scene.root);
+            frames
+                .into_iter()
+                .filter(|tf| !tf.is_invisible())
+                .map(|tf| summarize_text_frame(tf, scene.width_pt, scene.height_pt, font_atlas))
+                .collect()
+        })
     }
 
     /// Extracts full plain text for `page_index` in Tagged PDF / visual reading order.
@@ -418,28 +642,7 @@ impl PdfSession {
     /// otherwise parses transiently without retaining the `PageScene` or decompressed content
     /// stream in `PdfSession` caches.
     pub fn extract_page_text(&mut self, page_index: usize) -> PdfResult<String> {
-        if let Some(scene) = self.scenes.get(&page_index) {
-            return Ok(extract_scene_plain_text(scene));
-        }
-        let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
-        let resolved_page = self.reader.page(pdf_slice, page_index)?.clone();
-        let owned_content;
-        let raw_content: &[u8] = if let Some(cached) = self.page_content_cache.get(&page_index) {
-            cached
-        } else {
-            owned_content = self
-                .reader
-                .read_page_content_bytes(pdf_slice, &resolved_page)?;
-            &owned_content
-        };
-        let transient_scene = PageSceneParser::parse_page_with_source_and_content(
-            &self.reader,
-            &self.source,
-            &resolved_page,
-            raw_content,
-            &mut self.font_atlas,
-        )?;
-        Ok(extract_scene_plain_text(&transient_scene))
+        self.with_page_scene_readonly(page_index, |scene, _| extract_scene_plain_text(scene))
     }
 
     /// Extracts reading-order plain text for every page of the open document.
@@ -454,10 +657,11 @@ impl PdfSession {
 
     /// Lists reconstructed paragraph/column box metadata for every text node on `page_index`.
     pub fn list_text_node_details(&mut self, page_index: usize) -> PdfResult<Vec<TextNodeDetail>> {
-        let scene = self.ensure_page_scene(page_index)?;
-        let mut out = Vec::new();
-        collect_text_details(&scene.root, &self.font_atlas, &mut out);
-        Ok(out)
+        self.with_page_scene_readonly(page_index, |scene, font_atlas| {
+            let mut out = Vec::new();
+            collect_text_details(&scene.root, font_atlas, &mut out);
+            out
+        })
     }
 
     /// Lists combined summary + detail records for every visible `TextFrameNode` on `page_index`
@@ -467,33 +671,34 @@ impl PdfSession {
         page_index: usize,
         reading_order: bool,
     ) -> PdfResult<Vec<TextBlockRecord>> {
-        let scene = self.ensure_page_scene(page_index)?;
-        if reading_order {
-            let frames = reading_order_text_frames(&scene.root);
-            Ok(frames
-                .into_iter()
-                .filter(|tf| !tf.is_invisible())
-                .map(|tf| TextBlockRecord {
-                    summary: summarize_text_frame(
-                        tf,
-                        scene.width_pt,
-                        scene.height_pt,
-                        &self.font_atlas,
-                    ),
-                    detail: detail_text_frame(tf, &self.font_atlas),
-                })
-                .collect())
-        } else {
-            let mut out = Vec::new();
-            collect_text_blocks(
-                &scene.root,
-                scene.width_pt,
-                scene.height_pt,
-                &self.font_atlas,
-                &mut out,
-            );
-            Ok(out)
-        }
+        self.with_page_scene_readonly(page_index, |scene, font_atlas| {
+            if reading_order {
+                let frames = reading_order_text_frames(&scene.root);
+                frames
+                    .into_iter()
+                    .filter(|tf| !tf.is_invisible())
+                    .map(|tf| TextBlockRecord {
+                        summary: summarize_text_frame(
+                            tf,
+                            scene.width_pt,
+                            scene.height_pt,
+                            font_atlas,
+                        ),
+                        detail: detail_text_frame(tf, font_atlas),
+                    })
+                    .collect()
+            } else {
+                let mut out = Vec::new();
+                collect_text_blocks(
+                    &scene.root,
+                    scene.width_pt,
+                    scene.height_pt,
+                    font_atlas,
+                    &mut out,
+                );
+                out
+            }
+        })
     }
 
     /// Extracts combined summary + detail records for every visible `TextFrameNode` across all
@@ -512,10 +717,11 @@ impl PdfSession {
 
     /// Lists all extracted `VectorPathNode`s on `page_index` with visual bounds and colors.
     pub fn list_vector_nodes(&mut self, page_index: usize) -> PdfResult<Vec<VectorNodeSummary>> {
-        let scene = self.ensure_page_scene(page_index)?;
-        let mut out = Vec::new();
-        collect_vector_summaries(&scene.root, page_index, &mut out);
-        Ok(out)
+        self.with_page_scene_readonly(page_index, |scene, _| {
+            let mut out = Vec::new();
+            collect_vector_summaries(&scene.root, page_index, &mut out);
+            out
+        })
     }
 
     /// Hit-tests `VectorPathNode`s on `page_index` in reverse Z-order, returning the top-most vector node ID.
@@ -532,7 +738,7 @@ impl PdfSession {
     fn ensure_editable_text_node(&self, page_index: usize, node_id: &str) -> PdfResult<()> {
         let scene = self
             .scenes
-            .get(&page_index)
+            .peek(page_index)
             .ok_or(PdfError::PageOutOfBounds(page_index))?;
         if let Some(tf) = scene.find_text_node(node_id) {
             if tf.is_invisible() {
@@ -569,7 +775,7 @@ impl PdfSession {
             None,
         ));
 
-        self.scenes.insert(page_index, next_scene);
+        self.insert_scene(page_index, next_scene);
         self.layouts
             .insert(node_id.to_string(), Arc::clone(&shaped));
         self.synced_outlines.clear();
@@ -672,7 +878,7 @@ impl PdfSession {
             Arc::clone(&next_scene),
             timestamp_ms,
         );
-        self.scenes.insert(page_index, next_scene);
+        self.insert_scene(page_index, next_scene);
         if evict_layout {
             self.layouts.remove(node_id);
         }
@@ -707,8 +913,8 @@ impl PdfSession {
 
     pub fn build_layer_preview_pdfs(&mut self, page_index: usize) -> PdfResult<LayerPreviewPdfs> {
         let scene = self.ensure_page_scene(page_index)?;
-        let raw_content = if let Some(cached) = self.page_content_cache.get(&page_index) {
-            Arc::clone(cached)
+        let raw_content = if let Some(cached) = self.page_content_cache.get(page_index) {
+            cached
         } else {
             let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
             let resolved = self.reader.page(pdf_slice, page_index)?;
@@ -856,7 +1062,7 @@ impl PdfSession {
             Arc::clone(&final_scene),
             timestamp_ms,
         );
-        self.scenes.insert(page_index, final_scene);
+        self.insert_scene(page_index, final_scene);
         self.layouts
             .insert(node_id.to_string(), Arc::clone(&shaped));
         self.revision += 1;
@@ -1275,7 +1481,7 @@ impl PdfSession {
             HistoryDirection::Undo => &entry.before,
             HistoryDirection::Redo => &entry.after,
         };
-        self.scenes.insert(page_index, Arc::clone(target_scene));
+        self.insert_scene(page_index, Arc::clone(target_scene));
         self.revision += 1;
 
         let mut bytes = Vec::new();
@@ -1387,7 +1593,7 @@ impl PdfSession {
             Arc::clone(&next_scene),
             timestamp_ms,
         );
-        self.scenes.insert(page_index, next_scene);
+        self.insert_scene(page_index, next_scene);
         self.revision += 1;
 
         Ok(MutationFrame {
@@ -1581,7 +1787,7 @@ impl PdfSession {
             Arc::clone(&next_scene),
             timestamp_ms,
         );
-        self.scenes.insert(page_index, next_scene);
+        self.insert_scene(page_index, next_scene);
         self.revision += 1;
 
         Ok((
@@ -1600,7 +1806,7 @@ impl PdfSession {
 
     /// Returns the cached `PageScene` for `page_index` if already parsed.
     pub fn get_page_scene(&self, page_index: usize) -> Option<Arc<PageScene>> {
-        self.scenes.get(&page_index).cloned()
+        self.scenes.peek(page_index).cloned()
     }
 
     /// Returns the latest `ShapedTextLayout` for `node_id` (used by live compositors & CI).
@@ -1611,14 +1817,14 @@ impl PdfSession {
     /// Returns the collision obstruction message for `node_id` on `page_index`, if any.
     pub fn check_text_collision(&self, page_index: usize, node_id: &str) -> Option<String> {
         self.scenes
-            .get(&page_index)
+            .peek(page_index)
             .and_then(|s| s.find_text_node(node_id))
             .and_then(|tf| tf.obstructed_reason.clone())
     }
 
     /// Reports an edit that cannot preserve the original font or paint operations.
     pub fn check_text_edit_fidelity(&self, page_index: usize, node_id: &str) -> Option<String> {
-        let node = self.scenes.get(&page_index)?.find_text_node(node_id)?;
+        let node = self.scenes.peek(page_index)?.find_text_node(node_id)?;
         if !node.has_effective_mutation() {
             return None;
         }
@@ -1718,8 +1924,8 @@ impl PdfSession {
             return Err(PdfError::Unsupported(reason));
         }
         self.ensure_styled_text_layouts(Some(page_index), false);
-        let raw_content = if let Some(cached) = self.page_content_cache.get(&page_index) {
-            Arc::clone(cached)
+        let raw_content = if let Some(cached) = self.page_content_cache.get(page_index) {
+            cached
         } else {
             let pdf_slice = self.reader.pdf_slice(self.source.as_slice());
             let resolved = self.reader.page(pdf_slice, page_index)?;
@@ -1754,10 +1960,11 @@ impl PdfSession {
             }
         }
         self.ensure_styled_text_layouts(None, false);
+        let scenes_map = self.scenes.to_scene_map();
         SceneToPdfCompiler::compile_with_options_and_caches(
             &self.reader,
             self.source.as_slice(),
-            &self.scenes,
+            &scenes_map,
             &self.layouts,
             SaveCompileOptions {
                 mode,
@@ -1778,10 +1985,11 @@ impl PdfSession {
             }
         }
         self.ensure_styled_text_layouts(None, false);
+        let scenes_map = self.scenes.to_scene_map();
         SceneToPdfCompiler::compile_save_output_with_options_and_caches(
             &self.reader,
             self.source.as_slice(),
-            &self.scenes,
+            &scenes_map,
             &self.layouts,
             SaveCompileOptions {
                 mode,
@@ -1796,10 +2004,11 @@ impl PdfSession {
     /// re-anchoring splice path (bypassing `has_effective_mutations()` short-circuiting for CI).
     pub fn compile_save_force_splice(&mut self, mode: SaveMode) -> PdfResult<Vec<u8>> {
         self.ensure_styled_text_layouts(None, true);
+        let scenes_map = self.scenes.to_scene_map();
         SceneToPdfCompiler::compile_with_options_and_caches(
             &self.reader,
             self.source.as_slice(),
-            &self.scenes,
+            &scenes_map,
             &self.layouts,
             SaveCompileOptions {
                 mode,
@@ -1825,7 +2034,7 @@ impl PdfSession {
                 || (force_splice_promoted && !scene.promoted_node_ids.is_empty())
         };
         if let Some(page_index) = target_page {
-            if let Some(scene) = self.scenes.get(&page_index)
+            if let Some(scene) = self.scenes.peek(page_index)
                 && page_needs_shaping(scene)
             {
                 Self::gather_styled_text_nodes(
@@ -1837,7 +2046,7 @@ impl PdfSession {
                 );
             }
         } else {
-            for (&page_index, scene) in &self.scenes {
+            for (&page_index, scene) in self.scenes.iter() {
                 if page_needs_shaping(scene) {
                     Self::gather_styled_text_nodes(
                         &scene.root,
@@ -1855,7 +2064,7 @@ impl PdfSession {
             }
             let Some(node) = self
                 .scenes
-                .get(&page_index)
+                .peek(page_index)
                 .and_then(|s| s.find_text_node(&node_id))
             else {
                 continue;

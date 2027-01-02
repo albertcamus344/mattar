@@ -5,12 +5,17 @@ import android.graphics.Bitmap
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
+import com.mattar.app.model.PdfHighlightAnnotation
 import com.mattar.app.model.PdfInkAnnotation
+import com.mattar.app.model.PdfNoteAnnotation
 import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
+import com.mattar.app.model.PdfStrikeoutAnnotation
+import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.StampType
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -19,6 +24,8 @@ import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
 import org.junit.Assert.assertArrayEquals
@@ -691,5 +698,297 @@ class EditorMetadataLoaderTest {
                 .format(medianScopedMs, medianFullMs),
             medianScopedMs < medianFullMs,
         )
+    }
+
+    private fun buildMixedAllDomainsAnnotationFixture(name: String, pageCount: Int): File {
+        val file = buildRichMultiPageFixture(name, pageCount = pageCount)
+        for (p in 0 until pageCount) {
+            assertTrue(
+                pdfOps.addNoteAnnotation(
+                    file,
+                    PdfNoteAnnotation(
+                        id = "note_p$p",
+                        pageIndex = p,
+                        x = 120f + (p % 4) * 20f,
+                        y = 140f,
+                        contents = "Sticky note on page $p",
+                        color = 0xFFFFD54F.toInt(),
+                    ),
+                ),
+            )
+            assertTrue(
+                pdfOps.addHighlight(
+                    file,
+                    PdfHighlightAnnotation(
+                        id = "hl_p$p",
+                        pageIndex = p,
+                        x = 60f,
+                        y = 80f,
+                        width = 160f,
+                        height = 14f,
+                        color = 0xFFFFEB3B.toInt(),
+                        opacity = 0.45f,
+                    ),
+                ),
+            )
+            if (p % 2 == 0) {
+                assertTrue(
+                    pdfOps.addUnderline(
+                        file,
+                        PdfUnderlineAnnotation(
+                            id = "ul_p$p",
+                            pageIndex = p,
+                            x = 60f,
+                            y = 104f,
+                            width = 140f,
+                            height = 12f,
+                            color = 0xFF2196F3.toInt(),
+                        ),
+                    ),
+                )
+            } else {
+                assertTrue(
+                    pdfOps.addStrikeout(
+                        file,
+                        PdfStrikeoutAnnotation(
+                            id = "so_p$p",
+                            pageIndex = p,
+                            x = 60f,
+                            y = 124f,
+                            width = 140f,
+                            height = 12f,
+                            color = 0xFFF44336.toInt(),
+                        ),
+                    ),
+                )
+            }
+        }
+        return file
+    }
+
+    @Test
+    fun unifiedSinglePassAnnotationsMatchAllFiveStandaloneExtractorsAndDomainSubsets() {
+        val fixture = buildMixedAllDomainsAnnotationFixture("mixed_all_5_domains.pdf", pageCount = 4)
+
+        PdfBoxMemory.load(fixture).use { doc ->
+            val expectedInk = pdfOps.extractInkAnnotations(doc)
+            val expectedShapes = pdfOps.extractShapeAnnotations(doc)
+            val expectedStamps = pdfOps.extractStampAnnotations(doc)
+            val expectedNotes = pdfOps.extractNoteAnnotations(doc)
+            val expectedMarkups = pdfOps.extractTextMarkupAnnotations(doc)
+
+            assertTrue(expectedInk.isNotEmpty())
+            assertTrue(expectedShapes.isNotEmpty())
+            assertTrue(expectedStamps.isNotEmpty())
+            assertEquals(4, expectedNotes.size)
+            assertEquals(8, expectedMarkups.size)
+
+            val unified = pdfOps.extractAnnotations(doc)
+            assertEquals(expectedInk, unified.inkAnnotations)
+            assertEquals(expectedShapes, unified.shapeAnnotations)
+            assertEquals(expectedStamps, unified.stampAnnotations)
+            assertEquals(expectedNotes, unified.noteAnnotations)
+            assertEquals(expectedMarkups, unified.markupAnnotations)
+
+            // Verify subset domain filtering skips non-requested domains
+            val subsetPages = setOf(0, 2)
+            val subset = pdfOps.extractAnnotations(
+                doc = doc,
+                pageIndices = subsetPages,
+                domains = setOf(EditorRefreshDomain.NOTES, EditorRefreshDomain.MARKUPS),
+            )
+            assertTrue(subset.inkAnnotations.isEmpty())
+            assertTrue(subset.shapeAnnotations.isEmpty())
+            assertTrue(subset.stampAnnotations.isEmpty())
+            assertEquals(pdfOps.extractNoteAnnotations(doc, subsetPages), subset.noteAnnotations)
+            assertEquals(pdfOps.extractTextMarkupAnnotations(doc, subsetPages), subset.markupAnnotations)
+        }
+    }
+
+    @Test
+    fun unifiedSinglePassIsolatesFaultInSingleAnnotationDomain() {
+        val fixture = buildMixedAllDomainsAnnotationFixture("unified_fault_isolation.pdf", pageCount = 2)
+
+        PdfBoxMemory.load(fixture).use { baseDoc ->
+            val baseline = pdfOps.extractAnnotations(baseDoc)
+            assertTrue(baseline.inkAnnotations.isNotEmpty())
+            assertTrue(baseline.shapeAnnotations.isNotEmpty())
+            assertTrue(baseline.stampAnnotations.isNotEmpty())
+            assertTrue(baseline.noteAnnotations.isNotEmpty())
+            assertTrue(baseline.markupAnnotations.isNotEmpty())
+
+            val throwingShapeAnnot = object : PDAnnotationMarkup(
+                COSDictionary().apply {
+                    setName(COSName.TYPE, "Annot")
+                    setName(COSName.SUBTYPE, "Square")
+                },
+            ) {
+                override fun getRectangle(): PDRectangle {
+                    throw IllegalStateException("simulated corrupt shape rect")
+                }
+            }
+
+            val wrappedDoc = object : PDDocument(baseDoc.document) {
+                override fun getPage(pageIndex: Int): PDPage {
+                    val original = super.getPage(pageIndex)
+                    return object : PDPage(original.cosObject) {
+                        override fun getAnnotations(): MutableList<PDAnnotation> {
+                            val list = super.getAnnotations().toMutableList()
+                            if (pageIndex == 0) {
+                                list.add(throwingShapeAnnot)
+                            }
+                            return list
+                        }
+                    }
+                }
+            }
+
+            val isolated = pdfOps.extractAnnotations(wrappedDoc)
+            assertTrue(
+                "Failing shape domain must return empty list in unified pass",
+                isolated.shapeAnnotations.isEmpty(),
+            )
+            assertEquals(baseline.inkAnnotations, isolated.inkAnnotations)
+            assertEquals(baseline.stampAnnotations, isolated.stampAnnotations)
+            assertEquals(baseline.noteAnnotations, isolated.noteAnnotations)
+            assertEquals(baseline.markupAnnotations, isolated.markupAnnotations)
+        }
+    }
+
+    @Test
+    fun pageAnnotationsReadAtMostOncePerTargetPageAcrossLoadLoadAnnotationsAndLoadPages() {
+        val fixture = buildMixedAllDomainsAnnotationFixture("single_pass_read_count.pdf", pageCount = 4)
+
+        fun runWithCountingDoc(block: (EditorMetadataLoader, IntArray) -> Unit) {
+            val readsPerPage = IntArray(4)
+            val countingLoader = EditorMetadataLoader(
+                contentEngine = contentEngine,
+                advancedEngine = pdfOps,
+                documentLoader = { file ->
+                    val realDoc = PdfBoxMemory.load(file)
+                    object : PDDocument(realDoc.document) {
+                        override fun getPage(pageIndex: Int): PDPage {
+                            val original = super.getPage(pageIndex)
+                            return object : PDPage(original.cosObject) {
+                                override fun getAnnotations(): MutableList<PDAnnotation> {
+                                    readsPerPage[pageIndex]++
+                                    return super.getAnnotations()
+                                }
+                            }
+                        }
+
+                        override fun close() {
+                            realDoc.close()
+                        }
+                    }
+                },
+            )
+            block(countingLoader, readsPerPage)
+        }
+
+        // 1. Full EditorMetadataLoader.load
+        runWithCountingDoc { countingLoader, readsPerPage ->
+            val snapshot = countingLoader.load(fixture)
+            assertTrue(snapshot.inkAnnotations.isNotEmpty())
+            assertTrue(snapshot.shapeAnnotations.isNotEmpty())
+            assertTrue(snapshot.stampAnnotations.isNotEmpty())
+            assertEquals(4, snapshot.noteAnnotations.size)
+            assertEquals(8, snapshot.markupAnnotations.size)
+            readsPerPage.forEachIndexed { pageIdx, count ->
+                assertTrue(
+                    "load() must read page.annotations at most once for page $pageIdx, got $count",
+                    count <= 1,
+                )
+            }
+        }
+
+        // 2. EditorMetadataLoader.loadAnnotations
+        runWithCountingDoc { countingLoader, readsPerPage ->
+            val snapshot = countingLoader.loadAnnotations(fixture)
+            assertTrue(snapshot.inkAnnotations.isNotEmpty())
+            assertEquals(4, snapshot.noteAnnotations.size)
+            readsPerPage.forEachIndexed { pageIdx, count ->
+                assertTrue(
+                    "loadAnnotations() must read page.annotations at most once for page $pageIdx, got $count",
+                    count <= 1,
+                )
+            }
+        }
+
+        // 3. Multi-domain EditorMetadataLoader.loadPages
+        val targetPages = setOf(0, 2)
+        runWithCountingDoc { countingLoader, readsPerPage ->
+            val snapshot = countingLoader.loadPages(
+                file = fixture,
+                pageIndices = targetPages,
+                domains = EditorRefreshDomain.ANNOTATION_DOMAINS,
+            )
+            assertEquals(2, snapshot.noteAnnotations.size)
+            for (pageIdx in 0 until 4) {
+                val expectedMax = if (pageIdx in targetPages) 1 else 0
+                assertTrue(
+                    "loadPages() must read page.annotations at most $expectedMax time(s) for page $pageIdx, got ${readsPerPage[pageIdx]}",
+                    readsPerPage[pageIdx] <= expectedMax,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun benchmarkUnifiedSinglePassAnnotationsVsFiveSequentialExtractors() {
+        val fixture = buildMixedAllDomainsAnnotationFixture("benchmark_annotations_20pages.pdf", pageCount = 20)
+
+        PdfBoxMemory.load(fixture).use { doc ->
+            // Warm up JIT and PDFBox internals
+            repeat(3) {
+                pdfOps.extractInkAnnotations(doc)
+                pdfOps.extractShapeAnnotations(doc)
+                pdfOps.extractStampAnnotations(doc)
+                pdfOps.extractNoteAnnotations(doc)
+                pdfOps.extractTextMarkupAnnotations(doc)
+                pdfOps.extractAnnotations(doc)
+            }
+
+            val iterations = 11
+            val fivePassNs = LongArray(iterations)
+            val onePassNs = LongArray(iterations)
+
+            for (i in 0 until iterations) {
+                val startFive = System.nanoTime()
+                val inks = pdfOps.extractInkAnnotations(doc)
+                val shapes = pdfOps.extractShapeAnnotations(doc)
+                val stamps = pdfOps.extractStampAnnotations(doc)
+                val notes = pdfOps.extractNoteAnnotations(doc)
+                val markups = pdfOps.extractTextMarkupAnnotations(doc)
+                fivePassNs[i] = System.nanoTime() - startFive
+
+                val startOne = System.nanoTime()
+                val unified = pdfOps.extractAnnotations(doc)
+                onePassNs[i] = System.nanoTime() - startOne
+
+                assertEquals(inks, unified.inkAnnotations)
+                assertEquals(shapes, unified.shapeAnnotations)
+                assertEquals(stamps, unified.stampAnnotations)
+                assertEquals(notes, unified.noteAnnotations)
+                assertEquals(markups, unified.markupAnnotations)
+            }
+
+            val medianFiveMs = fivePassNs.sorted()[iterations / 2] / 1_000_000.0
+            val medianOneMs = onePassNs.sorted()[iterations / 2] / 1_000_000.0
+            val speedup = medianFiveMs / medianOneMs.coerceAtLeast(0.001)
+            val reductionPct = ((medianFiveMs - medianOneMs) / medianFiveMs) * 100.0
+
+            println(
+                "BENCHMARK Single-Pass Annotations (20-page annotated fixture): " +
+                    "5-pass median=%.3f ms, 1-pass median=%.3f ms, speedup=%.2fx, reduction=%.1f%%"
+                        .format(medianFiveMs, medianOneMs, speedup, reductionPct),
+            )
+
+            assertTrue(
+                "Single-pass annotation extraction median (%.3f ms) should be faster than 5 sequential extractors (%.3f ms)"
+                    .format(medianOneMs, medianFiveMs),
+                medianOneMs < medianFiveMs,
+            )
+        }
     }
 }

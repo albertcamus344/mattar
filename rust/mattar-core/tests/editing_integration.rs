@@ -4314,7 +4314,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
         let p14_id = p14.id.clone();
 
         // Neighbor `p0_text_14` must have zero flow delta before rotation.
-        let scene_before = session.get_page_scene(0).expect("scene before");
+        let scene_before = session.ensure_page_scene(0).expect("scene before");
         let p14_before = scene_before
             .find_text_node(&p14_id)
             .expect("p0_text_14 node before");
@@ -4386,7 +4386,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
             .expect("p0_text_14 after rotate")
             .id
             .clone();
-        let re_scene = reopened.get_page_scene(0).expect("scene after rotate");
+        let re_scene = reopened.ensure_page_scene(0).expect("scene after rotate");
         let re_p14 = re_scene
             .find_text_node(&re_p14_id)
             .expect("p0_text_14 node after rotate");

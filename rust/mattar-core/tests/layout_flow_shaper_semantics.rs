@@ -214,7 +214,7 @@ fn rotated_pages_detect_columns_merge_paragraphs_and_report_visual_rotation() {
         );
 
         // ShapedGlyph.rotation_deg and compute_selection_rects use visual orientation.
-        let scene = session.get_page_scene(0).expect("scene");
+        let scene = session.ensure_page_scene(0).expect("scene");
         let left_tf = scene.find_text_node(&left.id).unwrap();
         let side_tf = scene.find_text_node(&sideways.id).unwrap();
         let mut atlas = mattar_core::text::font::FontAtlas::new(None);
@@ -402,7 +402,7 @@ fn tw_justified_paragraph_coalesces_runs_reflows_realigns_and_saves_cleanly() {
         .clone();
 
     // Coalesced into 1 StyledTextRun despite differing per-line Tw values.
-    let scene = session.get_page_scene(0).expect("scene");
+    let scene = session.ensure_page_scene(0).expect("scene");
     let para_tf = scene.find_text_node(&para.id).unwrap();
     assert_eq!(
         para_tf.runs.len(),
@@ -528,7 +528,7 @@ fn invisible_ocr_3_tr_frames_are_excluded_from_editing_and_collision_but_preserv
     assert!(extracted_all[0].contains("OCR Layer Below"));
 
     // Locate the invisible OCR frames directly in PageScene.
-    let scene = session.get_page_scene(0).expect("scene");
+    let scene = session.ensure_page_scene(0).expect("scene");
     let mut all_frames = Vec::new();
     collect_all_scene_text_frames(&scene.root, &mut all_frames);
     let ocr_right = all_frames

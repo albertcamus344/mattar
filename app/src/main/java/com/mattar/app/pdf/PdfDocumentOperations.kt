@@ -372,6 +372,227 @@ class PdfDocumentOperations(
         return appDict
     }
 
+    internal data class UnifiedAnnotationExtraction(
+        val annotations: AnnotationMetadataSnapshot = AnnotationMetadataSnapshot(),
+        val linkAnnotations: List<PdfLinkAnnotation> = emptyList(),
+    )
+
+    /**
+     * Extracts all requested annotation domains (ink, shapes, stamps, notes, and text markups)
+     * in a single traversal of [pageIndices], reading [PDPage.getAnnotations] at most once per
+     * page and isolating exceptions per domain so a failure in one domain returns an empty list
+     * for that domain without dropping the others.
+     */
+    fun extractAnnotations(
+        doc: PDDocument,
+        pageIndices: Set<Int> = (0 until doc.numberOfPages).toSet(),
+        domains: Set<EditorRefreshDomain> = EditorRefreshDomain.ANNOTATION_DOMAINS,
+    ): AnnotationMetadataSnapshot = extractAnnotationsWithLinks(
+        doc = doc,
+        pageIndices = pageIndices,
+        domains = domains,
+        includeLinks = false,
+    ).annotations
+
+    internal fun extractAnnotationsWithLinks(
+        doc: PDDocument,
+        pageIndices: Set<Int> = (0 until doc.numberOfPages).toSet(),
+        domains: Set<EditorRefreshDomain> = EditorRefreshDomain.ANNOTATION_DOMAINS,
+        includeLinks: Boolean = true,
+    ): UnifiedAnnotationExtraction {
+        val requested = domains.intersect(EditorRefreshDomain.ANNOTATION_DOMAINS)
+        if (pageIndices.isEmpty() || (requested.isEmpty() && !includeLinks)) {
+            return UnifiedAnnotationExtraction()
+        }
+
+        val wantInk = EditorRefreshDomain.INK in requested
+        val wantShapes = EditorRefreshDomain.SHAPES in requested
+        val wantStamps = EditorRefreshDomain.STAMPS in requested
+        val wantNotes = EditorRefreshDomain.NOTES in requested
+        val wantMarkups = EditorRefreshDomain.MARKUPS in requested
+
+        val inks = if (wantInk) mutableListOf<PdfInkAnnotation>() else null
+        val shapes = if (wantShapes) mutableListOf<PdfShapeAnnotation>() else null
+        val stamps = if (wantStamps) mutableListOf<PdfStampAnnotation>() else null
+        val notes = if (wantNotes) mutableListOf<PdfNoteAnnotation>() else null
+        val markups = if (wantMarkups) mutableListOf<PdfTextMarkupAnnotation>() else null
+        val links = if (includeLinks) mutableListOf<PdfLinkAnnotation>() else null
+
+        var inkFailed = false
+        var shapesFailed = false
+        var stampsFailed = false
+        var notesFailed = false
+        var markupsFailed = false
+        var linksFailed = false
+
+        val totalPages = doc.numberOfPages
+        var pageIndexMap: IdentityHashMap<COSDictionary, Int>? = null
+
+        fun getOrBuildPageIndexMap(): IdentityHashMap<COSDictionary, Int> {
+            pageIndexMap?.let { return it }
+            val built = IdentityHashMap<COSDictionary, Int>(totalPages)
+            for (i in 0 until totalPages) {
+                built[doc.getPage(i).cosObject] = i
+            }
+            pageIndexMap = built
+            onLinkPageIndexMapBuilt?.invoke(totalPages)
+            return built
+        }
+
+        val validPages = pageIndices.filter { it in 0 until totalPages }.sorted()
+        for (pageIndex in validPages) {
+            val page = doc.getPage(pageIndex)
+            val crop = page.cropBox ?: page.mediaBox ?: continue
+            val pageH = crop.height
+            val cropX = crop.lowerLeftX
+            val cropY = crop.lowerLeftY
+            val needRotation = (wantNotes && !notesFailed) || (includeLinks && !linksFailed)
+            val rotation = if (needRotation) ((page.rotation % 360) + 360) % 360 else 0
+            val annots = runCatching { page.annotations }.getOrDefault(emptyList())
+            annots.forEachIndexed { annotIdx, annot ->
+                val subtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
+                when {
+                    subtype == PDAnnotationMarkup.SUB_TYPE_INK -> {
+                        if (wantInk && !inkFailed) {
+                            runCatching {
+                                parseInkAnnotation(annot, pageIndex, annotIdx, cropX, cropY, pageH)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) inks?.add(parsed)
+                            }.onFailure {
+                                inkFailed = true
+                                inks?.clear()
+                            }
+                        }
+                    }
+                    isShapeSubtype(subtype) -> {
+                        if (wantShapes && !shapesFailed) {
+                            runCatching {
+                                parseShapeAnnotation(annot, subtype, pageIndex, annotIdx, cropX, cropY, pageH)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) shapes?.add(parsed)
+                            }.onFailure {
+                                shapesFailed = true
+                                shapes?.clear()
+                            }
+                        }
+                    }
+                    subtype == PDAnnotationRubberStamp.SUB_TYPE -> {
+                        if (wantStamps && !stampsFailed) {
+                            runCatching {
+                                parseStampAnnotation(annot, pageIndex, annotIdx, cropX, cropY, pageH)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) stamps?.add(parsed)
+                            }.onFailure {
+                                stampsFailed = true
+                                stamps?.clear()
+                            }
+                        }
+                    }
+                    annot is PDAnnotationText || subtype == PDAnnotationText.SUB_TYPE -> {
+                        if (wantNotes && !notesFailed) {
+                            runCatching {
+                                parseNoteAnnotation(annot, pageIndex, annotIdx, crop, rotation)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) notes?.add(parsed)
+                            }.onFailure {
+                                notesFailed = true
+                                notes?.clear()
+                            }
+                        }
+                    }
+                    subtype == PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT ||
+                        subtype == PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE ||
+                        subtype == PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT -> {
+                        if (wantMarkups && !markupsFailed) {
+                            runCatching {
+                                parseTextMarkupAnnotation(annot, subtype, pageIndex, annotIdx, cropX, cropY, pageH)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) markups?.add(parsed)
+                            }.onFailure {
+                                markupsFailed = true
+                                markups?.clear()
+                            }
+                        }
+                    }
+                    annot is PDAnnotationLink || subtype == PDAnnotationLink.SUB_TYPE -> {
+                        if (includeLinks && !linksFailed) {
+                            runCatching {
+                                val link = annot as? PDAnnotationLink ?: return@runCatching null
+                                val rect = link.rectangle ?: return@runCatching null
+                                val visualRect = pdfRectToVisualRect(rect, crop, rotation) ?: return@runCatching null
+                                val target = resolveLinkTarget(doc, link, ::getOrBuildPageIndexMap)
+                                    ?: return@runCatching null
+                                PdfLinkAnnotation(
+                                    pageIndex = pageIndex,
+                                    rectPt = visualRect,
+                                    target = target,
+                                )
+                            }.onSuccess { parsed ->
+                                if (parsed != null) links?.add(parsed)
+                            }.onFailure {
+                                linksFailed = true
+                                links?.clear()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return UnifiedAnnotationExtraction(
+            annotations = AnnotationMetadataSnapshot(
+                inkAnnotations = if (inkFailed) emptyList() else inks.orEmpty(),
+                shapeAnnotations = if (shapesFailed) emptyList() else shapes.orEmpty(),
+                stampAnnotations = if (stampsFailed) emptyList() else stamps.orEmpty(),
+                noteAnnotations = if (notesFailed) emptyList() else notes.orEmpty(),
+                markupAnnotations = if (markupsFailed) emptyList() else markups.orEmpty(),
+            ),
+            linkAnnotations = if (linksFailed) emptyList() else links.orEmpty(),
+        )
+    }
+
+    private fun parseTextMarkupAnnotation(
+        annot: PDAnnotation,
+        subtype: String,
+        pageIndex: Int,
+        annotIdx: Int,
+        cropX: Float,
+        cropY: Float,
+        pageH: Float,
+    ): PdfTextMarkupAnnotation? {
+        val markupType = when (subtype) {
+            PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT -> TextMarkupType.HIGHLIGHT
+            PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE -> TextMarkupType.UNDERLINE
+            PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT -> TextMarkupType.STRIKEOUT
+            else -> return null
+        }
+        val rect = annot.rectangle ?: return null
+        val w = rect.width.coerceAtLeast(2f)
+        val h = rect.height.coerceAtLeast(2f)
+        val x = rect.lowerLeftX - cropX
+        val y = cropY + pageH - rect.lowerLeftY - h
+        val defaultColor = when (markupType) {
+            TextMarkupType.HIGHLIGHT -> 0xFFFFEB3B.toInt()
+            TextMarkupType.UNDERLINE -> 0xFF2196F3.toInt()
+            TextMarkupType.STRIKEOUT -> 0xFFF44336.toInt()
+        }
+        val color = pdColorToArgb(annot.color) ?: defaultColor
+        val opacity = (annot as? PDAnnotationMarkup)?.constantOpacity?.takeIf { it > 0f }
+            ?: if (markupType == TextMarkupType.HIGHLIGHT) 0.45f else 1f
+        return PdfTextMarkupAnnotation(
+            id = readMarkupId(annot, pageIndex, annotIdx),
+            pageIndex = pageIndex,
+            type = markupType,
+            x = x,
+            y = y,
+            width = w,
+            height = h,
+            color = color,
+            opacity = opacity,
+            contents = annot.contents.orEmpty(),
+        )
+    }
+
     fun extractTextMarkupAnnotations(
         doc: PDDocument,
         pageIndices: Set<Int> = (0 until doc.numberOfPages).toSet(),
@@ -381,46 +602,15 @@ class PdfDocumentOperations(
         val validPages = pageIndices.filter { it in 0 until doc.numberOfPages }.sorted()
         for (pageIndex in validPages) {
             val page = doc.getPage(pageIndex)
-            val crop = page.cropBox
+            val crop = page.cropBox ?: page.mediaBox ?: continue
             val pageH = crop.height
             val cropX = crop.lowerLeftX
             val cropY = crop.lowerLeftY
             val annots = runCatching { page.annotations }.getOrDefault(emptyList())
             annots.forEachIndexed { annotIdx, annot ->
                 val subtype = annot.subtype ?: return@forEachIndexed
-                val markupType = when (subtype) {
-                    PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT -> TextMarkupType.HIGHLIGHT
-                    PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE -> TextMarkupType.UNDERLINE
-                    PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT -> TextMarkupType.STRIKEOUT
-                    else -> return@forEachIndexed
-                }
-                val rect = annot.rectangle ?: return@forEachIndexed
-                val w = rect.width.coerceAtLeast(2f)
-                val h = rect.height.coerceAtLeast(2f)
-                val x = rect.lowerLeftX - cropX
-                val y = cropY + pageH - rect.lowerLeftY - h
-                val defaultColor = when (markupType) {
-                    TextMarkupType.HIGHLIGHT -> 0xFFFFEB3B.toInt()
-                    TextMarkupType.UNDERLINE -> 0xFF2196F3.toInt()
-                    TextMarkupType.STRIKEOUT -> 0xFFF44336.toInt()
-                }
-                val color = pdColorToArgb(annot.color) ?: defaultColor
-                val opacity = (annot as? PDAnnotationMarkup)?.constantOpacity?.takeIf { it > 0f }
-                    ?: if (markupType == TextMarkupType.HIGHLIGHT) 0.45f else 1f
-                result.add(
-                    PdfTextMarkupAnnotation(
-                        id = readMarkupId(annot, pageIndex, annotIdx),
-                        pageIndex = pageIndex,
-                        type = markupType,
-                        x = x,
-                        y = y,
-                        width = w,
-                        height = h,
-                        color = color,
-                        opacity = opacity,
-                        contents = annot.contents.orEmpty(),
-                    ),
-                )
+                parseTextMarkupAnnotation(annot, subtype, pageIndex, annotIdx, cropX, cropY, pageH)
+                    ?.let(result::add)
             }
         }
         return result
@@ -595,6 +785,80 @@ class PdfDocumentOperations(
     fun extractInkAnnotations(doc: PDDocument): List<PdfInkAnnotation> =
         extractInkAnnotations(doc, (0 until doc.numberOfPages).toSet())
 
+    private fun parseInkAnnotation(
+        annot: PDAnnotation,
+        pageIndex: Int,
+        annotIdx: Int,
+        cropX: Float,
+        cropY: Float,
+        pageH: Float,
+    ): PdfInkAnnotation? {
+        val markup = annot as? PDAnnotationMarkup ?: return null
+        val rawList = runCatching { markup.inkList }.getOrNull() ?: return null
+        if (rawList.isEmpty()) return null
+
+        val id = readInkId(annot, pageIndex, annotIdx)
+        val storedColor = if (annot.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
+            annot.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
+        } else {
+            val comps = annot.color?.components
+            if (comps != null && comps.size >= 3) {
+                (0xFF shl 24) or
+                    ((comps[0] * 255f).toInt().coerceIn(0, 255) shl 16) or
+                    ((comps[1] * 255f).toInt().coerceIn(0, 255) shl 8) or
+                    (comps[2] * 255f).toInt().coerceIn(0, 255)
+            } else {
+                0xFF1D4ED8.toInt()
+            }
+        }
+        val isHighlighter = annot.cosObject.getBoolean(COS_MATTAR_HIGHLIGHTER, false)
+        val rawStroke = annot.cosObject.getFloat(COS_MATTAR_STROKE_WIDTH)
+        val strokeWidth = (
+            rawStroke
+                .takeIf { !it.isNaN() && it > 0.2f }
+                ?: (markup.borderStyle?.width?.takeIf { it > 0.2f } ?: if (isHighlighter) 14f else 3f)
+        )
+        val rawOpacity = annot.cosObject.getFloat(COS_MATTAR_OPACITY)
+        val opacity = rawOpacity
+            .takeIf { !it.isNaN() && it > 0.01f }
+            ?: markup.constantOpacity.takeIf { it in 0.05f..1f }
+            ?: if (isHighlighter) 0.40f else 1f
+
+        val paths = rawList.mapNotNull { coords ->
+            if (coords.size < 4) return@mapNotNull null
+            val pts = ArrayList<InkPoint>(coords.size / 2)
+            var i = 0
+            while (i + 1 < coords.size) {
+                val vx = coords[i] - cropX
+                val vy = pageH - (coords[i + 1] - cropY)
+                pts.add(InkPoint(vx, vy))
+                i += 2
+            }
+            InkPath(
+                points = pts,
+                color = storedColor,
+                strokeWidth = strokeWidth,
+                isHighlighter = isHighlighter,
+                opacity = opacity,
+            )
+        }
+        val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
+            normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
+        } else {
+            0f
+        }
+        return if (paths.isNotEmpty()) {
+            PdfInkAnnotation(
+                id = id,
+                pageIndex = pageIndex,
+                paths = paths,
+                rotationDegrees = rotationDegrees,
+            )
+        } else {
+            null
+        }
+    }
+
     fun extractInkAnnotations(doc: PDDocument, pageIndices: Set<Int>): List<PdfInkAnnotation> {
         if (pageIndices.isEmpty()) return emptyList()
         return runCatching {
@@ -603,76 +867,15 @@ class PdfDocumentOperations(
             for (pageIndex in pageIndices.sorted()) {
                 if (pageIndex !in 0 until totalPages) continue
                 val page = doc.getPage(pageIndex)
-                val pageH = page.cropBox.height
-                val cropX = page.cropBox.lowerLeftX
-                val cropY = page.cropBox.lowerLeftY
+                val crop = page.cropBox ?: page.mediaBox ?: continue
+                val pageH = crop.height
+                val cropX = crop.lowerLeftX
+                val cropY = crop.lowerLeftY
                 page.annotations.forEachIndexed { annotIdx, annot ->
                     val subtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
                     if (subtype != PDAnnotationMarkup.SUB_TYPE_INK) return@forEachIndexed
-                    val markup = annot as? PDAnnotationMarkup ?: return@forEachIndexed
-                    val rawList = runCatching { markup.inkList }.getOrNull() ?: return@forEachIndexed
-                    if (rawList.isEmpty()) return@forEachIndexed
-
-                    val id = readInkId(annot, pageIndex, annotIdx)
-                    val storedColor = if (annot.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
-                        annot.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
-                    } else {
-                        val comps = annot.color?.components
-                        if (comps != null && comps.size >= 3) {
-                            (0xFF shl 24) or
-                                ((comps[0] * 255f).toInt().coerceIn(0, 255) shl 16) or
-                                ((comps[1] * 255f).toInt().coerceIn(0, 255) shl 8) or
-                                (comps[2] * 255f).toInt().coerceIn(0, 255)
-                        } else {
-                            0xFF1D4ED8.toInt()
-                        }
-                    }
-                    val isHighlighter = annot.cosObject.getBoolean(COS_MATTAR_HIGHLIGHTER, false)
-                    val rawStroke = annot.cosObject.getFloat(COS_MATTAR_STROKE_WIDTH)
-                    val strokeWidth = (
-                        rawStroke
-                            .takeIf { !it.isNaN() && it > 0.2f }
-                            ?: (markup.borderStyle?.width?.takeIf { it > 0.2f } ?: if (isHighlighter) 14f else 3f)
-                    )
-                    val rawOpacity = annot.cosObject.getFloat(COS_MATTAR_OPACITY)
-                    val opacity = rawOpacity
-                        .takeIf { !it.isNaN() && it > 0.01f }
-                        ?: markup.constantOpacity.takeIf { it in 0.05f..1f }
-                        ?: if (isHighlighter) 0.40f else 1f
-
-                    val paths = rawList.mapNotNull { coords ->
-                        if (coords.size < 4) return@mapNotNull null
-                        val pts = ArrayList<InkPoint>(coords.size / 2)
-                        var i = 0
-                        while (i + 1 < coords.size) {
-                            val vx = coords[i] - cropX
-                            val vy = pageH - (coords[i + 1] - cropY)
-                            pts.add(InkPoint(vx, vy))
-                            i += 2
-                        }
-                        InkPath(
-                            points = pts,
-                            color = storedColor,
-                            strokeWidth = strokeWidth,
-                            isHighlighter = isHighlighter,
-                            opacity = opacity,
-                        )
-                    }
-                    val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
-                        normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
-                    } else {
-                        0f
-                    }
-                    if (paths.isNotEmpty()) {
-                        result.add(
-                            PdfInkAnnotation(
-                                id = id,
-                                pageIndex = pageIndex,
-                                paths = paths,
-                                rotationDegrees = rotationDegrees,
-                            ),
-                        )
-                    }
+                    parseInkAnnotation(annot, pageIndex, annotIdx, cropX, cropY, pageH)
+                        ?.let(result::add)
                 }
             }
             result
@@ -927,6 +1130,101 @@ class PdfDocumentOperations(
     fun extractShapeAnnotations(doc: PDDocument): List<PdfShapeAnnotation> =
         extractShapeAnnotations(doc, (0 until doc.numberOfPages).toSet())
 
+    private fun parseShapeAnnotation(
+        annot: PDAnnotation,
+        subtype: String?,
+        pageIndex: Int,
+        annotIdx: Int,
+        cropX: Float,
+        cropY: Float,
+        pageH: Float,
+    ): PdfShapeAnnotation? {
+        val storedType = annot.cosObject.getString(COS_MATTAR_SHAPE_TYPE)
+            ?.let { name -> runCatching { ShapeType.valueOf(name) }.getOrNull() }
+        val shapeType = storedType ?: when (subtype) {
+            PDAnnotationSquareCircle.SUB_TYPE_CIRCLE -> ShapeType.Circle
+            PDAnnotationLine.SUB_TYPE -> {
+                val lineAnnot = annot as? PDAnnotationLine
+                val endStyle = lineAnnot?.endPointEndingStyle
+                if (endStyle == PDAnnotationLine.LE_OPEN_ARROW || endStyle == PDAnnotationLine.LE_CLOSED_ARROW) {
+                    ShapeType.Arrow
+                } else {
+                    ShapeType.Line
+                }
+            }
+            else -> ShapeType.Rectangle
+        }
+
+        val hasStoredGeometry = annot.cosObject.containsKey(COS_MATTAR_SHAPE_X) &&
+            annot.cosObject.containsKey(COS_MATTAR_SHAPE_Y) &&
+            annot.cosObject.containsKey(COS_MATTAR_SHAPE_W) &&
+            annot.cosObject.containsKey(COS_MATTAR_SHAPE_H)
+        val vx: Float
+        val vy: Float
+        val vw: Float
+        val vh: Float
+        if (hasStoredGeometry) {
+            vx = annot.cosObject.getFloat(COS_MATTAR_SHAPE_X)
+            vy = annot.cosObject.getFloat(COS_MATTAR_SHAPE_Y)
+            vw = annot.cosObject.getFloat(COS_MATTAR_SHAPE_W)
+            vh = annot.cosObject.getFloat(COS_MATTAR_SHAPE_H)
+        } else if (annot is PDAnnotationLine && (annot.line?.size ?: 0) >= 4) {
+            val pts = annot.line
+            vx = pts[0] - cropX
+            vy = pageH - (pts[1] - cropY)
+            vw = (pts[2] - cropX) - vx
+            vh = (pageH - (pts[3] - cropY)) - vy
+        } else {
+            val r = annot.rectangle ?: return null
+            vx = r.lowerLeftX - cropX
+            vy = pageH - (r.upperRightY - cropY)
+            vw = r.width
+            vh = r.height
+        }
+        if (vx.isNaN() || vy.isNaN() || vw.isNaN() || vh.isNaN()) return null
+        if (shapeType != ShapeType.Line && shapeType != ShapeType.Arrow && (vw <= 1f || vh <= 1f)) {
+            return null
+        }
+
+        val strokeColor = if (annot.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
+            annot.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
+        } else {
+            readRgbInt(annot.color?.components, defaultArgb = 0xFF1D4ED8.toInt())
+        }
+        val fillColor = if (annot.cosObject.containsKey(COS_MATTAR_SHAPE_FILL)) {
+            annot.cosObject.getInt(COS_MATTAR_SHAPE_FILL)
+        } else {
+            (annot as? PDAnnotationSquareCircle)?.interiorColor?.components?.let {
+                readRgbInt(it, defaultArgb = 0xFF1D4ED8.toInt())
+            }
+        }
+        val rawStroke = if (annot.cosObject.containsKey(COS_MATTAR_STROKE_WIDTH)) {
+            annot.cosObject.getFloat(COS_MATTAR_STROKE_WIDTH)
+        } else {
+            (annot as? PDAnnotationMarkup)?.borderStyle?.width ?: 2.5f
+        }
+        val strokeWidth = rawStroke.takeIf { !it.isNaN() && it > 0.2f } ?: 2.5f
+
+        val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
+            normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
+        } else {
+            0f
+        }
+        return PdfShapeAnnotation(
+            id = readShapeId(annot, pageIndex, annotIdx),
+            pageIndex = pageIndex,
+            type = shapeType,
+            x = vx,
+            y = vy,
+            width = vw,
+            height = vh,
+            strokeColor = strokeColor,
+            fillColor = fillColor,
+            strokeWidth = strokeWidth,
+            rotationDegrees = rotationDegrees,
+        )
+    }
+
     fun extractShapeAnnotations(doc: PDDocument, pageIndices: Set<Int>): List<PdfShapeAnnotation> {
         if (pageIndices.isEmpty()) return emptyList()
         return runCatching {
@@ -935,7 +1233,7 @@ class PdfDocumentOperations(
             for (pageIndex in pageIndices.sorted()) {
                 if (pageIndex !in 0 until totalPages) continue
                 val page = doc.getPage(pageIndex)
-                val crop = page.cropBox ?: page.mediaBox
+                val crop = page.cropBox ?: page.mediaBox ?: continue
                 val pageH = crop.height
                 val cropX = crop.lowerLeftX
                 val cropY = crop.lowerLeftY
@@ -944,91 +1242,8 @@ class PdfDocumentOperations(
                     if (!isShapeSubtype(subtype)) {
                         return@forEachIndexed
                     }
-
-                    val storedType = annot.cosObject.getString(COS_MATTAR_SHAPE_TYPE)
-                        ?.let { name -> runCatching { ShapeType.valueOf(name) }.getOrNull() }
-                    val shapeType = storedType ?: when (subtype) {
-                        PDAnnotationSquareCircle.SUB_TYPE_CIRCLE -> ShapeType.Circle
-                        PDAnnotationLine.SUB_TYPE -> {
-                            val lineAnnot = annot as? PDAnnotationLine
-                            val endStyle = lineAnnot?.endPointEndingStyle
-                            if (endStyle == PDAnnotationLine.LE_OPEN_ARROW || endStyle == PDAnnotationLine.LE_CLOSED_ARROW) {
-                                ShapeType.Arrow
-                            } else {
-                                ShapeType.Line
-                            }
-                        }
-                        else -> ShapeType.Rectangle
-                    }
-
-                    val hasStoredGeometry = annot.cosObject.containsKey(COS_MATTAR_SHAPE_X) &&
-                        annot.cosObject.containsKey(COS_MATTAR_SHAPE_Y) &&
-                        annot.cosObject.containsKey(COS_MATTAR_SHAPE_W) &&
-                        annot.cosObject.containsKey(COS_MATTAR_SHAPE_H)
-                    val vx: Float
-                    val vy: Float
-                    val vw: Float
-                    val vh: Float
-                    if (hasStoredGeometry) {
-                        vx = annot.cosObject.getFloat(COS_MATTAR_SHAPE_X)
-                        vy = annot.cosObject.getFloat(COS_MATTAR_SHAPE_Y)
-                        vw = annot.cosObject.getFloat(COS_MATTAR_SHAPE_W)
-                        vh = annot.cosObject.getFloat(COS_MATTAR_SHAPE_H)
-                    } else if (annot is PDAnnotationLine && (annot.line?.size ?: 0) >= 4) {
-                        val pts = annot.line
-                        vx = pts[0] - cropX
-                        vy = pageH - (pts[1] - cropY)
-                        vw = (pts[2] - cropX) - vx
-                        vh = (pageH - (pts[3] - cropY)) - vy
-                    } else {
-                        val r = annot.rectangle ?: return@forEachIndexed
-                        vx = r.lowerLeftX - cropX
-                        vy = pageH - (r.upperRightY - cropY)
-                        vw = r.width
-                        vh = r.height
-                    }
-                    if (vx.isNaN() || vy.isNaN() || vw.isNaN() || vh.isNaN()) return@forEachIndexed
-                    if (shapeType != ShapeType.Line && shapeType != ShapeType.Arrow && (vw <= 1f || vh <= 1f)) {
-                        return@forEachIndexed
-                    }
-
-                    val strokeColor = if (annot.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
-                        annot.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
-                    } else {
-                        readRgbInt(annot.color?.components, defaultArgb = 0xFF1D4ED8.toInt())
-                    }
-                    val fillColor = if (annot.cosObject.containsKey(COS_MATTAR_SHAPE_FILL)) {
-                        annot.cosObject.getInt(COS_MATTAR_SHAPE_FILL)
-                    } else {
-                        (annot as? PDAnnotationSquareCircle)?.interiorColor?.components?.let {
-                            readRgbInt(it, defaultArgb = 0xFF1D4ED8.toInt())
-                        }
-                    }
-                    val rawStroke = if (annot.cosObject.containsKey(COS_MATTAR_STROKE_WIDTH)) {
-                        annot.cosObject.getFloat(COS_MATTAR_STROKE_WIDTH)
-                    } else {
-                        (annot as? PDAnnotationMarkup)?.borderStyle?.width ?: 2.5f
-                    }
-                    val strokeWidth = rawStroke.takeIf { !it.isNaN() && it > 0.2f } ?: 2.5f
-
-                    val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
-                        normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
-                    } else {
-                        0f
-                    }
-                    result += PdfShapeAnnotation(
-                        id = readShapeId(annot, pageIndex, annotIdx),
-                        pageIndex = pageIndex,
-                        type = shapeType,
-                        x = vx,
-                        y = vy,
-                        width = vw,
-                        height = vh,
-                        strokeColor = strokeColor,
-                        fillColor = fillColor,
-                        strokeWidth = strokeWidth,
-                        rotationDegrees = rotationDegrees,
-                    )
+                    parseShapeAnnotation(annot, subtype, pageIndex, annotIdx, cropX, cropY, pageH)
+                        ?.let(result::add)
                 }
             }
             result
@@ -1344,6 +1559,28 @@ class PdfDocumentOperations(
         return appDict
     }
 
+    private fun parseNoteAnnotation(
+        annot: PDAnnotation,
+        pageIndex: Int,
+        annotIdx: Int,
+        crop: PDRectangle,
+        rotation: Int,
+    ): PdfNoteAnnotation? {
+        val rect = annot.rectangle ?: return null
+        val centerPdfX = (rect.lowerLeftX + rect.upperRightX) * 0.5f
+        val centerPdfY = (rect.lowerLeftY + rect.upperRightY) * 0.5f
+        val (x, y) = pdfPointToVisualPoint(centerPdfX, centerPdfY, crop, rotation)
+        val color = pdColorToArgb(annot.color) ?: 0xFFFFD54F.toInt()
+        return PdfNoteAnnotation(
+            id = readNoteId(annot, pageIndex, annotIdx),
+            pageIndex = pageIndex,
+            x = x,
+            y = y,
+            contents = annot.contents.orEmpty(),
+            color = color,
+        )
+    }
+
     fun extractNoteAnnotations(
         doc: PDDocument,
         pageIndices: Set<Int> = (0 until doc.numberOfPages).toSet(),
@@ -1358,21 +1595,7 @@ class PdfDocumentOperations(
             val annots = runCatching { page.annotations }.getOrDefault(emptyList())
             annots.forEachIndexed { annotIdx, annot ->
                 if (annot !is PDAnnotationText && annot.subtype != PDAnnotationText.SUB_TYPE) return@forEachIndexed
-                val rect = annot.rectangle ?: return@forEachIndexed
-                val centerPdfX = (rect.lowerLeftX + rect.upperRightX) * 0.5f
-                val centerPdfY = (rect.lowerLeftY + rect.upperRightY) * 0.5f
-                val (x, y) = pdfPointToVisualPoint(centerPdfX, centerPdfY, crop, rotation)
-                val color = pdColorToArgb(annot.color) ?: 0xFFFFD54F.toInt()
-                result.add(
-                    PdfNoteAnnotation(
-                        id = readNoteId(annot, pageIndex, annotIdx),
-                        pageIndex = pageIndex,
-                        x = x,
-                        y = y,
-                        contents = annot.contents.orEmpty(),
-                        color = color,
-                    ),
-                )
+                parseNoteAnnotation(annot, pageIndex, annotIdx, crop, rotation)?.let(result::add)
             }
         }
         return result
@@ -1504,6 +1727,50 @@ class PdfDocumentOperations(
     fun extractStampAnnotations(doc: PDDocument): List<PdfStampAnnotation> =
         extractStampAnnotations(doc, (0 until doc.numberOfPages).toSet())
 
+    private fun parseStampAnnotation(
+        annot: PDAnnotation,
+        pageIndex: Int,
+        annotIdx: Int,
+        cropX: Float,
+        cropY: Float,
+        pageH: Float,
+    ): PdfStampAnnotation? {
+        val rect = annot.rectangle ?: return null
+        val hasStoredStampGeom = annot.cosObject.containsKey(COS_MATTAR_STAMP_X) &&
+            annot.cosObject.containsKey(COS_MATTAR_STAMP_Y) &&
+            annot.cosObject.containsKey(COS_MATTAR_STAMP_W) &&
+            annot.cosObject.containsKey(COS_MATTAR_STAMP_H)
+        val vx = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_X) else rect.lowerLeftX - cropX
+        val vy = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_Y) else pageH - (rect.upperRightY - cropY)
+        val w = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_W) else rect.width
+        val h = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_H) else rect.height
+        if (vx.isNaN() || vy.isNaN() || w.isNaN() || h.isNaN() || w <= 2f || h <= 2f) return null
+        val typeName = annot.cosObject.getString(COS_MATTAR_STAMP_TYPE)
+            ?: (annot as? PDAnnotationRubberStamp)?.name
+        val stampType = StampType.entries.firstOrNull {
+            it.name.equals(typeName, ignoreCase = true) ||
+                it.label.equals(typeName, ignoreCase = true)
+        } ?: StampType.APPROVED
+        val customText = annot.cosObject.getString(COS_MATTAR_STAMP_TEXT)
+            ?.takeIf { it.isNotBlank() && it != stampType.label }
+        val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
+            normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
+        } else {
+            0f
+        }
+        return PdfStampAnnotation(
+            id = readStampId(annot, pageIndex, annotIdx),
+            pageIndex = pageIndex,
+            x = vx,
+            y = vy,
+            width = w,
+            height = h,
+            stampType = stampType,
+            customText = customText,
+            rotationDegrees = rotationDegrees,
+        )
+    }
+
     fun extractStampAnnotations(doc: PDDocument, pageIndices: Set<Int>): List<PdfStampAnnotation> {
         if (pageIndices.isEmpty()) return emptyList()
         return runCatching {
@@ -1512,47 +1779,15 @@ class PdfDocumentOperations(
             for (pageIndex in pageIndices.sorted()) {
                 if (pageIndex !in 0 until totalPages) continue
                 val page = doc.getPage(pageIndex)
-                val crop = page.cropBox ?: page.mediaBox
+                val crop = page.cropBox ?: page.mediaBox ?: continue
                 val pageH = crop.height
                 val cropX = crop.lowerLeftX
                 val cropY = crop.lowerLeftY
                 page.annotations.forEachIndexed { annotIdx, annot ->
                     val subtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
                     if (subtype != PDAnnotationRubberStamp.SUB_TYPE) return@forEachIndexed
-                    val rect = annot.rectangle ?: return@forEachIndexed
-                    val hasStoredStampGeom = annot.cosObject.containsKey(COS_MATTAR_STAMP_X) &&
-                        annot.cosObject.containsKey(COS_MATTAR_STAMP_Y) &&
-                        annot.cosObject.containsKey(COS_MATTAR_STAMP_W) &&
-                        annot.cosObject.containsKey(COS_MATTAR_STAMP_H)
-                    val vx = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_X) else rect.lowerLeftX - cropX
-                    val vy = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_Y) else pageH - (rect.upperRightY - cropY)
-                    val w = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_W) else rect.width
-                    val h = if (hasStoredStampGeom) annot.cosObject.getFloat(COS_MATTAR_STAMP_H) else rect.height
-                    if (vx.isNaN() || vy.isNaN() || w.isNaN() || h.isNaN() || w <= 2f || h <= 2f) return@forEachIndexed
-                    val typeName = annot.cosObject.getString(COS_MATTAR_STAMP_TYPE)
-                        ?: (annot as? PDAnnotationRubberStamp)?.name
-                    val stampType = StampType.entries.firstOrNull {
-                        it.name.equals(typeName, ignoreCase = true) ||
-                            it.label.equals(typeName, ignoreCase = true)
-                    } ?: StampType.APPROVED
-                    val customText = annot.cosObject.getString(COS_MATTAR_STAMP_TEXT)
-                        ?.takeIf { it.isNotBlank() && it != stampType.label }
-                    val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
-                        normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
-                    } else {
-                        0f
-                    }
-                    result += PdfStampAnnotation(
-                        id = readStampId(annot, pageIndex, annotIdx),
-                        pageIndex = pageIndex,
-                        x = vx,
-                        y = vy,
-                        width = w,
-                        height = h,
-                        stampType = stampType,
-                        customText = customText,
-                        rotationDegrees = rotationDegrees,
-                    )
+                    parseStampAnnotation(annot, pageIndex, annotIdx, cropX, cropY, pageH)
+                        ?.let(result::add)
                 }
             }
             result

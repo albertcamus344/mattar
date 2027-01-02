@@ -579,6 +579,7 @@ struct CachedPagesNode {
     resources: Arc<BTreeMap<String, CosValue>>,
     kids: Vec<CosValue>,
     count: Option<usize>,
+    kid_prefix_sums: RwLock<Vec<usize>>,
 }
 
 /// Page tree storage: either lazily resolved per-page slots backed by `/Pages /Count` metadata
@@ -629,6 +630,8 @@ pub struct PdfDocumentReader {
     xref_header_check_count: AtomicUsize,
     #[cfg(test)]
     page_resolve_count: AtomicUsize,
+    #[cfg(test)]
+    select_kid_resolve_count: AtomicUsize,
     #[cfg(test)]
     lazy_xref_repair_count: AtomicUsize,
 }
@@ -749,6 +752,8 @@ impl PdfDocumentReader {
             xref_header_check_count: bootstrap_header_checks,
             #[cfg(test)]
             page_resolve_count: AtomicUsize::new(0),
+            #[cfg(test)]
+            select_kid_resolve_count: AtomicUsize::new(0),
             #[cfg(test)]
             lazy_xref_repair_count: AtomicUsize::new(0),
         };
@@ -1286,6 +1291,7 @@ impl PdfDocumentReader {
                                         resources: root_resources,
                                         kids: kids_arr,
                                         count: Some(count),
+                                        kid_prefix_sums: RwLock::new(Vec::new()),
                                     }),
                                 );
                         }
@@ -1350,15 +1356,49 @@ impl PdfDocumentReader {
         &self,
         pdf: &[u8],
         kids: &[CosValue],
-        mut rem: usize,
+        kid_prefix_sums: Option<&RwLock<Vec<usize>>>,
+        rem: usize,
         visited: &HashSet<u32>,
-    ) -> Option<(CosValue, usize, usize)> {
-        for (kid_idx, kid) in kids.iter().enumerate() {
+    ) -> Option<(CosValue, usize, usize, Option<CosValue>)> {
+        let (probed_len, mut running_total) = if let Some(sums_lock) = kid_prefix_sums {
+            let (fast_hit, len, total) = {
+                let sums = sums_lock.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(&last_sum) = sums.last()
+                    && rem < last_sum
+                {
+                    let kid_idx = sums.partition_point(|&sum| sum <= rem);
+                    let prev_sum = if kid_idx == 0 { 0 } else { sums[kid_idx - 1] };
+                    (Some((kid_idx, rem - prev_sum)), sums.len(), last_sum)
+                } else {
+                    (None, sums.len(), sums.last().copied().unwrap_or(0))
+                }
+            };
+            if let Some((kid_idx, local_rem)) = fast_hit {
+                let kid = kids.get(kid_idx)?;
+                let kid_obj = kid.as_ref().map(|(n, _)| n).unwrap_or(0);
+                if kid_obj != 0 && visited.contains(&kid_obj) {
+                    return None; // Cycle -> trigger safe full-walk fallback
+                }
+                return Some((kid.clone(), kid_idx, local_rem, None));
+            }
+            (len, total)
+        } else {
+            (0, 0)
+        };
+
+        if probed_len >= kids.len() {
+            return None;
+        }
+
+        let mut newly_probed: Vec<usize> = Vec::new();
+        for (offset, kid) in kids[probed_len..].iter().enumerate() {
+            let kid_idx = probed_len + offset;
             let kid_obj = kid.as_ref().map(|(n, _)| n).unwrap_or(0);
             if kid_obj != 0 && visited.contains(&kid_obj) {
                 return None; // Cycle -> trigger safe full-walk fallback
             }
-            if kid_obj != 0
+
+            let (kid_count, resolved_node) = if kid_obj != 0
                 && let Some(cached) = self
                     .pages_node_cache
                     .read()
@@ -1366,32 +1406,41 @@ impl PdfDocumentReader {
                     .get(&kid_obj)
                     .cloned()
             {
-                let kid_count = cached.count?;
-                if rem < kid_count {
-                    return Some((kid.clone(), kid_idx, rem));
-                }
-                rem -= kid_count;
-                continue;
-            }
-
-            let node = self.resolve(pdf, kid)?;
-            let dict = node.as_dict()?;
-            let node_type = dict.get("Type").and_then(|v| v.as_name()).unwrap_or("");
-            if node_type == "Pages" || dict.contains_key("Kids") {
-                let kid_count = dict
-                    .get("Count")
-                    .and_then(|v| self.resolve(pdf, v))
-                    .and_then(|v| v.as_int())
-                    .and_then(|c| usize::try_from(c).ok())?;
-                if rem < kid_count {
-                    return Some((kid.clone(), kid_idx, rem));
-                }
-                rem -= kid_count;
+                (cached.count?, None)
             } else {
-                if rem == 0 {
-                    return Some((kid.clone(), kid_idx, 0));
+                #[cfg(test)]
+                self.select_kid_resolve_count
+                    .fetch_add(1, Ordering::Relaxed);
+                let node = self.resolve(pdf, kid)?;
+                let dict = node.as_dict()?;
+                let node_type = dict.get("Type").and_then(|v| v.as_name()).unwrap_or("");
+                let count = if node_type == "Pages" || dict.contains_key("Kids") {
+                    dict.get("Count")
+                        .and_then(|v| self.resolve(pdf, v))
+                        .and_then(|v| v.as_int())
+                        .and_then(|c| usize::try_from(c).ok())?
+                } else {
+                    1
+                };
+                (count, Some(node))
+            };
+
+            let prev_total = running_total;
+            let new_total = running_total.checked_add(kid_count)?;
+            newly_probed.push(new_total);
+            running_total = new_total;
+
+            if rem < new_total {
+                if let Some(sums_lock) = kid_prefix_sums
+                    && !newly_probed.is_empty()
+                {
+                    let mut sums = sums_lock.write().unwrap_or_else(|e| e.into_inner());
+                    let skip = sums.len().saturating_sub(probed_len);
+                    if skip < newly_probed.len() {
+                        sums.extend_from_slice(&newly_probed[skip..]);
+                    }
                 }
-                rem -= 1;
+                return Some((kid.clone(), kid_idx, rem - prev_total, resolved_node));
             }
         }
         None
@@ -1405,6 +1454,7 @@ impl PdfDocumentReader {
     ) -> Option<ResolvedPage> {
         let default_box = [0.0, 0.0, 612.0, 792.0];
         let mut cur_ref = root_ref.clone();
+        let mut pre_resolved_node: Option<CosValue> = None;
         let mut parent_obj_num: u32 = 0;
         let mut inline_kid_index: Option<usize> = None;
         let mut inherited_media = default_box;
@@ -1432,9 +1482,15 @@ impl PdfDocumentReader {
                     .get(&obj_num)
                     .cloned()
             {
-                let (next_ref, next_kid_idx, next_rem) =
-                    self.select_kid_for_index(pdf, &cached_node.kids, rem, &visited)?;
+                let (next_ref, next_kid_idx, next_rem, next_resolved) = self.select_kid_for_index(
+                    pdf,
+                    &cached_node.kids,
+                    Some(&cached_node.kid_prefix_sums),
+                    rem,
+                    &visited,
+                )?;
                 cur_ref = next_ref;
+                pre_resolved_node = next_resolved;
                 parent_obj_num = obj_num;
                 inline_kid_index = Some(next_kid_idx);
                 inherited_media = cached_node.media_box;
@@ -1446,7 +1502,10 @@ impl PdfDocumentReader {
                 continue;
             }
 
-            let node = self.resolve(pdf, &cur_ref)?;
+            let node = match pre_resolved_node.take() {
+                Some(resolved) => resolved,
+                None => self.resolve(pdf, &cur_ref)?,
+            };
             let dict = node.as_dict()?;
 
             let media_box = dict
@@ -1480,7 +1539,7 @@ impl PdfDocumentReader {
                     .and_then(|v| self.resolve(pdf, v))
                     .and_then(|v| v.as_int())
                     .and_then(|c| usize::try_from(c).ok());
-                if obj_num != 0 {
+                let (next_ref, next_kid_idx, next_rem, next_resolved) = if obj_num != 0 {
                     let cached = Arc::new(CachedPagesNode {
                         media_box,
                         crop_box,
@@ -1488,15 +1547,24 @@ impl PdfDocumentReader {
                         resources: Arc::clone(&child_resources),
                         kids: kids.clone(),
                         count,
+                        kid_prefix_sums: RwLock::new(Vec::new()),
                     });
                     self.pages_node_cache
                         .write()
                         .unwrap_or_else(|e| e.into_inner())
-                        .insert(obj_num, cached);
-                }
-                let (next_ref, next_kid_idx, next_rem) =
-                    self.select_kid_for_index(pdf, &kids, rem, &visited)?;
+                        .insert(obj_num, Arc::clone(&cached));
+                    self.select_kid_for_index(
+                        pdf,
+                        &cached.kids,
+                        Some(&cached.kid_prefix_sums),
+                        rem,
+                        &visited,
+                    )?
+                } else {
+                    self.select_kid_for_index(pdf, &kids, None, rem, &visited)?
+                };
                 cur_ref = next_ref;
+                pre_resolved_node = next_resolved;
                 parent_obj_num = obj_num;
                 inline_kid_index = Some(next_kid_idx);
                 inherited_media = media_box;
@@ -7995,5 +8063,155 @@ mod tests {
             Err(PdfError::PageOutOfBounds(2))
         ));
         assert_eq!(reader.page_count(), 2);
+    }
+
+    #[test]
+    fn flat_pages_tree_200_pages_sequential_scan_is_linear_and_open_is_o1() {
+        let page_count: usize = 200;
+        let mut kids_refs = String::new();
+        let mut objects: Vec<(u32, Vec<u8>)> = Vec::with_capacity(page_count + 2);
+        objects.push((1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()));
+        for i in 0..page_count {
+            let obj_num = (i + 3) as u32;
+            if !kids_refs.is_empty() {
+                kids_refs.push(' ');
+            }
+            kids_refs.push_str(&format!("{obj_num} 0 R"));
+        }
+        objects.push((
+            2,
+            format!("<< /Type /Pages /Kids [{kids_refs}] /Count {page_count} >>").into_bytes(),
+        ));
+        for i in 0..page_count {
+            let obj_num = (i + 3) as u32;
+            objects.push((
+                obj_num,
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} 792] >>",
+                    400 + i
+                )
+                .into_bytes(),
+            ));
+        }
+        let pdf = crate::test_pdf_builder::build_pdf_with_options(
+            objects,
+            crate::test_pdf_builder::PdfBuildOptions {
+                version: "1.7",
+                ..Default::default()
+            },
+        );
+
+        let reader = PdfDocumentReader::parse(&pdf).expect("parse 200-page flat PDF");
+        assert_eq!(reader.page_count(), page_count);
+        assert_eq!(
+            reader.page_resolve_count.load(Ordering::Relaxed),
+            1,
+            "open must stay O(1) and only resolve page 0"
+        );
+        assert_eq!(
+            reader.select_kid_resolve_count.load(Ordering::Relaxed),
+            1,
+            "open must probe only kids[0]"
+        );
+
+        for i in 0..page_count {
+            let page = reader.page(&pdf, i).expect("resolve page");
+            assert_eq!(page.obj_num, (i + 3) as u32);
+            assert_eq!(page.media_box[2], (400 + i) as f32);
+        }
+
+        let resolves = reader.select_kid_resolve_count.load(Ordering::Relaxed);
+        assert!(
+            resolves <= page_count,
+            "200-page sequential flat-tree scan must resolve <= 200 kids (not O(N^2)), got {resolves}"
+        );
+    }
+
+    #[test]
+    fn kid_prefix_sums_handle_mixed_pages_zero_count_subtrees_and_reverse_random_access() {
+        // Tree layout:
+        // Root (2): /Count 5, /Kids [
+        //   3 (/Pages, /Count 0, /Kids []),
+        //   4 (/Page -> index 0),
+        //   5 (/Pages, /Count 2, /Kids [6 (/Page -> index 1), 7 (/Page -> index 2)]),
+        //   8 (/Pages, /Count 0, /Kids []),
+        //   9 (/Page -> index 3),
+        //   10 (/Pages, /Count 1, /Kids [11 (/Page -> index 4)])
+        // ]
+        let objects = vec![
+            (1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()),
+            (
+                2,
+                b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 8 0 R 9 0 R 10 0 R] /Count 5 >>"
+                    .to_vec(),
+            ),
+            (
+                3,
+                b"<< /Type /Pages /Parent 2 0 R /Kids [] /Count 0 >>".to_vec(),
+            ),
+            (
+                4,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] >>".to_vec(),
+            ),
+            (
+                5,
+                b"<< /Type /Pages /Parent 2 0 R /Kids [6 0 R 7 0 R] /Count 2 >>".to_vec(),
+            ),
+            (
+                6,
+                b"<< /Type /Page /Parent 5 0 R /MediaBox [0 0 401 600] >>".to_vec(),
+            ),
+            (
+                7,
+                b"<< /Type /Page /Parent 5 0 R /MediaBox [0 0 402 600] >>".to_vec(),
+            ),
+            (
+                8,
+                b"<< /Type /Pages /Parent 2 0 R /Kids [] /Count 0 >>".to_vec(),
+            ),
+            (
+                9,
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 403 600] >>".to_vec(),
+            ),
+            (
+                10,
+                b"<< /Type /Pages /Parent 2 0 R /Kids [11 0 R] /Count 1 >>".to_vec(),
+            ),
+            (
+                11,
+                b"<< /Type /Page /Parent 10 0 R /MediaBox [0 0 404 600] >>".to_vec(),
+            ),
+        ];
+        let pdf = crate::test_pdf_builder::build_pdf_with_options(
+            objects,
+            crate::test_pdf_builder::PdfBuildOptions {
+                version: "1.7",
+                ..Default::default()
+            },
+        );
+
+        let reader = PdfDocumentReader::parse(&pdf).expect("parse mixed /Pages tree");
+        assert_eq!(reader.page_count(), 5);
+        assert_eq!(reader.page(&pdf, 0).expect("p0").obj_num, 4);
+
+        // Reverse and random access: jump straight to last page (4), then probe backwards.
+        assert_eq!(reader.page(&pdf, 4).expect("p4").obj_num, 11);
+        let resolves_after_last = reader.select_kid_resolve_count.load(Ordering::Relaxed);
+
+        // Subsequent lookups in reverse/random order must hit root prefix sums (only child subtree
+        // kids of node 5 may be probed on first visit to node 5).
+        assert_eq!(reader.page(&pdf, 3).expect("p3").obj_num, 9);
+        assert_eq!(
+            reader.select_kid_resolve_count.load(Ordering::Relaxed),
+            resolves_after_last,
+            "page 3 must hit cached root kid_prefix_sums with 0 resolves"
+        );
+        assert_eq!(reader.page(&pdf, 2).expect("p2").obj_num, 7);
+        assert_eq!(reader.page(&pdf, 1).expect("p1").obj_num, 6);
+        let resolves_after_all = reader.select_kid_resolve_count.load(Ordering::Relaxed);
+        assert!(
+            resolves_after_all <= 9,
+            "total kid resolves across entire mixed tree must stay bounded, got {resolves_after_all}"
+        );
     }
 }

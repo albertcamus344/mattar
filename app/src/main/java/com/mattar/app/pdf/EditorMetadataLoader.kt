@@ -30,6 +30,7 @@ enum class EditorRefreshDomain {
 
     companion object {
         val ALL: Set<EditorRefreshDomain> = entries.toSet()
+        val ANNOTATION_DOMAINS: Set<EditorRefreshDomain> = setOf(INK, SHAPES, STAMPS, NOTES, MARKUPS)
         val PDFBOX_DOMAINS: Set<EditorRefreshDomain> = setOf(IMAGES, INK, SHAPES, STAMPS, NOTES, MARKUPS, FORMS)
     }
 }
@@ -134,6 +135,8 @@ class EditorMetadataLoader internal constructor(
     private val extractOutline: (PDDocument) -> List<PdfOutlineItem> = { emptyList() },
     private val extractDocumentMetadata: (PDDocument) -> DocumentMetadata = { DocumentMetadata() },
     private val extractLinks: (PDDocument) -> List<PdfLinkAnnotation> = { emptyList() },
+    private val extractUnifiedAnnotations: ((PDDocument, Set<Int>, Set<EditorRefreshDomain>) -> AnnotationMetadataSnapshot)? = null,
+    private val extractUnifiedAnnotationsWithLinks: ((PDDocument) -> PdfDocumentOperations.UnifiedAnnotationExtraction)? = null,
 ) {
     constructor(
         contentEngine: PdfBoxContentEngine,
@@ -158,6 +161,17 @@ class EditorMetadataLoader internal constructor(
         extractOutline = { doc -> advancedEngine.extractOutline(doc) },
         extractDocumentMetadata = { doc -> advancedEngine.getMetadata(doc) },
         extractLinks = { doc -> advancedEngine.extractLinkAnnotations(doc) },
+        extractUnifiedAnnotations = { doc, pages, domains ->
+            advancedEngine.extractAnnotations(doc, pages, domains)
+        },
+        extractUnifiedAnnotationsWithLinks = { doc ->
+            advancedEngine.extractAnnotationsWithLinks(
+                doc = doc,
+                pageIndices = (0 until doc.numberOfPages).toSet(),
+                domains = EditorRefreshDomain.ANNOTATION_DOMAINS,
+                includeLinks = true,
+            )
+        },
     )
 
     fun load(file: File): EditorMetadataSnapshot {
@@ -193,6 +207,12 @@ class EditorMetadataLoader internal constructor(
     }
 
     fun extractAnnotations(doc: PDDocument): AnnotationMetadataSnapshot {
+        val unified = extractUnifiedAnnotations
+        if (unified != null) {
+            return runCatching {
+                unified(doc, (0 until doc.numberOfPages).toSet(), EditorRefreshDomain.ANNOTATION_DOMAINS)
+            }.getOrDefault(AnnotationMetadataSnapshot())
+        }
         return AnnotationMetadataSnapshot(
             inkAnnotations = runCatching { extractInk(doc) }.getOrDefault(emptyList()),
             shapeAnnotations = runCatching { extractShapes(doc) }.getOrDefault(emptyList()),
@@ -203,17 +223,25 @@ class EditorMetadataLoader internal constructor(
     }
 
     fun extract(doc: PDDocument): EditorMetadataSnapshot {
+        val unifiedWithLinks = extractUnifiedAnnotationsWithLinks
+        val (annotations, links) = if (unifiedWithLinks != null) {
+            val combined = runCatching { unifiedWithLinks(doc) }
+                .getOrDefault(PdfDocumentOperations.UnifiedAnnotationExtraction())
+            combined.annotations to combined.linkAnnotations
+        } else {
+            extractAnnotations(doc) to runCatching { extractLinks(doc) }.getOrDefault(emptyList())
+        }
         return EditorMetadataSnapshot(
             imageBlocks = runCatching { extractImages(doc) }.getOrDefault(emptyList()),
-            inkAnnotations = runCatching { extractInk(doc) }.getOrDefault(emptyList()),
-            shapeAnnotations = runCatching { extractShapes(doc) }.getOrDefault(emptyList()),
-            stampAnnotations = runCatching { extractStamps(doc) }.getOrDefault(emptyList()),
-            noteAnnotations = runCatching { extractNotes(doc) }.getOrDefault(emptyList()),
-            markupAnnotations = runCatching { extractMarkups(doc) }.getOrDefault(emptyList()),
+            inkAnnotations = annotations.inkAnnotations,
+            shapeAnnotations = annotations.shapeAnnotations,
+            stampAnnotations = annotations.stampAnnotations,
+            noteAnnotations = annotations.noteAnnotations,
+            markupAnnotations = annotations.markupAnnotations,
             formFields = runCatching { extractFormFields(doc) }.getOrDefault(emptyList()),
             outlineItems = runCatching { extractOutline(doc) }.getOrDefault(emptyList()),
             documentMetadata = runCatching { extractDocumentMetadata(doc) }.getOrDefault(DocumentMetadata()),
-            linkAnnotations = runCatching { extractLinks(doc) }.getOrDefault(emptyList()),
+            linkAnnotations = links,
         )
     }
 
@@ -239,37 +267,56 @@ class EditorMetadataLoader internal constructor(
         domains: Set<EditorRefreshDomain>,
     ): EditorMetadataSnapshot {
         if (pageIndices.isEmpty()) return EditorMetadataSnapshot()
+        val requestedAnnotationDomains = domains.intersect(EditorRefreshDomain.ANNOTATION_DOMAINS)
+        val unified = extractUnifiedAnnotations
+        val annotations = if (unified != null) {
+            if (requestedAnnotationDomains.isNotEmpty()) {
+                runCatching {
+                    unified(doc, pageIndices, requestedAnnotationDomains)
+                }.getOrDefault(AnnotationMetadataSnapshot())
+            } else {
+                AnnotationMetadataSnapshot()
+            }
+        } else {
+            AnnotationMetadataSnapshot(
+                inkAnnotations = if (EditorRefreshDomain.INK in domains) {
+                    runCatching { extractInkForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
+                shapeAnnotations = if (EditorRefreshDomain.SHAPES in domains) {
+                    runCatching { extractShapesForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
+                stampAnnotations = if (EditorRefreshDomain.STAMPS in domains) {
+                    runCatching { extractStampsForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
+                noteAnnotations = if (EditorRefreshDomain.NOTES in domains) {
+                    runCatching { extractNotesForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
+                markupAnnotations = if (EditorRefreshDomain.MARKUPS in domains) {
+                    runCatching { extractMarkupsForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
+            )
+        }
         return EditorMetadataSnapshot(
             imageBlocks = if (EditorRefreshDomain.IMAGES in domains) {
                 runCatching { extractImagesForPages(doc, pageIndices) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             },
-            inkAnnotations = if (EditorRefreshDomain.INK in domains) {
-                runCatching { extractInkForPages(doc, pageIndices) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            },
-            shapeAnnotations = if (EditorRefreshDomain.SHAPES in domains) {
-                runCatching { extractShapesForPages(doc, pageIndices) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            },
-            stampAnnotations = if (EditorRefreshDomain.STAMPS in domains) {
-                runCatching { extractStampsForPages(doc, pageIndices) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            },
-            noteAnnotations = if (EditorRefreshDomain.NOTES in domains) {
-                runCatching { extractNotesForPages(doc, pageIndices) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            },
-            markupAnnotations = if (EditorRefreshDomain.MARKUPS in domains) {
-                runCatching { extractMarkupsForPages(doc, pageIndices) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            },
+            inkAnnotations = annotations.inkAnnotations,
+            shapeAnnotations = annotations.shapeAnnotations,
+            stampAnnotations = annotations.stampAnnotations,
+            noteAnnotations = annotations.noteAnnotations,
+            markupAnnotations = annotations.markupAnnotations,
             formFields = if (EditorRefreshDomain.FORMS in domains) {
                 runCatching { extractFormFieldsForPages(doc, pageIndices) }.getOrDefault(emptyList())
             } else {

@@ -2912,7 +2912,7 @@ fn compact_redaction_of_form_with_inherited_fonts_drops_original_stream() {
     let mut session = PdfSession::open(Arc::new(bytes), None).unwrap();
     let node = session.list_text_nodes(0).unwrap().remove(0);
     let rect = session
-        .get_page_scene(0)
+        .ensure_page_scene(0)
         .unwrap()
         .find_text_node(&node.id)
         .unwrap()
@@ -2983,7 +2983,7 @@ fn repeated_nested_forms_use_independent_resources_matrices_and_edits() {
         1,
         "list_text_nodes must exclude the suppressed 3 Tr underlay node"
     );
-    let underlay_scene = preview.get_page_scene(0).unwrap();
+    let underlay_scene = preview.ensure_page_scene(0).unwrap();
     let mut underlay_frames = Vec::new();
     gather_text_frames(&underlay_scene.root, &mut underlay_frames);
     let modes: Vec<_> = underlay_frames
@@ -3185,7 +3185,7 @@ fn nested_form_deletion_suppresses_only_deleted_instance_in_single_pass_underlay
         1,
         "list_text_nodes must exclude the suppressed 3 Tr underlay node"
     );
-    let underlay_scene = preview.get_page_scene(0).expect("scene");
+    let underlay_scene = preview.ensure_page_scene(0).expect("scene");
     let mut underlay_frames = Vec::new();
     gather_text_frames(&underlay_scene.root, &mut underlay_frames);
     let modes: Vec<_> = underlay_frames
@@ -4865,7 +4865,7 @@ fn shared_highlight_span_dedup_prioritizes_omit_over_flow_shift() {
     if let Some(l) = sess.get_layout(&id0) {
         layouts.insert(id0, l);
     }
-    let mut page_content_cache = std::collections::HashMap::new();
+    let mut page_content_cache = crate::pdf::compiler::PageContentCache::new();
     let saved = crate::pdf::compiler::SceneToPdfCompiler::compile_with_options_and_cache(
         &sess.reader,
         sess.source.as_slice(),
@@ -5763,11 +5763,11 @@ fn compile_save_populates_and_reuses_page_content_cache_deterministically() {
         .replace_text(0, &node_id, "Hello Cached Save".to_string(), 17, None, 1000)
         .expect("replace text");
 
-    // ensure_page_scene (triggered by list_text_nodes) must eagerly populate page_content_cache.
+    // ensure_page_scene (triggered by promote_node) must eagerly populate page_content_cache.
     let cached_ptr_initial = Arc::as_ptr(
         session
             .page_content_cache
-            .get(&0)
+            .peek(0)
             .expect("ensure_page_scene must populate page_content_cache for page 0"),
     );
 
@@ -5779,7 +5779,7 @@ fn compile_save_populates_and_reuses_page_content_cache_deterministically() {
     let cached_ptr_first = Arc::as_ptr(
         session
             .page_content_cache
-            .get(&0)
+            .peek(0)
             .expect("page_content_cache entry must remain present after first compile_save"),
     );
     assert_eq!(
@@ -5794,7 +5794,7 @@ fn compile_save_populates_and_reuses_page_content_cache_deterministically() {
     let cached_ptr_second = Arc::as_ptr(
         session
             .page_content_cache
-            .get(&0)
+            .peek(0)
             .expect("page_content_cache entry must remain present"),
     );
     assert_eq!(
@@ -5813,7 +5813,7 @@ fn compile_save_populates_and_reuses_page_content_cache_deterministically() {
     let cached_ptr_third = Arc::as_ptr(
         session
             .page_content_cache
-            .get(&0)
+            .peek(0)
             .expect("page_content_cache entry must remain present after FullOptimize"),
     );
     assert_eq!(cached_ptr_first, cached_ptr_third);
@@ -6153,7 +6153,7 @@ fn disjoint_same_color_highlights_produce_separate_rects_and_round_trip() {
         "Sub-range highlight must not set node-level highlight_color_argb"
     );
     let re_id = re_nodes[0].id.clone();
-    let re_scene = reopened.get_page_scene(0).expect("scene");
+    let re_scene = reopened.ensure_page_scene(0).expect("scene");
     let re_tf = re_scene.find_text_node(&re_id).expect("tf");
     let run_highlights: Vec<(usize, usize, Option<u32>)> = re_tf
         .runs
@@ -6300,7 +6300,7 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
     let re_nodes = reopened.list_text_nodes(0).expect("reopen list");
     assert_eq!(re_nodes[0].highlight_color_argb, None);
     let re_id = re_nodes[0].id.clone();
-    let re_scene = reopened.get_page_scene(0).expect("scene");
+    let re_scene = reopened.ensure_page_scene(0).expect("scene");
     let re_tf = re_scene.find_text_node(&re_id).expect("tf");
     assert_eq!(re_tf.highlight_spans.len(), 2);
     let run_highlights: Vec<(usize, usize, Option<u32>)> = re_tf
@@ -6329,7 +6329,7 @@ fn multicolor_highlights_emit_distinct_blocks_and_reopen_exact_runs() {
         .expect("resave");
     let mut reopened2 = PdfSession::open(Arc::new(resaved), None).expect("reopen2");
     let re2_id = reopened2.list_text_nodes(0).expect("list2")[0].id.clone();
-    let re2_scene = reopened2.get_page_scene(0).expect("scene2");
+    let re2_scene = reopened2.ensure_page_scene(0).expect("scene2");
     let re2_tf = re2_scene.find_text_node(&re2_id).expect("tf2");
     let re2_highlights: Vec<(usize, usize, Option<u32>)> = re2_tf
         .runs
@@ -6410,7 +6410,7 @@ fn subrange_highlight_on_untouched_sibling_survives_page_resplice() {
         .expect("find line 0")
         .id
         .clone();
-    let scene2 = reopened2.get_page_scene(0).expect("scene2");
+    let scene2 = reopened2.ensure_page_scene(0).expect("scene2");
     let tf0 = scene2.find_text_node(&line0_id).expect("tf0");
     let run_highlights: Vec<(usize, usize, Option<u32>)> = tf0
         .runs
@@ -6866,7 +6866,7 @@ fn redaction_preserves_adjacent_filled_objects_and_shaded_row_backdrops() {
     let tf = session.list_text_nodes(0).expect("list").remove(0);
     let caret = tf.text.chars().count();
     let frame = session
-        .get_page_scene(0)
+        .ensure_page_scene(0)
         .unwrap()
         .find_text_node(&tf.id)
         .unwrap()
@@ -7276,9 +7276,9 @@ fn compile_save_force_splice_shapes_promoted_styled_node() {
 
     // Mark only `promoted_id` as promoted without editing it and clear layouts to simulate
     // force-splice on an uncached promoted styled node.
-    let mut scene = (*session.get_page_scene(0).expect("scene")).clone();
+    let mut scene = (*session.ensure_page_scene(0).expect("scene")).clone();
     scene.promoted_node_ids.insert(promoted_id.clone());
-    session.scenes.insert(0, Arc::new(scene));
+    session.insert_scene(0, Arc::new(scene));
     session.layouts.clear();
 
     let _ = session
@@ -8059,4 +8059,293 @@ fn extract_page_text_and_extract_all_text_reflect_unsaved_edits_without_caching_
     assert!(session.scenes.contains_key(&0));
     assert_eq!(session.page_content_cache.len(), 1);
     assert!(session.page_content_cache.contains_key(&0));
+}
+
+fn build_multi_page_text_and_vector_pdf(page_count: usize) -> Vec<u8> {
+    let mut objects: Vec<(u32, Vec<u8>)> = Vec::with_capacity(page_count * 2 + 3);
+    objects.push((1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()));
+    let mut kids = String::new();
+    for p in 0..page_count {
+        let page_obj = 4 + (p as u32) * 2;
+        if !kids.is_empty() {
+            kids.push(' ');
+        }
+        kids.push_str(&format!("{page_obj} 0 R"));
+    }
+    objects.push((
+        2,
+        format!("<< /Type /Pages /Kids [{kids}] /Count {page_count} >>").into_bytes(),
+    ));
+    objects.push((
+        3,
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ));
+    for p in 0..page_count {
+        let page_obj = 4 + (p as u32) * 2;
+        let stream_obj = page_obj + 1;
+        objects.push((
+            page_obj,
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {stream_obj} 0 R >>"
+            )
+            .into_bytes(),
+        ));
+        let content = format!(
+            "q 1 0 0 rg 50 650 120 20 re f Q BT /F1 12 Tf 72 720 Td (Page {p} Heading) Tj ET"
+        );
+        objects.push((
+            stream_obj,
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+        ));
+    }
+    crate::test_pdf_builder::build_pdf_with_options(
+        objects,
+        crate::test_pdf_builder::PdfBuildOptions {
+            version: "1.7",
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn read_only_scans_parse_transiently_without_populating_session_caches() {
+    let pdf = Arc::new(build_multi_page_text_and_vector_pdf(12));
+    let mut session = PdfSession::open(pdf, None).expect("open 12-page PDF");
+
+    let all_blocks = session
+        .extract_all_text_blocks(true)
+        .expect("extract_all_text_blocks");
+    assert_eq!(all_blocks.len(), 12);
+
+    for p in 0..12 {
+        let vectors = session.list_vector_nodes(p).expect("list_vector_nodes");
+        assert!(!vectors.is_empty());
+        let nodes = session.list_text_nodes(p).expect("list_text_nodes");
+        assert_eq!(nodes.len(), 1);
+        let ro = session
+            .list_text_nodes_reading_order(p)
+            .expect("list_text_nodes_reading_order");
+        assert_eq!(ro.len(), 1);
+        let details = session
+            .list_text_node_details(p)
+            .expect("list_text_node_details");
+        assert_eq!(details.len(), 1);
+    }
+
+    let stats = session.cache_entry_stats();
+    assert_eq!(
+        stats.scene_entries, 0,
+        "read-only scans must leave scenes cache empty"
+    );
+    assert_eq!(
+        stats.page_content_entries, 0,
+        "read-only scans must leave page_content_cache empty"
+    );
+    assert_eq!(stats.page_content_bytes, 0);
+}
+
+#[test]
+fn dirty_page_stays_pinned_across_clean_evictions_and_saves_delta() {
+    let pdf = Arc::new(build_multi_page_text_and_vector_pdf(20));
+    let mut session = PdfSession::open(pdf, None).expect("open 20-page PDF");
+
+    let p0_nodes = session.list_text_nodes(0).expect("list p0");
+    let p0_id = p0_nodes[0].id.clone();
+    session
+        .replace_text(0, &p0_id, "Pinned Dirty Page 0".to_string(), 19, None, 100)
+        .expect("edit page 0");
+
+    // Touch 16 distinct clean pages via ensure_page_scene to force clean LRU eviction.
+    for p in 1..17 {
+        session.ensure_page_scene(p).expect("ensure clean page");
+    }
+
+    let stats = session.cache_entry_stats();
+    assert!(
+        stats.scene_entries <= DEFAULT_CLEAN_SCENE_CACHE_CAPACITY + 1,
+        "scenes must stay bounded to clean capacity + pinned pages, got {}",
+        stats.scene_entries
+    );
+    assert!(
+        session.scenes.contains_key(&0),
+        "dirty page 0 must remain pinned despite 16 clean page accesses"
+    );
+    assert!(
+        stats.page_content_entries <= crate::pdf::compiler::DEFAULT_PAGE_CONTENT_CACHE_CAPACITY,
+        "page_content_cache must respect entry cap, got {}",
+        stats.page_content_entries
+    );
+
+    // Unsaved edit must still be visible via read-only scan and persisted by compile_save_delta.
+    let p0_blocks = session
+        .list_text_blocks(0, true)
+        .expect("list_text_blocks p0");
+    assert!(p0_blocks[0].summary.text.contains("Pinned Dirty Page 0"));
+
+    let delta = session
+        .compile_save_delta(SaveMode::Incremental)
+        .expect("compile_save_delta");
+    let saved_bytes = match delta {
+        CompiledSaveOutput::IncrementalDelta(append) => {
+            let mut full = session.source.as_slice().to_vec();
+            full.extend_from_slice(&append);
+            full
+        }
+        CompiledSaveOutput::FullDocument(full) => full,
+        CompiledSaveOutput::NoChange => panic!("expected dirty page 0 save delta"),
+    };
+    let mut reopened = PdfSession::open(Arc::new(saved_bytes), None).expect("reopen saved");
+    assert!(
+        reopened
+            .extract_page_text(0)
+            .expect("extract saved p0")
+            .contains("Pinned Dirty Page 0")
+    );
+}
+
+#[test]
+fn preview_template_cache_respects_entry_and_byte_caps() {
+    let pdf = Arc::new(build_multi_page_text_and_vector_pdf(10));
+    let mut session = PdfSession::open(pdf, None).expect("open 10-page PDF");
+
+    for p in 0..8 {
+        session
+            .compile_preview_page(p)
+            .expect("compile_preview_page");
+        session
+            .build_layer_preview_pdfs(p)
+            .expect("build_layer_preview_pdfs");
+    }
+
+    let stats = session.cache_entry_stats();
+    assert!(
+        stats.preview_template_entries
+            <= crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_CAPACITY,
+        "preview_template_cache must cap entries at {}, got {}",
+        crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_CAPACITY,
+        stats.preview_template_entries
+    );
+    assert!(
+        stats.preview_template_bytes
+            <= crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_MAX_BYTES,
+        "preview_template_cache must cap prefix_bytes at {}, got {}",
+        crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_MAX_BYTES,
+        stats.preview_template_bytes
+    );
+
+    // Also verify tight byte-budget eviction deterministically.
+    session.preview_template_cache =
+        crate::pdf::compiler::PreviewTemplateCache::with_limits(8, 256);
+    for p in 0..4 {
+        session
+            .compile_preview_page(p)
+            .expect("compile_preview_page under tight byte budget");
+    }
+    let tight_stats = session.cache_entry_stats();
+    assert!(
+        tight_stats.preview_template_bytes <= 256,
+        "preview_template_cache must never exceed configured byte budget, got {}",
+        tight_stats.preview_template_bytes
+    );
+}
+
+#[test]
+fn fork_for_edit_retains_only_dirty_scenes_and_starts_transient_caches_empty() {
+    let pdf = Arc::new(build_multi_page_text_and_vector_pdf(6));
+    let mut session = PdfSession::open(pdf, None).expect("open 6-page PDF");
+
+    let p0_nodes = session.list_text_nodes(0).expect("list p0");
+    let p0_id = p0_nodes[0].id.clone();
+    session
+        .replace_text(0, &p0_id, "Forked Dirty Page 0".to_string(), 19, None, 100)
+        .expect("edit page 0");
+
+    // Populate clean scenes, page_content_cache, and preview_template_cache on other pages.
+    for p in 1..5 {
+        session.ensure_page_scene(p).expect("ensure clean scene");
+        session
+            .compile_preview_page(p)
+            .expect("compile_preview_page");
+    }
+    let parent_stats = session.cache_entry_stats();
+    assert!(parent_stats.scene_entries >= 5);
+    assert!(parent_stats.page_content_entries >= 4);
+    assert!(parent_stats.preview_template_entries >= 1);
+
+    let mut forked = session.fork_for_edit();
+    let fork_stats = forked.cache_entry_stats();
+    assert_eq!(
+        fork_stats.scene_entries, 1,
+        "fork_for_edit must keep only pinned dirty/promoted scenes"
+    );
+    assert!(forked.scenes.contains_key(&0));
+    assert_eq!(fork_stats.page_content_entries, 0);
+    assert_eq!(fork_stats.preview_template_entries, 0);
+    assert!(
+        forked
+            .extract_page_text(0)
+            .expect("forked p0 text")
+            .contains("Forked Dirty Page 0")
+    );
+}
+
+#[test]
+fn fifty_page_session_stays_within_all_cache_bounds() {
+    let pdf = Arc::new(build_multi_page_text_and_vector_pdf(50));
+    let mut session = PdfSession::open(pdf, None).expect("open 50-page PDF");
+
+    // Read-only full scan first: must keep caches at 0.
+    let all = session
+        .extract_all_text_blocks(false)
+        .expect("50-page extract_all_text_blocks");
+    assert_eq!(all.len(), 50);
+    assert_eq!(session.cache_entry_stats().scene_entries, 0);
+    assert_eq!(session.cache_entry_stats().page_content_entries, 0);
+
+    // Edit page 0, then walk all 50 pages with ensure_page_scene and compile_preview_page.
+    let p0_id = all[0].summary.id.clone();
+    session
+        .replace_text(0, &p0_id, "Fifty Page Edit".to_string(), 15, None, 100)
+        .expect("edit page 0");
+
+    for p in 0..50 {
+        session.ensure_page_scene(p).expect("ensure scene");
+        if p % 5 == 0 {
+            session.compile_preview_page(p).expect("preview");
+        }
+    }
+
+    let stats = session.cache_entry_stats();
+    assert!(
+        stats.scene_entries <= DEFAULT_CLEAN_SCENE_CACHE_CAPACITY + 1,
+        "50-page scene cache exceeded bound: {}",
+        stats.scene_entries
+    );
+    assert!(
+        stats.page_content_entries <= crate::pdf::compiler::DEFAULT_PAGE_CONTENT_CACHE_CAPACITY,
+        "50-page content cache exceeded bound: {}",
+        stats.page_content_entries
+    );
+    assert!(
+        stats.page_content_bytes <= crate::pdf::compiler::DEFAULT_PAGE_CONTENT_CACHE_MAX_BYTES,
+        "50-page content byte cap exceeded: {}",
+        stats.page_content_bytes
+    );
+    assert!(
+        stats.preview_template_entries
+            <= crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_CAPACITY,
+        "50-page preview template cache exceeded bound: {}",
+        stats.preview_template_entries
+    );
+    assert!(
+        stats.preview_template_bytes
+            <= crate::pdf::compiler::DEFAULT_PREVIEW_TEMPLATE_CACHE_MAX_BYTES,
+        "50-page preview template byte cap exceeded: {}",
+        stats.preview_template_bytes
+    );
+    assert!(session.scenes.contains_key(&0));
 }

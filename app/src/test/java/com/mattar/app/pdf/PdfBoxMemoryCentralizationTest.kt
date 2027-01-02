@@ -3,6 +3,7 @@ package com.mattar.app.pdf
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.data.DocumentStore
@@ -14,6 +15,8 @@ import com.mattar.app.pipelines.CompressionPipeline
 import com.mattar.app.pipelines.ExportImageFormat
 import com.mattar.app.pipelines.FormatConverter
 import com.mattar.app.pipelines.OcrDocumentResult
+import com.mattar.app.pipelines.OcrEngine
+import com.mattar.app.pipelines.OcrLineBox
 import com.mattar.app.pipelines.OcrPageResult
 import com.mattar.app.pipelines.OcrPipeline
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -350,7 +353,21 @@ class PdfBoxMemoryCentralizationTest {
 
             // OcrPipeline.recognizeDocument
             loadCalls.clear()
-            val ocrPipeline = OcrPipeline(app, textBackend = null)
+            val ocrPipeline = OcrPipeline(
+                app,
+                textBackend = null,
+                ocrEngineFactory = {
+                    object : OcrEngine {
+                        override suspend fun recognize(
+                            bitmap: Bitmap,
+                            pageWidthPt: Float,
+                            pageHeightPt: Float,
+                        ): List<OcrLineBox> = listOf(
+                            OcrLineBox("Pipeline OCR Text", RectF(36f, 36f, 200f, 50f)),
+                        )
+                    }
+                },
+            )
             val ocrRes = ocrPipeline.recognizeDocument(textPdf)
             assertTrue("recognizeDocument should succeed: ${ocrRes.exceptionOrNull()}", ocrRes.isSuccess)
             assertEquals(1, loadCalls.size)

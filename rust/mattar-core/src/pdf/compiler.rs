@@ -44,6 +44,218 @@ pub(crate) struct PreviewPageTemplate {
     remapped_page_attrs: BTreeMap<String, CosValue>,
 }
 
+/// Default maximum number of decoded page content streams retained per `PdfSession`.
+pub(crate) const DEFAULT_PAGE_CONTENT_CACHE_CAPACITY: usize = 8;
+/// Default maximum total decoded bytes retained in `PageContentCache` (8 MiB).
+pub(crate) const DEFAULT_PAGE_CONTENT_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Bounded tick-based LRU cache for decoded per-page PDF content streams, capped by both
+/// entry count and total decoded bytes.
+#[derive(Debug, Clone)]
+pub(crate) struct PageContentCache {
+    max_entries: usize,
+    max_bytes: usize,
+    total_bytes: usize,
+    tick: u64,
+    entries: HashMap<usize, (u64, Arc<[u8]>)>,
+}
+
+impl Default for PageContentCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PageContentCache {
+    pub(crate) fn new() -> Self {
+        Self::with_limits(
+            DEFAULT_PAGE_CONTENT_CACHE_CAPACITY,
+            DEFAULT_PAGE_CONTENT_CACHE_MAX_BYTES,
+        )
+    }
+
+    pub(crate) fn with_limits(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            max_entries,
+            max_bytes,
+            total_bytes: 0,
+            tick: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn get(&mut self, page_index: usize) -> Option<Arc<[u8]>> {
+        if let Some((last_used, bytes)) = self.entries.get_mut(&page_index) {
+            self.tick = self.tick.wrapping_add(1);
+            *last_used = self.tick;
+            Some(Arc::clone(bytes))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn touch(&mut self, page_index: usize) -> bool {
+        if let Some((last_used, _)) = self.entries.get_mut(&page_index) {
+            self.tick = self.tick.wrapping_add(1);
+            *last_used = self.tick;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn peek(&self, page_index: usize) -> Option<&Arc<[u8]>> {
+        self.entries.get(&page_index).map(|(_, bytes)| bytes)
+    }
+
+    pub(crate) fn insert(&mut self, page_index: usize, bytes: Arc<[u8]>) {
+        if let Some((_, prev)) = self.entries.remove(&page_index) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.len());
+        }
+        let byte_len = bytes.len();
+        if self.max_entries == 0 || self.max_bytes == 0 || byte_len > self.max_bytes {
+            return;
+        }
+        while self.entries.len() >= self.max_entries
+            || self.total_bytes.saturating_add(byte_len) > self.max_bytes
+        {
+            let Some(evict_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (last_used, _))| *last_used)
+                .map(|(&k, _)| k)
+            else {
+                break;
+            };
+            if let Some((_, evicted)) = self.entries.remove(&evict_key) {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.len());
+            }
+        }
+        self.tick = self.tick.wrapping_add(1);
+        self.total_bytes = self.total_bytes.saturating_add(byte_len);
+        self.entries.insert(page_index, (self.tick, bytes));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains_key(&self, page_index: &usize) -> bool {
+        self.entries.contains_key(page_index)
+    }
+}
+
+/// Default maximum number of preview page templates retained per `PdfSession`.
+pub(crate) const DEFAULT_PREVIEW_TEMPLATE_CACHE_CAPACITY: usize = 4;
+/// Default maximum total `prefix_bytes` retained in `PreviewTemplateCache` (8 MiB).
+pub(crate) const DEFAULT_PREVIEW_TEMPLATE_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Bounded tick-based LRU cache for `PreviewPageTemplate` instances, capped by both
+/// entry count and total `prefix_bytes` size.
+#[derive(Clone)]
+pub(crate) struct PreviewTemplateCache {
+    max_entries: usize,
+    max_bytes: usize,
+    total_bytes: usize,
+    tick: u64,
+    entries: HashMap<usize, (u64, Arc<PreviewPageTemplate>)>,
+}
+
+impl Default for PreviewTemplateCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PreviewTemplateCache {
+    pub(crate) fn new() -> Self {
+        Self::with_limits(
+            DEFAULT_PREVIEW_TEMPLATE_CACHE_CAPACITY,
+            DEFAULT_PREVIEW_TEMPLATE_CACHE_MAX_BYTES,
+        )
+    }
+
+    pub(crate) fn with_limits(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            max_entries,
+            max_bytes,
+            total_bytes: 0,
+            tick: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn get(&mut self, page_index: usize) -> Option<Arc<PreviewPageTemplate>> {
+        if let Some((last_used, template)) = self.entries.get_mut(&page_index) {
+            self.tick = self.tick.wrapping_add(1);
+            *last_used = self.tick;
+            Some(Arc::clone(template))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn insert(&mut self, page_index: usize, template: Arc<PreviewPageTemplate>) {
+        if let Some((_, prev)) = self.entries.remove(&page_index) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.prefix_bytes.len());
+        }
+        let byte_len = template.prefix_bytes.len();
+        if self.max_entries == 0 || self.max_bytes == 0 || byte_len > self.max_bytes {
+            return;
+        }
+        while self.entries.len() >= self.max_entries
+            || self.total_bytes.saturating_add(byte_len) > self.max_bytes
+        {
+            let Some(evict_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (last_used, _))| *last_used)
+                .map(|(&k, _)| k)
+            else {
+                break;
+            };
+            if let Some((_, evicted)) = self.entries.remove(&evict_key) {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.prefix_bytes.len());
+            }
+        }
+        self.tick = self.tick.wrapping_add(1);
+        self.total_bytes = self.total_bytes.saturating_add(byte_len);
+        self.entries.insert(page_index, (self.tick, template));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains_key(&self, page_index: &usize) -> bool {
+        self.entries.contains_key(page_index)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn peek(&self, page_index: usize) -> Option<&Arc<PreviewPageTemplate>> {
+        self.entries.get(&page_index).map(|(_, t)| t)
+    }
+}
+
 /// Default byte-length floor at or below which `SaveMode::Incremental` emits rewritten
 /// streams uncompressed (`StreamCompression::None`) to avoid paying `zlib_rs::deflate::reset`
 /// overhead on tiny incremental streams.
@@ -153,7 +365,7 @@ enum RawContentSource<'a> {
         page_index: usize,
         bytes: &'a [u8],
     },
-    Cache(&'a mut HashMap<usize, Arc<[u8]>>),
+    Cache(&'a mut PageContentCache),
 }
 
 impl<'a> RawContentSource<'a> {
@@ -170,12 +382,15 @@ impl<'a> RawContentSource<'a> {
                 bytes,
             } if *cached_page == page_index => Ok(Cow::Borrowed(bytes)),
             RawContentSource::Cache(cache) => {
-                if let std::collections::hash_map::Entry::Vacant(e) = cache.entry(page_index) {
+                if !cache.touch(page_index) {
                     let decoded: Arc<[u8]> =
                         Arc::from(reader.read_page_content_bytes(pdf_slice, resolved)?);
-                    e.insert(decoded);
+                    cache.insert(page_index, Arc::clone(&decoded));
+                    if cache.peek(page_index).is_none() {
+                        return Ok(Cow::Owned(decoded.to_vec()));
+                    }
                 }
-                match cache.get(&page_index) {
+                match cache.peek(page_index) {
                     Some(cached) => Ok(Cow::Borrowed(cached.as_ref())),
                     None => Ok(Cow::Owned(
                         reader.read_page_content_bytes(pdf_slice, resolved)?,
@@ -354,7 +569,7 @@ impl SceneToPdfCompiler {
         raw_content: &[u8],
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         subset_font_cache: Option<&mut SubsetFontCache>,
-        preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+        preview_template_cache: Option<&mut PreviewTemplateCache>,
     ) -> PdfResult<(Vec<u8>, usize)> {
         let pdf_slice = reader.pdf_slice(original_bytes);
         let resolved = reader.page(pdf_slice, scene.page_index)?;
@@ -402,7 +617,7 @@ impl SceneToPdfCompiler {
         raw_content: &[u8],
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         subset_font_cache: Option<&mut SubsetFontCache>,
-        preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+        preview_template_cache: Option<&mut PreviewTemplateCache>,
     ) -> PdfResult<Vec<u8>> {
         let pdf_slice = reader.pdf_slice(original_bytes);
         let resolved = reader.page(pdf_slice, scene.page_index)?;
@@ -439,7 +654,7 @@ impl SceneToPdfCompiler {
         original_pdf: &[u8],
         scene: &PageScene,
         raw_content: &[u8],
-        preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+        preview_template_cache: Option<&mut PreviewTemplateCache>,
     ) -> PdfResult<LayerPreviewPdfs> {
         let pdf_slice = reader.pdf_slice(original_pdf);
         let resolved = reader.page(pdf_slice, scene.page_index)?;
@@ -610,7 +825,7 @@ impl SceneToPdfCompiler {
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         mode: SaveMode,
         force_splice_promoted: bool,
-        page_content_cache: &mut HashMap<usize, Arc<[u8]>>,
+        page_content_cache: &mut PageContentCache,
     ) -> PdfResult<Vec<u8>> {
         let mut raw_source = RawContentSource::Cache(page_content_cache);
         Self::compile_with_options_and_source(
@@ -633,7 +848,7 @@ impl SceneToPdfCompiler {
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         options: SaveCompileOptions,
-        page_content_cache: &mut HashMap<usize, Arc<[u8]>>,
+        page_content_cache: &mut PageContentCache,
         subset_font_cache: &mut SubsetFontCache,
     ) -> PdfResult<Vec<u8>> {
         let mut raw_source = RawContentSource::Cache(page_content_cache);
@@ -654,7 +869,7 @@ impl SceneToPdfCompiler {
         scenes: &HashMap<usize, Arc<PageScene>>,
         layouts: &HashMap<String, Arc<ShapedTextLayout>>,
         options: SaveCompileOptions,
-        page_content_cache: &mut HashMap<usize, Arc<[u8]>>,
+        page_content_cache: &mut PageContentCache,
         subset_font_cache: &mut SubsetFontCache,
     ) -> PdfResult<CompiledSaveOutput> {
         let mut raw_source = RawContentSource::Cache(page_content_cache);
@@ -4917,14 +5132,15 @@ fn get_or_build_preview_template(
     pdf_slice: &[u8],
     resolved: &ResolvedPage,
     page_index: usize,
-    preview_template_cache: Option<&mut HashMap<usize, Arc<PreviewPageTemplate>>>,
+    preview_template_cache: Option<&mut PreviewTemplateCache>,
 ) -> Option<Arc<PreviewPageTemplate>> {
     preview_template_cache.map(|cache| {
-        Arc::clone(
-            cache.entry(page_index).or_insert_with(|| {
-                Arc::new(build_preview_page_template(reader, pdf_slice, resolved))
-            }),
-        )
+        if let Some(cached) = cache.get(page_index) {
+            return cached;
+        }
+        let built = Arc::new(build_preview_page_template(reader, pdf_slice, resolved));
+        cache.insert(page_index, Arc::clone(&built));
+        built
     })
 }
 
@@ -9543,7 +9759,7 @@ mod tests {
         let orig_left = nodes[0].left_pt;
 
         let expected_dy = 24.0_f32;
-        let mut scene = (*session.get_page_scene(0).expect("scene")).clone();
+        let mut scene = (*session.ensure_page_scene(0).expect("scene")).clone();
         let mut shifted_span_count = 0usize;
         for child in &mut scene.root.children {
             if let SceneNode::TextFrame(tf) = Arc::make_mut(child) {
@@ -9559,7 +9775,7 @@ mod tests {
         let reader = PdfDocumentReader::parse(&pdf).expect("parse original");
         let mut scenes = HashMap::new();
         scenes.insert(0usize, Arc::new(scene));
-        let mut page_cache = HashMap::new();
+        let mut page_cache = PageContentCache::new();
         let saved = SceneToPdfCompiler::compile_with_options_and_cache(
             &reader,
             &pdf,
@@ -9639,7 +9855,7 @@ mod tests {
             .clone();
 
         let expected_dy = 24.0_f32;
-        let mut scene = (*session.get_page_scene(0).expect("scene")).clone();
+        let mut scene = (*session.ensure_page_scene(0).expect("scene")).clone();
         for child in &mut scene.root.children {
             if let SceneNode::TextFrame(tf) = Arc::make_mut(child)
                 && tf.id == shifted_node.id
@@ -9651,7 +9867,7 @@ mod tests {
         let reader = PdfDocumentReader::parse(&pdf).expect("parse original");
         let mut scenes = HashMap::new();
         scenes.insert(0usize, Arc::new(scene));
-        let mut page_cache = HashMap::new();
+        let mut page_cache = PageContentCache::new();
         let saved = SceneToPdfCompiler::compile_with_options_and_cache(
             &reader,
             &pdf,
@@ -11112,7 +11328,7 @@ mod tests {
             .expect("find text frame");
         scene.promoted_node_ids.insert(text_id);
 
-        let mut template_cache = HashMap::new();
+        let mut template_cache = PreviewTemplateCache::new();
         let first = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
             &reader,
             &pdf,
@@ -11125,7 +11341,7 @@ mod tests {
             template_cache.contains_key(&0),
             "layer preview must populate preview_template_cache for page 0"
         );
-        let ptr_before = Arc::as_ptr(template_cache.get(&0).unwrap());
+        let ptr_before = Arc::as_ptr(template_cache.peek(0).unwrap());
 
         let second = SceneToPdfCompiler::build_layer_preview_pdfs_with_raw_and_cache(
             &reader,
@@ -11135,7 +11351,7 @@ mod tests {
             Some(&mut template_cache),
         )
         .expect("second layer preview");
-        let ptr_after = Arc::as_ptr(template_cache.get(&0).unwrap());
+        let ptr_after = Arc::as_ptr(template_cache.peek(0).unwrap());
         assert_eq!(
             ptr_before, ptr_after,
             "second layer preview call must reuse the cached PreviewPageTemplate"
