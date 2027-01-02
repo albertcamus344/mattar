@@ -3013,10 +3013,15 @@ class PdfDocumentOperations(
     /**
      * Sequential Bates Numbering across all document pages.
      */
-    fun addBatesNumbering(file: File, config: BatesNumberingConfig): Boolean {
+    fun addBatesNumbering(
+        file: File,
+        config: BatesNumberingConfig,
+        ensureActive: () -> Unit = {},
+    ): Boolean {
         return PdfBoxMemory.editDocument(file) { doc ->
             val totalPages = doc.numberOfPages
             for (i in 0 until totalPages) {
+                ensureActive()
                 val page = doc.getPage(i)
                 val crop = page.cropBox
                 val pageW = crop.width
@@ -3060,10 +3065,15 @@ class PdfDocumentOperations(
     // Watermarking
     // ---------------------------------------------------------------------------------------------
 
-    fun addWatermark(file: File, config: WatermarkConfig): Boolean {
+    fun addWatermark(
+        file: File,
+        config: WatermarkConfig,
+        ensureActive: () -> Unit = {},
+    ): Boolean {
         if (config.text.isBlank()) return false
         return PdfBoxMemory.editDocument(file) { doc ->
             doc.pages.forEach { page ->
+                ensureActive()
                 val pageW = page.cropBox.width
                 val pageH = page.cropBox.height
                 val cropX = page.cropBox.lowerLeftX
@@ -3234,29 +3244,37 @@ class PdfDocumentOperations(
         splitRanges: List<IntRange>,
         outputDirectory: File,
         password: String? = null,
+        ensureActive: () -> Unit = {},
     ): List<File> {
         val result = mutableListOf<File>()
         runCatching { outputDirectory.mkdirs() }
         val scratchDir = createScratchDir("split", outputDirectory)
         try {
-            runCatching {
-                PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
-                    for ((idx, range) in splitRanges.withIndex()) {
-                        PdfBoxMemory.createDocument(tempDir = scratchDir).use { subDoc ->
-                            for (p in range) {
-                                if (p in 0 until source.numberOfPages) {
-                                    subDoc.importPage(source.getPage(p))
-                                }
+            PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
+                for ((idx, range) in splitRanges.withIndex()) {
+                    ensureActive()
+                    PdfBoxMemory.createDocument(tempDir = scratchDir).use { subDoc ->
+                        for (p in range) {
+                            ensureActive()
+                            if (p in 0 until source.numberOfPages) {
+                                subDoc.importPage(source.getPage(p))
                             }
-                            if (subDoc.numberOfPages > 0) {
-                                val out = File(outputDirectory, "${file.nameWithoutExtension}_part_${idx + 1}.pdf")
-                                subDoc.save(out)
-                                result.add(out)
-                            }
+                        }
+                        ensureActive()
+                        if (subDoc.numberOfPages > 0) {
+                            val out = File(outputDirectory, "${file.nameWithoutExtension}_part_${idx + 1}.pdf")
+                            subDoc.save(out)
+                            result.add(out)
                         }
                     }
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            result.forEach { partial -> if (partial.exists()) runCatching { partial.delete() } }
+            result.clear()
+            throw ce
+        } catch (e: Exception) {
+            android.util.Log.w("PdfDocumentOperations", "Split document failed", e)
         } finally {
             if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
         }
@@ -3268,27 +3286,34 @@ class PdfDocumentOperations(
         pageIndices: List<Int>,
         destination: File,
         password: String? = null,
+        ensureActive: () -> Unit = {},
     ): Boolean {
         if (pageIndices.isEmpty()) return false
         val scratchDir = createScratchDir("extract", destination.parentFile ?: file.parentFile)
         return try {
-            runCatching {
-                PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
-                    PdfBoxMemory.createDocument(tempDir = scratchDir).use { output ->
-                        pageIndices.sorted().forEach { idx ->
-                            if (idx in 0 until source.numberOfPages) {
-                                output.importPage(source.getPage(idx))
-                            }
-                        }
-                        if (output.numberOfPages > 0) {
-                            output.save(destination)
-                            true
-                        } else {
-                            false
+            PdfBoxMemory.load(file, password = password, tempDir = scratchDir).use { source ->
+                PdfBoxMemory.createDocument(tempDir = scratchDir).use { output ->
+                    pageIndices.sorted().forEach { idx ->
+                        ensureActive()
+                        if (idx in 0 until source.numberOfPages) {
+                            output.importPage(source.getPage(idx))
                         }
                     }
+                    ensureActive()
+                    if (output.numberOfPages > 0) {
+                        output.save(destination)
+                        true
+                    } else {
+                        false
+                    }
                 }
-            }.getOrDefault(false)
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            if (destination.exists()) runCatching { destination.delete() }
+            throw ce
+        } catch (e: Exception) {
+            android.util.Log.w("PdfDocumentOperations", "Extract pages failed", e)
+            false
         } finally {
             if (scratchDir.exists()) runCatching { scratchDir.deleteRecursively() }
         }
@@ -3343,12 +3368,16 @@ class PdfDocumentOperations(
             get() = flattenedAcroFormFields + flattenedAnnotations
     }
 
-    fun flattenDocumentDetailed(file: File): FlattenResult {
+    fun flattenDocumentDetailed(
+        file: File,
+        ensureActive: () -> Unit = {},
+    ): FlattenResult {
         var flattenedForms = 0
         var flattenedAnnots = 0
         var preservedAnnots = 0
 
         val ok = PdfBoxMemory.editDocument(file) { doc ->
+            ensureActive()
             // 1. Flatten AcroForm fields first so widget appearances are baked into page content
             val acroForm = doc.documentCatalog.getAcroForm(null) ?: doc.documentCatalog.acroForm
             if (acroForm != null && acroForm.fields.isNotEmpty()) {
@@ -3369,6 +3398,7 @@ class PdfDocumentOperations(
 
             // 2. Flatten remaining visible annotations per page into static vector content
             doc.pages.forEach { page ->
+                ensureActive()
                 val allAnnotations = page.annotations.toList()
                 if (allAnnotations.isEmpty()) return@forEach
 
@@ -3778,6 +3808,7 @@ class PdfDocumentOperations(
     fun cropPagesPerPage(
         file: File,
         cropBoxesByPage: Map<Int, CropBoxFractions>,
+        ensureActive: () -> Unit = {},
     ): Boolean {
         val effective = cropBoxesByPage.mapNotNull { (pageIndex, box) ->
             val clampedLeft = box.leftFrac.coerceIn(0f, 0.95f)
@@ -3794,6 +3825,7 @@ class PdfDocumentOperations(
         return PdfBoxMemory.editDocument(file) { doc ->
             val count = doc.numberOfPages
             for ((i, box) in effective) {
+                ensureActive()
                 if (i !in 0 until count) continue
                 val page = doc.getPage(i)
                 val baseBox = page.cropBox ?: page.mediaBox

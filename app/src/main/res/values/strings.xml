@@ -1443,13 +1443,23 @@
     <string name="tools_picker_sign_title">Select file to sign</string>
     <string name="tools_picker_digital_sign_title">Select file to certify</string>
     <string name="tools_unlock_action_crop">crop</string>
+    <string name="tools_unlock_action_merge">merge</string>
     <string name="tools_unlock_action_split">split</string>
+    <string name="tools_unlock_action_compress">compress</string>
     <string name="tools_unlock_action_convert">convert</string>
     <string name="tools_unlock_action_ocr">scan text</string>
+    <string name="tools_unlock_action_protect">protect</string>
     <string name="tools_unlock_action_unlock">unlock</string>
     <string name="tools_unlock_action_redact">redact</string>
     <string name="tools_unlock_action_watermark">watermark</string>
     <string name="tools_unlock_action_certify">certify</string>
+    <string name="tools_sheet_cancelling">Cancelling…</string>
+    <!-- %1$s is document name -->
+    <string name="vm_tool_operation_in_progress">Another operation is still finishing on %1$s. Try again in a moment.</string>
+    <!-- %1$s is document name -->
+    <string name="vm_save_missing_document">Could not save %1$s because it is no longer in your library.</string>
+    <string name="vm_save_missing_documents">Could not save files because they are no longer in your library.</string>
+    <string name="vm_scan_retry_after_restart">Scan export was interrupted when the app restarted. Please save the scan again.</string>
 
     <!-- DocumentPickerDialog -->
     <string name="picker_deselect_all_cd">Deselect all</string>

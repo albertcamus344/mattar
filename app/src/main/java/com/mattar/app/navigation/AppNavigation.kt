@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,7 +120,6 @@ import com.mattar.app.model.AppTab
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
-import com.mattar.app.pipelines.CompressionConfig
 import kotlinx.coroutines.launch
 
 fun AppTab.route(): String = when (this) {
@@ -172,17 +170,16 @@ fun MattarApp(
     val pendingCrashRecovery by vm.pendingCrashRecovery.collectAsStateWithLifecycle()
     var dismissedCrashRecoveryPath by remember { mutableStateOf<String?>(null) }
 
-    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        val action = pendingNotificationAction
-        pendingNotificationAction = null
-        action?.invoke()
+        vm.executePendingNotificationAction()
     }
 
-    fun runWithNotificationCheck(action: () -> Unit) {
+    fun runWithNotificationCheck(
+        stagePending: () -> Unit,
+        executeImmediately: () -> Unit,
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -190,18 +187,18 @@ fun MattarApp(
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted && !vm.prefsStore.notificationPromptShown.value) {
                 vm.prefsStore.markNotificationPromptShown()
-                pendingNotificationAction = action
+                stagePending()
                 val launched = runCatching {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }.isSuccess
                 if (!launched) {
-                    pendingNotificationAction = null
-                    action()
+                    vm.clearPendingNotificationAction()
+                    executeImmediately()
                 }
                 return
             }
         }
-        action()
+        executeImmediately()
     }
 
     MattarTheme(
@@ -283,85 +280,43 @@ fun MattarApp(
                 }
             }
 
-            val pendingSystemSaves = remember { mutableStateListOf<com.mattar.app.features.PendingSystemSaveRequest>() }
-            var activeSystemSave by remember { mutableStateOf<com.mattar.app.features.PendingSystemSaveRequest?>(null) }
+            val activeSystemSave by vm.activeSystemSave.collectAsStateWithLifecycle()
 
             val systemSavePdfLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.CreateDocument("application/pdf"),
             ) { targetUri ->
-                val request = activeSystemSave
-                activeSystemSave = null
-                val targetDoc = request?.documents?.firstOrNull()
-                if (request != null && targetDoc != null) {
-                    val mode = request.modeAfterSave ?: userProfile.defaultEditorMode
-                    if (targetUri != null) {
-                        vm.saveDocumentToUri(targetDoc, targetUri) { linked ->
-                            if (request.openAfterSave != null) {
-                                openDocument(linked ?: request.openAfterSave, mode)
-                            }
-                        }
-                    } else {
-                        vm.notify(resources.getString(R.string.nav_saved_in_library, targetDoc.name))
-                        if (request.openAfterSave != null) {
-                            openDocument(request.openAfterSave, mode)
-                        }
-                    }
-                }
+                vm.onSystemSavePdfResult(
+                    targetUri = targetUri,
+                    defaultMode = userProfile.defaultEditorMode,
+                    onOpenDocument = { doc, mode -> openDocument(doc, mode) },
+                )
             }
 
             val systemSaveTreeLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocumentTree(),
             ) { treeUri ->
-                val request = activeSystemSave
-                activeSystemSave = null
-                if (request != null) {
-                    val mode = request.modeAfterSave ?: userProfile.defaultEditorMode
-                    if (treeUri != null) {
-                        vm.saveDocumentsToTreeUri(request.documents, treeUri) {
-                            if (request.openAfterSave != null) {
-                                openDocument(request.openAfterSave, mode)
-                            }
-                        }
-                    } else {
-                        vm.notify(
-                            resources.getQuantityString(
-                                R.plurals.nav_saved_pdfs_in_library,
-                                request.documents.size,
-                                request.documents.size,
-                            ),
-                        )
-                        if (request.openAfterSave != null) {
-                            openDocument(request.openAfterSave, mode)
-                        }
-                    }
-                }
+                vm.onSystemSaveTreeResult(
+                    treeUri = treeUri,
+                    defaultMode = userProfile.defaultEditorMode,
+                    onOpenDocument = { doc, mode -> openDocument(doc, mode) },
+                )
             }
 
-            LaunchedEffect(Unit) {
-                vm.systemSaveEvents.collect { request ->
-                    pendingSystemSaves.add(request)
+            LaunchedEffect(activeSystemSave) {
+                val next = activeSystemSave ?: return@LaunchedEffect
+                if (next.launchDispatched) return@LaunchedEffect
+                vm.markActiveSystemSaveDispatched()
+                val launched = if (next.docIds.size == 1) {
+                    val suggested = next.suggestedFileName ?: "Document.pdf"
+                    runCatching { systemSavePdfLauncher.launch(suggested) }.isSuccess
+                } else {
+                    runCatching { systemSaveTreeLauncher.launch(null) }.isSuccess
                 }
-            }
-
-            LaunchedEffect(activeSystemSave, pendingSystemSaves.size) {
-                if (activeSystemSave == null && pendingSystemSaves.isNotEmpty()) {
-                    val next = pendingSystemSaves.removeAt(0)
-                    activeSystemSave = next
-                    val mode = next.modeAfterSave ?: userProfile.defaultEditorMode
-                    val launched = if (next.documents.size == 1) {
-                        val rawName = next.documents.first().name
-                        val suggested = if (rawName.endsWith(".pdf", ignoreCase = true)) rawName else "$rawName.pdf"
-                        runCatching { systemSavePdfLauncher.launch(suggested) }.isSuccess
-                    } else {
-                        runCatching { systemSaveTreeLauncher.launch(null) }.isSuccess
-                    }
-                    if (!launched) {
-                        activeSystemSave = null
-                        vm.notify(resources.getString(R.string.nav_file_picker_failed))
-                        if (next.openAfterSave != null) {
-                            openDocument(next.openAfterSave, mode)
-                        }
-                    }
+                if (!launched) {
+                    vm.onSystemSaveLaunchFailed(
+                        defaultMode = userProfile.defaultEditorMode,
+                        onOpenDocument = { doc, mode -> openDocument(doc, mode) },
+                    )
                 }
             }
 
@@ -610,17 +565,16 @@ fun MattarApp(
                                                 onDuplicate = vm::duplicateDocument,
                                                 onDelete = vm::deleteDocument,
                                                 onMergeDocuments = { docs ->
-                                                    runWithNotificationCheck {
-                                                        scope.launch {
-                                                            val merged = vm.mergeNow(docs)
-                                                            if (merged == null) message(resources.getString(R.string.nav_merge_failed))
-                                                        }
-                                                    }
+                                                    runWithNotificationCheck(
+                                                        stagePending = { vm.stagePendingMergeAction(docs) },
+                                                        executeImmediately = { vm.executeMergeQuickAction(docs) },
+                                                    )
                                                 },
                                                 onCompressDocument = { doc ->
-                                                    runWithNotificationCheck {
-                                                        vm.compressDocumentWithConfig(doc, CompressionConfig(), saveAsCopy = true)
-                                                    }
+                                                    runWithNotificationCheck(
+                                                        stagePending = { vm.stagePendingCompressAction(doc) },
+                                                        executeImmediately = { vm.executeCompressQuickAction(doc) },
+                                                    )
                                                 },
                                                 onSearchClick = { nav.navigate("search") { launchSingleTop = true } },
                                                 onProfileClick = { nav.navigate("settings") { launchSingleTop = true } },
@@ -708,30 +662,22 @@ fun MattarApp(
                                                 documents = documents,
                                                 onOpenDocumentWithMode = { doc, mode -> openDocument(doc, mode) },
                                                 onMergeDocuments = { docs ->
-                                                    runWithNotificationCheck {
-                                                        scope.launch {
-                                                            val merged = vm.mergeNow(docs)
-                                                            if (merged == null) message(resources.getString(R.string.nav_merge_failed))
-                                                        }
-                                                    }
+                                                    runWithNotificationCheck(
+                                                        stagePending = { vm.stagePendingMergeAction(docs) },
+                                                        executeImmediately = { vm.executeMergeQuickAction(docs) },
+                                                    )
                                                 },
                                                 onCompressDocument = { doc ->
-                                                    runWithNotificationCheck {
-                                                        vm.compressDocumentWithConfig(doc, CompressionConfig(), saveAsCopy = true)
-                                                    }
+                                                    runWithNotificationCheck(
+                                                        stagePending = { vm.stagePendingCompressAction(doc) },
+                                                        executeImmediately = { vm.executeCompressQuickAction(doc) },
+                                                    )
                                                 },
                                                 onSplitDocument = { doc ->
-                                                    runWithNotificationCheck {
-                                                        scope.launch {
-                                                            val indices = if (doc.pageCount > 1) (0 until (doc.pageCount + 1) / 2).toList() else listOf(0)
-                                                            val res = vm.extractPagesToNewDocument(doc, indices, openAfterSave = true)
-                                                            if (res != null) {
-                                                                message(resources.getString(R.string.nav_extracted_pages_from, doc.name))
-                                                            } else {
-                                                                message(resources.getString(R.string.nav_extract_pages_failed))
-                                                            }
-                                                        }
-                                                    }
+                                                    runWithNotificationCheck(
+                                                        stagePending = { vm.stagePendingSplitAction(doc) },
+                                                        executeImmediately = { vm.executeSplitQuickAction(doc) },
+                                                    )
                                                 },
                                                 onRedactDocument = { doc ->
                                                     vm.setEditTool(EditTool.Redact)
@@ -843,36 +789,66 @@ fun MattarApp(
                                                 vm.store.stageGalleryImageUri(uri, targetFile)
                                             },
                                             onSaveScannedPdf = { source, title, onFinished ->
-                                                runWithNotificationCheck {
-                                                    vm.createScannedDocument(source, title, suppressFailureNotification = true) { doc ->
-                                                        onFinished(doc != null)
-                                                    }
-                                                }
+                                                runWithNotificationCheck(
+                                                    stagePending = {
+                                                        vm.stagePendingScanExportAction(
+                                                            source = source,
+                                                            title = title,
+                                                            onFinished = onFinished,
+                                                        )
+                                                    },
+                                                    executeImmediately = {
+                                                        vm.createScannedDocument(source, title, suppressFailureNotification = true) { doc ->
+                                                            onFinished(doc != null)
+                                                        }
+                                                    },
+                                                )
                                             },
                                             onSaveScannedPdfWithOptions = { source, title, exportOptions, onFinished ->
-                                                runWithNotificationCheck {
-                                                    vm.createScannedDocument(
-                                                        source = source,
-                                                        title = title,
-                                                        exportOptions = exportOptions,
-                                                        suppressFailureNotification = true,
-                                                    ) { doc ->
-                                                        onFinished(doc != null)
-                                                    }
-                                                }
+                                                runWithNotificationCheck(
+                                                    stagePending = {
+                                                        vm.stagePendingScanExportAction(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            onFinished = onFinished,
+                                                        )
+                                                    },
+                                                    executeImmediately = {
+                                                        vm.createScannedDocument(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            suppressFailureNotification = true,
+                                                        ) { doc ->
+                                                            onFinished(doc != null)
+                                                        }
+                                                    },
+                                                )
                                             },
                                             onSaveScannedPdfWithProgress = { source, title, exportOptions, onProgress, onFinished ->
-                                                runWithNotificationCheck {
-                                                    vm.createScannedDocument(
-                                                        source = source,
-                                                        title = title,
-                                                        exportOptions = exportOptions,
-                                                        suppressFailureNotification = true,
-                                                        onProgress = onProgress,
-                                                    ) { doc ->
-                                                        onFinished(doc != null)
-                                                    }
-                                                }
+                                                runWithNotificationCheck(
+                                                    stagePending = {
+                                                        vm.stagePendingScanExportAction(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            onProgress = onProgress,
+                                                            onFinished = onFinished,
+                                                        )
+                                                    },
+                                                    executeImmediately = {
+                                                        vm.createScannedDocument(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            suppressFailureNotification = true,
+                                                            onProgress = onProgress,
+                                                        ) { doc ->
+                                                            onFinished(doc != null)
+                                                        }
+                                                    },
+                                                )
                                             },
                                             onCancelScannedPdfExport = { vm.cancelScannedDocumentExport() },
                                             initialExportOptions = userProfile.resolveScanExportOptions(),

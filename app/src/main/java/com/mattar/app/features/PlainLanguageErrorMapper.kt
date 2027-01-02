@@ -81,6 +81,16 @@ object PlainLanguageErrorMapper {
         ).message
     }
 
+    fun mapOperationFailure(throwable: Throwable?): UiText {
+        if (throwable != null) {
+            logError("Tool operation failed", throwable)
+        }
+        return ViewerErrorMapper.mapThrowable(
+            error = throwable,
+            fallbackCode = ViewerErrorCode.DOCUMENT_UNAVAILABLE,
+        ).message
+    }
+
     fun mapDecryptError(rawMessage: String?): UiText {
         logWarn("PDF unlock error: ${rawMessage.orEmpty()}")
         val lower = rawMessage.orEmpty().lowercase()

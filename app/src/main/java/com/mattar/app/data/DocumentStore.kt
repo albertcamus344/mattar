@@ -1859,11 +1859,13 @@ class DocumentStore private constructor(
         customTitle: String?,
         passwords: Map<String, String>,
         outputEncryptionConfig: EncryptionConfig? = null,
+        ensureActive: () -> Unit = {},
     ): PdfDocument? {
         ensureDirectories()
         PdfBoxRuntime.ensureInitialized(context)
         val validDocs = docs.filter { it.file.exists() && it.file.length() > 0L }
         if (validDocs.isEmpty()) return null
+        ensureActive()
         val estimatedMergeBytes = validDocs.sumOf { it.file.length() }
         val storageCheck = storagePreflightChecker.checkAvailableSpaceSync(context, estimatedMergeBytes)
         if (!storageCheck.hasEnoughSpace) {
@@ -1882,7 +1884,7 @@ class DocumentStore private constructor(
         val tempDecryptedFiles = mutableListOf<File>()
 
         return try {
-            runCatching {
+            try {
                 val hasEncryptedOrPasswords = outputEncryptionConfig != null ||
                     passwords.isNotEmpty() ||
                     validDocs.any { it.isEncrypted || PdfPasswordHelper.isPasswordProtected(it.file) }
@@ -1892,6 +1894,7 @@ class DocumentStore private constructor(
 
                 if (hasEncryptedOrPasswords) {
                     for ((index, sourceDoc) in validDocs.withIndex()) {
+                        ensureActive()
                         val pw = passwords[sourceDoc.id]
                         val isSourceEncrypted = sourceDoc.isEncrypted || PdfPasswordHelper.isPasswordProtected(sourceDoc.file)
                         if (isSourceEncrypted) {
@@ -1904,7 +1907,7 @@ class DocumentStore private constructor(
                                     }
                                     mergeSourceFiles.add(decryptedFile)
                                 }
-                                is PdfDecryptResult.WrongPassword, is PdfDecryptResult.Error -> return@runCatching null
+                                is PdfDecryptResult.WrongPassword, is PdfDecryptResult.Error -> return null
                             }
                         } else {
                             mergeSourceFiles.add(sourceDoc.file)
@@ -1913,6 +1916,8 @@ class DocumentStore private constructor(
                 } else {
                     validDocs.forEach { mergeSourceFiles.add(it.file) }
                 }
+
+                ensureActive()
 
                 // Strategy 1: Bounded PDFMergerUtility handles cross-document resource cloning, AcroForms, and streams
                 var mergedPageCount = runCatching {
@@ -1925,6 +1930,8 @@ class DocumentStore private constructor(
                     if (temp.exists()) readPageCount(temp) else 0
                 }.getOrDefault(0)
 
+                ensureActive()
+
                 // Strategy 2: Bounded fallback only if PDFMergerUtility throws or yields 0 pages on malformed inputs
                 if (mergedPageCount <= 0) {
                     if (temp.exists()) runCatching { temp.delete() }
@@ -1932,14 +1939,17 @@ class DocumentStore private constructor(
                     try {
                         PdfBoxMemory.createDocument(tempDir = mergeScratchDir).use { output ->
                             for (sourceFile in mergeSourceFiles) {
+                                ensureActive()
                                 val src = PdfBoxMemory.load(sourceFile, tempDir = mergeScratchDir)
                                 openedSources.add(src)
                                 for (page in src.pages) {
+                                    ensureActive()
                                     output.importPage(page)
                                 }
                             }
-                            if (output.numberOfPages == 0) return@runCatching null
+                            if (output.numberOfPages == 0) return null
                             mergedPageCount = output.numberOfPages
+                            ensureActive()
                             output.save(temp)
                         }
                     } finally {
@@ -1947,18 +1957,19 @@ class DocumentStore private constructor(
                     }
                 }
 
-                if (mergedPageCount <= 0) return@runCatching null
+                if (mergedPageCount <= 0) return null
+                ensureActive()
 
                 val isOutputEncrypted: Boolean
                 val finalSource = if (hasEncryptedOrPasswords) {
-                    val encCfg = detectedEncConfig ?: return@runCatching null
+                    val encCfg = detectedEncConfig ?: return null
                     val ok = PdfPasswordHelper.encryptFile(
                         source = temp,
                         destination = reencTemp,
                         config = encCfg,
                     )
                     runCatching { temp.delete() }
-                    if (!ok || !reencTemp.exists()) return@runCatching null
+                    if (!ok || !reencTemp.exists()) return null
                     isOutputEncrypted = true
                     reencTemp
                 } else {
@@ -1966,6 +1977,7 @@ class DocumentStore private constructor(
                     temp
                 }
 
+                ensureActive()
                 replaceFileAtomically(finalSource, destination, AtomicMoveFallback.ANY_EXCEPTION)
                 val thumbPath = renderThumbnailFileForPath(id, destination, isOutputEncrypted)?.absolutePath
                 val doc = addDocument(
@@ -1978,7 +1990,13 @@ class DocumentStore private constructor(
                 )
                 scheduleBackgroundIndex(doc)
                 doc
-            }.getOrNull()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                if (destination.exists()) runCatching { destination.delete() }
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("DocumentStore", "Failed to merge documents", e)
+                null
+            }
         } finally {
             tempDecryptedFiles.forEach { file ->
                 if (file.exists()) runCatching { file.delete() }

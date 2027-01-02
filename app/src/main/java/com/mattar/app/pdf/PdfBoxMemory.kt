@@ -119,13 +119,18 @@ object PdfBoxMemory {
     }
 
     fun editDocument(file: File, mutate: (PDDocument) -> Boolean): Boolean {
-        return runCatching {
+        return try {
             load(file).use { doc ->
                 if (!mutate(doc)) return@use false
                 saveInPlace(doc, file)
                 true
             }
-        }.getOrDefault(false)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            android.util.Log.w("PdfBoxMemory", "Failed to edit PDF document", e)
+            false
+        }
     }
 
     /**

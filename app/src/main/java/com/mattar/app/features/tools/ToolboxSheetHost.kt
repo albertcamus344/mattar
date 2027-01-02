@@ -16,8 +16,10 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.features.AppViewModel
-import com.mattar.app.features.CompressionOutcome
+import com.mattar.app.features.ToolConversionResult
+import com.mattar.app.features.ToolOperationOutcome
 import com.mattar.app.features.rememberConvertedFilesSaver
+import com.mattar.app.features.toToolOperationOutcome
 import com.mattar.app.features.viewer.ProtectDocumentSheet
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
@@ -68,6 +70,8 @@ data class ViewerToolboxConfig(
 class ToolOperationController {
     var isSubmitting: Boolean by mutableStateOf(false)
         private set
+    var isCancelling: Boolean by mutableStateOf(false)
+        private set
     var progress: Float? by mutableStateOf(null)
         private set
     var infoMessage: String? by mutableStateOf(null)
@@ -80,6 +84,7 @@ class ToolOperationController {
     fun start(initialProgress: Float? = null, launch: () -> Job) {
         activeJob?.cancel()
         isSubmitting = true
+        isCancelling = false
         progress = initialProgress
         infoMessage = null
         errorMessage = null
@@ -87,7 +92,7 @@ class ToolOperationController {
     }
 
     fun updateProgress(value: Float?) {
-        if (isSubmitting) {
+        if (isSubmitting && !isCancelling) {
             progress = value
         }
     }
@@ -95,23 +100,31 @@ class ToolOperationController {
     fun onCancelled() {
         activeJob = null
         isSubmitting = false
+        isCancelling = false
         progress = null
     }
 
     fun cancel() {
-        activeJob?.cancel()
-        onCancelled()
+        val job = activeJob
+        if (job == null || !job.isActive) {
+            onCancelled()
+            return
+        }
+        isCancelling = true
+        job.cancel()
     }
 
     fun completeSuccess() {
         activeJob = null
         isSubmitting = false
+        isCancelling = false
         progress = null
     }
 
     fun completeInfo(message: String) {
         activeJob = null
         isSubmitting = false
+        isCancelling = false
         progress = null
         infoMessage = message
     }
@@ -119,35 +132,55 @@ class ToolOperationController {
     fun completeError(message: String) {
         activeJob = null
         isSubmitting = false
+        isCancelling = false
         progress = null
         errorMessage = message
     }
 
-    fun <T> completeResult(
-        result: T?,
-        errorMessage: String,
+    fun <T> completeOutcome(
+        outcome: ToolOperationOutcome<T>,
         onSuccess: (T) -> Unit,
     ) {
-        if (result != null) {
-            completeSuccess()
-            onSuccess(result)
-        } else {
-            completeError(errorMessage)
+        when (outcome) {
+            is ToolOperationOutcome.Success -> {
+                completeSuccess()
+                onSuccess(outcome.value)
+            }
+            is ToolOperationOutcome.Info -> completeInfo(outcome.message)
+            ToolOperationOutcome.Cancelled -> onCancelled()
+            is ToolOperationOutcome.Failed -> completeError(outcome.message)
         }
     }
+}
 
-    fun completeBoolean(
-        success: Boolean,
-        errorMessage: String,
-        onSuccess: () -> Unit,
-    ) {
-        if (success) {
-            completeSuccess()
-            onSuccess()
-        } else {
-            completeError(errorMessage)
-        }
-    }
+private fun ActiveToolboxSheet.requiredDocsForPreSheetUnlock(): List<PdfDocument> = when (this) {
+    is ActiveToolboxSheet.Merge -> initialDocs
+    is ActiveToolboxSheet.Split -> listOf(doc)
+    is ActiveToolboxSheet.Compress -> listOf(doc)
+    is ActiveToolboxSheet.Ocr -> listOf(doc)
+    is ActiveToolboxSheet.Convert -> listOf(doc)
+    is ActiveToolboxSheet.Protect -> listOf(doc)
+    is ActiveToolboxSheet.Unlock -> listOf(doc)
+    is ActiveToolboxSheet.Sign -> listOf(doc)
+    is ActiveToolboxSheet.ImagePdf -> emptyList()
+    is ActiveToolboxSheet.Crop -> listOf(doc)
+    is ActiveToolboxSheet.Redact -> listOf(doc)
+    is ActiveToolboxSheet.Watermark -> listOf(doc)
+}
+
+private fun ActiveToolboxSheet.unlockActionLabelRes(): Int = when (this) {
+    is ActiveToolboxSheet.Merge -> R.string.tools_unlock_action_merge
+    is ActiveToolboxSheet.Split -> R.string.tools_unlock_action_split
+    is ActiveToolboxSheet.Compress -> R.string.tools_unlock_action_compress
+    is ActiveToolboxSheet.Ocr -> R.string.tools_unlock_action_ocr
+    is ActiveToolboxSheet.Convert -> R.string.tools_unlock_action_convert
+    is ActiveToolboxSheet.Protect -> R.string.tools_unlock_action_protect
+    is ActiveToolboxSheet.Unlock -> R.string.tools_unlock_action_unlock
+    is ActiveToolboxSheet.Sign -> R.string.tools_unlock_action_certify
+    is ActiveToolboxSheet.ImagePdf -> 0
+    is ActiveToolboxSheet.Crop -> R.string.tools_unlock_action_crop
+    is ActiveToolboxSheet.Redact -> R.string.tools_unlock_action_redact
+    is ActiveToolboxSheet.Watermark -> R.string.tools_unlock_action_watermark
 }
 
 @Composable
@@ -348,6 +381,24 @@ fun ToolboxSheetHost(
     val sheet = state.activeSheet ?: return
     if (vm == null) return
 
+    val requiredUnlockDocs = sheet.requiredDocsForPreSheetUnlock()
+    val initiallyUnlocked = requiredUnlockDocs.all { vm.isDocumentUnlockedInSession(it) }
+    var unlockedForSheet by remember(sheet) { mutableStateOf(initiallyUnlocked) }
+    LaunchedEffect(sheet, unlockedForSheet) {
+        if (!unlockedForSheet) {
+            val labelRes = sheet.unlockActionLabelRes()
+            val actionLabel = if (labelRes != 0) resources.getString(labelRes) else ""
+            vm.requireUnlockedForTool(
+                docs = requiredUnlockDocs,
+                actionLabel = actionLabel,
+                onCancelled = { state.dismiss() },
+            ) {
+                unlockedForSheet = true
+            }
+        }
+    }
+    if (!unlockedForSheet) return
+
     val controller = rememberToolOperationController(sheet)
 
     when (sheet) {
@@ -356,23 +407,40 @@ fun ToolboxSheetHost(
                 initialDocs = sheet.initialDocs,
                 allLibraryDocs = documents,
                 onImportExternalPdfs = { uris, cb -> vm.importExternalUris(uris = uris, onImported = cb) },
+                onEnsureDocsUnlocked = { docs, onReady ->
+                    vm.requireUnlockedForTool(
+                        docs = docs,
+                        actionLabel = resources.getString(R.string.tools_unlock_action_merge),
+                        onCancelled = {},
+                        onAllUnlocked = onReady,
+                    )
+                },
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onConfirmMerge = { ordered, title ->
-                    controller.start {
-                        vm.mergeDocumentsConfigured(
-                            docs = ordered,
-                            outputTitle = title,
-                            onProgress = controller::updateProgress,
-                            onCancelled = controller::onCancelled,
-                        ) { mergedDoc ->
-                            controller.completeResult(mergedDoc, resources.getString(R.string.tools_merge_error)) {
-                                state.dismiss()
-                            }
+                    vm.requireUnlockedForTool(
+                        docs = ordered,
+                        actionLabel = resources.getString(R.string.tools_unlock_action_merge),
+                        onCancelled = {},
+                    ) {
+                        controller.start {
+                            vm.mergeDocumentsConfigured(
+                                docs = ordered,
+                                outputTitle = title,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) {
+                                        state.dismiss()
+                                    }
+                                },
+                            )
                         }
                     }
                 },
@@ -386,7 +454,9 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -398,11 +468,12 @@ fun ToolboxSheetHost(
                             extractIntoSingleDoc = single,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                        ) { created ->
-                            controller.completeResult(created.firstOrNull(), resources.getString(R.string.tools_split_error)) {
-                                state.dismiss()
-                            }
-                        }
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) {
+                                    state.dismiss()
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -413,36 +484,33 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
                 infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onCompress = { config, saveAsCopy ->
-                    controller.start(initialProgress = 0f) {
-                        vm.compressDocumentWithConfig(
-                            doc = sheet.doc,
-                            config = config,
-                            saveAsCopy = saveAsCopy,
-                            onProgress = controller::updateProgress,
-                            onCancelled = controller::onCancelled,
-                            onOutcome = { outcome ->
-                                when (outcome) {
-                                    is CompressionOutcome.Compressed -> {
-                                        controller.completeSuccess()
+                    vm.requireUnlockedForTool(
+                        docs = listOf(sheet.doc),
+                        actionLabel = resources.getString(R.string.tools_unlock_action_compress),
+                        onCancelled = {},
+                    ) {
+                        controller.start(initialProgress = 0f) {
+                            vm.compressDocumentWithConfig(
+                                doc = sheet.doc,
+                                config = config,
+                                saveAsCopy = saveAsCopy,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome.toToolOperationOutcome()) { compressedDoc ->
                                         state.dismiss()
-                                        onCompressCompleted?.invoke(outcome.document)
+                                        onCompressCompleted?.invoke(compressedDoc)
                                     }
-                                    is CompressionOutcome.AlreadyOptimized -> {
-                                        controller.completeInfo(outcome.message)
-                                    }
-                                    CompressionOutcome.Cancelled -> controller.onCancelled()
-                                    is CompressionOutcome.Failed -> {
-                                        controller.completeError(outcome.message)
-                                    }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -464,15 +532,12 @@ fun ToolboxSheetHost(
                             formatKey = formatKey,
                             onProgress = controller::updateProgress,
                             onCancelled = clearOcrActionAndCancel,
-                            onExportReady = { files, mime ->
+                            onOutcome = { outcome ->
                                 ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeSuccess()
-                                state.dismiss()
-                                saveConvertedFiles(files, mime)
-                            },
-                            onError = { err ->
-                                ocrSubmittingAction = OcrSubmitAction.NONE
-                                controller.completeError(err)
+                                controller.completeOutcome(outcome) { exported ->
+                                    state.dismiss()
+                                    saveConvertedFiles(exported.files, exported.mimeType)
+                                }
                             },
                         )
                     }
@@ -483,12 +548,16 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (ocrSubmittingAction == OcrSubmitAction.NONE && !controller.isSubmitting) state.dismiss() },
                 submittingAction = ocrSubmittingAction,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = {
                     if (ocrSubmittingAction != OcrSubmitAction.NONE || controller.isSubmitting) {
                         controller.cancel()
-                        ocrSubmittingAction = OcrSubmitAction.NONE
+                        if (!controller.isCancelling) {
+                            ocrSubmittingAction = OcrSubmitAction.NONE
+                        }
                     } else {
                         state.dismiss()
                     }
@@ -503,13 +572,14 @@ fun ToolboxSheetHost(
                             saveAsCopy = saveAsCopy,
                             onProgress = controller::updateProgress,
                             onCancelled = clearOcrActionAndCancel,
-                        ) { updated ->
-                            ocrSubmittingAction = OcrSubmitAction.NONE
-                            controller.completeResult(updated, resources.getString(R.string.tools_ocr_make_searchable_error)) { doc ->
-                                state.dismiss()
-                                onOpenDocumentWithMode(doc, EditorMode.Read)
-                            }
-                        }
+                            onOutcome = { outcome ->
+                                ocrSubmittingAction = OcrSubmitAction.NONE
+                                controller.completeOutcome(outcome) { doc ->
+                                    state.dismiss()
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
+                                }
+                            },
+                        )
                     }
                 },
                 onExportDocxResultWithSaveOption = { res, _ ->
@@ -531,7 +601,9 @@ fun ToolboxSheetHost(
                 showFlattenCopyToggle = viewerConfig?.showFlattenCopyToggle ?: true,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -542,11 +614,8 @@ fun ToolboxSheetHost(
                                 vm.flattenCurrentDocumentAsCopy(
                                     onProgress = controller::updateProgress,
                                     onCancelled = controller::onCancelled,
-                                    onComplete = { createdDoc ->
-                                        controller.completeResult(
-                                            createdDoc,
-                                            resources.getString(R.string.tools_flatten_error),
-                                        ) {
+                                    onOutcome = { outcome ->
+                                        controller.completeOutcome(outcome) {
                                             state.dismiss()
                                         }
                                     },
@@ -557,8 +626,8 @@ fun ToolboxSheetHost(
                                 vm.flattenCurrentDocument(
                                     onProgress = controller::updateProgress,
                                     onCancelled = controller::onCancelled,
-                                    onComplete = { ok ->
-                                        controller.completeBoolean(ok, resources.getString(R.string.tools_flatten_error)) {
+                                    onOutcome = { outcome ->
+                                        controller.completeOutcome(outcome) {
                                             state.dismiss()
                                             viewerConfig.onFlattenCompleted?.invoke()
                                         }
@@ -576,18 +645,19 @@ fun ToolboxSheetHost(
                                 pageIndices = pageIndices,
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
-                                onExportReady = { files, mime ->
-                                    controller.completeSuccess()
-                                    state.dismiss()
-                                    saveConvertedFiles(files, mime)
-                                },
-                                onFlattenComplete = { updated ->
-                                    controller.completeResult(updated, resources.getString(R.string.tools_flatten_error)) { doc ->
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) { result ->
                                         state.dismiss()
-                                        onOpenDocumentWithMode(doc, EditorMode.Read)
+                                        when (result) {
+                                            is ToolConversionResult.Exported -> {
+                                                saveConvertedFiles(result.files, result.mimeType)
+                                            }
+                                            is ToolConversionResult.Flattened -> {
+                                                onOpenDocumentWithMode(result.document, EditorMode.Read)
+                                            }
+                                        }
                                     }
                                 },
-                                onError = controller::completeError,
                             )
                         }
                     }
@@ -598,45 +668,60 @@ fun ToolboxSheetHost(
         is ActiveToolboxSheet.Protect -> {
             val onProtectDone = viewerConfig?.onProtectCompleted ?: onProtectCompleted
             ProtectDocumentSheet(
+                docId = sheet.doc.id,
                 docName = sheet.doc.name,
                 isAlreadyProtected = sheet.doc.isEncrypted,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
                 onRemovePassword = {
-                    controller.start {
-                        vm.removePasswordFromDocumentAsync(
-                            doc = sheet.doc,
-                            saveAsCopy = false,
-                            onProgress = controller::updateProgress,
-                            onCancelled = controller::onCancelled,
-                            onComplete = { updated ->
-                                controller.completeResult(updated, resources.getString(R.string.vm_password_remove_failed)) { doc ->
-                                    state.dismiss()
-                                    onProtectDone?.invoke(doc)
-                                }
-                            },
-                        )
+                    vm.requireUnlockedForTool(
+                        docs = listOf(sheet.doc),
+                        actionLabel = resources.getString(R.string.tools_unlock_action_unlock),
+                        onCancelled = {},
+                    ) {
+                        controller.start {
+                            vm.removePasswordFromDocumentAsync(
+                                doc = sheet.doc,
+                                saveAsCopy = false,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) { doc ->
+                                        state.dismiss()
+                                        onProtectDone?.invoke(doc)
+                                    }
+                                },
+                            )
+                        }
                     }
                 },
                 onProtect = { config, saveAsCopy ->
-                    controller.start {
-                        vm.protectDocumentAsync(
-                            doc = sheet.doc,
-                            config = config,
-                            saveAsCopy = saveAsCopy,
-                            onProgress = controller::updateProgress,
-                            onCancelled = controller::onCancelled,
-                            onComplete = { updated ->
-                                controller.completeResult(updated, resources.getString(R.string.tools_protect_error)) { doc ->
-                                    state.dismiss()
-                                    onProtectDone?.invoke(doc)
-                                }
-                            },
-                        )
+                    vm.requireUnlockedForTool(
+                        docs = listOf(sheet.doc),
+                        actionLabel = resources.getString(R.string.tools_unlock_action_protect),
+                        onCancelled = {},
+                    ) {
+                        controller.start {
+                            vm.protectDocumentAsync(
+                                doc = sheet.doc,
+                                config = config,
+                                saveAsCopy = saveAsCopy,
+                                onProgress = controller::updateProgress,
+                                onCancelled = controller::onCancelled,
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) { doc ->
+                                        state.dismiss()
+                                        onProtectDone?.invoke(doc)
+                                    }
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -648,7 +733,9 @@ fun ToolboxSheetHost(
                 doc = sheet.doc,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -659,8 +746,8 @@ fun ToolboxSheetHost(
                             saveAsCopy = saveAsCopy,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                            onComplete = { updated ->
-                                controller.completeResult(updated, resources.getString(R.string.vm_password_remove_failed)) { doc ->
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) { doc ->
                                     state.dismiss()
                                     if (onUnlockDone != null) {
                                         onUnlockDone(doc)
@@ -681,7 +768,9 @@ fun ToolboxSheetHost(
                 password = vm.getCachedPassword(sheet.doc.id),
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -693,12 +782,13 @@ fun ToolboxSheetHost(
                             saveAsCopy = saveAsCopy,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                        ) { updated ->
-                            controller.completeResult(updated, resources.getString(R.string.tools_sign_error)) { doc ->
-                                state.dismiss()
-                                onOpenDocumentWithMode(doc, EditorMode.Read)
-                            }
-                        }
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) { doc ->
+                                    state.dismiss()
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -709,7 +799,9 @@ fun ToolboxSheetHost(
                 initialUris = sheet.initialUris,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -722,11 +814,12 @@ fun ToolboxSheetHost(
                             marginPt = marginPt,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                        ) { newDoc ->
-                            controller.completeResult(newDoc, resources.getString(R.string.tools_image_pdf_error)) {
-                                state.dismiss()
-                            }
-                        }
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) {
+                                    state.dismiss()
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -752,7 +845,9 @@ fun ToolboxSheetHost(
                 activeSession = activeCropSession,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isApplying = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -764,16 +859,17 @@ fun ToolboxSheetHost(
                             saveAsCopy = saveAsCopy,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                        ) { updated ->
-                            controller.completeResult(updated, resources.getString(R.string.tools_crop_error)) { doc ->
-                                state.dismiss()
-                                if (viewerConfig?.onCropCompleted != null) {
-                                    viewerConfig.onCropCompleted.invoke(doc)
-                                } else {
-                                    onOpenDocumentWithMode(doc, EditorMode.Read)
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) { doc ->
+                                    state.dismiss()
+                                    if (viewerConfig?.onCropCompleted != null) {
+                                        viewerConfig.onCropCompleted.invoke(doc)
+                                    } else {
+                                        onOpenDocumentWithMode(doc, EditorMode.Read)
+                                    }
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                 },
             )
@@ -786,7 +882,9 @@ fun ToolboxSheetHost(
                 extractBlocks = { vm.extractRedactionTextBlocksForDocument(sheet.doc) },
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -800,15 +898,13 @@ fun ToolboxSheetHost(
                             precomputedMatches = precomputedMatches,
                             onProgress = controller::updateProgress,
                             onCancelled = controller::onCancelled,
-                        ) { count, updated ->
-                            controller.completeResult(
-                                result = updated?.takeIf { count > 0 },
-                                errorMessage = resources.getString(R.string.tools_redact_error),
-                            ) { doc ->
-                                state.dismiss()
-                                onOpenDocumentWithMode(doc, EditorMode.Read)
-                            }
-                        }
+                            onOutcome = { outcome ->
+                                controller.completeOutcome(outcome) { (_, doc) ->
+                                    state.dismiss()
+                                    onOpenDocumentWithMode(doc, EditorMode.Read)
+                                }
+                            },
+                        )
                     }
                 },
                 onOpenInteractiveRedact = {
@@ -827,7 +923,9 @@ fun ToolboxSheetHost(
                 showSaveDestinationToggle = viewerConfig?.showSaveDestinationToggle ?: true,
                 onDismiss = { if (!controller.isSubmitting) state.dismiss() },
                 isSubmitting = controller.isSubmitting,
+                isCancelling = controller.isCancelling,
                 progress = controller.progress,
+                infoMessage = controller.infoMessage,
                 errorMessage = controller.errorMessage,
                 onCancel = controller::cancel,
                 dismissOnSubmit = false,
@@ -838,8 +936,8 @@ fun ToolboxSheetHost(
                                 config = wmConfig,
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
-                                onComplete = { ok ->
-                                    controller.completeBoolean(ok, resources.getString(R.string.tools_watermark_error)) {
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) {
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
                                     }
@@ -855,8 +953,8 @@ fun ToolboxSheetHost(
                                 config = batesConfig,
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
-                                onComplete = { ok ->
-                                    controller.completeBoolean(ok, resources.getString(R.string.tools_bates_error)) {
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) {
                                         state.dismiss()
                                         viewerConfig.onWatermarkCompleted?.invoke()
                                     }
@@ -874,12 +972,13 @@ fun ToolboxSheetHost(
                                 saveAsCopy = saveAsCopy,
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
-                            ) { updated ->
-                                controller.completeResult(updated, resources.getString(R.string.tools_watermark_error)) { doc ->
-                                    state.dismiss()
-                                    onOpenDocumentWithMode(doc, EditorMode.Read)
-                                }
-                            }
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) { doc ->
+                                        state.dismiss()
+                                        onOpenDocumentWithMode(doc, EditorMode.Read)
+                                    }
+                                },
+                            )
                         }
                     }
                 } else {
@@ -894,12 +993,13 @@ fun ToolboxSheetHost(
                                 saveAsCopy = saveAsCopy,
                                 onProgress = controller::updateProgress,
                                 onCancelled = controller::onCancelled,
-                            ) { updated ->
-                                controller.completeResult(updated, resources.getString(R.string.tools_bates_error)) { doc ->
-                                    state.dismiss()
-                                    onOpenDocumentWithMode(doc, EditorMode.Read)
-                                }
-                            }
+                                onOutcome = { outcome ->
+                                    controller.completeOutcome(outcome) { doc ->
+                                        state.dismiss()
+                                        onOpenDocumentWithMode(doc, EditorMode.Read)
+                                    }
+                                },
+                            )
                         }
                     }
                 } else {

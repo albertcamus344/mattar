@@ -32,13 +32,19 @@ internal object ToolDocumentPickerCatalog {
         "merge" to ToolDocumentPickerSpec(
             titleRes = R.string.tools_picker_merge_title,
             multiSelect = true,
+            requiresUnlock = true,
+            unlockActionLabelRes = R.string.tools_unlock_action_merge,
         ),
         "split" to ToolDocumentPickerSpec(
             titleRes = R.string.tools_picker_split_title,
             requiresUnlock = true,
             unlockActionLabelRes = R.string.tools_unlock_action_split,
         ),
-        "compress" to ToolDocumentPickerSpec(titleRes = R.string.tools_picker_compress_title),
+        "compress" to ToolDocumentPickerSpec(
+            titleRes = R.string.tools_picker_compress_title,
+            requiresUnlock = true,
+            unlockActionLabelRes = R.string.tools_unlock_action_compress,
+        ),
         "convert" to ToolDocumentPickerSpec(
             titleRes = R.string.tools_picker_convert_title,
             requiresUnlock = true,
@@ -49,7 +55,11 @@ internal object ToolDocumentPickerCatalog {
             requiresUnlock = true,
             unlockActionLabelRes = R.string.tools_unlock_action_ocr,
         ),
-        "protect" to ToolDocumentPickerSpec(titleRes = R.string.tools_picker_protect_title),
+        "protect" to ToolDocumentPickerSpec(
+            titleRes = R.string.tools_picker_protect_title,
+            requiresUnlock = true,
+            unlockActionLabelRes = R.string.tools_unlock_action_protect,
+        ),
         "unlock" to ToolDocumentPickerSpec(
             titleRes = R.string.tools_picker_unlock_title,
             requiresUnlock = true,
@@ -193,7 +203,7 @@ internal fun ToolDocumentPickerHost(
 
             if (vm != null && spec.requiresUnlock) {
                 val unlockLabel = spec.unlockActionLabelRes?.let { resources.getString(it) }.orEmpty()
-                vm.requireUnlockedForTool(listOf(first), unlockLabel) {
+                vm.requireUnlockedForTool(docs, unlockLabel) {
                     dispatchUnlocked()
                 }
             } else {

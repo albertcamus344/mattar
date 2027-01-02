@@ -158,6 +158,14 @@ data class PendingSystemSaveRequest(
     val modeAfterSave: EditorMode? = null,
 )
 
+data class ActiveSystemSaveState(
+    val docIds: List<String>,
+    val suggestedFileName: String? = null,
+    val openAfterSaveDocId: String? = null,
+    val modeAfterSave: EditorMode? = null,
+    val launchDispatched: Boolean = false,
+)
+
 data class PendingDuplicateImport(
     val uri: Uri,
     val sourceWritable: Boolean,

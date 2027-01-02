@@ -154,7 +154,7 @@ class ToolboxSheetHostStateTest {
     }
 
     @Test
-    fun toolOperationController_tracksSubmissionProgressCompletionAndCancellation() {
+    fun toolOperationController_tracksSubmissionProgressCompletionAndTwoPhaseCancellation() {
         val controller = ToolOperationController()
         var cancelledJob = false
         val job = kotlinx.coroutines.Job().apply {
@@ -163,6 +163,7 @@ class ToolboxSheetHostStateTest {
 
         controller.start(initialProgress = 0.1f) { job }
         assertEquals(true, controller.isSubmitting)
+        assertEquals(false, controller.isCancelling)
         assertEquals(0.1f, controller.progress)
         assertNull(controller.errorMessage)
         assertNull(controller.infoMessage)
@@ -170,29 +171,53 @@ class ToolboxSheetHostStateTest {
         controller.updateProgress(0.6f)
         assertEquals(0.6f, controller.progress)
 
+        // Phase 1: cancel() cancels the job and enters isCancelling while keeping isSubmitting true.
         controller.cancel()
         assertEquals(true, cancelledJob)
+        assertEquals(true, controller.isSubmitting)
+        assertEquals(true, controller.isCancelling)
+
+        // Phase 2: onCancelled() fires after the worker coroutine exits and resets busy flags.
+        controller.onCancelled()
         assertEquals(false, controller.isSubmitting)
+        assertEquals(false, controller.isCancelling)
         assertNull(controller.progress)
         assertNull(controller.activeJob)
 
         var successValue: String? = null
         controller.start { kotlinx.coroutines.Job() }
-        controller.completeResult("ok", "failed") { successValue = it }
+        controller.completeOutcome(com.mattar.app.features.ToolOperationOutcome.Success("ok")) {
+            successValue = it
+        }
         assertEquals("ok", successValue)
         assertEquals(false, controller.isSubmitting)
+        assertEquals(false, controller.isCancelling)
+        assertNull(controller.errorMessage)
+        assertNull(controller.infoMessage)
+
+        controller.start { kotlinx.coroutines.Job() }
+        controller.completeOutcome<String>(com.mattar.app.features.ToolOperationOutcome.Info("already done")) {
+            successValue = it
+        }
+        assertEquals(false, controller.isSubmitting)
+        assertEquals("already done", controller.infoMessage)
         assertNull(controller.errorMessage)
 
         controller.start { kotlinx.coroutines.Job() }
-        controller.completeResult<String>(null, "failed") { successValue = it }
+        controller.completeOutcome<String>(com.mattar.app.features.ToolOperationOutcome.Failed("failed")) {
+            successValue = it
+        }
         assertEquals(false, controller.isSubmitting)
         assertEquals("failed", controller.errorMessage)
+        assertNull(controller.infoMessage)
 
-        var boolSuccess = false
         controller.start { kotlinx.coroutines.Job() }
-        controller.completeBoolean(true, "failed") { boolSuccess = true }
-        assertEquals(true, boolSuccess)
+        controller.completeOutcome<String>(com.mattar.app.features.ToolOperationOutcome.Cancelled) {
+            successValue = it
+        }
         assertEquals(false, controller.isSubmitting)
+        assertEquals(false, controller.isCancelling)
         assertNull(controller.errorMessage)
+        assertNull(controller.infoMessage)
     }
 }

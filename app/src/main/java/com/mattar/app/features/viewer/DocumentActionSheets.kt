@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,6 +70,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1694,11 +1696,14 @@ private fun evaluatePasswordStrength(password: String): PasswordStrength {
 fun ProtectDocumentSheet(
     onDismiss: () -> Unit,
     onProtect: (EncryptionConfig, Boolean) -> Unit,
+    docId: String = "",
     docName: String = "",
     isAlreadyProtected: Boolean = false,
     onRemovePassword: (() -> Unit)? = null,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -1711,11 +1716,14 @@ fun ProtectDocumentSheet(
         ProtectDocumentSheetContent(
             onDismiss = onDismiss,
             onProtect = onProtect,
+            docId = docId,
             docName = docName,
             isAlreadyProtected = isAlreadyProtected,
             onRemovePassword = onRemovePassword,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -1727,27 +1735,38 @@ fun ProtectDocumentSheet(
 internal fun ProtectDocumentSheetContent(
     onDismiss: () -> Unit,
     onProtect: (EncryptionConfig, Boolean) -> Unit,
+    docId: String = "",
     docName: String = "",
     isAlreadyProtected: Boolean = false,
     onRemovePassword: (() -> Unit)? = null,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val extendedColors = LocalMattarExtendedColors.current
+    val draftKey = docId.ifBlank { docName }
     var userPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            userPassword = ""
+            confirmPassword = ""
+            showPassword = false
+        }
+    }
     var attemptedSubmit by remember { mutableStateOf(false) }
     val passwordFocusRequester = remember { FocusRequester() }
     val confirmFocusRequester = remember { FocusRequester() }
-    var canPrint by remember { mutableStateOf(true) }
-    var canExtract by remember { mutableStateOf(false) }
-    var canModify by remember { mutableStateOf(false) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var canPrint by rememberSaveable(draftKey) { mutableStateOf(true) }
+    var canExtract by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var canModify by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var saveAsCopy by rememberSaveable(draftKey) { mutableStateOf(true) }
     var showRemovePasswordConfirm by remember { mutableStateOf(false) }
     var isUnlockingSubmission by remember { mutableStateOf(false) }
 
@@ -1807,6 +1826,7 @@ internal fun ProtectDocumentSheetContent(
                 modifier = Modifier.size(24.dp),
             )
         },
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
@@ -1815,6 +1835,7 @@ internal fun ProtectDocumentSheetContent(
                         if (isUnlockingSubmission) R.string.viewer_protect_unlocking else R.string.viewer_protect_locking,
                     ),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {

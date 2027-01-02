@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -300,10 +301,13 @@ fun MergeOrderToolboxSheet(
     initialDocs: List<PdfDocument>,
     allLibraryDocs: List<PdfDocument> = emptyList(),
     onImportExternalPdfs: ((List<Uri>, (List<PdfDocument>) -> Unit) -> Unit)? = null,
+    onEnsureDocsUnlocked: ((List<PdfDocument>, () -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirmMerge: (orderedDocs: List<PdfDocument>, outputTitle: String) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -316,10 +320,13 @@ fun MergeOrderToolboxSheet(
             initialDocs = initialDocs,
             allLibraryDocs = allLibraryDocs,
             onImportExternalPdfs = onImportExternalPdfs,
+            onEnsureDocsUnlocked = onEnsureDocsUnlocked,
             onDismiss = onDismiss,
             onConfirmMerge = onConfirmMerge,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -337,21 +344,37 @@ internal fun MergeOrderToolboxSheetContent(
     initialDocs: List<PdfDocument>,
     allLibraryDocs: List<PdfDocument> = emptyList(),
     onImportExternalPdfs: ((List<Uri>, (List<PdfDocument>) -> Unit) -> Unit)? = null,
+    onEnsureDocsUnlocked: ((List<PdfDocument>, () -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirmMerge: (orderedDocs: List<PdfDocument>, outputTitle: String) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
-    var nextUid by remember(initialDocs) { mutableLongStateOf(initialDocs.size.toLong()) }
-    val ordered = remember(initialDocs) {
-        mutableStateListOf<MergeQueueEntry>().apply {
-            initialDocs.forEachIndexed { i, doc -> add(MergeQueueEntry(i.toLong(), doc)) }
+    val savedDocIds = rememberSaveable(saver = MergeDocIdQueueSaver) {
+        mutableStateListOf<String>().apply {
+            initialDocs.forEach { add(it.id) }
         }
     }
-    var outputTitle by remember { mutableStateOf("Merged Document") }
+    val resolvedInitialDocs = remember(initialDocs, allLibraryDocs) {
+        val docsById = buildMap {
+            allLibraryDocs.forEach { put(it.id, it) }
+            initialDocs.forEach { put(it.id, it) }
+        }
+        val restored = savedDocIds.mapNotNull { docsById[it] }
+        if (restored.isNotEmpty()) restored else initialDocs
+    }
+    var nextUid by remember(resolvedInitialDocs) { mutableLongStateOf(resolvedInitialDocs.size.toLong()) }
+    val ordered = remember(resolvedInitialDocs) {
+        mutableStateListOf<MergeQueueEntry>().apply {
+            resolvedInitialDocs.forEachIndexed { i, doc -> add(MergeQueueEntry(i.toLong(), doc)) }
+        }
+    }
+    var outputTitle by rememberSaveable { mutableStateOf("Merged Document") }
     var showFilePicker by remember { mutableStateOf(false) }
     var duplicateSkippedMessage by remember { mutableStateOf<String?>(null) }
     val resources = LocalResources.current
@@ -371,6 +394,7 @@ internal fun MergeOrderToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -379,6 +403,7 @@ internal fun MergeOrderToolboxSheetContent(
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_merge_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {
@@ -443,6 +468,10 @@ internal fun MergeOrderToolboxSheetContent(
             onMove = { from, to ->
                 val moved = ordered.removeAt(from)
                 ordered.add(to, moved)
+                if (from in savedDocIds.indices && to in 0..savedDocIds.size) {
+                    val movedId = savedDocIds.removeAt(from)
+                    savedDocIds.add(to.coerceAtMost(savedDocIds.size), movedId)
+                }
             },
             isVertical = true,
             enabled = !isSubmitting,
@@ -521,6 +550,9 @@ internal fun MergeOrderToolboxSheetContent(
                         IconButton(
                             onClick = {
                                 ordered.removeAt(index)
+                                if (index in savedDocIds.indices) {
+                                    savedDocIds.removeAt(index)
+                                }
                                 duplicateSkippedMessage = null
                             },
                             enabled = !isSubmitting,
@@ -542,24 +574,40 @@ internal fun MergeOrderToolboxSheetContent(
             onDismiss = { showFilePicker = false },
             onConfirm = { picked ->
                 val existingIds = ordered.map { it.doc.id }.toHashSet()
+                val uniquePicked = mutableListOf<PdfDocument>()
                 var skippedCount = 0
                 picked.forEach { doc ->
                     if (existingIds.add(doc.id)) {
-                        ordered.add(MergeQueueEntry(nextUid++, doc))
+                        uniquePicked.add(doc)
                     } else {
                         skippedCount++
                     }
                 }
-                duplicateSkippedMessage = if (skippedCount > 0) {
-                    resources.getQuantityString(
-                        R.plurals.tools_merge_duplicates_skipped,
-                        skippedCount,
-                        skippedCount,
-                    )
-                } else {
-                    null
+
+                fun appendPicked() {
+                    uniquePicked.forEach { doc ->
+                        ordered.add(MergeQueueEntry(nextUid++, doc))
+                        savedDocIds.add(doc.id)
+                    }
+                    duplicateSkippedMessage = if (skippedCount > 0) {
+                        resources.getQuantityString(
+                            R.plurals.tools_merge_duplicates_skipped,
+                            skippedCount,
+                            skippedCount,
+                        )
+                    } else {
+                        null
+                    }
+                    showFilePicker = false
                 }
-                showFilePicker = false
+                if (uniquePicked.isNotEmpty() && onEnsureDocsUnlocked != null) {
+                    showFilePicker = false
+                    onEnsureDocsUnlocked(uniquePicked) {
+                        appendPicked()
+                    }
+                } else {
+                    appendPicked()
+                }
             },
             onImportExternalUris = onImportExternalPdfs,
         )
@@ -662,7 +710,9 @@ fun SplitExtractToolboxSheet(
     onDismiss: () -> Unit,
     onSplitRanges: (ranges: List<IntRange>, extractIntoSingleDoc: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -672,7 +722,9 @@ fun SplitExtractToolboxSheet(
 ) {
     val context = LocalContext.current
     val pageCount = doc.pageCount.coerceAtLeast(1)
-    var selectedTab by remember { mutableIntStateOf(if (startWithPagePicker) 2 else 0) }
+    var selectedTab by rememberSaveable(doc.id, startWithPagePicker) {
+        mutableIntStateOf(if (startWithPagePicker) 2 else 0)
+    }
     val sheetTitle = if (selectedTab == 2) {
         stringResource(R.string.tools_split_extract_pages_title)
     } else {
@@ -680,21 +732,23 @@ fun SplitExtractToolboxSheet(
     }
 
     // Tab 0: Custom ranges
-    var rangeText by remember(pageCount) {
+    var rangeText by rememberSaveable(doc.id, pageCount) {
         mutableStateOf(
             if (pageCount > 1) "1-${pageCount / 2}, ${pageCount / 2 + 1}-$pageCount" else "1",
         )
     }
-    var combineCustomRanges by remember { mutableStateOf(false) }
+    var combineCustomRanges by rememberSaveable(doc.id) { mutableStateOf(false) }
 
     // Tab 1: Fixed interval
-    var intervalPages by remember { mutableIntStateOf(1.coerceAtMost(pageCount)) }
+    var intervalPages by rememberSaveable(doc.id, pageCount) {
+        mutableIntStateOf(1.coerceAtMost(pageCount))
+    }
 
     // Tab 2: Page selector
-    val selectedPages = remember {
+    val selectedPages = rememberSaveable(doc.id, startWithPagePicker, saver = IntSnapshotStateListSaver) {
         mutableStateListOf<Int>().apply { if (!startWithPagePicker) add(0) }
     }
-    var combineSelectedPages by remember { mutableStateOf(true) }
+    var combineSelectedPages by rememberSaveable(doc.id) { mutableStateOf(true) }
 
     val rangeValidation = remember(rangeText, pageCount) {
         parsePageRangesValidated(rangeText, pageCount)
@@ -740,12 +794,14 @@ fun SplitExtractToolboxSheet(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_split_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {
@@ -867,6 +923,7 @@ internal fun ToolboxSheetProgressSection(
     progress: Float?,
     onCancel: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    isCancelling: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -874,7 +931,12 @@ internal fun ToolboxSheetProgressSection(
             .testTag("toolbox_sheet_progress_section"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val clampedProgress = progress?.coerceIn(0f, 1f)
+        val effectiveLabel = if (isCancelling) {
+            stringResource(R.string.tools_sheet_cancelling)
+        } else {
+            statusLabel
+        }
+        val clampedProgress = if (isCancelling) null else progress?.coerceIn(0f, 1f)
         val percent = ((clampedProgress ?: 0f) * 100f).toInt()
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -882,7 +944,7 @@ internal fun ToolboxSheetProgressSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = statusLabel,
+                text = effectiveLabel,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -906,6 +968,7 @@ internal fun ToolboxSheetProgressSection(
         if (onCancel != null) {
             MattarSheetSecondaryButton(
                 onClick = onCancel,
+                enabled = !isCancelling,
                 modifier = Modifier.testTag("toolbox_sheet_cancel_button"),
             ) {
                 Text(stringResource(R.string.common_cancel), fontWeight = FontWeight.SemiBold)
@@ -921,6 +984,7 @@ fun CompressToolboxSheet(
     onDismiss: () -> Unit,
     onCompress: (config: CompressionConfig, saveAsCopy: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
     infoMessage: String? = null,
     errorMessage: String? = null,
@@ -936,6 +1000,7 @@ fun CompressToolboxSheet(
             onDismiss = onDismiss,
             onCompress = onCompress,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
             infoMessage = infoMessage,
             errorMessage = errorMessage,
@@ -951,17 +1016,21 @@ internal fun CompressToolboxSheetContent(
     onDismiss: () -> Unit,
     onCompress: (config: CompressionConfig, saveAsCopy: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
     infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
-    var targetDpi by remember { mutableIntStateOf(CompressionConfig.DEFAULT_TARGET_DPI) }
-    var level by remember { mutableStateOf(CompressionLevel.BALANCED) }
-    var showAdvanced by remember { mutableStateOf(false) }
-    var removeMetadata by remember { mutableStateOf(true) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var targetDpi by rememberSaveable(doc.id) { mutableIntStateOf(CompressionConfig.DEFAULT_TARGET_DPI) }
+    var level by rememberSaveable(
+        doc.id,
+        stateSaver = enumNameSaver(CompressionLevel.entries, CompressionLevel.BALANCED),
+    ) { mutableStateOf(CompressionLevel.BALANCED) }
+    var showAdvanced by rememberSaveable(doc.id) { mutableStateOf(false) }
+    var removeMetadata by rememberSaveable(doc.id) { mutableStateOf(true) }
+    var saveAsCopy by rememberSaveable(doc.id) { mutableStateOf(true) }
 
     fun defaultDpiForLevel(compressionLevel: CompressionLevel): Int = when (compressionLevel) {
         CompressionLevel.LIGHT -> CompressionConfig.DPI_PRINT
@@ -999,6 +1068,7 @@ internal fun CompressToolboxSheetContent(
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_compress_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1156,8 +1226,10 @@ fun OcrToolboxSheet(
     onExportTxtResultWithSaveOption: ((OcrDocumentResult, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     submittingAction: OcrSubmitAction = OcrSubmitAction.NONE,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -1206,8 +1278,10 @@ fun OcrToolboxSheet(
             onExportTxtResultWithSaveOption = onExportTxtResultWithSaveOption,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             submittingAction = submittingAction,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -1235,8 +1309,10 @@ internal fun OcrToolboxSheetContent(
     onExportTxtResultWithSaveOption: ((OcrDocumentResult, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     submittingAction: OcrSubmitAction = OcrSubmitAction.NONE,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -1251,9 +1327,9 @@ internal fun OcrToolboxSheetContent(
     }
     val isAnySubmitting = effectiveSubmittingAction != OcrSubmitAction.NONE
 
-    var filterQuery by remember { mutableStateOf("") }
-    var selectedPageTab by remember { mutableIntStateOf(-1) } // -1 = All Pages
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var filterQuery by rememberSaveable(doc.id) { mutableStateOf("") }
+    var selectedPageTab by rememberSaveable(doc.id) { mutableIntStateOf(-1) } // -1 = All Pages
+    var saveAsCopy by rememberSaveable(doc.id) { mutableStateOf(true) }
 
     fun submitEmbedSearchablePdf(res: OcrDocumentResult, asCopy: Boolean) {
         if (dismissOnSubmit) onDismiss()
@@ -1275,6 +1351,7 @@ internal fun OcrToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = if (readyResult != null) infoMessage else null,
         errorMessage = if (readyResult != null) errorMessage else null,
         footer = if (readyResult != null) {
             {
@@ -1288,6 +1365,7 @@ internal fun OcrToolboxSheetContent(
                     ToolboxSheetProgressSection(
                         statusLabel = statusLabel,
                         progress = progress,
+                        isCancelling = isCancelling,
                         onCancel = onCancel,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -1631,7 +1709,9 @@ fun ConvertToolboxSheet(
     password: String? = null,
     previewPdfFile: java.io.File? = null,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -1651,7 +1731,9 @@ fun ConvertToolboxSheet(
             password = password,
             previewPdfFile = previewPdfFile,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -1671,20 +1753,24 @@ internal fun ConvertToolboxSheetContent(
     password: String? = null,
     previewPdfFile: java.io.File? = null,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val totalPages = doc.pageCount.coerceAtLeast(1)
-    var selectedDpi by remember { mutableFloatStateOf(150f) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var selectedDpi by rememberSaveable(doc.id) { mutableFloatStateOf(150f) }
+    var saveAsCopy by rememberSaveable(doc.id) { mutableStateOf(true) }
     // Image export page selection mode: 0 = All pages, 1 = Page range, 2 = Pick pages
-    var imagePageMode by remember(doc.id) { mutableIntStateOf(0) }
-    var imageRangeText by remember(doc.id) {
+    var imagePageMode by rememberSaveable(doc.id) { mutableIntStateOf(0) }
+    var imageRangeText by rememberSaveable(doc.id) {
         mutableStateOf(if (totalPages > 1) "1-$totalPages" else "1")
     }
-    val pickedImagePages = remember(doc.id) { mutableStateListOf<Int>() }
+    val pickedImagePages = rememberSaveable(doc.id, saver = IntSnapshotStateListSaver) {
+        mutableStateListOf<Int>()
+    }
     val validCurrentPage = currentPageIndex?.takeIf { it in 0 until totalPages }
 
     val imageRangeValidation = remember(imageRangeText, totalPages) {
@@ -1720,7 +1806,7 @@ internal fun ConvertToolboxSheetContent(
             "flatten" to "Permanent PDF",
         )
     }
-    var selectedFormat by remember { mutableStateOf("docx") }
+    var selectedFormat by rememberSaveable(doc.id) { mutableStateOf("docx") }
     val isImageFormat = selectedFormat == "png" || selectedFormat == "jpg"
     val isFlatten = selectedFormat == "flatten"
 
@@ -1737,6 +1823,7 @@ internal fun ConvertToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             val needsPageSelection = isImageFormat && imagePageMode == 2 && resolvedImagePages.isNullOrEmpty()
@@ -1744,6 +1831,7 @@ internal fun ConvertToolboxSheetContent(
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_convert_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -2001,7 +2089,9 @@ fun ImagePdfToolboxSheet(
     onDismiss: () -> Unit,
     onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -2015,7 +2105,9 @@ fun ImagePdfToolboxSheet(
             onDismiss = onDismiss,
             onCreatePdfFromImages = onCreatePdfFromImages,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -2029,7 +2121,9 @@ internal fun ImagePdfToolboxSheetContent(
     onDismiss: () -> Unit,
     onCreatePdfFromImages: (uris: List<Uri>, title: String, preset: PageSizePreset, marginPt: Float) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -2037,21 +2131,27 @@ internal fun ImagePdfToolboxSheetContent(
     val context = LocalContext.current
 
     // Images -> PDF
-    var nextUid by remember(initialUris) { mutableLongStateOf(initialUris.size.toLong()) }
+    val savedUris = rememberSaveable(saver = UriQueueSaver) {
+        mutableStateListOf<Uri>().apply { addAll(initialUris) }
+    }
+    var nextUid by remember(initialUris) { mutableLongStateOf(savedUris.size.toLong()) }
     val pickedEntries = remember(initialUris) {
         mutableStateListOf<ImageQueueEntry>().apply {
-            initialUris.forEachIndexed { idx, uri -> add(ImageQueueEntry(idx.toLong(), uri)) }
+            savedUris.forEachIndexed { idx, uri -> add(ImageQueueEntry(idx.toLong(), uri)) }
         }
     }
-    var outputTitle by remember { mutableStateOf("Image Gallery") }
-    var selectedPreset by remember { mutableStateOf(PageSizePreset.A4) }
-    var marginPt by remember { mutableFloatStateOf(24f) }
+    var outputTitle by rememberSaveable { mutableStateOf("Image Gallery") }
+    var selectedPreset by rememberSaveable(
+        stateSaver = enumNameSaver(PageSizePreset.entries, PageSizePreset.A4),
+    ) { mutableStateOf(PageSizePreset.A4) }
+    var marginPt by rememberSaveable { mutableFloatStateOf(24f) }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
         uris.forEach { uri ->
             pickedEntries.add(ImageQueueEntry(nextUid++, uri))
+            savedUris.add(uri)
         }
     }
 
@@ -2062,6 +2162,10 @@ internal fun ImagePdfToolboxSheetContent(
         onMove = { from, to ->
             val moved = pickedEntries.removeAt(from)
             pickedEntries.add(to, moved)
+            if (from in savedUris.indices && to in 0..savedUris.size) {
+                val movedUri = savedUris.removeAt(from)
+                savedUris.add(to.coerceAtMost(savedUris.size), movedUri)
+            }
         },
         isVertical = false,
         enabled = !isSubmitting,
@@ -2080,12 +2184,14 @@ internal fun ImagePdfToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_image_pdf_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -2216,7 +2322,10 @@ internal fun ImagePdfToolboxSheetContent(
                                     role = Role.Button,
                                 ) {
                                     val idx = pickedEntries.indexOfFirst { it.uid == entry.uid }
-                                    if (idx >= 0) pickedEntries.removeAt(idx)
+                                    if (idx >= 0) {
+                                        pickedEntries.removeAt(idx)
+                                        if (idx in savedUris.indices) savedUris.removeAt(idx)
+                                    }
                                 },
                             contentAlignment = Alignment.TopEnd,
                         ) {
@@ -2298,16 +2407,18 @@ fun RedactToolboxSheet(
     extractBlocks: (suspend () -> List<PdfTextBlock>)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
-    var redactEmails by remember { mutableStateOf(true) }
-    var redactPhones by remember { mutableStateOf(true) }
-    var redactSsn by remember { mutableStateOf(true) }
-    var redactCards by remember { mutableStateOf(false) }
-    var customKeyword by remember { mutableStateOf("") }
+    var redactEmails by rememberSaveable(doc.id) { mutableStateOf(true) }
+    var redactPhones by rememberSaveable(doc.id) { mutableStateOf(true) }
+    var redactSsn by rememberSaveable(doc.id) { mutableStateOf(true) }
+    var redactCards by rememberSaveable(doc.id) { mutableStateOf(false) }
+    var customKeyword by rememberSaveable(doc.id) { mutableStateOf("") }
 
     val activeRegexes = remember(redactEmails, redactPhones, redactSsn, redactCards) {
         buildList {
@@ -2366,6 +2477,7 @@ fun RedactToolboxSheet(
     ) {
         RedactToolboxSheetContent(
             docName = doc.name,
+            docId = doc.id,
             matchCount = matchDetails?.size,
             matchDetails = matchDetails.orEmpty(),
             redactEmails = redactEmails,
@@ -2408,7 +2520,9 @@ fun RedactToolboxSheet(
             onOpenInteractiveRedact = onOpenInteractiveRedact,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
         )
@@ -2436,12 +2550,15 @@ internal fun RedactToolboxSheetContent(
     onConfirmScrubWithCopy: ((saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
+    docId: String = docName,
 ) {
     var showRedactConfirm by remember { mutableStateOf(false) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var saveAsCopy by rememberSaveable(docId) { mutableStateOf(true) }
 
     val reducedMotion = LocalReducedMotion.current
     val hasMatches = (matchCount ?: 0) > 0
@@ -2477,12 +2594,14 @@ internal fun RedactToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_redact_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {
@@ -2786,7 +2905,9 @@ fun WatermarkBatesToolboxSheet(
     onApplyBatesWithCopy: ((BatesNumberingConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -2812,6 +2933,7 @@ fun WatermarkBatesToolboxSheet(
     ) {
         WatermarkBatesToolboxSheetContent(
             docName = doc.name,
+            docId = doc.id,
             preview = preview,
             onDismiss = onDismiss,
             onApplyWatermark = onApplyWatermark,
@@ -2820,7 +2942,9 @@ fun WatermarkBatesToolboxSheet(
             onApplyBatesWithCopy = onApplyBatesWithCopy,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -2839,26 +2963,32 @@ internal fun WatermarkBatesToolboxSheetContent(
     onApplyBatesWithCopy: ((BatesNumberingConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
+    docId: String = docName,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var selectedTab by rememberSaveable(docId) { mutableIntStateOf(0) }
+    var saveAsCopy by rememberSaveable(docId) { mutableStateOf(true) }
 
     // Tab 0: Watermark
-    var wmText by remember { mutableStateOf("CONFIDENTIAL") }
-    var wmDiagonal by remember { mutableStateOf(true) }
-    var wmFontSize by remember { mutableFloatStateOf(44f) }
-    var wmColor by remember { mutableIntStateOf(0xFF9E9E9E.toInt()) }
+    var wmText by rememberSaveable(docId) { mutableStateOf("CONFIDENTIAL") }
+    var wmDiagonal by rememberSaveable(docId) { mutableStateOf(true) }
+    var wmFontSize by rememberSaveable(docId) { mutableFloatStateOf(44f) }
+    var wmColor by rememberSaveable(docId) { mutableIntStateOf(0xFF9E9E9E.toInt()) }
 
     // Tab 1: Bates Numbering
-    var batesPrefix by remember { mutableStateOf("DOC-") }
-    var batesSuffix by remember { mutableStateOf("") }
-    var batesStart by remember { mutableStateOf("1") }
-    var batesDigits by remember { mutableIntStateOf(6) }
-    var batesPos by remember { mutableStateOf(BatesPosition.BottomRight) }
+    var batesPrefix by rememberSaveable(docId) { mutableStateOf("DOC-") }
+    var batesSuffix by rememberSaveable(docId) { mutableStateOf("") }
+    var batesStart by rememberSaveable(docId) { mutableStateOf("1") }
+    var batesDigits by rememberSaveable(docId) { mutableIntStateOf(6) }
+    var batesPos by rememberSaveable(
+        docId,
+        stateSaver = enumNameSaver(BatesPosition.entries, BatesPosition.BottomRight),
+    ) { mutableStateOf(BatesPosition.BottomRight) }
 
     val previewBates = "${batesPrefix}${String.format(Locale.ROOT, "%0${batesDigits}d", batesStart.toIntOrNull() ?: 1)}$batesSuffix"
     val watermarkSwatches = remember {
@@ -2901,6 +3031,7 @@ internal fun WatermarkBatesToolboxSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(0.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
@@ -2909,6 +3040,7 @@ internal fun WatermarkBatesToolboxSheetContent(
                         if (selectedTab == 0) R.string.tools_watermark_submitting else R.string.tools_bates_submitting,
                     ),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else if (selectedTab == 0) {
@@ -3296,7 +3428,9 @@ fun DigitalSignToolboxSheet(
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -3325,12 +3459,15 @@ fun DigitalSignToolboxSheet(
     ) {
         DigitalSignSheetContent(
             docName = doc.name,
+            docId = doc.id,
             onDismiss = onDismiss,
             onCertifyDocument = onCertifyDocument,
             onCertifyDocumentWithCopy = onCertifyDocumentWithCopy,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isSubmitting = isSubmitting,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -3411,20 +3548,24 @@ internal fun DigitalSignSheetContent(
     onCertifyDocumentWithCopy: ((DigitalCertConfig, Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
     pageWidthPt: Float = 612f,
     pageHeightPt: Float = 792f,
+    docId: String = docName,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     // 0 = Import .p12 certificate, 1 = Local self-signed key
-    var selectedMode by remember { mutableIntStateOf(0) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var selectedMode by rememberSaveable(docId) { mutableIntStateOf(0) }
+    var saveAsCopy by rememberSaveable(docId) { mutableStateOf(true) }
 
+    // Secret certificate material and password stay in plain remember and are cleared on dispose.
     var pkcs12Bytes by remember { mutableStateOf(initialPkcs12Bytes) }
     var pkcs12FileName by remember { mutableStateOf(initialPkcs12FileName) }
     var certPassword by remember { mutableStateOf("") }
@@ -3432,10 +3573,10 @@ internal fun DigitalSignSheetContent(
     var certInspection by remember { mutableStateOf<CertificateInspection?>(null) }
     var certError by remember { mutableStateOf<String?>(null) }
 
-    var selfSignedSignerName by remember { mutableStateOf("") }
-    var reason by remember { mutableStateOf("Contract approval") }
-    var location by remember { mutableStateOf("") }
-    var includeVisualStamp by remember { mutableStateOf(true) }
+    var selfSignedSignerName by rememberSaveable(docId) { mutableStateOf("") }
+    var reason by rememberSaveable(docId) { mutableStateOf("Contract approval") }
+    var location by rememberSaveable(docId) { mutableStateOf("") }
+    var includeVisualStamp by rememberSaveable(docId) { mutableStateOf(true) }
 
     // Clear sensitive certificate bytes from memory when the sheet leaves composition.
     DisposableEffect(Unit) {
@@ -3554,12 +3695,14 @@ internal fun DigitalSignSheetContent(
             )
         },
         bodyVerticalArrangement = Arrangement.spacedBy(14.dp),
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.tools_sign_submitting),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {
@@ -3874,13 +4017,15 @@ fun UnlockDocumentSheet(
     onDismiss: () -> Unit,
     onUnlock: (saveAsCopy: Boolean) -> Unit,
     isSubmitting: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var saveAsCopy by remember(doc.id) { mutableStateOf(true) }
+    var saveAsCopy by rememberSaveable(doc.id) { mutableStateOf(true) }
 
     fun submitUnlock(copy: Boolean) {
         if (dismissOnSubmit) onDismiss()
@@ -3899,12 +4044,14 @@ fun UnlockDocumentSheet(
                 modifier = Modifier.size(24.dp),
             )
         },
+        infoMessage = infoMessage,
         errorMessage = errorMessage,
         footer = {
             if (isSubmitting) {
                 ToolboxSheetProgressSection(
                     statusLabel = stringResource(R.string.viewer_protect_unlocking),
                     progress = progress,
+                    isCancelling = isCancelling,
                     onCancel = onCancel,
                 )
             } else {

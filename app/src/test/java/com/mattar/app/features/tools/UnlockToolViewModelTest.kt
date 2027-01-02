@@ -3,12 +3,15 @@ package com.mattar.app.features.tools
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.R
 import com.mattar.app.features.AppViewModel
+import com.mattar.app.features.ToolOperationOutcome
 import com.mattar.app.model.EncryptionConfig
 import com.mattar.app.model.PageTemplate
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.pdf.PdfBoxRuntime
 import com.mattar.app.pdf.PdfPasswordHelper
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -155,6 +158,32 @@ class UnlockToolViewModelTest {
             assertTrue("PDF should remain encrypted after cancellation", PdfPasswordHelper.isPasswordProtected(encryptedDoc.file))
         } finally {
             encTemp.delete()
+        }
+    }
+
+    @Test
+    fun removePasswordFromDocumentAsync_unencryptedFileEmitsInfoOutcomeWithoutSnackbar() {
+        val vm = AppViewModel(app)
+        val doc = vm.store.createTemplateDocument(name = "AlreadyOpen.pdf", template = PageTemplate.BLANK)!!
+        val outcomeRef = AtomicReference<ToolOperationOutcome<PdfDocument>?>(null)
+        val snackbarCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val collectJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            vm.snackbarEvents.collect { snackbarCount.incrementAndGet() }
+        }
+        try {
+            vm.removePasswordFromDocumentAsync(
+                doc = doc,
+                onOutcome = { outcomeRef.set(it) },
+            )
+            drainMainUntil { outcomeRef.get() != null }
+
+            val outcome = outcomeRef.get()
+            assertTrue("Expected Info outcome, got $outcome", outcome is ToolOperationOutcome.Info)
+            val info = outcome as ToolOperationOutcome.Info
+            assertTrue(info.message.contains(app.getString(R.string.vm_document_not_password_protected, doc.name)))
+            assertTrue("Redundant snackbar should be suppressed when onOutcome is supplied", snackbarCount.get() == 0)
+        } finally {
+            collectJob.cancel()
         }
     }
 }

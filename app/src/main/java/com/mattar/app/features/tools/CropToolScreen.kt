@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarErrorBanner
 import com.mattar.app.designsystem.components.MattarFullScreenDialog
+import com.mattar.app.designsystem.components.MattarInfoBanner
 import com.mattar.app.designsystem.components.MattarSheetPrimaryButton
 import com.mattar.app.designsystem.components.MattarSheetSecondaryButton
 import com.mattar.app.designsystem.components.MiniLoader
@@ -344,16 +346,20 @@ fun CropToolFullScreenDialog(
     onApplyPerPage: ((cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>, saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isApplying: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
 ) {
     val appContext = LocalContext.current.applicationContext
     val pageCount = doc.pageCount.coerceAtLeast(1)
-    var currentPageIndex by remember(doc.id) { mutableIntStateOf(0) }
+    var currentPageIndex by rememberSaveable(doc.id) { mutableIntStateOf(0) }
     var retryNonce by remember(doc.id) { mutableIntStateOf(0) }
-    var cropRectsByPage by remember(doc.id) { mutableStateOf<Map<Int, CropRectState>>(emptyMap()) }
+    var cropRectsByPage by rememberSaveable(doc.id, stateSaver = CropRectMapSaver) {
+        mutableStateOf<Map<Int, CropRectState>>(emptyMap())
+    }
     var showDiscardConfirm by remember(doc.id) { mutableStateOf(false) }
     val hasAnyCrop = cropRectsByPage.values.any { !it.isFullPage }
 
@@ -430,7 +436,9 @@ fun CropToolFullScreenDialog(
             onApplyPerPage = onApplyPerPage,
             showSaveDestinationToggle = showSaveDestinationToggle,
             isApplying = isApplying,
+            isCancelling = isCancelling,
             progress = progress,
+            infoMessage = infoMessage,
             errorMessage = errorMessage,
             onCancel = onCancel,
             dismissOnSubmit = dismissOnSubmit,
@@ -459,7 +467,9 @@ internal fun CropToolFullScreenContent(
     onApplyPerPage: ((cropBoxesByPage: Map<Int, PdfDocumentOperations.CropBoxFractions>, saveAsCopy: Boolean) -> Unit)? = null,
     showSaveDestinationToggle: Boolean = true,
     isApplying: Boolean = false,
+    isCancelling: Boolean = false,
     progress: Float? = null,
+    infoMessage: String? = null,
     errorMessage: String? = null,
     onCancel: (() -> Unit)? = null,
     dismissOnSubmit: Boolean = true,
@@ -468,7 +478,7 @@ internal fun CropToolFullScreenContent(
     val density = LocalDensity.current
     val pageCount = doc.pageCount.coerceAtLeast(1)
 
-    var internalCropRects by remember(doc.id) {
+    var internalCropRects by rememberSaveable(doc.id, stateSaver = CropRectMapSaver) {
         mutableStateOf<Map<Int, CropRectState>>(
             if (initialCropRect.isFullPage) emptyMap() else mapOf(currentPageIndex to initialCropRect),
         )
@@ -488,7 +498,7 @@ internal fun CropToolFullScreenContent(
 
     var activeHandle by remember { mutableStateOf<CropHandle?>(null) }
     var batchFeedback by remember { mutableStateOf<String?>(null) }
-    var saveAsCopy by remember { mutableStateOf(true) }
+    var saveAsCopy by rememberSaveable(doc.id) { mutableStateOf(true) }
 
     fun updateCropMap(nextMap: Map<Int, CropRectState>) {
         if (onCropRectsByPageChange != null) {
@@ -999,6 +1009,10 @@ internal fun CropToolFullScreenContent(
                     )
                 }
 
+                if (infoMessage != null) {
+                    MattarInfoBanner(message = infoMessage)
+                }
+
                 if (errorMessage != null) {
                     MattarErrorBanner(message = errorMessage)
                 }
@@ -1010,6 +1024,7 @@ internal fun CropToolFullScreenContent(
                     ToolboxSheetProgressSection(
                         statusLabel = stringResource(R.string.crop_applying),
                         progress = progress,
+                        isCancelling = isCancelling,
                         onCancel = onCancel,
                     )
                     return

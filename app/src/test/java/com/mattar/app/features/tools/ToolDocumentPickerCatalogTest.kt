@@ -52,7 +52,13 @@ class ToolDocumentPickerCatalogTest {
             }
         }
         assertFalse("Interactive 'sign' opens in viewer without pre-unlock guard", ToolDocumentPickerCatalog.specFor("sign").requiresUnlock)
+        assertFalse("'organize' opens in viewer without pre-unlock guard", ToolDocumentPickerCatalog.specFor("organize").requiresUnlock)
         assertTrue("'digital_sign' must require unlock before opening certificate sheet", ToolDocumentPickerCatalog.specFor("digital_sign").requiresUnlock)
+        listOf("merge", "compress", "protect").forEach { key ->
+            val spec = ToolDocumentPickerCatalog.specFor(key)
+            assertTrue("'$key' must require unlock before opening sheet", spec.requiresUnlock)
+            assertTrue("'$key' must declare an unlock action label", spec.unlockActionLabelRes != 0)
+        }
     }
 
     @Test

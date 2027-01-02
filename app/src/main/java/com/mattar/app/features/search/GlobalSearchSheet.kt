@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,9 +161,9 @@ fun GlobalSearchSheet(
 ) {
     val isIndexingLibrary = searchIndexSyncState.isIndexing
     val resources = LocalResources.current
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
-    var submittedQuery by remember { mutableStateOf<String?>(null) }
+    var submittedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var submitGeneration by remember { mutableIntStateOf(0) }
     var retryGeneration by remember { mutableIntStateOf(0) }
     var lastExecutedQuery by remember { mutableStateOf<String?>(null) }
