@@ -348,6 +348,7 @@ class AppViewModel internal constructor(
         val title: String,
         val exportOptions: ScanExportOptions,
         val onProgress: (com.mattar.app.data.ScanExportProgress) -> Unit,
+        val onFailureMessage: ((String) -> Unit)? = null,
         val onFinished: (Boolean) -> Unit,
     )
 
@@ -619,6 +620,7 @@ class AppViewModel internal constructor(
         title: String,
         exportOptions: ScanExportOptions = ScanExportOptions(),
         onProgress: (com.mattar.app.data.ScanExportProgress) -> Unit = {},
+        onFailureMessage: ((String) -> Unit)? = null,
         onFinished: (Boolean) -> Unit,
     ) {
         pendingScanExportAction = PendingScanExportAction(
@@ -626,6 +628,7 @@ class AppViewModel internal constructor(
             title = title,
             exportOptions = exportOptions,
             onProgress = onProgress,
+            onFailureMessage = onFailureMessage,
             onFinished = onFinished,
         )
         savedStateHandle[KEY_PENDING_NOTIF_ACTION_KIND] = NOTIF_ACTION_SCAN
@@ -720,6 +723,7 @@ class AppViewModel internal constructor(
                         exportOptions = scanAction.exportOptions,
                         suppressFailureNotification = true,
                         onProgress = scanAction.onProgress,
+                        onFailureMessage = scanAction.onFailureMessage,
                     ) { doc ->
                         scanAction.onFinished(doc != null)
                     }
@@ -2011,6 +2015,13 @@ class AppViewModel internal constructor(
         }
 
     fun cancelScannedDocumentExport() {
+        val pending = pendingScanExportAction
+        if (pending != null) {
+            clearPendingNotificationAction()
+            runCatching { pending.source.close() }
+            pending.onFinished(false)
+            return
+        }
         val job = synchronized(scanExportLock) { activeScanExportJob }
         job?.cancel()
     }
@@ -2021,6 +2032,7 @@ class AppViewModel internal constructor(
         exportOptions: ScanExportOptions = ScanExportOptions(),
         suppressFailureNotification: Boolean = false,
         onProgress: (com.mattar.app.data.ScanExportProgress) -> Unit = {},
+        onFailureMessage: ((String) -> Unit)? = null,
         onComplete: (PdfDocument?) -> Unit,
     ) {
         if (source.pageCount <= 0) {
@@ -2115,7 +2127,11 @@ class AppViewModel internal constructor(
                 } else {
                     val storageErr = store.consumeLastStorageError()
                     if (storageErr != null) {
-                        notify(storageErr)
+                        if (suppressFailureNotification) {
+                            withContext(Dispatchers.Main) { onFailureMessage?.invoke(storageErr) }
+                        } else {
+                            notify(storageErr)
+                        }
                     } else if (!suppressFailureNotification) {
                         notify(UiText.StringResource(R.string.vm_scan_save_failed))
                     }

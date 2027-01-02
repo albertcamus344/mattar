@@ -25,10 +25,12 @@ class ToolsScreenModelTest {
     }
 
     @Test
-    fun catalogSize_exactlyThirteenDocumentBackedTools() {
-        assertEquals(13, ToolsCatalog.items.size)
+    fun catalogSize_exactlyFourteenToolsIncludingImageToPdf() {
+        assertEquals(14, ToolsCatalog.items.size)
         val keys = ToolsCatalog.items.map { it.key }
-        assertFalse("image_pdf must live on Create instead of ToolsCatalog", keys.contains("image_pdf"))
+        assertTrue("image_pdf must be present in ToolsCatalog", keys.contains("image_pdf"))
+        val imagePdfTool = ToolsCatalog.items.first { it.key == "image_pdf" }
+        assertEquals("Convert", context.getString(imagePdfTool.categoryRes))
         assertTrue("convert must remain in ToolsCatalog", keys.contains("convert"))
         assertTrue("merge must remain in ToolsCatalog", keys.contains("merge"))
     }

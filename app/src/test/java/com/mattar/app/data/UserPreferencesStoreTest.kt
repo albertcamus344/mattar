@@ -202,4 +202,50 @@ class UserPreferencesStoreTest {
         val afterRestart = UserPreferencesStore(context)
         assertTrue("welcomeSampleSeeded must persist across restarts", afterRestart.welcomeSampleSeeded.value)
     }
+
+    @Test
+    fun withScanExportDefaults_preservesNullScanPageSizeWhenUnchangedAndPersistsExplicitOverride() {
+        val base = com.mattar.app.model.UserProfilePreferences(
+            defaultPageSize = "US Letter",
+            scanExportPageSize = null,
+            scanExportQuality = ScanPdfQuality.STANDARD.name,
+            scanEmbedOcrText = false,
+        )
+
+        // Updating quality/OCR while keeping the inherited page size (LETTER) preserves scanExportPageSize = null
+        val updatedQuality = base.withScanExportDefaults(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.LETTER,
+                quality = ScanPdfQuality.HIGH,
+                embedOcrText = true,
+            ),
+        )
+        assertEquals(null, updatedQuality.scanExportPageSize)
+        assertEquals(ScanPdfQuality.HIGH.name, updatedQuality.scanExportQuality)
+        assertTrue(updatedQuality.scanEmbedOcrText)
+
+        // Changing defaultPageSize afterward still flows through when scanExportPageSize remained null
+        val afterDefaultChange = updatedQuality.copy(defaultPageSize = "A4")
+        assertEquals(ScanPdfPageSize.A4, afterDefaultChange.resolveScanExportOptions().pageSize)
+
+        // Choosing a different page size stores an explicit override
+        val explicitOverride = base.withScanExportDefaults(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.FIT_SCAN,
+                quality = ScanPdfQuality.STANDARD,
+                embedOcrText = false,
+            ),
+        )
+        assertEquals(ScanPdfPageSize.FIT_SCAN.name, explicitOverride.scanExportPageSize)
+
+        // Once explicitly overridden, saving even the same size as defaultPageSize keeps an explicit value
+        val keptExplicit = explicitOverride.withScanExportDefaults(
+            ScanExportOptions(
+                pageSize = ScanPdfPageSize.LETTER,
+                quality = ScanPdfQuality.COMPACT,
+                embedOcrText = false,
+            ),
+        )
+        assertEquals(ScanPdfPageSize.LETTER.name, keptExplicit.scanExportPageSize)
+    }
 }

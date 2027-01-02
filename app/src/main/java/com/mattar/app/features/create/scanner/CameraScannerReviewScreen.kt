@@ -165,6 +165,15 @@ internal fun CameraScannerReviewScreen(
             onFinished: (Boolean) -> Unit,
         ) -> Unit
     )?,
+    onSaveScannedPdfWithProgressAndError: (
+        (
+            source: ScannedPageSource,
+            title: String,
+            options: ScanExportOptions,
+            onProgress: (ScanExportProgress) -> Unit,
+            onFinished: (Boolean, String?) -> Unit,
+        ) -> Unit
+    )? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -650,19 +659,30 @@ internal fun CameraScannerReviewScreen(
                             onClick = {
                                 if (state.isSavingPdf || state.isCapturing || state.isImportingGallery || state.pages.isEmpty()) return@Button
                                 state.exportProgress = null
+                                state.isCancellingExport = false
                                 state.isSavingPdf = true
                                 state.snackbarHostState.currentSnackbarData?.dismiss()
                                 val title = sanitizeScanPdfTitle(state.outputTitle) ?: "Scanned Document.pdf"
                                 val optionsSnapshot = state.exportOptions
                                 scope.launch {
                                     captureCoordinator.awaitAllPending()
+                                    if (state.isCancellingExport) {
+                                        state.exportProgress = null
+                                        state.isSavingPdf = false
+                                        state.isCancellingExport = false
+                                        return@launch
+                                    }
                                     val snapshotPages = state.pages.toList()
                                     if (snapshotPages.isEmpty()) {
+                                        state.exportProgress = null
                                         state.isSavingPdf = false
+                                        state.isCancellingExport = false
                                         return@launch
                                     }
                                     val exportLease = sessionResources.tryBeginExport() ?: run {
+                                        state.exportProgress = null
                                         state.isSavingPdf = false
+                                        state.isCancellingExport = false
                                         return@launch
                                     }
                                     val decodeMaxLongEdge = optionsSnapshot.quality.decodeMaxLongEdge
@@ -686,9 +706,16 @@ internal fun CameraScannerReviewScreen(
                                             exportLease.close()
                                         }
                                     }
+                                    if (state.isCancellingExport) {
+                                        exportSource.close()
+                                        state.activeExportSource = null
+                                        state.exportProgress = null
+                                        state.isSavingPdf = false
+                                        state.isCancellingExport = false
+                                        return@launch
+                                    }
                                     state.activeExportSource = exportSource
-                                    state.isCancellingExport = false
-                                    val onSaveComplete: (Boolean) -> Unit = { saved ->
+                                    val onSaveCompleteWithError: (Boolean, String?) -> Unit = { saved, failureMessage ->
                                         val cancelled = state.isCancellingExport
                                         state.activeExportSource = null
                                         state.exportProgress = null
@@ -699,12 +726,17 @@ internal fun CameraScannerReviewScreen(
                                         } else {
                                             exportSource.close()
                                             if (!cancelled) {
+                                                val resolvedError = failureMessage?.takeIf { it.isNotBlank() }
+                                                    ?: savePdfFailedMessage
                                                 scope.launch {
                                                     state.snackbarHostState.currentSnackbarData?.dismiss()
-                                                    state.snackbarHostState.showSnackbar(savePdfFailedMessage)
+                                                    state.snackbarHostState.showSnackbar(resolvedError)
                                                 }
                                             }
                                         }
+                                    }
+                                    val onSaveComplete: (Boolean) -> Unit = { saved ->
+                                        onSaveCompleteWithError(saved, null)
                                     }
                                     val onExportProgress: (ScanExportProgress) -> Unit = { progress ->
                                         scope.launch(Dispatchers.Main.immediate) {
@@ -714,9 +746,18 @@ internal fun CameraScannerReviewScreen(
                                         }
                                     }
                                     try {
+                                        val saveWithProgressAndError = onSaveScannedPdfWithProgressAndError
                                         val saveWithProgress = onSaveScannedPdfWithProgress
                                         val saveWithOptions = onSaveScannedPdfWithOptions
-                                        if (saveWithProgress != null) {
+                                        if (saveWithProgressAndError != null) {
+                                            saveWithProgressAndError(
+                                                exportSource,
+                                                title,
+                                                optionsSnapshot,
+                                                onExportProgress,
+                                                onSaveCompleteWithError,
+                                            )
+                                        } else if (saveWithProgress != null) {
                                             saveWithProgress(exportSource, title, optionsSnapshot, onExportProgress, onSaveComplete)
                                         } else if (saveWithOptions != null) {
                                             saveWithOptions(exportSource, title, optionsSnapshot, onSaveComplete)
@@ -1607,10 +1648,7 @@ internal fun FilmstripActionDock(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val dockActions: @Composable () -> Unit = {
             val scanAnotherPageCd = stringResource(R.string.scanner_scan_another_page_cd)
             Surface(
                 modifier = Modifier
@@ -1726,6 +1764,22 @@ internal fun FilmstripActionDock(
                         )
                     }
                 }
+            }
+        }
+        if (isVertical) {
+            Column(
+                modifier = Modifier.padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                dockActions()
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                dockActions()
             }
         }
     }

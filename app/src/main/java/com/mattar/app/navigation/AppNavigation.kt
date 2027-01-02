@@ -170,9 +170,12 @@ fun MattarApp(
     val pendingCrashRecovery by vm.pendingCrashRecovery.collectAsStateWithLifecycle()
     var dismissedCrashRecoveryPath by remember { mutableStateOf<String?>(null) }
 
+    var pendingScanExportCancelHook by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
+        pendingScanExportCancelHook = null
         vm.executePendingNotificationAction()
     }
 
@@ -192,6 +195,7 @@ fun MattarApp(
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }.isSuccess
                 if (!launched) {
+                    pendingScanExportCancelHook = null
                     vm.clearPendingNotificationAction()
                     executeImmediately()
                 }
@@ -792,6 +796,12 @@ fun MattarApp(
                                             onSaveScannedPdf = { source, title, onFinished ->
                                                 runWithNotificationCheck(
                                                     stagePending = {
+                                                        pendingScanExportCancelHook = {
+                                                            pendingScanExportCancelHook = null
+                                                            vm.clearPendingNotificationAction()
+                                                            runCatching { source.close() }
+                                                            onFinished(false)
+                                                        }
                                                         vm.stagePendingScanExportAction(
                                                             source = source,
                                                             title = title,
@@ -808,6 +818,12 @@ fun MattarApp(
                                             onSaveScannedPdfWithOptions = { source, title, exportOptions, onFinished ->
                                                 runWithNotificationCheck(
                                                     stagePending = {
+                                                        pendingScanExportCancelHook = {
+                                                            pendingScanExportCancelHook = null
+                                                            vm.clearPendingNotificationAction()
+                                                            runCatching { source.close() }
+                                                            onFinished(false)
+                                                        }
                                                         vm.stagePendingScanExportAction(
                                                             source = source,
                                                             title = title,
@@ -830,6 +846,12 @@ fun MattarApp(
                                             onSaveScannedPdfWithProgress = { source, title, exportOptions, onProgress, onFinished ->
                                                 runWithNotificationCheck(
                                                     stagePending = {
+                                                        pendingScanExportCancelHook = {
+                                                            pendingScanExportCancelHook = null
+                                                            vm.clearPendingNotificationAction()
+                                                            runCatching { source.close() }
+                                                            onFinished(false)
+                                                        }
                                                         vm.stagePendingScanExportAction(
                                                             source = source,
                                                             title = title,
@@ -851,16 +873,52 @@ fun MattarApp(
                                                     },
                                                 )
                                             },
-                                            onCancelScannedPdfExport = { vm.cancelScannedDocumentExport() },
+                                            onSaveScannedPdfWithProgressAndError = { source, title, exportOptions, onProgress, onFinished ->
+                                                var failureMessage: String? = null
+                                                runWithNotificationCheck(
+                                                    stagePending = {
+                                                        pendingScanExportCancelHook = {
+                                                            pendingScanExportCancelHook = null
+                                                            vm.clearPendingNotificationAction()
+                                                            runCatching { source.close() }
+                                                            onFinished(false, null)
+                                                        }
+                                                        vm.stagePendingScanExportAction(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            onProgress = onProgress,
+                                                            onFailureMessage = { failureMessage = it },
+                                                            onFinished = { saved ->
+                                                                onFinished(saved, if (saved) null else failureMessage)
+                                                            },
+                                                        )
+                                                    },
+                                                    executeImmediately = {
+                                                        vm.createScannedDocument(
+                                                            source = source,
+                                                            title = title,
+                                                            exportOptions = exportOptions,
+                                                            suppressFailureNotification = true,
+                                                            onProgress = onProgress,
+                                                            onFailureMessage = { failureMessage = it },
+                                                        ) { doc ->
+                                                            onFinished(doc != null, if (doc == null) failureMessage else null)
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                            onCancelScannedPdfExport = {
+                                                val cancelPending = pendingScanExportCancelHook
+                                                if (cancelPending != null) {
+                                                    cancelPending()
+                                                } else {
+                                                    vm.cancelScannedDocumentExport()
+                                                }
+                                            },
                                             initialExportOptions = userProfile.resolveScanExportOptions(),
                                             onSaveExportDefaults = { opts ->
-                                                vm.prefsStore.updateProfile {
-                                                    it.copy(
-                                                        scanExportPageSize = opts.pageSize.name,
-                                                        scanExportQuality = opts.quality.name,
-                                                        scanEmbedOcrText = opts.embedOcrText,
-                                                    )
-                                                }
+                                                vm.prefsStore.updateProfile { it.withScanExportDefaults(opts) }
                                             },
                                         )
                                     }

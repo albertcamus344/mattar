@@ -134,6 +134,13 @@ object PlainLanguageErrorMapper {
         UiText.StringResource(R.string.error_camera_unavailable)
     }
 
+    fun mapCameraFallbackMessage(cameraError: UiText?): UiText = when (cameraError) {
+        is UiText.StringResource -> cameraError
+        null -> mapCameraFallbackMessage(hasCameraError = false)
+        is UiText.DynamicString -> mapCameraFallbackMessage(hasCameraError = cameraError.value.isNotBlank())
+        else -> mapCameraFallbackMessage(hasCameraError = true)
+    }
+
     private fun logWarn(message: String) {
         runCatching { Log.w(TAG, message) }
     }

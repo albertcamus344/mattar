@@ -113,6 +113,26 @@ data class UserProfilePreferences(
     val scanExportQuality: String = ScanPdfQuality.STANDARD.name,
     val scanEmbedOcrText: Boolean = false,
 ) {
+    fun defaultScanPdfPageSize(): ScanPdfPageSize = when {
+        defaultPageSize.equals("US Letter", ignoreCase = true) ||
+            defaultPageSize.equals("LETTER", ignoreCase = true) -> ScanPdfPageSize.LETTER
+        else -> ScanPdfPageSize.A4
+    }
+
+    fun withScanExportDefaults(options: ScanExportOptions): UserProfilePreferences {
+        val hasExplicitPageSizeOverride = !scanExportPageSize.isNullOrBlank()
+        val nextScanExportPageSize = if (!hasExplicitPageSizeOverride && options.pageSize == defaultScanPdfPageSize()) {
+            null
+        } else {
+            options.pageSize.name
+        }
+        return copy(
+            scanExportPageSize = nextScanExportPageSize,
+            scanExportQuality = options.quality.name,
+            scanEmbedOcrText = options.embedOcrText,
+        )
+    }
+
     fun resolveScanExportOptions(): ScanExportOptions {
         val resolvedPageSize = scanExportPageSize
             ?.trim()
@@ -120,11 +140,7 @@ data class UserProfilePreferences(
             ?.let { key ->
                 ScanPdfPageSize.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
             }
-            ?: when {
-                defaultPageSize.equals("US Letter", ignoreCase = true) ||
-                    defaultPageSize.equals("LETTER", ignoreCase = true) -> ScanPdfPageSize.LETTER
-                else -> ScanPdfPageSize.A4
-            }
+            ?: defaultScanPdfPageSize()
         val resolvedQuality = ScanPdfQuality.entries
             .firstOrNull { it.name.equals(scanExportQuality.trim(), ignoreCase = true) }
             ?: ScanPdfQuality.STANDARD

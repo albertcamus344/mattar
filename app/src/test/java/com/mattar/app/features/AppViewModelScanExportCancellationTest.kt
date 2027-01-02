@@ -8,6 +8,7 @@ import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScannedPageEncoding
 import com.mattar.app.data.ScannedPagePayload
 import com.mattar.app.data.ScannedPageSource
+import com.mattar.app.data.StoragePreflightChecker
 import com.mattar.app.model.PdfDocument
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineStart
@@ -129,6 +130,128 @@ class AppViewModelScanExportCancellationTest {
             val residualScratchDirs = app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith(".tmp_scan_scratch_") }
             assertTrue("No .tmp_scan_* files should remain", residualTempFiles.isEmpty())
             assertTrue("No .tmp_scan_scratch_* dirs should remain", residualScratchDirs.isEmpty())
+        } finally {
+            collectJob.cancel()
+        }
+    }
+
+    @Test
+    fun cancelScannedDocumentExport_whilePendingNotificationPermission_closesSourceAndSkipsPendingExecution() = runBlocking {
+        val sourceClosed = AtomicBoolean(false)
+        val finishedResult = AtomicReference<Boolean?>(null)
+        val renderedPages = AtomicInteger(0)
+
+        val source = object : ScannedPageSource {
+            override val pageCount: Int = 2
+
+            override fun renderPage(index: Int): ScannedPagePayload {
+                renderedPages.incrementAndGet()
+                return ScannedPagePayload(
+                    bitmap = Bitmap.createBitmap(100, 140, Bitmap.Config.ARGB_8888),
+                    encoding = ScannedPageEncoding.COLOR_JPEG,
+                    recycleAfterEmbed = true,
+                )
+            }
+
+            override fun close() {
+                sourceClosed.set(true)
+            }
+        }
+
+        vm.stagePendingScanExportAction(
+            source = source,
+            title = "Pending Permission Scan.pdf",
+            exportOptions = ScanExportOptions(embedOcrText = false),
+            onFinished = { saved -> finishedResult.set(saved) },
+        )
+
+        vm.cancelScannedDocumentExport()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("Pending source must be closed immediately on cancel", sourceClosed.get())
+        assertEquals("Pending export callback must receive false", false, finishedResult.get())
+
+        // Resuming the notification callback after cancellation must be a no-op
+        vm.executePendingNotificationAction()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("No pages should be rendered after pending export was cancelled", 0, renderedPages.get())
+    }
+
+    @Test
+    fun createScannedDocument_lowStorageFailure_routesToOnFailureMessageWhenSuppressedAndNotifiesOtherwise() = runBlocking {
+        vm.store.storagePreflightChecker = StoragePreflightChecker(availableBytesProvider = { 0L })
+
+        val notifications = Collections.synchronizedList(mutableListOf<String>())
+        val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            vm.snackbarEvents.collect { event ->
+                if (event.message.isNotBlank()) {
+                    notifications.add(event.message)
+                }
+            }
+        }
+
+        fun makeSource(): ScannedPageSource = object : ScannedPageSource {
+            override val pageCount: Int = 1
+
+            override fun renderPage(index: Int): ScannedPagePayload = ScannedPagePayload(
+                bitmap = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888),
+                encoding = ScannedPageEncoding.COLOR_JPEG,
+                recycleAfterEmbed = true,
+            )
+
+            override fun close() = Unit
+        }
+
+        try {
+            // 1. suppressFailureNotification = true -> suppresses global snackbar and invokes onFailureMessage
+            val forwardedError = AtomicReference<String?>(null)
+            val completed1 = CountDownLatch(1)
+            vm.createScannedDocument(
+                source = makeSource(),
+                title = "Low Storage Scanner.pdf",
+                exportOptions = ScanExportOptions(embedOcrText = false),
+                suppressFailureNotification = true,
+                onFailureMessage = { msg -> forwardedError.set(msg) },
+                onComplete = { completed1.countDown() },
+            )
+            val deadline1 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (completed1.count > 0 && System.nanoTime() < deadline1) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(20)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals("First low-storage export should complete", 0L, completed1.count)
+            assertTrue(
+                "Expected storage error to be forwarded via onFailureMessage",
+                !forwardedError.get().isNullOrBlank(),
+            )
+            assertTrue(
+                "Global snackbar must be suppressed when suppressFailureNotification=true (got=$notifications)",
+                notifications.isEmpty(),
+            )
+
+            // 2. suppressFailureNotification = false -> posts storage error to global snackbar
+            val completed2 = CountDownLatch(1)
+            vm.createScannedDocument(
+                source = makeSource(),
+                title = "Low Storage Global.pdf",
+                exportOptions = ScanExportOptions(embedOcrText = false),
+                suppressFailureNotification = false,
+                onComplete = { completed2.countDown() },
+            )
+            val deadline2 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (completed2.count > 0 && System.nanoTime() < deadline2) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(20)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals("Second low-storage export should complete", 0L, completed2.count)
+            assertTrue(
+                "Global snackbar should receive storage error when suppressFailureNotification=false",
+                notifications.isNotEmpty(),
+            )
         } finally {
             collectJob.cancel()
         }

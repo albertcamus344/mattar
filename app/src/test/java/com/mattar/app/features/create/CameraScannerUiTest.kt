@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.R
 import com.mattar.app.data.ScanExportOptions
 import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScanExportStage
@@ -80,6 +81,7 @@ import com.mattar.app.features.create.scanner.rawToVisualQuadIndex
 import com.mattar.app.features.create.scanner.resolveMagnifierLoupeCorner
 import com.mattar.app.features.create.scanner.visualToRawQuadIndex
 import com.mattar.app.model.AccentPalette
+import com.mattar.app.model.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -505,7 +507,7 @@ class CameraScannerUiTest {
                 ScannerPermissionFallback(
                     hasCameraPermission = true,
                     isPermanentlyDenied = false,
-                    cameraError = "Camera hardware busy",
+                    cameraError = UiText.DynamicString("Camera hardware busy"),
                     onRequestPermission = {},
                     onOpenSettings = {},
                     onRetryCamera = { retried++ },
@@ -2016,6 +2018,175 @@ class CameraScannerUiTest {
             ).assertIsDisplayed()
         } finally {
             pageCache.clear()
+        }
+    }
+
+    @Test
+    fun permissionFallback_displaysMappedStringResourceMessagesDirectly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cases = listOf(
+            R.string.error_camera_busy,
+            R.string.error_camera_unavailable,
+            R.string.error_camera_permission,
+        )
+        var currentRes by mutableStateOf(cases.first())
+
+        composeRule.setContent {
+            MattarTheme(themeMode = "dark") {
+                ScannerPermissionFallback(
+                    hasCameraPermission = true,
+                    isPermanentlyDenied = false,
+                    cameraError = UiText.StringResource(currentRes),
+                    onRequestPermission = {},
+                    onOpenSettings = {},
+                    onSampleScan = {},
+                    showSampleScan = false,
+                )
+            }
+        }
+
+        cases.forEach { resId ->
+            composeRule.runOnUiThread { currentRes = resId }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(context.getString(resId)).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun saveScannedPdfWithProgressAndError_displaysForwardedStorageErrorOnScannerSnackbar() {
+        val forwardedError = "Not enough storage space. Free up at least 20 MB and try again."
+
+        composeRule.setContent {
+            MattarTheme(themeMode = "light") {
+                CameraScannerSheet(
+                    onDismiss = { error("Failed export must keep scanner open") },
+                    onDecodeUri = { null },
+                    onSaveScannedPdf = { _, _, cb -> cb(false) },
+                    onSaveScannedPdfWithProgressAndError = { _, _, _, _, onFinished ->
+                        onFinished(false, forwardedError)
+                    },
+                )
+            }
+        }
+        composeRule.onNodeWithText("Sample scan").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Save PDF")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Save PDF").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText(forwardedError)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(forwardedError).assertIsDisplayed()
+    }
+
+    @Test
+    fun viewfinderControls_expose48dpTargetsSelectableGroupAndSingleImportButtonNode() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val state = CameraScannerState(
+            initialHasCameraPermission = true,
+            initialExportOptions = ScanExportOptions(),
+            initialOutputTitle = "Scan.pdf",
+        )
+        val pageCache = ScannerPageCache(context.cacheDir)
+        try {
+            composeRule.setContent {
+                MattarTheme(themeMode = "light") {
+                    CameraScannerViewfinderScreen(
+                        state = state,
+                        pageCache = pageCache,
+                        autoScanTracker = AutoScanTracker(),
+                        imageCapture = ImageCapture.Builder().build(),
+                        animatedFlashAlpha = 0f,
+                        onRequestClose = {},
+                        onTriggerCapture = {},
+                        onIngestCapturedBitmap = { _, _ -> },
+                        onLaunchGalleryPicker = {},
+                        onRequestCameraPermission = {},
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Mode selector container exposes selectableGroup() and pills have >= 48dp height + selected semantics
+            composeRule.onNodeWithTag("scanner_capture_mode_selector")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            val documentMode = composeRule.onNodeWithTag("scanner_mode_document")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsSelected()
+            val bookMode = composeRule.onNodeWithTag("scanner_mode_book")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsNotSelected()
+            assertTrue("Document mode pill height must be >= 48dp", documentMode.getUnclippedBoundsInRoot().height >= 48.dp)
+            assertTrue("Book mode pill height must be >= 48dp", bookMode.getUnclippedBoundsInRoot().height >= 48.dp)
+
+            // Import control exposes a single Role.Button node with >= 48dp target
+            val importNode = composeRule.onNodeWithContentDescription(
+                context.getString(R.string.scanner_import_photos_cd),
+            )
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            val importBounds = importNode.getUnclippedBoundsInRoot()
+            assertTrue("Import control width must be >= 48dp", importBounds.width >= 48.dp)
+            assertTrue("Import control height must be >= 48dp", importBounds.height >= 48.dp)
+        } finally {
+            pageCache.clear()
+        }
+    }
+
+    @Test
+    fun filmstripActionDock_verticalStacksButtonsVerticallyWith48dpTargetsAndAlignedStripWidth() {
+        val dummyBmp = Bitmap.createBitmap(40, 60, Bitmap.Config.ARGB_8888)
+        try {
+            val pages = listOf(ScannedPageItem(rawBitmap = dummyBmp))
+            composeRule.setContent {
+                MattarTheme(themeMode = "dark") {
+                    ScanFilmstrip(
+                        pages = pages,
+                        currentIdx = 0,
+                        onSelectPage = {},
+                        onSwapPage = { _, _ -> },
+                        onAddPage = {},
+                        onDeletePage = {},
+                        onRetakePage = {},
+                        isVertical = true,
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            val inDock = hasAnyAncestor(hasTestTag("scan_filmstrip_action_dock"))
+            val addBounds = composeRule.onNode(
+                androidx.compose.ui.test.hasContentDescription("Scan another page") and inDock,
+            )
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val retakeBounds = composeRule.onNode(
+                androidx.compose.ui.test.hasContentDescription("Retake page") and inDock,
+            )
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val deleteBounds = composeRule.onNode(
+                androidx.compose.ui.test.hasContentDescription("Delete page") and inDock,
+            )
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+
+            assertTrue("Add button >= 48dp x 48dp", addBounds.width >= 48.dp && addBounds.height >= 48.dp)
+            assertTrue("Retake button >= 48dp x 48dp", retakeBounds.width >= 48.dp && retakeBounds.height >= 48.dp)
+            assertTrue("Delete button >= 48dp x 48dp", deleteBounds.width >= 48.dp && deleteBounds.height >= 48.dp)
+            assertTrue(
+                "Vertical dock must stack Add above Retake (${addBounds.bottom} <= ${retakeBounds.top})",
+                addBounds.bottom <= retakeBounds.top,
+            )
+            assertTrue(
+                "Vertical dock must stack Retake above Delete (${retakeBounds.bottom} <= ${deleteBounds.top})",
+                retakeBounds.bottom <= deleteBounds.top,
+            )
+        } finally {
+            dummyBmp.recycle()
         }
     }
 }

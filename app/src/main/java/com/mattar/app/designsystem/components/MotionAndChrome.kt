@@ -17,14 +17,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.selection.selectable
@@ -429,6 +435,8 @@ fun MattarTopAppBar(
     title: String = "Mattar",
     titleFontSize: TextUnit = 26.sp,
     isScrolled: Boolean = false,
+    applyStatusBarsPadding: Boolean = false,
+    navigationIcon: (@Composable () -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
     extraActions: @Composable (() -> Unit)? = null,
@@ -451,11 +459,24 @@ fun MattarTopAppBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(
+                    start = if (navigationIcon != null) 4.dp else 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = if (navigationIcon != null) {
+                Arrangement.spacedBy(4.dp)
+            } else {
+                Arrangement.SpaceBetween
+            },
         ) {
+            navigationIcon?.invoke()
+
             // Left-aligned headline title
             Text(
                 text = title,
@@ -466,60 +487,63 @@ fun MattarTopAppBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = if (trailing != null || extraActions != null || onSearchClick != null || onProfileClick != null) 12.dp else 0.dp)
                     .sectionHeading(),
             )
 
             // Right: Containerless Search and Settings icons
-            Box {
-                if (trailing != null) {
-                    trailing()
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        extraActions?.invoke()
+            val hasTrailingActions = trailing != null || extraActions != null || onSearchClick != null || onProfileClick != null
+            if (hasTrailingActions) {
+                Box {
+                    if (trailing != null) {
+                        trailing()
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            extraActions?.invoke()
 
-                        if (onSearchClick != null) {
-                            val searchCd = stringResource(R.string.open_search_cd)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .springClick(role = Role.Button, onClick = onSearchClick)
-                                    .semantics { contentDescription = searchCd }
-                                    .testTag("global_search_button"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp),
-                                )
+                            if (onSearchClick != null) {
+                                val searchCd = stringResource(R.string.open_search_cd)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .springClick(role = Role.Button, onClick = onSearchClick)
+                                        .semantics { contentDescription = searchCd }
+                                        .testTag("global_search_button"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             }
-                        }
 
-                        if (onProfileClick != null) {
-                            val settingsCd = stringResource(R.string.open_settings_cd)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .springClick(role = Role.Button, onClick = onProfileClick)
-                                    .semantics {
-                                        contentDescription = settingsCd
-                                    }
-                                    .testTag("profile_settings_button"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = MaterialSymbols.Settings,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp),
-                                )
+                            if (onProfileClick != null) {
+                                val settingsCd = stringResource(R.string.open_settings_cd)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .springClick(role = Role.Button, onClick = onProfileClick)
+                                        .semantics {
+                                            contentDescription = settingsCd
+                                        }
+                                        .testTag("profile_settings_button"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Settings,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             }
                         }
                     }

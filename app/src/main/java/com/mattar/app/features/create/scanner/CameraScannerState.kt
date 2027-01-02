@@ -25,6 +25,7 @@ import com.mattar.app.data.ScanExportProgress
 import com.mattar.app.data.ScannedPageSource
 import com.mattar.app.features.create.PendingCaptureUserOverrides
 import com.mattar.app.features.create.ScannedPageItem
+import com.mattar.app.model.UiText
 import com.mattar.app.model.formatFileTimestamp
 import kotlinx.coroutines.Job
 
@@ -40,7 +41,7 @@ internal class CameraScannerState(
 ) {
     var hasCameraPermission by mutableStateOf(initialHasCameraPermission)
     var isPermissionPermanentlyDenied by mutableStateOf(false)
-    var cameraError by mutableStateOf<String?>(null)
+    var cameraError by mutableStateOf<UiText?>(null)
     var captureError by mutableStateOf<String?>(null)
     var cameraBindAttempt by mutableIntStateOf(0)
     var flashMode by mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO)

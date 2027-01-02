@@ -2,6 +2,7 @@ package com.mattar.app.features
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mattar.app.model.UiText
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +82,57 @@ class PlainLanguageErrorMapperTest {
             assertFalse("Raw CameraX message leaked in: $message", message.contains("bindToLifecycle"))
             assertFalse("Raw permission constant leaked in: $message", message.contains("android.permission"))
         }
+    }
+
+    @Test
+    fun mapCameraFallbackMessage_preservesMappedStringResourceAndSanitizesDynamicErrors() {
+        val busy = PlainLanguageErrorMapper.mapCameraBindingError(
+            IllegalStateException("Camera hardware busy in use"),
+        )
+        assertTrue(
+            "Expected busy camera mapping to be preserved directly",
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(busy) == busy,
+        )
+
+        val unavailable = PlainLanguageErrorMapper.mapCameraBindingError(
+            IllegalStateException("Camera disabled by device policy"),
+        )
+        assertTrue(
+            "Expected unavailable camera mapping to be preserved directly",
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(unavailable) == unavailable,
+        )
+
+        val permission = PlainLanguageErrorMapper.mapCameraBindingError(
+            SecurityException("android.permission.CAMERA denied"),
+        )
+        assertTrue(
+            "Expected permission camera mapping to be preserved directly",
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(permission) == permission,
+        )
+
+        val nullFallback = PlainLanguageErrorMapper.mapCameraFallbackMessage(cameraError = null)
+        assertTrue(
+            "Null cameraError must fall back to error_camera_unavailable",
+            nullFallback == PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false),
+        )
+
+        val blankFallback = PlainLanguageErrorMapper.mapCameraFallbackMessage(UiText.DynamicString("   "))
+        assertTrue(
+            "Blank dynamic cameraError must fall back to error_camera_unavailable",
+            blankFallback == PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false),
+        )
+
+        val dynamicFallback = PlainLanguageErrorMapper.mapCameraFallbackMessage(
+            UiText.DynamicString("CameraX bindToLifecycle raw failure"),
+        )
+        assertTrue(
+            "Non-blank dynamic cameraError must map to generic start failure without leaking raw text",
+            dynamicFallback == PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = true),
+        )
+        assertFalse(
+            "Raw dynamic error text must not leak",
+            dynamicFallback.asString(context).contains("bindToLifecycle"),
+        )
     }
 
     @Test

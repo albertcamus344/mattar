@@ -183,6 +183,7 @@ import com.mattar.app.features.create.scanner.ScannerCoordinateMapper
 import com.mattar.app.features.create.scanner.rememberCameraScannerState
 import com.mattar.app.features.create.scanner.resolveCaptureQuads
 import com.mattar.app.features.create.scanner.shouldAutoFlattenPage
+import com.mattar.app.model.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -212,6 +213,15 @@ fun CameraScannerSheet(
             options: ScanExportOptions,
             onProgress: (ScanExportProgress) -> Unit,
             onFinished: (Boolean) -> Unit,
+        ) -> Unit
+    )? = null,
+    onSaveScannedPdfWithProgressAndError: (
+        (
+            source: ScannedPageSource,
+            title: String,
+            options: ScanExportOptions,
+            onProgress: (ScanExportProgress) -> Unit,
+            onFinished: (Boolean, String?) -> Unit,
         ) -> Unit
     )? = null,
     onStageGalleryUri: ((android.net.Uri, File) -> Bitmap?)? = null,
@@ -1164,7 +1174,7 @@ fun CameraScannerSheet(
                     CameraBindingCoordinator.BindOutcome.StaleIgnored -> Unit
                     is CameraBindingCoordinator.BindOutcome.Failed -> {
                         scannerState.boundCamera = null
-                        scannerState.cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error).asString(context)
+                        scannerState.cameraError = PlainLanguageErrorMapper.mapCameraBindingError(outcome.error)
                     }
                 }
             }
@@ -1606,6 +1616,7 @@ fun CameraScannerSheet(
                 onSaveScannedPdf = onSaveScannedPdf,
                 onSaveScannedPdfWithOptions = onSaveScannedPdfWithOptions,
                 onSaveScannedPdfWithProgress = onSaveScannedPdfWithProgress,
+                onSaveScannedPdfWithProgressAndError = onSaveScannedPdfWithProgressAndError,
                 onDismiss = onDismiss,
             )
         }
@@ -1791,7 +1802,7 @@ internal fun ScannerPermissionFallback(
     onOpenSettings: () -> Unit,
     onSampleScan: () -> Unit,
     modifier: Modifier = Modifier,
-    cameraError: String? = null,
+    cameraError: UiText? = null,
     onRetryCamera: () -> Unit = {},
     onImportFromGallery: () -> Unit = {},
     showSampleScan: Boolean = BuildConfig.DEBUG,
@@ -1802,10 +1813,8 @@ internal fun ScannerPermissionFallback(
             "Enable camera permission in Android Settings for live scanning, or import photos from your gallery."
         !hasCameraPermission ->
             "Grant camera permission for live scanning, or import photos from your gallery."
-        !cameraError.isNullOrBlank() ->
-            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = true).asString()
         else ->
-            PlainLanguageErrorMapper.mapCameraFallbackMessage(hasCameraError = false).asString()
+            PlainLanguageErrorMapper.mapCameraFallbackMessage(cameraError).asString()
     }
 
     Column(
@@ -2186,7 +2195,7 @@ internal fun ScanFilmstrip(
     if (isVertical) {
         Column(
             modifier = modifier
-                .widthIn(min = 104.dp)
+                .width(72.dp)
                 .fillMaxHeight()
                 .testTag("scan_vertical_page_strip"),
             horizontalAlignment = Alignment.CenterHorizontally,

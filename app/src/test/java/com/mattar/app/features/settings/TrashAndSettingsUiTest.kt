@@ -306,4 +306,45 @@ class TrashAndSettingsUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_changelog_dialog_content").assertDoesNotExist()
     }
+
+    @Test
+    fun profileSettingsSheet_usesMattarTopAppBarShowsActiveValueSubtitlesAndScalesAt200Percent() {
+        var dismissed = 0
+
+        composeRule.setContent {
+            com.mattar.app.testing.MattarA11yTestHost(darkTheme = false, fontScale = 2.0f) {
+                ProfileSettingsSheet(
+                    profile = UserProfilePreferences(
+                        themeMode = "dark",
+                        defaultPageSize = "US Letter",
+                    ),
+                    savedSignatures = emptyList(),
+                    onUpdateProfile = {},
+                    onDeleteSignature = {},
+                    onLoadSignatureBitmap = { null },
+                    onDismiss = { dismissed++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Top bar renders heading and settings_back_button via MattarTopAppBar
+        composeRule.onNodeWithTag("settings_back_button").assertIsDisplayed().performClick()
+        assertEquals(1, dismissed)
+
+        // Clickable theme row displays active value ("Dark") in subtitle and opens picker
+        composeRule.onNodeWithTag("settings_theme_row").assertIsDisplayed()
+        composeRule.onNodeWithText("Dark", useUnmergedTree = true).assertIsDisplayed()
+
+        // Read-only storage row renders cleanly at 200% font scale without crash/clipping
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_storage_documents_row"))
+        composeRule.onNodeWithTag("settings_storage_documents_row").assertIsDisplayed()
+
+        // Library layout dialog opens with separate radio groups (no crash/nesting issues)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_library_layout_row"))
+        composeRule.onNodeWithTag("settings_library_layout_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_radio_dialog_confirm").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+    }
 }

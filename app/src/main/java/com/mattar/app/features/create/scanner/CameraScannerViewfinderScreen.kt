@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -79,6 +81,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
@@ -825,22 +828,17 @@ internal fun CameraScannerViewfinderScreen(
                     Triple(ScanCaptureMode.BOOK, stringResource(R.string.scanner_capture_mode_book), "scanner_mode_book"),
                     Triple(ScanCaptureMode.ID_CARD, stringResource(R.string.scanner_capture_mode_id_card), "scanner_mode_id_card"),
                 )
-                Row(
-                    modifier = Modifier
-                        .testTag("scanner_capture_mode_selector")
-                        .padding(bottom = if (isLandscape) 4.dp else 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                val renderModePills: @Composable () -> Unit = {
                     modeLabels.forEach { (mode, label, tag) ->
-                        val selected = state.captureMode == mode
+                        val isSelected = state.captureMode == mode
                         Surface(
                             modifier = Modifier
                                 .testTag(tag)
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .semantics(mergeDescendants = true) {
                                     role = Role.RadioButton
+                                    selected = isSelected
                                     contentDescription = label
                                 }
                                 .springClick(role = Role.RadioButton) {
@@ -852,7 +850,7 @@ internal fun CameraScannerViewfinderScreen(
                                     }
                                 },
                             shape = CircleShape,
-                            color = if (selected) {
+                            color = if (isSelected) {
                                 viewfinderScheme.primaryContainer
                             } else {
                                 viewfinderScheme.surfaceContainerHigh.copy(alpha = 0.72f)
@@ -865,8 +863,8 @@ internal fun CameraScannerViewfinderScreen(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) {
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) {
                                         viewfinderScheme.onPrimaryContainer
                                     } else {
                                         viewfinderScheme.onSurface.copy(alpha = 0.86f)
@@ -877,33 +875,57 @@ internal fun CameraScannerViewfinderScreen(
                         }
                     }
                 }
+                if (isLandscape) {
+                    Column(
+                        modifier = Modifier
+                            .testTag("scanner_capture_mode_selector")
+                            .selectableGroup()
+                            .padding(bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        renderModePills()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .testTag("scanner_capture_mode_selector")
+                            .selectableGroup()
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        renderModePills()
+                    }
+                }
             }
 
             val importScanControl: @Composable () -> Unit = {
                 val importPhotosCd = stringResource(R.string.scanner_import_photos_cd)
+                val importEnabled = !state.isImportingGallery && state.galleryImportJob?.isActive != true
                 // Document Scan Gallery Import (edge detection + Studio filter pipeline)
                 Column(
                     modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(MaterialTheme.shapes.medium)
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
                             contentDescription = importPhotosCd
+                        }
+                        .springClick(
+                            enabled = importEnabled,
+                            role = Role.Button,
+                        ) {
+                            if (importEnabled) {
+                                state.captureError = null
+                                onLaunchGalleryPicker()
+                            }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Surface(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .springClick(
-                                enabled = !state.isImportingGallery && state.galleryImportJob?.isActive != true,
-                                role = Role.Button,
-                            ) {
-                                if (!state.isImportingGallery && state.galleryImportJob?.isActive != true) {
-                                    state.captureError = null
-                                    onLaunchGalleryPicker()
-                                }
-                            },
+                        modifier = Modifier.size(50.dp),
                         shape = CircleShape,
                         color = viewfinderScheme.primaryContainer,
                     ) {

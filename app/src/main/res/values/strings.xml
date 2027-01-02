@@ -1424,6 +1424,8 @@
     <string name="tools_catalog_convert_subtitle">Export Word, text, images, or flatten to permanent PDF</string>
     <string name="tools_catalog_ocr_title">Scan text</string>
     <string name="tools_catalog_ocr_subtitle">Extract text or make searchable</string>
+    <string name="tools_catalog_image_pdf_title">Image to PDF</string>
+    <string name="tools_catalog_image_pdf_subtitle">Combine photos into a single PDF</string>
     <string name="tools_catalog_protect_title">Protect</string>
     <string name="tools_catalog_protect_subtitle">Lock with a password</string>
     <string name="tools_catalog_unlock_title">Unlock</string>
@@ -1467,8 +1469,8 @@
     <!-- %1$s is document name -->
     <string name="vm_tool_operation_in_progress">Another operation is still finishing on %1$s. Try again in a moment.</string>
     <!-- %1$s is document name -->
-    <string name="vm_save_missing_document">Could not save %1$s because it is no longer in your library.</string>
-    <string name="vm_save_missing_documents">Could not save files because they are no longer in your library.</string>
+    <string name="vm_save_missing_document">Couldn\'t save %1$s because it is no longer in your library.</string>
+    <string name="vm_save_missing_documents">Couldn\'t save files because they are no longer in your library.</string>
     <string name="vm_scan_retry_after_restart">Scan export was interrupted when the app restarted. Please save the scan again.</string>
 
     <!-- DocumentPickerDialog -->

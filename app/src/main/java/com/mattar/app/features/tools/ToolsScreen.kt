@@ -123,6 +123,13 @@ internal object ToolsCatalog {
                 icon = MaterialSymbols.DocumentScanner,
                 categoryRes = CATEGORY_CONVERT_RES,
             ),
+            ToolItem(
+                key = "image_pdf",
+                titleRes = R.string.tools_catalog_image_pdf_title,
+                subtitleRes = R.string.tools_catalog_image_pdf_subtitle,
+                icon = MaterialSymbols.PhotoLibrary,
+                categoryRes = CATEGORY_CONVERT_RES,
+            ),
             // Category: Security
             ToolItem(
                 key = "protect",

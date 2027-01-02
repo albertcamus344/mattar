@@ -3,8 +3,6 @@ package com.mattar.app.features.settings
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,20 +18,16 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,21 +55,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.mattar.app.BuildConfig
 import com.mattar.app.R
@@ -92,11 +82,11 @@ import com.mattar.app.designsystem.components.MattarSegmentedSection
 import com.mattar.app.designsystem.components.MattarSelectableOptionRow
 import com.mattar.app.designsystem.components.MattarSheetHeader
 import com.mattar.app.designsystem.components.MattarSwitchRow
+import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
-import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.buildMattarSeedColorScheme
 import com.mattar.app.designsystem.theme.segmentedGroupItemShape
 import com.mattar.app.model.AccentPalette
@@ -215,12 +205,25 @@ fun ProfileSettingsSheet(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            SettingsTopBar(
+            val backCd = stringResource(R.string.common_back)
+            MattarTopAppBar(
                 title = stringResource(R.string.settings_title),
                 isScrolled = isHubScrolled,
-                backContentDescription = stringResource(R.string.common_back),
-                backButtonTestTag = "settings_back_button",
-                onBackClick = onDismiss,
+                applyStatusBarsPadding = true,
+                navigationIcon = {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("settings_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbols.ArrowBack,
+                            contentDescription = backCd,
+                            tint = scheme.onSurface,
+                        )
+                    }
+                },
             )
             Box(
                 modifier = Modifier
@@ -236,7 +239,8 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.DarkMode,
                             title = stringResource(R.string.settings_theme_title),
-                            trailingText = themeModeDisplayName(activeTheme),
+                            subtitle = themeModeDisplayName(activeTheme),
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_theme_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.Theme },
@@ -271,8 +275,12 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.Palette,
                             title = stringResource(R.string.settings_accent_color_title),
-                            subtitle = if (dynamicOverridesAccent) stringResource(R.string.settings_accent_using_system_colors) else null,
-                            trailingText = if (dynamicOverridesAccent) null else accentPaletteDisplayName(activeAccent),
+                            subtitle = if (dynamicOverridesAccent) {
+                                stringResource(R.string.settings_accent_using_system_colors)
+                            } else {
+                                accentPaletteDisplayName(activeAccent)
+                            },
+                            showChevron = !dynamicOverridesAccent,
                             shape = itemShape,
                             enabled = !dynamicOverridesAccent,
                             testTag = "settings_accent_color_row",
@@ -312,7 +320,8 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.NoteAdd,
                             title = stringResource(R.string.settings_default_page_size_title),
-                            trailingText = pageSizeDisplayName(profile.defaultPageSize),
+                            subtitle = pageSizeDisplayName(profile.defaultPageSize),
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_page_size_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.PageSize },
@@ -322,10 +331,11 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.DocumentScanner,
                             title = stringResource(R.string.settings_scan_page_size_title),
-                            trailingText = scanPageSizeDisplayName(
+                            subtitle = scanPageSizeDisplayName(
                                 scanExportPageSize = profile.scanExportPageSize,
                                 defaultPageSize = profile.defaultPageSize,
                             ),
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_scan_page_size_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.ScanExportPageSize },
@@ -336,7 +346,8 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.Tune,
                             title = stringResource(R.string.settings_scan_export_quality_title),
-                            trailingText = scanQualityDisplayName(resolvedScanQuality),
+                            subtitle = scanQualityDisplayName(resolvedScanQuality),
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_scan_export_quality_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.ScanExportQuality },
@@ -368,7 +379,8 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.FormatListBulleted,
                             title = stringResource(R.string.settings_library_layout_title),
-                            trailingText = layoutSummary,
+                            subtitle = layoutSummary,
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_library_layout_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.LibraryLayout },
@@ -378,7 +390,8 @@ fun ProfileSettingsSheet(
                         SettingsRowCard(
                             icon = MaterialSymbols.EditNote,
                             title = stringResource(R.string.settings_default_opening_mode_title),
-                            trailingText = editorModeDisplayName(profile.defaultEditorMode),
+                            subtitle = editorModeDisplayName(profile.defaultEditorMode),
+                            showChevron = true,
                             shape = itemShape,
                             testTag = "settings_opening_mode_row",
                             onClick = { activePickerSheet = SettingsPickerSheet.OpeningMode },
@@ -751,6 +764,7 @@ fun ProfileSettingsSheet(
                 title = stringResource(R.string.settings_library_layout_title),
                 dismissLabel = null,
                 confirmLabel = stringResource(R.string.common_done),
+                applySelectableGroup = false,
                 onDismiss = { activePickerSheet = null },
             ) {
                 Text(
@@ -828,8 +842,6 @@ fun ProfileSettingsSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState())
                             .testTag("settings_help_dialog_content"),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -896,8 +908,6 @@ fun ProfileSettingsSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState())
                             .testTag("settings_changelog_dialog_content"),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -1080,8 +1090,16 @@ private fun SettingsRadioDialog(
     onDismiss: () -> Unit,
     dismissLabel: String? = stringResource(R.string.common_cancel),
     confirmLabel: String? = null,
+    applySelectableGroup: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val hasBothButtons = confirmLabel != null && dismissLabel != null
+    val primaryActionLabel = confirmLabel ?: dismissLabel ?: stringResource(R.string.common_done)
+    val primaryActionTag = if (confirmLabel != null) {
+        "settings_radio_dialog_confirm"
+    } else {
+        "settings_radio_dialog_dismiss"
+    }
     MattarAlertDialog(
         onDismissRequest = onDismiss,
         paneTitle = title,
@@ -1097,36 +1115,36 @@ private fun SettingsRadioDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .selectableGroup(),
+                    .then(if (applySelectableGroup) Modifier.selectableGroup() else Modifier),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 content()
             }
         },
-        dismissButton = dismissLabel?.let { label ->
+        dismissButton = if (hasBothButtons) {
             {
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("settings_radio_dialog_dismiss"),
                 ) {
                     Text(
-                        text = label,
+                        text = dismissLabel,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
+        } else {
+            null
         },
         confirmButton = {
-            if (confirmLabel != null) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("settings_radio_dialog_confirm"),
-                ) {
-                    Text(
-                        text = confirmLabel,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(primaryActionTag),
+            ) {
+                Text(
+                    text = primaryActionLabel,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         },
     )
@@ -1173,6 +1191,7 @@ private fun SettingsRowCard(
     onClick: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val stackTrailingBelowTitle = LocalDensity.current.fontScale > 1.3f
     val cardModifier = Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = 64.dp)
@@ -1215,14 +1234,24 @@ private fun SettingsRowCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (stackTrailingBelowTitle && !trailingText.isNullOrBlank()) {
+                    Text(
+                        text = trailingText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            if (!trailingText.isNullOrBlank()) {
+            if (!stackTrailingBelowTitle && !trailingText.isNullOrBlank()) {
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 140.dp),
                 )
             }
             if (showChevron) {
@@ -1257,65 +1286,6 @@ private fun SettingsRowCard(
             contentAlignment = Alignment.CenterStart,
         ) {
             content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsTopBar(
-    title: String,
-    isScrolled: Boolean,
-    backContentDescription: String,
-    backButtonTestTag: String?,
-    onBackClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val reducedMotion = LocalReducedMotion.current
-    val containerColor by animateColorAsState(
-        targetValue = if (isScrolled) {
-            scheme.surfaceContainerHigh
-        } else {
-            scheme.surfaceContainer
-        },
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "settings_top_bar_container",
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = containerColor,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .heightIn(min = 64.dp)
-                .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .size(48.dp)
-                    .then(if (backButtonTestTag != null) Modifier.testTag(backButtonTestTag) else Modifier),
-            ) {
-                Icon(
-                    imageVector = MaterialSymbols.ArrowBack,
-                    contentDescription = backContentDescription,
-                    tint = scheme.onSurface,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontSize = 26.sp,
-                color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-            )
         }
     }
 }
