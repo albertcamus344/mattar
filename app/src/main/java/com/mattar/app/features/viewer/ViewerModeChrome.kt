@@ -265,6 +265,49 @@ internal fun BoxScope.ViewerModeChrome(
                     )
                 } else {
                     // On-demand Style Popover (ONLY visible when user explicitly taps Tune or re-taps active tool)
+                    val placedStyleTarget: PlacedAnnotationStyleTarget? = if (uiState.showAnnotationStylePopover) {
+                        uiState.selectedInkId?.let { id ->
+                            editor.inkAnnotations.firstOrNull { it.id == id }?.let { PlacedAnnotationStyleTarget.Ink(it) }
+                        } ?: uiState.selectedShapeId?.let { id ->
+                            editor.shapeAnnotations.firstOrNull { it.id == id }?.let { PlacedAnnotationStyleTarget.Shape(it) }
+                        } ?: uiState.selectedStampId?.let { id ->
+                            editor.stampAnnotations.firstOrNull { it.id == id }?.let { PlacedAnnotationStyleTarget.Stamp(it) }
+                        } ?: uiState.selectedFreeTextId?.let { id ->
+                            editor.freeTextAnnotations.firstOrNull { it.id == id }?.let { PlacedAnnotationStyleTarget.FreeText(it) }
+                        }
+                    } else {
+                        null
+                    }
+                    AnimatedVisibility(
+                        visible = placedStyleTarget != null,
+                        enter = MattarMotion.enter(
+                            reducedMotion,
+                            expandVertically(
+                                expandFrom = Alignment.Bottom,
+                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                        ),
+                        exit = MattarMotion.exit(
+                            reducedMotion,
+                            shrinkVertically(
+                                shrinkTowards = Alignment.Bottom,
+                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                        ),
+                    ) {
+                        placedStyleTarget?.let { target ->
+                            PlacedAnnotationStylePopover(
+                                target = target,
+                                onUpdateInk = vm::updateInkAnnotation,
+                                onUpdateShape = vm::updateShapeAnnotation,
+                                onUpdateStamp = vm::updateStampAnnotation,
+                                onUpdateFreeText = vm::updateFreeTextAnnotation,
+                                onClose = { uiState.showAnnotationStylePopover = false },
+                                maxHeight = availablePopoverMaxHeight,
+                            )
+                        }
+                    }
+
                     AnimatedVisibility(
                         visible = uiState.showStylePopover && editor.mode == EditorMode.Annotate,
                         enter = MattarMotion.enter(
@@ -309,6 +352,26 @@ internal fun BoxScope.ViewerModeChrome(
                             onSelectHighlightMode = { hlTool -> vm.setAnnotateTool(hlTool) },
                             stylusOnlyMode = editor.stylusOnlyMode,
                             onStylusOnlyModeChange = vm::setStylusOnlyMode,
+                            shapeFillColor = editor.shapeFillColor,
+                            shapeOpacity = editor.shapeOpacity,
+                            onShapeFillColor = vm::setShapeFillColor,
+                            onShapeOpacity = vm::setShapeOpacity,
+                            freeTextColor = editor.freeTextColor,
+                            freeTextFontSize = editor.freeTextFontSize,
+                            freeTextFontFamily = editor.freeTextFontFamily,
+                            freeTextAlignment = editor.freeTextAlignment,
+                            freeTextFillColor = editor.freeTextFillColor,
+                            freeTextBorderColor = editor.freeTextBorderColor,
+                            freeTextBorderWidth = editor.freeTextBorderWidth,
+                            freeTextOpacity = editor.freeTextOpacity,
+                            onFreeTextColor = vm::setFreeTextColor,
+                            onFreeTextFontSize = vm::setFreeTextFontSize,
+                            onFreeTextFontFamily = vm::setFreeTextFontFamily,
+                            onFreeTextAlignment = vm::setFreeTextAlignment,
+                            onFreeTextFillColor = vm::setFreeTextFillColor,
+                            onFreeTextBorderColor = vm::setFreeTextBorderColor,
+                            onFreeTextBorderWidth = vm::setFreeTextBorderWidth,
+                            onFreeTextOpacity = vm::setFreeTextOpacity,
                             onClose = { uiState.showStylePopover = false },
                             maxHeight = availablePopoverMaxHeight,
                         )
@@ -393,12 +456,15 @@ internal fun BoxScope.ViewerModeChrome(
                             signTool = editor.signTool,
                             signDateFormat = editor.signDateFormat,
                             signMarkColor = editor.signMarkColor,
+                            signMarkSize = editor.signMarkSize,
                             onSelectSignTool = { tool ->
+                                actions.commitPendingFormMarkDraftIfPresent()
                                 uiState.activePlacedSignature = null
                                 vm.setSignTool(tool)
                             },
                             onSelectDateFormat = vm::setSignDateFormat,
                             onSelectMarkColor = vm::setSignMarkColor,
+                            onSelectMarkSize = vm::setSignMarkSize,
                             onClose = { uiState.showStylePopover = false },
                             maxHeight = availablePopoverMaxHeight,
                         )
@@ -417,6 +483,7 @@ internal fun BoxScope.ViewerModeChrome(
                         AnnotateTool.Circle,
                         AnnotateTool.Arrow,
                         AnnotateTool.Line,
+                        AnnotateTool.FreeText,
                     )
                     val isSignCustomizable = editor.mode == EditorMode.Sign && (
                         editor.signTool in listOf(SignTool.Check, SignTool.Cross, SignTool.Dot, SignTool.Circle, SignTool.Line, SignTool.Date)
@@ -461,11 +528,14 @@ internal fun BoxScope.ViewerModeChrome(
                                             underlineColor = editor.underlineColor,
                                             strikeoutColor = editor.strikeoutColor,
                                             shapeColor = editor.shapeColor,
+                                            freeTextColor = editor.freeTextColor,
                                             onSelectTool = { tool, toggleStyleIfSame ->
                                                 uiState.selectedInkId = null
                                                 uiState.selectedShapeId = null
                                                 uiState.selectedStampId = null
                                                 uiState.selectedMarkupId = null
+                                                uiState.selectedFreeTextId = null
+                                                uiState.showAnnotationStylePopover = false
                                                 val isSameGroup = when (tool) {
                                                     AnnotateTool.Highlight -> editor.annotateTool == AnnotateTool.Highlight || editor.annotateTool == AnnotateTool.Highlighter
                                                     AnnotateTool.Shape -> editor.annotateTool in listOf(
@@ -565,6 +635,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                             editor.signTool == SignTool.Initials,
                                                         tag = "tool_sign_signature",
                                                         onClick = {
+                                                            actions.commitPendingFormMarkDraftIfPresent()
                                                             uiState.showStylePopover = false
                                                             vm.setSignTool(SignTool.Signature)
                                                             uiState.fillSignInitialIsInitials = false
@@ -578,6 +649,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                         selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Text,
                                                         tag = "tool_sign_text",
                                                         onClick = {
+                                                            actions.commitPendingFormMarkDraftIfPresent()
                                                             uiState.showStylePopover = false
                                                             uiState.activePlacedSignature = null
                                                             vm.setSignTool(SignTool.Text)
@@ -590,6 +662,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                         colorDotArgb = editor.signMarkColor,
                                                         tag = "tool_sign_marks",
                                                         onClick = {
+                                                            actions.commitPendingFormMarkDraftIfPresent()
                                                             uiState.activePlacedSignature = null
                                                             if (isMarkActive) {
                                                                 uiState.showStylePopover = !uiState.showStylePopover
@@ -605,6 +678,7 @@ internal fun BoxScope.ViewerModeChrome(
                                                         selected = uiState.activePlacedSignature == null && editor.signTool == SignTool.Date,
                                                         tag = "tool_sign_date",
                                                         onClick = {
+                                                            actions.commitPendingFormMarkDraftIfPresent()
                                                             uiState.activePlacedSignature = null
                                                             if (editor.signTool == SignTool.Date) {
                                                                 uiState.showStylePopover = !uiState.showStylePopover
@@ -657,6 +731,7 @@ internal fun BoxScope.ViewerModeChrome(
                                             role = Role.Button,
                                             onClick = {
                                                 uiState.showModePicker = false
+                                                uiState.showAnnotationStylePopover = false
                                                 uiState.showStylePopover = !uiState.showStylePopover
                                             },
                                         )

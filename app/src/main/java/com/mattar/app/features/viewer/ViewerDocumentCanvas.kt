@@ -50,6 +50,7 @@ import com.mattar.app.features.viewer.viewport.defaultFormatting
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.EditorMode
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfHighlightAnnotation
 import com.mattar.app.model.PdfLinkTarget
 import com.mattar.app.model.PdfShapeAnnotation
@@ -57,6 +58,7 @@ import com.mattar.app.model.PdfStrikeoutAnnotation
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.PdfUnderlineAnnotation
+import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
 import com.mattar.app.model.TextMarkupType
 import com.mattar.app.model.UserProfilePreferences
@@ -112,7 +114,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
     suspend fun flushActiveFormFieldAwait(clearSelection: Boolean = true): Boolean = actions.flushActiveFormFieldAwait(clearSelection)
 
     Column(Modifier.fillMaxSize()) {
-        val canvasObscured = uiState.showSplitMenu || uiState.showStylePopover
+        val canvasObscured = uiState.showSplitMenu || uiState.showStylePopover || uiState.showAnnotationStylePopover
         val tiledBitmapCache = remember(session) {
             com.mattar.app.pdf.TiledPageBitmapCache()
         }
@@ -207,6 +209,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
             stampAnnotations = editor.stampAnnotations,
             noteAnnotations = editor.noteAnnotations,
             markupAnnotations = editor.markupAnnotations,
+            freeTextAnnotations = editor.freeTextAnnotations,
+            trackedFormMarks = editor.trackedFormMarks,
         )
 
         val currentLayoutMode = com.mattar.app.model.PdfViewLayoutMode.fromKey(profile.pdfViewLayoutMode)
@@ -383,6 +387,42 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             }
                         },
                         onCancelSignatureDraft = { uiState.pendingSignatureDraft = null },
+                        onPendingFormMarkDraftChange = { uiState.pendingFormMarkDraft = it },
+                        onConfirmFormMarkDraft = { draft ->
+                            scope.launch {
+                                val newId = vm.addFormMarkAwait(
+                                    pageIndex = draft.pageIndex,
+                                    markType = draft.markType,
+                                    text = draft.text,
+                                    x = draft.xPt,
+                                    y = draft.yPt,
+                                    fontSize = draft.sizePt,
+                                    color = draft.colorArgb,
+                                )
+                                if (newId != null) {
+                                    uiState.trackedFormMarkIds = uiState.trackedFormMarkIds + newId
+                                }
+                                uiState.pendingFormMarkDraft = null
+                            }
+                        },
+                        onCancelFormMarkDraft = { uiState.pendingFormMarkDraft = null },
+                        onSelectFormMark = { id ->
+                            uiState.selectedFormMarkId = id
+                            if (id != null) {
+                                uiState.showStylePopover = false
+                                uiState.showAnnotationStylePopover = false
+                                uiState.selectedImage = null
+                                contentEditingCoordinator.selectImage(null)
+                            }
+                        },
+                        onUpdateFormMark = { updated -> vm.updateTrackedFormMark(updated) },
+                        onDeleteFormMark = { mark ->
+                            vm.deleteTrackedFormMark(mark.pageIndex, mark.id)
+                            uiState.trackedFormMarkIds = uiState.trackedFormMarkIds - mark.id
+                            if (uiState.selectedFormMarkId == mark.id) {
+                                uiState.selectedFormMarkId = null
+                            }
+                        },
                         onNoteTap = { note ->
                             uiState.editingNote = note
                             uiState.showStickyNote = true
@@ -600,6 +640,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         onImageCropRectChanged = { uiState.imageCropRectPt = it },
                         onSelectInk = { id ->
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             uiState.selectedInkId = id
                             if (id != null) {
                                 uiState.selectedText = null
@@ -610,6 +651,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 uiState.selectedShapeId = null
                                 uiState.selectedStampId = null
                                 uiState.selectedMarkupId = null
+                                uiState.selectedFreeTextId = null
                                 uiState.showVectorStyle = false
                             }
                         },
@@ -617,15 +659,18 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         onDeleteInk = { ink ->
                             vm.deleteInkAnnotation(ink.pageIndex, ink.id)
                             uiState.selectedInkId = null
+                            uiState.showAnnotationStylePopover = false
                         },
                         onEraseInkAnnotations = { hitIds ->
                             vm.deleteInkAnnotations(index, hitIds)
                             if (uiState.selectedInkId in hitIds) {
                                 uiState.selectedInkId = null
+                                uiState.showAnnotationStylePopover = false
                             }
                         },
                         onSelectShape = { id ->
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             uiState.selectedShapeId = id
                             if (id != null) {
                                 uiState.selectedText = null
@@ -636,6 +681,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 uiState.selectedInkId = null
                                 uiState.selectedStampId = null
                                 uiState.selectedMarkupId = null
+                                uiState.selectedFreeTextId = null
                                 uiState.showVectorStyle = false
                             }
                         },
@@ -643,9 +689,11 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         onDeleteShape = { shape ->
                             vm.deleteShapeAnnotation(shape.pageIndex, shape.id)
                             uiState.selectedShapeId = null
+                            uiState.showAnnotationStylePopover = false
                         },
                         onSelectStamp = { id ->
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             uiState.selectedStampId = id
                             if (id != null) {
                                 uiState.selectedText = null
@@ -656,6 +704,7 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 uiState.selectedInkId = null
                                 uiState.selectedShapeId = null
                                 uiState.selectedMarkupId = null
+                                uiState.selectedFreeTextId = null
                                 uiState.showVectorStyle = false
                             }
                         },
@@ -663,6 +712,34 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         onDeleteStamp = { stamp ->
                             vm.deleteStampAnnotation(stamp.pageIndex, stamp.id)
                             uiState.selectedStampId = null
+                            uiState.showAnnotationStylePopover = false
+                        },
+                        onSelectFreeText = { id ->
+                            uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
+                            uiState.selectedFreeTextId = id
+                            if (id != null) {
+                                uiState.selectedText = null
+                                uiState.selectedImage = null
+                                contentEditingCoordinator.selectImage(null)
+                                uiState.selectedVector = null
+                                contentEditingCoordinator.cancelEditing()
+                                uiState.selectedInkId = null
+                                uiState.selectedShapeId = null
+                                uiState.selectedStampId = null
+                                uiState.selectedMarkupId = null
+                                uiState.showVectorStyle = false
+                            }
+                        },
+                        onUpdateFreeText = { updated -> vm.updateFreeTextAnnotation(updated) },
+                        onDeleteFreeText = { freeText ->
+                            vm.deleteFreeTextAnnotation(freeText.pageIndex, freeText.id)
+                            uiState.selectedFreeTextId = null
+                            uiState.showAnnotationStylePopover = false
+                        },
+                        onOpenAnnotationStyle = {
+                            uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = true
                         },
                         onPageTap = {
                             if (latestActiveFormField != null) {
@@ -670,7 +747,9 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 uiState.activeFormFieldName = null
                                 uiState.activeFormDraftText = ""
                             }
+                            latestActions.commitPendingFormMarkDraftIfPresent()
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             uiState.showSplitMenu = false
                             uiState.showModePicker = false
                             scope.launch {
@@ -690,6 +769,8 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             uiState.selectedShapeId = null
                             uiState.selectedStampId = null
                             uiState.selectedMarkupId = null
+                            uiState.selectedFreeTextId = null
+                            uiState.selectedFormMarkId = null
                             uiState.selectedVector = null
                             uiState.showVectorStyle = false
                         },
@@ -794,28 +875,50 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         },
                         onDropStampAt = { x, y ->
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             uiState.pendingStampPage = index
                             uiState.pendingStampPosition = x to y
                             uiState.showStampPicker = true
                         },
-                        onDropShapeAt = { type, x, y, w, h ->
+                        onDropFreeTextAt = { x, y ->
                             uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
                             val curEditor = latestEditor
-                            val shapeId = UUID.randomUUID().toString()
-                            vm.addShapeAnnotation(
-                                PdfShapeAnnotation(
-                                    id = shapeId,
+                            val boxW = 180f
+                            val boxH = 48f
+                            val info = curEditor.session?.pageInfo(index)
+                            val clampedX = if (info != null) {
+                                (x - boxW / 2f).coerceIn(8f, (info.widthPt - boxW - 8f).coerceAtLeast(8f))
+                            } else {
+                                (x - boxW / 2f).coerceAtLeast(8f)
+                            }
+                            val clampedY = if (info != null) {
+                                (y - boxH / 2f).coerceIn(8f, (info.heightPt - boxH - 8f).coerceAtLeast(8f))
+                            } else {
+                                (y - boxH / 2f).coerceAtLeast(8f)
+                            }
+                            val ftId = UUID.randomUUID().toString()
+                            vm.addFreeTextAnnotation(
+                                PdfFreeTextAnnotation(
+                                    id = ftId,
                                     pageIndex = index,
-                                    type = type,
-                                    x = x,
-                                    y = y,
-                                    width = w,
-                                    height = h,
-                                    strokeColor = curEditor.shapeColor,
-                                    strokeWidth = curEditor.shapeStrokeWidth,
+                                    contents = "",
+                                    x = clampedX,
+                                    y = clampedY,
+                                    width = boxW,
+                                    height = boxH,
+                                    fontSize = curEditor.freeTextFontSize,
+                                    textColor = curEditor.freeTextColor,
+                                    fontFamily = curEditor.freeTextFontFamily,
+                                    alignment = curEditor.freeTextAlignment,
+                                    fillColor = curEditor.freeTextFillColor,
+                                    borderColor = curEditor.freeTextBorderColor,
+                                    borderWidth = curEditor.freeTextBorderWidth,
+                                    opacity = curEditor.freeTextOpacity,
                                 ),
                             )
-                            uiState.selectedShapeId = shapeId
+                            uiState.selectedFreeTextId = ftId
+                            uiState.selectedShapeId = null
                             uiState.selectedInkId = null
                             uiState.selectedStampId = null
                             uiState.selectedMarkupId = null
@@ -826,9 +929,50 @@ internal fun BoxScope.ViewerDocumentCanvas(
                             contentEditingCoordinator.selectImage(null)
                             contentEditingCoordinator.cancelEditing()
                         },
+                        onDropShapeAt = { type, x, y, w, h ->
+                            uiState.showStylePopover = false
+                            uiState.showAnnotationStylePopover = false
+                            val curEditor = latestEditor
+                            val shapeId = UUID.randomUUID().toString()
+                            val effectiveFill = if (type == ShapeType.Rectangle || type == ShapeType.Circle) {
+                                curEditor.shapeFillColor
+                            } else {
+                                null
+                            }
+                            vm.addShapeAnnotation(
+                                PdfShapeAnnotation(
+                                    id = shapeId,
+                                    pageIndex = index,
+                                    type = type,
+                                    x = x,
+                                    y = y,
+                                    width = w,
+                                    height = h,
+                                    strokeColor = curEditor.shapeColor,
+                                    fillColor = effectiveFill,
+                                    strokeWidth = curEditor.shapeStrokeWidth,
+                                    opacity = curEditor.shapeOpacity,
+                                ),
+                            )
+                            uiState.selectedShapeId = shapeId
+                            uiState.selectedInkId = null
+                            uiState.selectedStampId = null
+                            uiState.selectedMarkupId = null
+                            uiState.selectedFreeTextId = null
+                            uiState.selectedText = null
+                            uiState.selectedImage = null
+                            uiState.selectedVector = null
+                            uiState.showVectorStyle = false
+                            contentEditingCoordinator.selectImage(null)
+                            contentEditingCoordinator.cancelEditing()
+                        },
                         onSignTapAt = { x, y ->
                             uiState.showStylePopover = false
+                            uiState.selectedFormMarkId = null
                             val curEditor = latestEditor
+                            if (uiState.pendingFormMarkDraft != null) {
+                                latestActions.commitPendingFormMarkDraftIfPresent()
+                            }
                             val sig = uiState.activePlacedSignature
                             if (sig != null) {
                                 val aspect = if (sig.height > 0) sig.width.toFloat() / sig.height.toFloat() else 2.1f
@@ -847,15 +991,28 @@ internal fun BoxScope.ViewerDocumentCanvas(
                                 )
                                 uiState.activePlacedSignature = null
                             } else {
+                                val info = curEditor.session?.pageInfo(index)
+                                val pageW = info?.widthPt ?: 612f
+                                val pageH = info?.heightPt ?: 792f
+
+                                fun stageFormMark(markType: String, text: String, ox: Float, oy: Float) {
+                                    uiState.pendingFormMarkDraft = PendingFormMarkDraft(
+                                        pageIndex = index,
+                                        markType = markType,
+                                        text = text,
+                                        xPt = ox,
+                                        yPt = oy,
+                                        sizePt = curEditor.signMarkSize,
+                                        colorArgb = curEditor.signMarkColor,
+                                    ).clampedToPage(pageW, pageH)
+                                }
                                 when (curEditor.signTool) {
-                                    SignTool.Check -> vm.addFormMark(index, "check", "✓", x - 9f, y - 9f, color = curEditor.signMarkColor)
-                                    SignTool.Cross -> vm.addFormMark(index, "cross", "✗", x - 9f, y - 9f, color = curEditor.signMarkColor)
-                                    SignTool.Dot -> vm.addFormMark(index, "dot", "•", x - 6f, y - 6f, color = curEditor.signMarkColor)
-                                    SignTool.Circle -> vm.addFormMark(index, "circle", "○", x - 9f, y - 9f, color = curEditor.signMarkColor)
-                                    SignTool.Line -> vm.addFormMark(index, "line", "—", x - 18f, y - 4f, color = curEditor.signMarkColor)
-                                    SignTool.Date -> {
-                                        vm.addFormMark(index, "date", formatSignDate(curEditor.signDateFormat), x, y, color = curEditor.signMarkColor)
-                                    }
+                                    SignTool.Check -> stageFormMark("check", "✓", x - curEditor.signMarkSize * 0.6f, y - curEditor.signMarkSize * 0.6f)
+                                    SignTool.Cross -> stageFormMark("cross", "✗", x - curEditor.signMarkSize * 0.6f, y - curEditor.signMarkSize * 0.6f)
+                                    SignTool.Dot -> stageFormMark("dot", "•", x - curEditor.signMarkSize * 0.4f, y - curEditor.signMarkSize * 0.4f)
+                                    SignTool.Circle -> stageFormMark("circle", "○", x - curEditor.signMarkSize * 0.6f, y - curEditor.signMarkSize * 0.6f)
+                                    SignTool.Line -> stageFormMark("line", "—", x - curEditor.signMarkSize * 1.3f, y - curEditor.signMarkSize * 0.3f)
+                                    SignTool.Date -> stageFormMark("date", formatSignDate(curEditor.signDateFormat), x, y)
                                     SignTool.Text -> {
                                         latestActions.placeNewTextDraft(
                                             pageIndex = index,
@@ -968,9 +1125,12 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         stampAnnotations = pageSlice.stampAnnotations,
                         noteAnnotations = pageSlice.noteAnnotations,
                         markupAnnotations = pageSlice.markupAnnotations,
+                        freeTextAnnotations = pageSlice.freeTextAnnotations,
+                        trackedFormMarks = pageSlice.trackedFormMarks,
                         searchHighlightRects = pageSearchHighlights,
                         activeSearchHighlightRects = pageActiveSearchHighlights,
                         trackedSignatureImageIds = uiState.trackedSignatureImageIds,
+                        trackedFormMarkIds = uiState.trackedFormMarkIds,
                         vectorBlocks = pageSlice.vectorBlocks,
                         formFields = pageSlice.formFields,
                     ),
@@ -980,7 +1140,10 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         selectedShapeId = uiState.selectedShapeId,
                         selectedStampId = uiState.selectedStampId,
                         selectedMarkupId = uiState.selectedMarkupId,
+                        selectedFreeTextId = uiState.selectedFreeTextId,
+                        selectedFormMarkId = uiState.selectedFormMarkId,
                         pendingSignatureDraft = uiState.pendingSignatureDraft,
+                        pendingFormMarkDraft = uiState.pendingFormMarkDraft,
                         pendingNotePosition = if (uiState.showStickyNote && uiState.editingNote == null && uiState.pendingNotePage == index) {
                             uiState.pendingNotePosition
                         } else {
@@ -1012,7 +1175,9 @@ internal fun BoxScope.ViewerDocumentCanvas(
                         underlineColor = editor.underlineColor,
                         strikeoutColor = editor.strikeoutColor,
                         shapeColor = editor.shapeColor,
+                        shapeFillColor = editor.shapeFillColor,
                         shapeStrokeWidth = editor.shapeStrokeWidth,
+                        shapeOpacity = editor.shapeOpacity,
                     ),
                     editing = PdfPageEditingBindings(
                         hostScope = hostScope,

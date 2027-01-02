@@ -109,6 +109,7 @@ import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfLinkAnnotation
@@ -349,6 +350,7 @@ fun PdfPageItem(
     val stampAnnotations = content.stampAnnotations
     val noteAnnotations = content.noteAnnotations
     val markupAnnotations = content.markupAnnotations
+    val freeTextAnnotations = content.freeTextAnnotations
     val vectorBlocks = content.vectorBlocks
     val searchHighlightRects = content.searchHighlightRects
     val activeSearchHighlightRects = content.activeSearchHighlightRects
@@ -379,10 +381,12 @@ fun PdfPageItem(
     val onSelectInk = callbacks.onSelectInk
     val onSelectShape = callbacks.onSelectShape
     val onSelectStamp = callbacks.onSelectStamp
+    val onSelectFreeText = callbacks.onSelectFreeText
     val onPageTap = callbacks.onPageTap
     val onTextMarkup = callbacks.onTextMarkup
     val onDropNoteAt = callbacks.onDropNoteAt
     val onDropStampAt = callbacks.onDropStampAt
+    val onDropFreeTextAt = callbacks.onDropFreeTextAt
     val onDropShapeAt = callbacks.onDropShapeAt
     val onSignTapAt = callbacks.onSignTapAt
     val onAddTextTapAt = callbacks.onAddTextTapAt
@@ -739,8 +743,10 @@ fun PdfPageItem(
         val latestOnSelectShape by rememberUpdatedState(onSelectShape)
         val latestOnSelectStamp by rememberUpdatedState(onSelectStamp)
         val latestOnSelectMarkup by rememberUpdatedState(onSelectMarkup)
+        val latestOnSelectFreeText by rememberUpdatedState(onSelectFreeText)
         val latestOnDropNoteAt by rememberUpdatedState(onDropNoteAt)
         val latestOnDropStampAt by rememberUpdatedState(onDropStampAt)
+        val latestOnDropFreeTextAt by rememberUpdatedState(onDropFreeTextAt)
         val latestOnDropShapeAt by rememberUpdatedState(onDropShapeAt)
         val latestOnSignTapAt by rememberUpdatedState(onSignTapAt)
 
@@ -774,17 +780,20 @@ fun PdfPageItem(
         val pageInks = inkAnnotations
         val pageShapes = shapeAnnotations
         val pageStamps = stampAnnotations
+        val pageFreeTexts = freeTextAnnotations
         val latestPageNotes by rememberUpdatedState(pageNotes)
         val latestPageMarkups by rememberUpdatedState(pageMarkups)
         val latestPageInks by rememberUpdatedState(pageInks)
         val latestPageShapes by rememberUpdatedState(pageShapes)
         val latestPageStamps by rememberUpdatedState(pageStamps)
+        val latestPageFreeTexts by rememberUpdatedState(pageFreeTexts)
         val latestSelectedImageId by rememberUpdatedState(selection.selectedImageId)
         val latestSelectedVectorId by rememberUpdatedState(selection.selectedVectorId)
         val latestSelectedInkId by rememberUpdatedState(selection.selectedInkId)
         val latestSelectedShapeId by rememberUpdatedState(selection.selectedShapeId)
         val latestSelectedStampId by rememberUpdatedState(selection.selectedStampId)
         val latestSelectedMarkupId by rememberUpdatedState(selection.selectedMarkupId)
+        val latestSelectedFreeTextId by rememberUpdatedState(selection.selectedFreeTextId)
 
         var lastCycleTapPx by remember(pageIndex, mode, editTool, annotateTool) { mutableStateOf<Offset?>(null) }
         var lastCycleKeys by remember(pageIndex, mode, editTool, annotateTool) { mutableStateOf<List<String>>(emptyList()) }
@@ -792,6 +801,7 @@ fun PdfPageItem(
 
         fun dispatchPageHitTarget(target: PageHitTarget, ptX: Float, ptY: Float) {
             when (target) {
+                is PageHitTarget.FreeText -> latestOnSelectFreeText(target.freeText.id)
                 is PageHitTarget.Stamp -> latestOnSelectStamp(target.stamp.id)
                 is PageHitTarget.Shape -> latestOnSelectShape(target.shape.id)
                 is PageHitTarget.Ink -> latestOnSelectInk(target.ink.id)
@@ -813,6 +823,7 @@ fun PdfPageItem(
 
         fun matchesCurrentSelection(target: PageHitTarget): Boolean {
             return when (target) {
+                is PageHitTarget.FreeText -> latestSelectedFreeTextId == target.freeText.id
                 is PageHitTarget.Stamp -> latestSelectedStampId == target.stamp.id
                 is PageHitTarget.Shape -> latestSelectedShapeId == target.shape.id
                 is PageHitTarget.Ink -> latestSelectedInkId == target.ink.id
@@ -835,6 +846,7 @@ fun PdfPageItem(
                 editTool = editTool,
                 annotateTool = annotateTool,
                 hasNewTextDraft = latestNewTextDraft != null,
+                freeTexts = latestPageFreeTexts,
                 stamps = latestPageStamps,
                 shapes = latestPageShapes,
                 inks = latestPageInks,
@@ -871,6 +883,7 @@ fun PdfPageItem(
                     latestOnSelectShape(null)
                     latestOnSelectStamp(null)
                     latestOnSelectMarkup(null)
+                    latestOnSelectFreeText(null)
                     if (mode == EditorMode.Edit) {
                         if (editTool == EditTool.Text) {
                             latestOnAddTextTapAt(ptX, ptY)
@@ -971,11 +984,13 @@ fun PdfPageItem(
                                                     latestOnSelectShape(null)
                                                     latestOnSelectStamp(null)
                                                     latestOnSelectMarkup(null)
+                                                    latestOnSelectFreeText(null)
                                                 },
                                             )
                                         }
                                         AnnotateTool.Note -> latestOnDropNoteAt(ptX, ptY)
                                         AnnotateTool.Stamp -> latestOnDropStampAt(ptX, ptY)
+                                        AnnotateTool.FreeText -> latestOnDropFreeTextAt(ptX, ptY)
                                         AnnotateTool.Shape, AnnotateTool.Rectangle, AnnotateTool.Circle, AnnotateTool.Arrow, AnnotateTool.Line -> {
                                             val resolvedType = when (annotateTool) {
                                                 AnnotateTool.Rectangle -> ShapeType.Rectangle
@@ -1890,9 +1905,13 @@ internal fun BoxScope.PdfPageSignOverlays(
     val pageColorTheme = renderConfig.pageColorTheme
     val pageFormFields = content.formFields
     val pageImageBlocks = content.imageBlocks
+    val pageTrackedFormMarks = content.trackedFormMarks
     val trackedSignatureImageIds = content.trackedSignatureImageIds
+    val trackedFormMarkIds = content.trackedFormMarkIds
     val selectedImageId = selection.selectedImageId
+    val selectedFormMarkId = selection.selectedFormMarkId
     val pendingSignatureDraft = selection.pendingSignatureDraft
+    val pendingFormMarkDraft = selection.pendingFormMarkDraft
     val activeFormFieldName = selection.activeFormFieldName
     val activeFormDraftTextProvider = selection.activeFormDraftTextProvider
     val coordinator = editing.coordinator
@@ -1910,6 +1929,12 @@ internal fun BoxScope.PdfPageSignOverlays(
     val onPendingSignatureDraftChange = callbacks.onPendingSignatureDraftChange
     val onConfirmSignatureDraft = callbacks.onConfirmSignatureDraft
     val onCancelSignatureDraft = callbacks.onCancelSignatureDraft
+    val onPendingFormMarkDraftChange = callbacks.onPendingFormMarkDraftChange
+    val onConfirmFormMarkDraft = callbacks.onConfirmFormMarkDraft
+    val onCancelFormMarkDraft = callbacks.onCancelFormMarkDraft
+    val onSelectFormMark = callbacks.onSelectFormMark
+    val onUpdateFormMark = callbacks.onUpdateFormMark
+    val onDeleteFormMark = callbacks.onDeleteFormMark
 
     if ((mode == EditorMode.Read || mode == EditorMode.Sign) && pageFormFields.isNotEmpty()) {
         pageFormFields.forEach { field ->
@@ -1958,6 +1983,19 @@ internal fun BoxScope.PdfPageSignOverlays(
         }
     }
 
+    if (mode == EditorMode.Sign && trackedFormMarkIds.isNotEmpty() && pageTrackedFormMarks.isNotEmpty()) {
+        TrackedFormMarkOverlay(
+            marks = pageTrackedFormMarks,
+            trackedMarkIds = trackedFormMarkIds,
+            selectedMarkId = selectedFormMarkId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            onSelectMark = onSelectFormMark,
+            onUpdateMark = onUpdateFormMark,
+            onDeleteMark = onDeleteFormMark,
+        )
+    }
+
     if (mode == EditorMode.Sign && pendingSignatureDraft != null && pendingSignatureDraft.pageIndex == pageIndex) {
         SignatureDraftOverlay(
             draft = pendingSignatureDraft,
@@ -1965,6 +2003,18 @@ internal fun BoxScope.PdfPageSignOverlays(
             onDraftChange = onPendingSignatureDraftChange,
             onConfirm = onConfirmSignatureDraft,
             onCancel = onCancelSignatureDraft,
+            pageWidthDp = widthDp,
+            pageHeightDp = heightDp,
+        )
+    }
+
+    if (mode == EditorMode.Sign && pendingFormMarkDraft != null && pendingFormMarkDraft.pageIndex == pageIndex) {
+        FormMarkDraftOverlay(
+            draft = pendingFormMarkDraft,
+            hostScope = scope,
+            onDraftChange = onPendingFormMarkDraftChange,
+            onConfirm = onConfirmFormMarkDraft,
+            onCancel = onCancelFormMarkDraft,
             pageWidthDp = widthDp,
             pageHeightDp = heightDp,
         )
@@ -1996,7 +2046,9 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
     val underlineColor = tools.underlineColor
     val strikeoutColor = tools.strikeoutColor
     val shapeColor = tools.shapeColor
+    val shapeFillColor = tools.shapeFillColor
     val shapeStrokeWidth = tools.shapeStrokeWidth
+    val shapeOpacity = tools.shapeOpacity
     val onEraseInkAnnotations = callbacks.onEraseInkAnnotations
     val latestScale by rememberUpdatedState(scale)
     val latestScope by rememberUpdatedState(scope)
@@ -2182,21 +2234,21 @@ internal fun BoxScope.PdfPageAnnotateDrawingOverlays(
             val st = shapeDragStart
             val en = shapeDragEnd
             if (st != null && en != null) {
-                val c = Color(shapeColor or (0xFF shl 24))
+                val alpha = shapeOpacity.coerceIn(0.15f, 1f)
+                val c = Color(shapeColor or (0xFF shl 24)).copy(alpha = alpha)
+                val fillC = shapeFillColor?.let { Color(it or (0xFF shl 24)).copy(alpha = alpha) }
                 val sw = (shapeStrokeWidth * scale).coerceAtLeast(2f)
+                val rectTopLeft = Offset(min(st.x, en.x), min(st.y, en.y))
+                val rectSize = Size(abs(en.x - st.x), abs(en.y - st.y))
                 when (resolvedShape) {
-                    ShapeType.Rectangle -> drawRect(
-                        color = c,
-                        topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
-                        size = Size(abs(en.x - st.x), abs(en.y - st.y)),
-                        style = Stroke(width = sw),
-                    )
-                    ShapeType.Circle -> drawOval(
-                        color = c,
-                        topLeft = Offset(min(st.x, en.x), min(st.y, en.y)),
-                        size = Size(abs(en.x - st.x), abs(en.y - st.y)),
-                        style = Stroke(width = sw),
-                    )
+                    ShapeType.Rectangle -> {
+                        if (fillC != null) drawRect(color = fillC, topLeft = rectTopLeft, size = rectSize)
+                        drawRect(color = c, topLeft = rectTopLeft, size = rectSize, style = Stroke(width = sw))
+                    }
+                    ShapeType.Circle -> {
+                        if (fillC != null) drawOval(color = fillC, topLeft = rectTopLeft, size = rectSize)
+                        drawOval(color = c, topLeft = rectTopLeft, size = rectSize, style = Stroke(width = sw))
+                    }
                     ShapeType.Line, ShapeType.Arrow -> drawLine(
                         color = c,
                         start = st,
@@ -2472,10 +2524,12 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
     val pageShapes = content.shapeAnnotations
     val pageStamps = content.stampAnnotations
     val pageMarkups = content.markupAnnotations
+    val pageFreeTexts = content.freeTextAnnotations
     val selectedInkId = selection.selectedInkId
     val selectedShapeId = selection.selectedShapeId
     val selectedStampId = selection.selectedStampId
     val selectedMarkupId = selection.selectedMarkupId
+    val selectedFreeTextId = selection.selectedFreeTextId
     val annotateTool = tools.annotateTool
     val editTool = tools.editTool
     val onSelectInk = callbacks.onSelectInk
@@ -2487,6 +2541,10 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
     val onSelectStamp = callbacks.onSelectStamp
     val onUpdateStamp = callbacks.onUpdateStamp
     val onDeleteStamp = callbacks.onDeleteStamp
+    val onSelectFreeText = callbacks.onSelectFreeText
+    val onUpdateFreeText = callbacks.onUpdateFreeText
+    val onDeleteFreeText = callbacks.onDeleteFreeText
+    val onOpenAnnotationStyle = callbacks.onOpenAnnotationStyle
     val onSelectMarkup = callbacks.onSelectMarkup
     val onUpdateMarkupColor = callbacks.onUpdateMarkupColor
     val onEditMarkupNote = callbacks.onEditMarkupNote
@@ -2504,10 +2562,13 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
         (mode == EditorMode.Edit && editTool == EditTool.Select)
     val canSelectStamps = canSelectAnnotations ||
         (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Stamp)
+    val canSelectFreeTexts = canSelectAnnotations ||
+        (mode == EditorMode.Annotate && annotateTool == AnnotateTool.FreeText)
     val activeInkId = if (canSelectAnnotations) selectedInkId else null
     val activeShapeId = if (canSelectAnnotations) selectedShapeId else null
     val activeStampId = if (canSelectStamps) selectedStampId else null
     val activeMarkupId = if (canSelectAnnotations) selectedMarkupId else null
+    val activeFreeTextId = if (canSelectFreeTexts) selectedFreeTextId else null
 
     if (pageInks.isNotEmpty() && canSelectAnnotations) {
         EditableInkAnnotationOverlay(
@@ -2519,6 +2580,7 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
             onSelectInk = onSelectInk,
             onUpdateInk = onUpdateInk,
             onDeleteInk = onDeleteInk,
+            onStyleInk = { onOpenAnnotationStyle() },
             onSelectedBodyTapAt = { ptX, ptY ->
                 handleCycleOrSelectTap(
                     ptX = ptX,
@@ -2539,6 +2601,7 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
             onSelectShape = onSelectShape,
             onUpdateShape = onUpdateShape,
             onDeleteShape = onDeleteShape,
+            onStyleShape = { onOpenAnnotationStyle() },
             onSelectedBodyTapAt = { ptX, ptY ->
                 handleCycleOrSelectTap(
                     ptX = ptX,
@@ -2559,12 +2622,34 @@ internal fun BoxScope.PdfPageEditableAnnotationsOverlay(
             onSelectStamp = onSelectStamp,
             onUpdateStamp = onUpdateStamp,
             onDeleteStamp = onDeleteStamp,
+            onStyleStamp = { onOpenAnnotationStyle() },
             onSelectedBodyTapAt = { ptX, ptY ->
                 handleCycleOrSelectTap(
                     ptX = ptX,
                     ptY = ptY,
                     screenOffset = null,
                     fallbackDeselect = { onSelectStamp(null) },
+                )
+            },
+        )
+    }
+    if (pageFreeTexts.isNotEmpty() && canSelectFreeTexts) {
+        EditableFreeTextAnnotationOverlay(
+            freeTexts = pageFreeTexts,
+            selectedFreeTextId = activeFreeTextId,
+            hostScope = scope,
+            pageWidthDp = widthDp,
+            interactiveSelection = canSelectFreeTexts,
+            onSelectFreeText = onSelectFreeText,
+            onUpdateFreeText = onUpdateFreeText,
+            onDeleteFreeText = onDeleteFreeText,
+            onStyleFreeText = { onOpenAnnotationStyle() },
+            onSelectedBodyTapAt = { ptX, ptY ->
+                handleCycleOrSelectTap(
+                    ptX = ptX,
+                    ptY = ptY,
+                    screenOffset = null,
+                    fallbackDeselect = { onSelectFreeText(null) },
                 )
             },
         )
@@ -3152,6 +3237,10 @@ internal sealed interface PageHitTarget {
         override val key: String get() = "ink:${ink.id}"
     }
 
+    data class FreeText(val freeText: PdfFreeTextAnnotation) : PageHitTarget {
+        override val key: String get() = "freetext:${freeText.id}"
+    }
+
     data class Markup(val markup: PdfTextMarkupAnnotation) : PageHitTarget {
         override val key: String get() = "markup:${markup.id}"
     }
@@ -3212,6 +3301,7 @@ internal fun collectPageHitStack(
     editTool: EditTool,
     annotateTool: AnnotateTool,
     hasNewTextDraft: Boolean,
+    freeTexts: List<PdfFreeTextAnnotation> = emptyList(),
     stamps: List<PdfStampAnnotation> = emptyList(),
     shapes: List<PdfShapeAnnotation> = emptyList(),
     inks: List<PdfInkAnnotation> = emptyList(),
@@ -3224,6 +3314,12 @@ internal fun collectPageHitStack(
     val includeAnnotations = (mode == EditorMode.Annotate && annotateTool == AnnotateTool.Select) ||
         (mode == EditorMode.Edit && editTool == EditTool.Select)
     if (includeAnnotations) {
+        for (i in freeTexts.indices.reversed()) {
+            val ft = freeTexts[i]
+            if (containsRotatedExpandedRect(ptX, ptY, ft.x, ft.y, ft.width, ft.height, minHitSizePt, ft.rotationDegrees)) {
+                result += PageHitTarget.FreeText(ft)
+            }
+        }
         for (i in stamps.indices.reversed()) {
             val st = stamps[i]
             if (containsRotatedExpandedRect(ptX, ptY, st.x, st.y, st.width, st.height, minHitSizePt, st.rotationDegrees)) {

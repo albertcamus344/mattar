@@ -8,6 +8,7 @@ import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
@@ -16,10 +17,12 @@ import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
+import com.mattar.app.model.TextAlignment
 import com.mattar.app.pdf.PdfDocumentSession
 import java.io.File
 
@@ -54,7 +57,9 @@ data class EditorUiState(
     val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
     val formFields: List<AcroFormFieldInfo> = emptyList(),
+    val trackedFormMarks: List<PdfTrackedFormMark> = emptyList(),
     val vectorBlocks: List<PdfVectorBlock> = emptyList(),
     val outlineItems: List<PdfOutlineItem> = emptyList(),
     val isOutlineLoading: Boolean = false,
@@ -75,11 +80,22 @@ data class EditorUiState(
     val underlineColor: Int = 0xFF1D4ED8.toInt(),
     val strikeoutColor: Int = 0xFFDC2626.toInt(),
     val shapeColor: Int = 0xFF1D4ED8.toInt(),
+    val shapeFillColor: Int? = null,
     val shapeStrokeWidth: Float = 2.5f,
+    val shapeOpacity: Float = 1.0f,
     val shapeType: ShapeType = ShapeType.Rectangle,
+    val freeTextColor: Int = 0xFF1A1A1E.toInt(),
+    val freeTextFontSize: Float = 14f,
+    val freeTextFontFamily: String = "Helvetica",
+    val freeTextAlignment: TextAlignment = TextAlignment.Left,
+    val freeTextFillColor: Int? = null,
+    val freeTextBorderColor: Int? = null,
+    val freeTextBorderWidth: Float = 1f,
+    val freeTextOpacity: Float = 1.0f,
     val signTool: SignTool = SignTool.Signature,
     val signDateFormat: String = "MMM dd, yyyy",
     val signMarkColor: Int = 0xFF1A1A1E.toInt(),
+    val signMarkSize: Float = 14f,
     val dirty: Boolean = false,
     val isAutoSaving: Boolean = false,
     val hasAutoSavedInSession: Boolean = false,

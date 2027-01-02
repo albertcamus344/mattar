@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,6 +107,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.AccessibleColorSwatch
@@ -118,14 +120,17 @@ import com.mattar.app.features.viewer.viewport.PageOverlayHostScope
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
 import com.mattar.app.model.TextAlignment
 import com.mattar.app.model.formatSignDate
+import com.mattar.app.pdf.PdfDocumentOperations
 import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -605,6 +610,7 @@ fun EditableInkAnnotationOverlay(
     onUpdateInk: (PdfInkAnnotation) -> Unit,
     onDeleteInk: (PdfInkAnnotation) -> Unit,
     onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
+    onStyleInk: ((PdfInkAnnotation) -> Unit)? = null,
 ) {
     val s = hostScope.scaleFactor
 
@@ -655,6 +661,7 @@ fun EditableInkAnnotationOverlay(
             onRotationCommitted = { newRotation ->
                 onUpdateInk(ink.copy(rotationDegrees = newRotation))
             },
+            onStyle = onStyleInk?.let { cb -> { cb(ink) } },
             onDelete = { onDeleteInk(ink) },
         ) { activeRect, activeRot ->
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {
@@ -772,6 +779,7 @@ private fun AnnotationFloatingDeletePill(
     sizeKey: Any? = Unit,
     anchorTopClearanceDp: Dp = 0.dp,
     deleteTestTag: String,
+    onStyle: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -785,12 +793,21 @@ private fun AnnotationFloatingDeletePill(
         pageHeightDp = pageHeightDp,
         hostScope = hostScope,
         zIndex = 32f,
-        fallbackWidthDp = 160f,
+        fallbackWidthDp = if (onStyle != null) 220f else 160f,
         fallbackHeightDp = 52f,
         anchorTopClearanceDp = anchorTopClearanceDp,
         sizeKey = sizeKey,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        if (onStyle != null) {
+            PillActionItem(
+                label = stringResource(R.string.action_style),
+                contentColor = scheme.onSurface,
+                isBold = true,
+                testTag = "annotation_style_button",
+                onClick = onStyle,
+            )
+        }
         PillActionItem(
             label = stringResource(R.string.common_done),
             contentColor = scheme.primary,
@@ -838,6 +855,7 @@ private fun EditableRectBoxOverlay(
     onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
     onBoundsCommitted: (oldBounds: RectF, newBounds: RectF, isMoveOnly: Boolean) -> Unit,
     onRotationCommitted: ((Float) -> Unit)? = null,
+    onStyle: (() -> Unit)? = null,
     onDelete: () -> Unit,
     dragPreviewContent: @Composable (activeRectPt: RectF, activeRotationDeg: Float) -> Unit,
 ) {
@@ -1335,6 +1353,7 @@ private fun EditableRectBoxOverlay(
             sizeKey = id,
             anchorTopClearanceDp = if (onRotationCommitted != null) 36.dp else 0.dp,
             deleteTestTag = deleteTestTag,
+            onStyle = onStyle,
             onDelete = onDelete,
             onDone = { onSelect(null) },
         )
@@ -1352,6 +1371,7 @@ fun EditableShapeAnnotationOverlay(
     onUpdateShape: (PdfShapeAnnotation) -> Unit,
     onDeleteShape: (PdfShapeAnnotation) -> Unit,
     onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
+    onStyleShape: ((PdfShapeAnnotation) -> Unit)? = null,
 ) {
     val s = hostScope.scaleFactor
     shapes.forEach { shape ->
@@ -1408,20 +1428,29 @@ fun EditableShapeAnnotationOverlay(
             onRotationCommitted = { newRotation ->
                 onUpdateShape(shape.copy(rotationDegrees = newRotation))
             },
+            onStyle = onStyleShape?.let { cb -> { cb(shape) } },
             onDelete = { onDeleteShape(shape) },
         ) { activeRect, activeRot ->
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {
                 val pivot = Offset(activeRect.centerX() * s, activeRect.centerY() * s)
                 rotate(degrees = activeRot, pivot = pivot) {
-                    val c = Color(shape.strokeColor or (0xFF shl 24)).copy(alpha = 0.85f)
+                    val alpha = shape.opacity.coerceIn(0.15f, 1f)
+                    val c = Color(shape.strokeColor or (0xFF shl 24)).copy(alpha = alpha)
+                    val fillColor = shape.fillColor?.let { Color(it or (0xFF shl 24)).copy(alpha = alpha) }
                     val sw = (shape.strokeWidth * s).coerceAtLeast(2f)
                     val l = activeRect.left * s
                     val t = activeRect.top * s
                     val w = max(activeRect.width() * s, 4f)
                     val h = max(activeRect.height() * s, 4f)
                     when (shape.type) {
-                        ShapeType.Rectangle -> drawRect(c, Offset(l, t), Size(w, h), style = Stroke(sw))
-                        ShapeType.Circle -> drawOval(c, Offset(l, t), Size(w, h), style = Stroke(sw))
+                        ShapeType.Rectangle -> {
+                            if (fillColor != null) drawRect(fillColor, Offset(l, t), Size(w, h))
+                            drawRect(c, Offset(l, t), Size(w, h), style = Stroke(sw))
+                        }
+                        ShapeType.Circle -> {
+                            if (fillColor != null) drawOval(fillColor, Offset(l, t), Size(w, h))
+                            drawOval(c, Offset(l, t), Size(w, h), style = Stroke(sw))
+                        }
                         ShapeType.Line, ShapeType.Arrow -> {
                             val oldW = max(bounds.width(), 1f)
                             val oldH = max(bounds.height(), 1f)
@@ -1451,6 +1480,7 @@ fun EditableStampAnnotationOverlay(
     onUpdateStamp: (PdfStampAnnotation) -> Unit,
     onDeleteStamp: (PdfStampAnnotation) -> Unit,
     onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
+    onStyleStamp: ((PdfStampAnnotation) -> Unit)? = null,
 ) {
     val s = hostScope.scaleFactor
     stamps.forEach { stamp ->
@@ -1483,12 +1513,14 @@ fun EditableStampAnnotationOverlay(
             onRotationCommitted = { newRotation ->
                 onUpdateStamp(stamp.copy(rotationDegrees = newRotation))
             },
+            onStyle = onStyleStamp?.let { cb -> { cb(stamp) } },
             onDelete = { onDeleteStamp(stamp) },
         ) { activeRect, activeRot ->
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {
                 val pivot = Offset(activeRect.centerX() * s, activeRect.centerY() * s)
                 rotate(degrees = activeRot, pivot = pivot) {
-                    val c = Color(stamp.stampType.colorArgb or (0xFF shl 24)).copy(alpha = 0.8f)
+                    val effectiveColor = stamp.colorArgb ?: stamp.stampType.colorArgb
+                    val c = Color(effectiveColor or (0xFF shl 24)).copy(alpha = stamp.opacity.coerceIn(0.15f, 1f))
                     drawRect(
                         color = c,
                         topLeft = Offset(activeRect.left * s, activeRect.top * s),
@@ -1496,6 +1528,177 @@ fun EditableStampAnnotationOverlay(
                         style = Stroke(width = 2.dp.toPx()),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditableFreeTextAnnotationOverlay(
+    freeTexts: List<PdfFreeTextAnnotation>,
+    selectedFreeTextId: String?,
+    hostScope: PageOverlayHostScope,
+    pageWidthDp: Dp,
+    interactiveSelection: Boolean,
+    onSelectFreeText: (String?) -> Unit,
+    onUpdateFreeText: (PdfFreeTextAnnotation) -> Unit,
+    onDeleteFreeText: (PdfFreeTextAnnotation) -> Unit,
+    onSelectedBodyTapAt: ((ptX: Float, ptY: Float) -> Unit)? = null,
+    onStyleFreeText: ((PdfFreeTextAnnotation) -> Unit)? = null,
+) {
+    val s = hostScope.scaleFactor
+    val a11yLabel = stringResource(R.string.viewer_freetext_a11y_label)
+    val placeholder = stringResource(R.string.viewer_freetext_placeholder)
+    freeTexts.forEach { freeText ->
+        val isSelected = selectedFreeTextId == freeText.id
+        val bounds = remember(freeText.x, freeText.y, freeText.width, freeText.height) {
+            RectF(
+                freeText.x,
+                freeText.y,
+                freeText.x + max(freeText.width, 48f),
+                freeText.y + max(freeText.height, 24f),
+            )
+        }
+        var draftText by remember(freeText.id, freeText.contents) { mutableStateOf(freeText.contents) }
+        val latestFreeText by rememberUpdatedState(freeText)
+        val latestDraftText by rememberUpdatedState(draftText)
+        val latestOnUpdate by rememberUpdatedState(onUpdateFreeText)
+
+        DisposableEffect(freeText.id, isSelected) {
+            onDispose {
+                if (isSelected && latestDraftText != latestFreeText.contents) {
+                    latestOnUpdate(latestFreeText.copy(contents = latestDraftText))
+                }
+            }
+        }
+
+        EditableRectBoxOverlay(
+            id = freeText.id,
+            boundsPt = bounds,
+            rotationDegrees = freeText.rotationDegrees,
+            isSelected = isSelected,
+            interactiveSelection = interactiveSelection,
+            hostScope = hostScope,
+            pageWidthDp = pageWidthDp,
+            testTag = "freetext_annotation_${freeText.id}",
+            deleteTestTag = "delete_freetext_button",
+            accessibilityLabel = a11yLabel,
+            onSelect = { nextId ->
+                if (isSelected && nextId != freeText.id && draftText != freeText.contents) {
+                    onUpdateFreeText(freeText.copy(contents = draftText))
+                }
+                onSelectFreeText(nextId)
+            },
+            onSelectedBodyTapAt = onSelectedBodyTapAt,
+            onBoundsCommitted = { _, newBounds, _ ->
+                onUpdateFreeText(
+                    freeText.copy(
+                        contents = draftText,
+                        x = newBounds.left,
+                        y = newBounds.top,
+                        width = max(newBounds.width(), 48f),
+                        height = max(newBounds.height(), 24f),
+                    ),
+                )
+            },
+            onRotationCommitted = { newRotation ->
+                onUpdateFreeText(freeText.copy(contents = draftText, rotationDegrees = newRotation))
+            },
+            onStyle = onStyleFreeText?.let { cb ->
+                {
+                    val current = if (draftText != freeText.contents) {
+                        freeText.copy(contents = draftText).also { onUpdateFreeText(it) }
+                    } else {
+                        freeText
+                    }
+                    cb(current)
+                }
+            },
+            onDelete = { onDeleteFreeText(freeText) },
+        ) { activeRect, activeRot ->
+            ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                val pivot = Offset(activeRect.centerX() * s, activeRect.centerY() * s)
+                rotate(degrees = activeRot, pivot = pivot) {
+                    val alpha = freeText.opacity.coerceIn(0.15f, 1f)
+                    val l = activeRect.left * s
+                    val t = activeRect.top * s
+                    val w = max(activeRect.width() * s, 8f)
+                    val h = max(activeRect.height() * s, 8f)
+                    freeText.fillColor?.let { fill ->
+                        drawRect(
+                            color = Color(fill or (0xFF shl 24)).copy(alpha = alpha),
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                        )
+                    }
+                    freeText.borderColor?.let { border ->
+                        drawRect(
+                            color = Color(border or (0xFF shl 24)).copy(alpha = alpha),
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                            style = Stroke(width = (freeText.borderWidth * s).coerceAtLeast(1.5f)),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isSelected) {
+            val leftDp = hostScope.toScreenDp(bounds.left)
+            val topDp = hostScope.toScreenDp(bounds.top)
+            val widthDp = hostScope.toScreenDp(bounds.width()).coerceAtLeast(48.dp)
+            val heightDp = hostScope.toScreenDp(bounds.height()).coerceAtLeast(28.dp)
+            val fontFamily = when (freeText.fontFamily.lowercase()) {
+                "times", "times-roman", "serif" -> FontFamily.Serif
+                "courier", "monospace", "mono" -> FontFamily.Monospace
+                else -> FontFamily.SansSerif
+            }
+            val textAlign = when (freeText.alignment) {
+                TextAlignment.Center -> TextAlign.Center
+                TextAlignment.Right -> TextAlign.End
+                else -> TextAlign.Start
+            }
+            val alpha = freeText.opacity.coerceIn(0.15f, 1f)
+            val textColor = Color(freeText.textColor or (0xFF shl 24)).copy(alpha = alpha)
+            val fillBg = freeText.fillColor?.let { Color(it or (0xFF shl 24)).copy(alpha = alpha) }
+                ?: Color.White.copy(alpha = 0.88f)
+            val fontSizeSp = (hostScope.toScreenDp(freeText.fontSize).value).coerceIn(10f, 48f).sp
+            Box(
+                modifier = Modifier
+                    .zIndex(28f)
+                    .offset(x = leftDp, y = topDp)
+                    .size(width = widthDp, height = heightDp)
+                    .background(fillBg)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                BasicTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it },
+                    textStyle = TextStyle(
+                        color = textColor,
+                        fontSize = fontSizeSp,
+                        fontFamily = fontFamily,
+                        textAlign = textAlign,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("freetext_inline_input_${freeText.id}"),
+                    decorationBox = { inner ->
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = TextStyle(
+                                    color = textColor.copy(alpha = 0.45f),
+                                    fontSize = fontSizeSp,
+                                    fontFamily = fontFamily,
+                                    textAlign = textAlign,
+                                ),
+                            )
+                        }
+                        inner()
+                    },
+                )
             }
         }
     }
@@ -2602,6 +2805,377 @@ fun SignatureDraftOverlay(
     }
 }
 
+// =================================================================================================
+// 1c. Interactive Fill & Sign Form Mark Staging & Tracked Overlay
+// =================================================================================================
+
+data class PendingFormMarkDraft(
+    val pageIndex: Int,
+    val markType: String,
+    val text: String,
+    val xPt: Float,
+    val yPt: Float,
+    val sizePt: Float = 14f,
+    val colorArgb: Int = MattarEditorSwatches.Ink,
+    val id: String = java.util.UUID.randomUUID().toString(),
+) {
+    fun boundsPt(): RectF {
+        val (w, h) = PdfDocumentOperations.computeFormMarkBoundsPt(markType, text, sizePt)
+        return RectF(xPt, yPt, xPt + w, yPt + h)
+    }
+
+    fun clampedToPage(pageWidthPt: Float, pageHeightPt: Float): PendingFormMarkDraft {
+        val safeSize = sizePt.coerceIn(8f, 48f)
+        val (w, h) = PdfDocumentOperations.computeFormMarkBoundsPt(markType, text, safeSize)
+        val raw = RectF(xPt, yPt, xPt + w, yPt + h)
+        val margin = 4f
+        val maxLeft = (pageWidthPt - raw.width() - margin).coerceAtLeast(margin)
+        val maxTop = (pageHeightPt - raw.height() - margin).coerceAtLeast(margin)
+        val clampedLeft = raw.left.coerceIn(margin, maxLeft)
+        val clampedTop = raw.top.coerceIn(margin, maxTop)
+        return copy(
+            xPt = xPt + (clampedLeft - raw.left),
+            yPt = yPt + (clampedTop - raw.top),
+            sizePt = safeSize,
+        )
+    }
+}
+
+@Composable
+fun FormMarkDraftOverlay(
+    draft: PendingFormMarkDraft,
+    hostScope: PageOverlayHostScope,
+    onDraftChange: (PendingFormMarkDraft) -> Unit,
+    onConfirm: (PendingFormMarkDraft) -> Unit,
+    onCancel: () -> Unit,
+    pageWidthDp: Dp = hostScope.pageWidthDp,
+    pageHeightDp: Dp = hostScope.pageHeightDp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val s = hostScope.scaleFactor
+    val pageW = hostScope.geometry.widthPt
+    val pageH = hostScope.geometry.heightPt
+    val latestDraft by rememberUpdatedState(draft)
+    val latestOnChange by rememberUpdatedState(onDraftChange)
+    val latestOnConfirm by rememberUpdatedState(onConfirm)
+    val latestOnCancel by rememberUpdatedState(onCancel)
+    var focused by remember(draft.id) { mutableStateOf(false) }
+
+    val moveUpLabel = stringResource(R.string.action_move_up)
+    val moveDownLabel = stringResource(R.string.action_move_down)
+    val moveLeftLabel = stringResource(R.string.action_move_left)
+    val moveRightLabel = stringResource(R.string.action_move_right)
+    val growLabel = stringResource(R.string.action_grow)
+    val shrinkLabel = stringResource(R.string.action_shrink)
+    val placeLabel = stringResource(R.string.action_place_form_mark)
+    val cancelLabel = stringResource(R.string.action_cancel_form_mark)
+    val stagedLabel = stringResource(R.string.staged_form_mark_cd)
+    val decreaseSizeCd = stringResource(R.string.sign_mark_decrease_size_cd)
+    val increaseSizeCd = stringResource(R.string.sign_mark_increase_size_cd)
+
+    val bounds = remember(draft.markType, draft.text, draft.xPt, draft.yPt, draft.sizePt) {
+        draft.boundsPt()
+    }
+    val leftDp = hostScope.toScreenDp(bounds.left)
+    val topDp = hostScope.toScreenDp(bounds.top)
+    val widthDp = hostScope.toScreenDp(bounds.width()).coerceAtLeast(36.dp)
+    val heightDp = hostScope.toScreenDp(bounds.height()).coerceAtLeast(28.dp)
+
+    fun nudgeDraft(dxPt: Float, dyPt: Float) {
+        val cur = latestDraft
+        latestOnChange(cur.copy(xPt = cur.xPt + dxPt, yPt = cur.yPt + dyPt).clampedToPage(pageW, pageH))
+    }
+
+    fun resizeDraft(deltaPt: Float) {
+        val cur = latestDraft
+        val nextSize = (cur.sizePt + deltaPt).coerceIn(8f, 48f)
+        latestOnChange(cur.copy(sizePt = nextSize).clampedToPage(pageW, pageH))
+    }
+
+    val extendedColors = LocalMattarExtendedColors.current
+    val markColor = Color(draft.colorArgb or (0xFF shl 24))
+    Box(
+        modifier = Modifier
+            .zIndex(42f)
+            .offset(x = leftDp, y = topDp)
+            .size(width = widthDp + 24.dp, height = heightDp + 24.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = widthDp, height = heightDp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(extendedColors.documentPaper.copy(alpha = 0.28f))
+                .border(1.8.dp, scheme.primary, MaterialTheme.shapes.extraSmall)
+                .onFocusChanged { focused = it.isFocused }
+                .drawBehind {
+                    if (focused) {
+                        drawRect(color = scheme.primary, style = Stroke(2.dp.toPx()))
+                    }
+                }
+                .semantics {
+                    contentDescription = stagedLabel
+                    customActions = listOf(
+                        CustomAccessibilityAction(moveUpLabel) {
+                            nudgeDraft(0f, -8f)
+                            true
+                        },
+                        CustomAccessibilityAction(moveDownLabel) {
+                            nudgeDraft(0f, 8f)
+                            true
+                        },
+                        CustomAccessibilityAction(moveLeftLabel) {
+                            nudgeDraft(-8f, 0f)
+                            true
+                        },
+                        CustomAccessibilityAction(moveRightLabel) {
+                            nudgeDraft(8f, 0f)
+                            true
+                        },
+                        CustomAccessibilityAction(growLabel) {
+                            resizeDraft(2f)
+                            true
+                        },
+                        CustomAccessibilityAction(shrinkLabel) {
+                            resizeDraft(-2f)
+                            true
+                        },
+                        CustomAccessibilityAction(placeLabel) {
+                            latestOnConfirm(latestDraft)
+                            true
+                        },
+                        CustomAccessibilityAction(cancelLabel) {
+                            latestOnCancel()
+                            true
+                        },
+                    )
+                }
+                .overlayKeyboardNavigation(
+                    onMove = { dxPt, dyPt -> nudgeDraft(dxPt, dyPt) },
+                    onResize = { factor -> resizeDraft(if (factor > 1f) 2f else -2f) },
+                    onConfirmOrToggle = { latestOnConfirm(latestDraft) },
+                    onDismiss = { latestOnCancel() },
+                    onDelete = { latestOnCancel() },
+                )
+                .focusable()
+                .pointerInput(draft.id, s) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        nudgeDraft(dragAmount.x / s, dragAmount.y / s)
+                    }
+                }
+                .testTag("form_mark_draft_box"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (draft.markType.lowercase() == "date" || draft.markType.lowercase() == "text") {
+                val fontSp = (hostScope.toScreenDp(draft.sizePt).value).coerceIn(10f, 44f).sp
+                Text(
+                    text = draft.text,
+                    color = markColor,
+                    fontSize = fontSp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            } else {
+                ComposeCanvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                    val strokeW = (size.minDimension * 0.14f).coerceIn(2f, 8f)
+                    when (draft.markType.lowercase()) {
+                        "check" -> {
+                            val p = Path().apply {
+                                moveTo(size.width * 0.12f, size.height * 0.55f)
+                                lineTo(size.width * 0.40f, size.height * 0.85f)
+                                lineTo(size.width * 0.90f, size.height * 0.18f)
+                            }
+                            drawPath(p, color = markColor, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                        "cross" -> {
+                            drawLine(markColor, Offset(size.width * 0.18f, size.height * 0.18f), Offset(size.width * 0.82f, size.height * 0.82f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                            drawLine(markColor, Offset(size.width * 0.82f, size.height * 0.18f), Offset(size.width * 0.18f, size.height * 0.82f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        }
+                        "dot" -> {
+                            drawCircle(color = markColor, radius = size.minDimension * 0.28f)
+                        }
+                        "circle" -> {
+                            drawOval(color = markColor, style = Stroke(width = strokeW))
+                        }
+                        "line" -> {
+                            val midY = size.height / 2f
+                            drawLine(markColor, Offset(size.width * 0.06f, midY), Offset(size.width * 0.94f, midY), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom-right corner resize handle (48dp touch target)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(48.dp)
+                .pointerInput(draft.id, s) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val deltaPt = ((dragAmount.x + dragAmount.y) * 0.35f) / s
+                        resizeDraft(deltaPt)
+                    }
+                }
+                .testTag("form_mark_draft_resize_handle"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = scheme.primary,
+                border = BorderStroke(2.dp, scheme.surface),
+                shadowElevation = 3.dp,
+                modifier = Modifier.size(18.dp),
+            ) {}
+        }
+    }
+
+    FloatingOverlayActionPill(
+        anchorLeftDp = leftDp,
+        anchorTopDp = topDp,
+        anchorWidthDp = widthDp,
+        anchorHeightDp = heightDp,
+        pageWidthDp = pageWidthDp,
+        pageHeightDp = pageHeightDp,
+        hostScope = hostScope,
+        zIndex = 44f,
+        fallbackWidthDp = 204f,
+        fallbackHeightDp = 56f,
+        anchorEndClearanceDp = 24.dp,
+        anchorBottomClearanceDp = 24.dp,
+        sizeKey = draft.id,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        testTag = "form_mark_draft_actions",
+    ) {
+        IconButton(
+            onClick = { resizeDraft(-2f) },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("form_mark_draft_shrink"),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.HorizontalRule,
+                contentDescription = decreaseSizeCd,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(
+            onClick = { resizeDraft(2f) },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("form_mark_draft_grow"),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.Add,
+                contentDescription = increaseSizeCd,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(
+            onClick = { latestOnConfirm(latestDraft) },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("form_mark_draft_confirm"),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.Check,
+                contentDescription = placeLabel,
+                tint = scheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(
+            onClick = { latestOnCancel() },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("form_mark_draft_cancel"),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.Delete,
+                contentDescription = cancelLabel,
+                tint = scheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun TrackedFormMarkOverlay(
+    marks: List<PdfTrackedFormMark>,
+    trackedMarkIds: Set<String>,
+    selectedMarkId: String?,
+    hostScope: PageOverlayHostScope,
+    pageWidthDp: Dp,
+    onSelectMark: (String?) -> Unit,
+    onUpdateMark: (PdfTrackedFormMark) -> Unit,
+    onDeleteMark: (PdfTrackedFormMark) -> Unit,
+) {
+    val s = hostScope.scaleFactor
+    val a11yLabel = stringResource(R.string.tracked_form_mark_cd)
+    marks.filter { it.id in trackedMarkIds }.forEach { mark ->
+        val bounds = remember(mark.x, mark.y, mark.width, mark.height) {
+            RectF(
+                mark.x,
+                mark.y,
+                mark.x + max(mark.width, 16f),
+                mark.y + max(mark.height, 14f),
+            )
+        }
+        EditableRectBoxOverlay(
+            id = mark.id,
+            boundsPt = bounds,
+            rotationDegrees = 0f,
+            isSelected = selectedMarkId == mark.id,
+            interactiveSelection = true,
+            hostScope = hostScope,
+            pageWidthDp = pageWidthDp,
+            testTag = "tracked_form_mark_${mark.id}",
+            deleteTestTag = "delete_tracked_form_mark_button",
+            accessibilityLabel = a11yLabel,
+            onSelect = onSelectMark,
+            onBoundsCommitted = { oldBounds, newBounds, isMoveOnly ->
+                val dx = newBounds.left - oldBounds.left
+                val dy = newBounds.top - oldBounds.top
+                val newSize = if (isMoveOnly) {
+                    mark.fontSize
+                } else {
+                    val scaleRatio = (newBounds.height() / max(oldBounds.height(), 1f)).coerceIn(0.4f, 4f)
+                    (mark.fontSize * scaleRatio).coerceIn(8f, 48f)
+                }
+                val newOriginX = mark.x + dx
+                val newOriginY = mark.y + dy
+                val (newW, newH) = PdfDocumentOperations.computeFormMarkBoundsPt(mark.markType, mark.text, newSize)
+                onUpdateMark(
+                    mark.copy(
+                        x = newOriginX,
+                        y = newOriginY,
+                        width = newW,
+                        height = newH,
+                        fontSize = newSize,
+                    ),
+                )
+            },
+            onRotationCommitted = null,
+            onDelete = { onDeleteMark(mark) },
+        ) { activeRect, _ ->
+            ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                val c = Color(mark.color or (0xFF shl 24)).copy(alpha = 0.75f)
+                drawRect(
+                    color = c,
+                    topLeft = Offset(activeRect.left * s, activeRect.top * s),
+                    size = Size(max(activeRect.width() * s, 8f), max(activeRect.height() * s, 8f)),
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AnnotateStylePopover(
     tool: AnnotateTool,
@@ -2632,6 +3206,26 @@ fun AnnotateStylePopover(
     onSelectHighlightMode: ((AnnotateTool) -> Unit)? = null,
     stylusOnlyMode: Boolean = false,
     onStylusOnlyModeChange: ((Boolean) -> Unit)? = null,
+    shapeFillColor: Int? = null,
+    shapeOpacity: Float = 1f,
+    onShapeFillColor: ((Int?) -> Unit)? = null,
+    onShapeOpacity: ((Float) -> Unit)? = null,
+    freeTextColor: Int = MattarEditorSwatches.Ink,
+    freeTextFontSize: Float = 14f,
+    freeTextFontFamily: String = "Helvetica",
+    freeTextAlignment: TextAlignment = TextAlignment.Left,
+    freeTextFillColor: Int? = null,
+    freeTextBorderColor: Int? = null,
+    freeTextBorderWidth: Float = 1f,
+    freeTextOpacity: Float = 1f,
+    onFreeTextColor: ((Int) -> Unit)? = null,
+    onFreeTextFontSize: ((Float) -> Unit)? = null,
+    onFreeTextFontFamily: ((String) -> Unit)? = null,
+    onFreeTextAlignment: ((TextAlignment) -> Unit)? = null,
+    onFreeTextFillColor: ((Int?) -> Unit)? = null,
+    onFreeTextBorderColor: ((Int?) -> Unit)? = null,
+    onFreeTextBorderWidth: ((Float) -> Unit)? = null,
+    onFreeTextOpacity: ((Float) -> Unit)? = null,
     maxHeight: Dp = 360.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2640,6 +3234,7 @@ fun AnnotateStylePopover(
     val isHighlighter = isTextHighlight || isFreehandHighlighter
     val isPen = tool == AnnotateTool.Pen
     val isEraser = tool == AnnotateTool.Eraser
+    val isFreeText = tool == AnnotateTool.FreeText
     val isShape = tool in listOf(AnnotateTool.Shape, AnnotateTool.Rectangle, AnnotateTool.Circle, AnnotateTool.Arrow, AnnotateTool.Line)
     val supportsStrokeControls = isPen || isFreehandHighlighter || isShape
 
@@ -2650,7 +3245,8 @@ fun AnnotateStylePopover(
         isEraser -> stringResource(R.string.viewer_tool_eraser)
         tool == AnnotateTool.Underline -> "Underline color"
         tool == AnnotateTool.Strikeout -> "Strikethrough color"
-        isShape -> "Shape style"
+        isShape -> stringResource(R.string.annotation_style_shape_title)
+        isFreeText -> stringResource(R.string.viewer_freetext_style_title)
         else -> return
     }
     val activeColor = when {
@@ -2658,6 +3254,7 @@ fun AnnotateStylePopover(
         isPen -> penColor
         tool == AnnotateTool.Underline -> underlineColor
         tool == AnnotateTool.Strikeout -> strikeoutColor
+        isFreeText -> freeTextColor
         else -> shapeColor
     }
     val swatches = if (isHighlighter) highlighterColorPresets else penColorPresets
@@ -2666,6 +3263,7 @@ fun AnnotateStylePopover(
         isPen -> onPenColor
         tool == AnnotateTool.Underline -> onUnderlineColor
         tool == AnnotateTool.Strikeout -> onStrikeoutColor
+        isFreeText -> { c -> onFreeTextColor?.invoke(c) }
         else -> onShapeColor
     }
 
@@ -2772,7 +3370,7 @@ fun AnnotateStylePopover(
             val curOpacity = when {
                 isHighlighter -> highlighterOpacity
                 isPen -> penOpacity
-                else -> 1f
+                else -> shapeOpacity
             }
 
             // Live stroke preview strip
@@ -2835,9 +3433,23 @@ fun AnnotateStylePopover(
             }
         }
 
-        if (isPen || isHighlighter) {
-            val curOpacity = if (isHighlighter) highlighterOpacity else penOpacity
-            val opacityRange = if (isHighlighter) 0.15f..0.75f else 0.20f..1.0f
+        if (isShape && (shapeType == ShapeType.Rectangle || shapeType == ShapeType.Circle) && onShapeFillColor != null) {
+            NullableColorSwatchRow(
+                label = stringResource(R.string.annotation_style_fill_color),
+                selectedColor = shapeFillColor,
+                noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
+                testTagPrefix = "shape_fill",
+                onSelectColor = onShapeFillColor,
+            )
+        }
+
+        if (isPen || isHighlighter || (isShape && onShapeOpacity != null)) {
+            val curOpacity = when {
+                isHighlighter -> highlighterOpacity
+                isPen -> penOpacity
+                else -> shapeOpacity
+            }
+            val opacityRange = if (isHighlighter) 0.15f..0.75f else 0.15f..1.0f
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2852,7 +3464,11 @@ fun AnnotateStylePopover(
                 Slider(
                     value = curOpacity,
                     onValueChange = { v ->
-                        if (isHighlighter) onHighlighterOpacity(v) else onPenOpacity(v)
+                        when {
+                            isHighlighter -> onHighlighterOpacity(v)
+                            isPen -> onPenOpacity(v)
+                            else -> onShapeOpacity?.invoke(v)
+                        }
                     },
                     valueRange = opacityRange,
                     modifier = Modifier
@@ -2868,6 +3484,137 @@ fun AnnotateStylePopover(
                     modifier = Modifier.widthIn(min = 42.dp),
                     textAlign = TextAlign.End,
                 )
+            }
+        }
+
+        if (isFreeText) {
+            val fontOptions = listOf(
+                "Helvetica" to stringResource(R.string.viewer_freetext_font_helvetica),
+                "Times" to stringResource(R.string.viewer_freetext_font_times),
+                "Courier" to stringResource(R.string.viewer_freetext_font_courier),
+            )
+            com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                options = fontOptions.map { it.second },
+                selectedIndex = fontOptions.indexOfFirst { it.first.equals(freeTextFontFamily, ignoreCase = true) }.coerceAtLeast(0),
+                onSelect = { idx -> onFreeTextFontFamily?.invoke(fontOptions[idx].first) },
+                itemTestTag = { idx, _ -> "freetext_font_${fontOptions[idx].first.lowercase()}" },
+            )
+
+            val alignItems = listOf(
+                Triple(TextAlignment.Left, MaterialSymbols.FormatAlignLeft, stringResource(R.string.editor_align_left)),
+                Triple(TextAlignment.Center, MaterialSymbols.FormatAlignCenter, stringResource(R.string.editor_align_center)),
+                Triple(TextAlignment.Right, MaterialSymbols.FormatAlignRight, stringResource(R.string.editor_align_right)),
+            )
+            com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                items = alignItems,
+                selectedIndex = alignItems.indexOfFirst { it.first == freeTextAlignment }.coerceAtLeast(0),
+                onSelect = { idx -> onFreeTextAlignment?.invoke(alignItems[idx].first) },
+                itemModifier = { idx, _ -> Modifier.testTag("freetext_align_$idx") },
+                itemLabel = { _, (_, _, desc) -> desc },
+            ) { _, (_, icon, _), _ ->
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.viewer_freetext_font_size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = 54.dp),
+                )
+                Slider(
+                    value = freeTextFontSize.coerceIn(8f, 36f),
+                    onValueChange = { onFreeTextFontSize?.invoke(it) },
+                    valueRange = 8f..36f,
+                    modifier = Modifier.weight(1f).testTag("freetext_font_size_slider"),
+                )
+                Text(
+                    stringResource(R.string.common_points_unit, freeTextFontSize.roundToInt()),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.widthIn(min = 42.dp),
+                    textAlign = TextAlign.End,
+                )
+            }
+
+            if (onFreeTextFillColor != null) {
+                NullableColorSwatchRow(
+                    label = stringResource(R.string.viewer_freetext_fill_color),
+                    selectedColor = freeTextFillColor,
+                    noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
+                    testTagPrefix = "freetext_fill",
+                    onSelectColor = onFreeTextFillColor,
+                )
+            }
+
+            if (onFreeTextBorderColor != null) {
+                NullableColorSwatchRow(
+                    label = stringResource(R.string.viewer_freetext_border_color),
+                    selectedColor = freeTextBorderColor,
+                    noneContentDescription = stringResource(R.string.annotation_style_border_none_cd),
+                    testTagPrefix = "freetext_border",
+                    onSelectColor = onFreeTextBorderColor,
+                )
+            }
+
+            if (freeTextBorderColor != null && onFreeTextBorderWidth != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.viewer_freetext_border_width),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = freeTextBorderWidth.coerceIn(0.5f, 6f),
+                        onValueChange = onFreeTextBorderWidth,
+                        valueRange = 0.5f..6f,
+                        modifier = Modifier.weight(1f).testTag("freetext_border_width_slider"),
+                    )
+                    Text(
+                        stringResource(R.string.common_points_unit, freeTextBorderWidth.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+
+            if (onFreeTextOpacity != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_opacity),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = freeTextOpacity.coerceIn(0.15f, 1f),
+                        onValueChange = onFreeTextOpacity,
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier.weight(1f).testTag("freetext_opacity_slider"),
+                    )
+                    Text(
+                        "${(freeTextOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         }
 
@@ -2896,6 +3643,8 @@ fun SignStylePopover(
     onSelectMarkColor: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    signMarkSize: Float = 14f,
+    onSelectMarkSize: ((Float) -> Unit)? = null,
     maxHeight: Dp = 360.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -3018,6 +3767,559 @@ fun SignStylePopover(
                     unselectedVisualSize = 22.dp,
                     modifier = Modifier.testTag("sign_color_${name.lowercase()}"),
                 )
+            }
+        }
+
+        if (onSelectMarkSize != null) {
+            val sizeCd = stringResource(R.string.sign_mark_size_slider_cd)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.sign_mark_size_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = 48.dp),
+                )
+                Slider(
+                    value = signMarkSize.coerceIn(10f, 36f),
+                    onValueChange = onSelectMarkSize,
+                    valueRange = 10f..36f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = sizeCd }
+                        .testTag("sign_mark_size_slider"),
+                )
+                Text(
+                    stringResource(R.string.common_points_unit, signMarkSize.roundToInt()),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.widthIn(min = 42.dp),
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NullableColorSwatchRow(
+    label: String,
+    selectedColor: Int?,
+    noneContentDescription: String,
+    testTagPrefix: String,
+    onSelectColor: (Int?) -> Unit,
+    noneLabel: String? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(min = 48.dp),
+        )
+        val isNoneSelected = selectedColor == null
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .selectable(
+                    selected = isNoneSelected,
+                    role = Role.RadioButton,
+                    onClick = { onSelectColor(null) },
+                )
+                .semantics { contentDescription = noneContentDescription }
+                .testTag("${testTagPrefix}_none"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isNoneSelected) scheme.primaryContainer else scheme.surfaceContainerLow,
+                border = BorderStroke(
+                    width = if (isNoneSelected) 2.dp else 1.dp,
+                    color = if (isNoneSelected) scheme.primary else scheme.outlineVariant,
+                ),
+            ) {
+                Text(
+                    text = noneLabel ?: stringResource(R.string.viewer_freetext_color_none),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isNoneSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        penColorPresets.forEach { (argb, name) ->
+            val selected = selectedColor != null && (selectedColor and 0x00FFFFFF) == (argb and 0x00FFFFFF)
+            AccessibleColorSwatch(
+                color = Color(argb or (0xFF shl 24)),
+                selected = selected,
+                contentDescription = stringResource(R.string.color_swatch_cd, name),
+                onClick = { onSelectColor(argb) },
+                visualSize = 26.dp,
+                unselectedVisualSize = 22.dp,
+                modifier = Modifier.testTag("${testTagPrefix}_${name.lowercase()}"),
+            )
+        }
+    }
+}
+
+sealed interface PlacedAnnotationStyleTarget {
+    data class Ink(val annotation: PdfInkAnnotation) : PlacedAnnotationStyleTarget
+
+    data class Shape(val annotation: PdfShapeAnnotation) : PlacedAnnotationStyleTarget
+
+    data class Stamp(val annotation: PdfStampAnnotation) : PlacedAnnotationStyleTarget
+
+    data class FreeText(val annotation: PdfFreeTextAnnotation) : PlacedAnnotationStyleTarget
+}
+
+@Composable
+fun PlacedAnnotationStylePopover(
+    target: PlacedAnnotationStyleTarget,
+    onUpdateInk: (PdfInkAnnotation) -> Unit,
+    onUpdateShape: (PdfShapeAnnotation) -> Unit,
+    onUpdateStamp: (PdfStampAnnotation) -> Unit,
+    onUpdateFreeText: (PdfFreeTextAnnotation) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 360.dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val title = when (target) {
+        is PlacedAnnotationStyleTarget.Ink -> stringResource(R.string.annotation_style_ink_title)
+        is PlacedAnnotationStyleTarget.Shape -> stringResource(R.string.annotation_style_shape_title)
+        is PlacedAnnotationStyleTarget.Stamp -> stringResource(R.string.annotation_style_stamp_title)
+        is PlacedAnnotationStyleTarget.FreeText -> stringResource(R.string.annotation_style_freetext_title)
+    }
+    ResponsiveStylePopoverContainer(
+        maxHeight = maxHeight,
+        modifier = modifier.testTag("placed_annotation_style_popover"),
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = MaterialSymbols.Close,
+                    contentDescription = stringResource(R.string.close_sheet_cd, title),
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        when (target) {
+            is PlacedAnnotationStyleTarget.Ink -> {
+                val ink = target.annotation
+                val firstPath = ink.paths.firstOrNull()
+                val currentColor = firstPath?.color ?: MattarEditorSwatches.Blue
+                var localStrokeWidth by remember(ink.id, firstPath?.strokeWidth) {
+                    mutableFloatStateOf(firstPath?.strokeWidth ?: 3f)
+                }
+                var localOpacity by remember(ink.id, firstPath?.opacity) {
+                    mutableFloatStateOf(firstPath?.opacity ?: 1f)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    penColorPresets.forEach { (argb, name) ->
+                        AccessibleColorSwatch(
+                            color = Color(argb or (0xFF shl 24)),
+                            selected = (currentColor and 0x00FFFFFF) == (argb and 0x00FFFFFF),
+                            contentDescription = stringResource(R.string.color_swatch_cd, name),
+                            onClick = {
+                                onUpdateInk(ink.copy(paths = ink.paths.map { it.copy(color = argb) }))
+                            },
+                            visualSize = 28.dp,
+                            unselectedVisualSize = 24.dp,
+                            modifier = Modifier.testTag("placed_ink_color_${name.lowercase()}"),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localStrokeWidth.coerceIn(1f, 24f),
+                        onValueChange = { localStrokeWidth = it },
+                        onValueChangeFinished = {
+                            onUpdateInk(ink.copy(paths = ink.paths.map { it.copy(strokeWidth = localStrokeWidth) }))
+                        },
+                        valueRange = 1f..24f,
+                        modifier = Modifier.weight(1f).testTag("placed_ink_width_slider"),
+                    )
+                    Text(
+                        stringResource(R.string.common_points_unit, localStrokeWidth.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_opacity),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localOpacity.coerceIn(0.15f, 1f),
+                        onValueChange = { localOpacity = it },
+                        onValueChangeFinished = {
+                            onUpdateInk(ink.copy(paths = ink.paths.map { it.copy(opacity = localOpacity) }))
+                        },
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier.weight(1f).testTag("placed_ink_opacity_slider"),
+                    )
+                    Text(
+                        "${(localOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+
+            is PlacedAnnotationStyleTarget.Shape -> {
+                val shape = target.annotation
+                var localStrokeWidth by remember(shape.id, shape.strokeWidth) {
+                    mutableFloatStateOf(shape.strokeWidth)
+                }
+                var localOpacity by remember(shape.id, shape.opacity) {
+                    mutableFloatStateOf(shape.opacity)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.annotation_style_stroke_color),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 48.dp),
+                    )
+                    penColorPresets.forEach { (argb, name) ->
+                        AccessibleColorSwatch(
+                            color = Color(argb or (0xFF shl 24)),
+                            selected = (shape.strokeColor and 0x00FFFFFF) == (argb and 0x00FFFFFF),
+                            contentDescription = stringResource(R.string.color_swatch_cd, name),
+                            onClick = { onUpdateShape(shape.copy(strokeColor = argb)) },
+                            visualSize = 26.dp,
+                            unselectedVisualSize = 22.dp,
+                            modifier = Modifier.testTag("placed_shape_stroke_${name.lowercase()}"),
+                        )
+                    }
+                }
+                if (shape.type == ShapeType.Rectangle || shape.type == ShapeType.Circle) {
+                    NullableColorSwatchRow(
+                        label = stringResource(R.string.annotation_style_fill_color),
+                        selectedColor = shape.fillColor,
+                        noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
+                        testTagPrefix = "placed_shape_fill",
+                        onSelectColor = { onUpdateShape(shape.copy(fillColor = it)) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localStrokeWidth.coerceIn(1f, 10f),
+                        onValueChange = { localStrokeWidth = it },
+                        onValueChangeFinished = {
+                            onUpdateShape(shape.copy(strokeWidth = localStrokeWidth))
+                        },
+                        valueRange = 1f..10f,
+                        modifier = Modifier.weight(1f).testTag("placed_shape_width_slider"),
+                    )
+                    Text(
+                        stringResource(R.string.common_points_unit, localStrokeWidth.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_opacity),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localOpacity.coerceIn(0.15f, 1f),
+                        onValueChange = { localOpacity = it },
+                        onValueChangeFinished = {
+                            onUpdateShape(shape.copy(opacity = localOpacity))
+                        },
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier.weight(1f).testTag("placed_shape_opacity_slider"),
+                    )
+                    Text(
+                        "${(localOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+
+            is PlacedAnnotationStyleTarget.Stamp -> {
+                val stamp = target.annotation
+                var localOpacity by remember(stamp.id, stamp.opacity) {
+                    mutableFloatStateOf(stamp.opacity)
+                }
+                NullableColorSwatchRow(
+                    label = stringResource(R.string.annotation_style_stamp_color),
+                    selectedColor = stamp.colorArgb,
+                    noneContentDescription = stringResource(R.string.annotation_style_stamp_default_color),
+                    noneLabel = stringResource(R.string.annotation_style_stamp_default_color),
+                    testTagPrefix = "placed_stamp_color",
+                    onSelectColor = { onUpdateStamp(stamp.copy(colorArgb = it)) },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_opacity),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localOpacity.coerceIn(0.15f, 1f),
+                        onValueChange = { localOpacity = it },
+                        onValueChangeFinished = {
+                            onUpdateStamp(stamp.copy(opacity = localOpacity))
+                        },
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier.weight(1f).testTag("placed_stamp_opacity_slider"),
+                    )
+                    Text(
+                        "${(localOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+
+            is PlacedAnnotationStyleTarget.FreeText -> {
+                val ft = target.annotation
+                var localFontSize by remember(ft.id, ft.fontSize) { mutableFloatStateOf(ft.fontSize) }
+                var localBorderWidth by remember(ft.id, ft.borderWidth) { mutableFloatStateOf(ft.borderWidth) }
+                var localOpacity by remember(ft.id, ft.opacity) { mutableFloatStateOf(ft.opacity) }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.viewer_freetext_text_color),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 48.dp),
+                    )
+                    penColorPresets.forEach { (argb, name) ->
+                        AccessibleColorSwatch(
+                            color = Color(argb or (0xFF shl 24)),
+                            selected = (ft.textColor and 0x00FFFFFF) == (argb and 0x00FFFFFF),
+                            contentDescription = stringResource(R.string.color_swatch_cd, name),
+                            onClick = { onUpdateFreeText(ft.copy(textColor = argb)) },
+                            visualSize = 26.dp,
+                            unselectedVisualSize = 22.dp,
+                            modifier = Modifier.testTag("placed_freetext_color_${name.lowercase()}"),
+                        )
+                    }
+                }
+                val fontOptions = listOf(
+                    "Helvetica" to stringResource(R.string.viewer_freetext_font_helvetica),
+                    "Times" to stringResource(R.string.viewer_freetext_font_times),
+                    "Courier" to stringResource(R.string.viewer_freetext_font_courier),
+                )
+                com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                    options = fontOptions.map { it.second },
+                    selectedIndex = fontOptions.indexOfFirst { it.first.equals(ft.fontFamily, ignoreCase = true) }.coerceAtLeast(0),
+                    onSelect = { idx -> onUpdateFreeText(ft.copy(fontFamily = fontOptions[idx].first)) },
+                    itemTestTag = { idx, _ -> "placed_freetext_font_${fontOptions[idx].first.lowercase()}" },
+                )
+                val alignItems = listOf(
+                    Triple(TextAlignment.Left, MaterialSymbols.FormatAlignLeft, stringResource(R.string.editor_align_left)),
+                    Triple(TextAlignment.Center, MaterialSymbols.FormatAlignCenter, stringResource(R.string.editor_align_center)),
+                    Triple(TextAlignment.Right, MaterialSymbols.FormatAlignRight, stringResource(R.string.editor_align_right)),
+                )
+                com.mattar.app.designsystem.components.ConnectedButtonGroup(
+                    items = alignItems,
+                    selectedIndex = alignItems.indexOfFirst { it.first == ft.alignment }.coerceAtLeast(0),
+                    onSelect = { idx -> onUpdateFreeText(ft.copy(alignment = alignItems[idx].first)) },
+                    itemModifier = { idx, _ -> Modifier.testTag("placed_freetext_align_$idx") },
+                    itemLabel = { _, (_, _, desc) -> desc },
+                ) { _, (_, icon, _), _ ->
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.viewer_freetext_font_size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localFontSize.coerceIn(8f, 36f),
+                        onValueChange = { localFontSize = it },
+                        onValueChangeFinished = {
+                            onUpdateFreeText(ft.copy(fontSize = localFontSize))
+                        },
+                        valueRange = 8f..36f,
+                        modifier = Modifier.weight(1f).testTag("placed_freetext_size_slider"),
+                    )
+                    Text(
+                        stringResource(R.string.common_points_unit, localFontSize.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                NullableColorSwatchRow(
+                    label = stringResource(R.string.viewer_freetext_fill_color),
+                    selectedColor = ft.fillColor,
+                    noneContentDescription = stringResource(R.string.annotation_style_fill_none_cd),
+                    testTagPrefix = "placed_freetext_fill",
+                    onSelectColor = { onUpdateFreeText(ft.copy(fillColor = it)) },
+                )
+                NullableColorSwatchRow(
+                    label = stringResource(R.string.viewer_freetext_border_color),
+                    selectedColor = ft.borderColor,
+                    noneContentDescription = stringResource(R.string.annotation_style_border_none_cd),
+                    testTagPrefix = "placed_freetext_border",
+                    onSelectColor = { onUpdateFreeText(ft.copy(borderColor = it)) },
+                )
+                if (ft.borderColor != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.viewer_freetext_border_width),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(min = 54.dp),
+                        )
+                        Slider(
+                            value = localBorderWidth.coerceIn(0.5f, 6f),
+                            onValueChange = { localBorderWidth = it },
+                            onValueChangeFinished = {
+                                onUpdateFreeText(ft.copy(borderWidth = localBorderWidth))
+                            },
+                            valueRange = 0.5f..6f,
+                            modifier = Modifier.weight(1f).testTag("placed_freetext_border_width_slider"),
+                        )
+                        Text(
+                            stringResource(R.string.common_points_unit, localBorderWidth.roundToInt()),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            modifier = Modifier.widthIn(min = 42.dp),
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_opacity),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 54.dp),
+                    )
+                    Slider(
+                        value = localOpacity.coerceIn(0.15f, 1f),
+                        onValueChange = { localOpacity = it },
+                        onValueChangeFinished = {
+                            onUpdateFreeText(ft.copy(opacity = localOpacity))
+                        },
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier.weight(1f).testTag("placed_freetext_opacity_slider"),
+                    )
+                    Text(
+                        "${(localOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         }
     }

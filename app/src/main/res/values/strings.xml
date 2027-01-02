@@ -2060,4 +2060,47 @@
     <string name="editor_margin_trim_bottom_value">Bottom: %1$d%%</string>
     <string name="editor_margin_trim_reset">Reset insets</string>
     <string name="editor_margin_trim_view_only_note">View-only trim; your PDF file is never modified.</string>
+
+    <!-- Batch 58 Task 1: PDF FreeText Annotations -->
+    <string name="viewer_tool_freetext_cd">FreeText box</string>
+    <string name="viewer_freetext_style_title">FreeText style</string>
+    <string name="viewer_freetext_placeholder">Type text…</string>
+    <string name="viewer_freetext_font_family">Font</string>
+    <string name="viewer_freetext_font_helvetica">Sans</string>
+    <string name="viewer_freetext_font_times">Serif</string>
+    <string name="viewer_freetext_font_courier">Mono</string>
+    <string name="viewer_freetext_font_size">Size</string>
+    <string name="viewer_freetext_alignment">Align</string>
+    <string name="viewer_freetext_text_color">Text</string>
+    <string name="viewer_freetext_fill_color">Fill</string>
+    <string name="viewer_freetext_border_color">Border</string>
+    <string name="viewer_freetext_border_width">Border</string>
+    <string name="viewer_freetext_color_none">None</string>
+    <string name="viewer_freetext_a11y_label">FreeText annotation</string>
+    <string name="viewer_comments_filter_freetext">Text boxes</string>
+    <string name="viewer_comments_export_label_freetext">FreeText</string>
+    <string name="viewer_comments_freetext_empty_preview">(Empty text box)</string>
+
+    <!-- Batch 58 Task 2: Movable Fill & Sign Form Marks -->
+    <string name="staged_form_mark_cd">Staged form mark</string>
+    <string name="tracked_form_mark_cd">Placed form mark</string>
+    <string name="action_place_form_mark">Place mark</string>
+    <string name="action_cancel_form_mark">Remove mark</string>
+    <string name="sign_mark_size_label">Size</string>
+    <string name="sign_mark_size_slider_cd">Form mark size</string>
+    <string name="sign_mark_decrease_size_cd">Decrease mark size</string>
+    <string name="sign_mark_increase_size_cd">Increase mark size</string>
+
+    <!-- Batch 58 Task 3: Contextual Style Popover & Shape Fill/Opacity -->
+    <string name="action_style">Style</string>
+    <string name="annotation_style_ink_title">Drawing style</string>
+    <string name="annotation_style_shape_title">Shape style</string>
+    <string name="annotation_style_stamp_title">Stamp style</string>
+    <string name="annotation_style_freetext_title">Text box style</string>
+    <string name="annotation_style_stroke_color">Stroke</string>
+    <string name="annotation_style_fill_color">Fill</string>
+    <string name="annotation_style_stamp_color">Color</string>
+    <string name="annotation_style_stamp_default_color">Default</string>
+    <string name="annotation_style_fill_none_cd">No fill color</string>
+    <string name="annotation_style_border_none_cd">No border color</string>
 </resources>

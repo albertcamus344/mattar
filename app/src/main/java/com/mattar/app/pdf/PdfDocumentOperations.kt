@@ -11,6 +11,7 @@ import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.EncryptionConfig
 import com.mattar.app.model.InkPath
 import com.mattar.app.model.InkPoint
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfHighlightAnnotation
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfLinkAnnotation
@@ -21,13 +22,16 @@ import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfStrikeoutAnnotation
 import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.mattar.app.model.PdfUnderlineAnnotation
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.StampType
+import com.mattar.app.model.TextAlignment
 import com.mattar.app.model.TextMarkupType
 import com.mattar.app.model.WatermarkConfig
 import com.mattar.app.model.formatSignatureTimestamp
 import com.mattar.app.pdf.scene.RustPdfEditingBackend
+import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -35,12 +39,17 @@ import com.tom_roush.pdfbox.cos.COSFloat
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSObject
 import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
+import com.tom_roush.pdfbox.pdfwriter.ContentStreamWriter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.common.PDStream
+import com.tom_roush.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.encoding.WinAnsiEncoding
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
@@ -226,6 +235,46 @@ class PdfDocumentOperations(
 
     init {
         PdfBoxRuntime.registerContext(context)
+    }
+
+    companion object {
+        internal fun computeFormMarkBoundsPt(
+            markType: String,
+            text: String,
+            fontSize: Float,
+        ): Pair<Float, Float> {
+            val sz = fontSize.coerceIn(8f, 72f)
+            return when (markType) {
+                "check", "cross" -> {
+                    val side = (sz * 1.2f).coerceAtLeast(14f)
+                    side to side
+                }
+                "dot" -> {
+                    val radius = (sz * 0.32f).coerceAtLeast(3f)
+                    val side = (radius * 2f + 4f).coerceAtLeast(12f)
+                    side to side
+                }
+                "circle" -> {
+                    val radius = (sz * 0.65f).coerceAtLeast(7f)
+                    val side = (radius * 2f + 4f).coerceAtLeast(18f)
+                    side to side
+                }
+                "line" -> {
+                    val w = (sz * 3.2f).coerceAtLeast(36f)
+                    val h = (sz * 0.8f).coerceAtLeast(12f)
+                    w to h
+                }
+                else -> {
+                    val safe = text.ifBlank { "Date" }
+                        .map { ch -> if (ch.code in 0x20..0x7E) ch else '?' }
+                        .joinToString("")
+                    val measuredW = runCatching {
+                        PDType1Font.HELVETICA_BOLD.getStringWidth(safe) / 1000f * sz + 8f
+                    }.getOrDefault(safe.length * sz * 0.62f + 8f)
+                    measuredW.coerceAtLeast(28f) to (sz * 1.35f).coerceAtLeast(16f)
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -478,12 +527,14 @@ class PdfDocumentOperations(
         val wantStamps = EditorRefreshDomain.STAMPS in requested
         val wantNotes = EditorRefreshDomain.NOTES in requested
         val wantMarkups = EditorRefreshDomain.MARKUPS in requested
+        val wantFreeText = EditorRefreshDomain.FREE_TEXT in requested
 
         val inks = if (wantInk) mutableListOf<PdfInkAnnotation>() else null
         val shapes = if (wantShapes) mutableListOf<PdfShapeAnnotation>() else null
         val stamps = if (wantStamps) mutableListOf<PdfStampAnnotation>() else null
         val notes = if (wantNotes) mutableListOf<PdfNoteAnnotation>() else null
         val markups = if (wantMarkups) mutableListOf<PdfTextMarkupAnnotation>() else null
+        val freeTexts = if (wantFreeText) mutableListOf<PdfFreeTextAnnotation>() else null
         val links = if (includeLinks) mutableListOf<PdfLinkAnnotation>() else null
 
         var inkFailed = false
@@ -491,6 +542,7 @@ class PdfDocumentOperations(
         var stampsFailed = false
         var notesFailed = false
         var markupsFailed = false
+        var freeTextFailed = false
         var linksFailed = false
 
         val totalPages = doc.numberOfPages
@@ -514,7 +566,7 @@ class PdfDocumentOperations(
             val pageH = crop.height
             val cropX = crop.lowerLeftX
             val cropY = crop.lowerLeftY
-            val needRotation = (wantNotes && !notesFailed) || (includeLinks && !linksFailed)
+            val needRotation = (wantNotes && !notesFailed) || (wantFreeText && !freeTextFailed) || (includeLinks && !linksFailed)
             val rotation = if (needRotation) ((page.rotation % 360) + 360) % 360 else 0
             val annots = runCatching { page.annotations }.getOrDefault(emptyList())
             annots.forEachIndexed { annotIdx, annot ->
@@ -582,6 +634,18 @@ class PdfDocumentOperations(
                             }
                         }
                     }
+                    subtype == "FreeText" -> {
+                        if (wantFreeText && !freeTextFailed) {
+                            runCatching {
+                                parseFreeTextAnnotation(annot, pageIndex, annotIdx, crop, rotation)
+                            }.onSuccess { parsed ->
+                                if (parsed != null) freeTexts?.add(parsed)
+                            }.onFailure {
+                                freeTextFailed = true
+                                freeTexts?.clear()
+                            }
+                        }
+                    }
                     annot is PDAnnotationLink || subtype == PDAnnotationLink.SUB_TYPE -> {
                         if (includeLinks && !linksFailed) {
                             runCatching {
@@ -614,6 +678,7 @@ class PdfDocumentOperations(
                 stampAnnotations = if (stampsFailed) emptyList() else stamps.orEmpty(),
                 noteAnnotations = if (notesFailed) emptyList() else notes.orEmpty(),
                 markupAnnotations = if (markupsFailed) emptyList() else markups.orEmpty(),
+                freeTextAnnotations = if (freeTextFailed) emptyList() else freeTexts.orEmpty(),
             ),
             linkAnnotations = if (linksFailed) emptyList() else links.orEmpty(),
         )
@@ -1273,6 +1338,13 @@ class PdfDocumentOperations(
         }
         val strokeWidth = rawStroke.takeIf { !it.isNaN() && it > 0.2f } ?: 2.5f
 
+        val rawOpacity = when {
+            annot.cosObject.containsKey(COS_MATTAR_OPACITY) -> annot.cosObject.getFloat(COS_MATTAR_OPACITY)
+            annot.cosObject.containsKey(COSName.CA) -> annot.cosObject.getFloat(COSName.CA)
+            else -> 1f
+        }
+        val opacity = rawOpacity.takeIf { !it.isNaN() && it > 0f }?.coerceIn(0.05f, 1f) ?: 1f
+
         val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
             normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
         } else {
@@ -1289,6 +1361,7 @@ class PdfDocumentOperations(
             strokeColor = strokeColor,
             fillColor = fillColor,
             strokeWidth = strokeWidth,
+            opacity = opacity,
             rotationDegrees = rotationDegrees,
         )
     }
@@ -1407,8 +1480,11 @@ class PdfDocumentOperations(
             }
         }
 
+        val effectiveOpacity = shape.opacity.coerceIn(0.05f, 1f)
         annot.annotationName = "mattar_shape_${shape.id}"
         annot.isPrinted = true
+        (annot as? PDAnnotationMarkup)?.constantOpacity = effectiveOpacity
+        annot.cosObject.setItem(COSName.CA, COSFloat(effectiveOpacity))
         annot.cosObject.setString(COS_MATTAR_SHAPE_ID, shape.id)
         annot.cosObject.setString(COS_MATTAR_SHAPE_TYPE, shape.type.name)
         annot.cosObject.setItem(COS_MATTAR_SHAPE_X, COSFloat(shape.x))
@@ -1417,6 +1493,7 @@ class PdfDocumentOperations(
         annot.cosObject.setItem(COS_MATTAR_SHAPE_H, COSFloat(shape.height))
         annot.cosObject.setInt(COS_MATTAR_COLOR_ARGB, shape.strokeColor)
         annot.cosObject.setItem(COS_MATTAR_STROKE_WIDTH, COSFloat(strokeW))
+        annot.cosObject.setItem(COS_MATTAR_OPACITY, COSFloat(effectiveOpacity))
         shape.fillColor?.let { annot.cosObject.setInt(COS_MATTAR_SHAPE_FILL, it) }
         if (abs(rotDeg) > 0.01f) {
             annot.cosObject.setItem(COS_MATTAR_ROTATION_DEG, COSFloat(rotDeg))
@@ -1428,6 +1505,13 @@ class PdfDocumentOperations(
         PDPageContentStream(doc, appStream).use { cs ->
             cs.saveGraphicsState()
             applyAppearanceCenterRotation(cs, rectW, rectH, rotW, rotH, rotDeg)
+            if (effectiveOpacity < 0.999f) {
+                val gState = PDExtendedGraphicsState().apply {
+                    strokingAlphaConstant = effectiveOpacity
+                    nonStrokingAlphaConstant = effectiveOpacity
+                }
+                cs.setGraphicsStateParameters(gState)
+            }
             cs.setStrokingColor(r, g, b)
             cs.setLineWidth(strokeW)
             cs.setLineCapStyle(1)
@@ -1821,6 +1905,17 @@ class PdfDocumentOperations(
         } ?: StampType.APPROVED
         val customText = annot.cosObject.getString(COS_MATTAR_STAMP_TEXT)
             ?.takeIf { it.isNotBlank() && it != stampType.label }
+        val customColorArgb = if (annot.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
+            annot.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
+        } else {
+            null
+        }
+        val rawOpacity = when {
+            annot.cosObject.containsKey(COS_MATTAR_OPACITY) -> annot.cosObject.getFloat(COS_MATTAR_OPACITY)
+            annot.cosObject.containsKey(COSName.CA) -> annot.cosObject.getFloat(COSName.CA)
+            else -> 1f
+        }
+        val opacity = rawOpacity.takeIf { !it.isNaN() && it > 0f }?.coerceIn(0.05f, 1f) ?: 1f
         val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
             normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
         } else {
@@ -1835,6 +1930,8 @@ class PdfDocumentOperations(
             height = h,
             stampType = stampType,
             customText = customText,
+            colorArgb = customColorArgb,
+            opacity = opacity,
             rotationDegrees = rotationDegrees,
         )
     }
@@ -1898,7 +1995,8 @@ class PdfDocumentOperations(
         val pdfX = cropX + stamp.x
         val pdfY = cropY + pageH - stamp.y - h
         val text = (stamp.customText ?: stamp.stampType.label).ifBlank { stamp.stampType.label }
-        val colorArgb = stamp.stampType.colorArgb
+        val colorArgb = stamp.colorArgb ?: stamp.stampType.colorArgb
+        val effectiveOpacity = stamp.opacity.coerceIn(0.05f, 1f)
         val r = ((colorArgb shr 16) and 0xFF) / 255f
         val g = ((colorArgb shr 8) and 0xFF) / 255f
         val b = (colorArgb and 0xFF) / 255f
@@ -1914,6 +2012,8 @@ class PdfDocumentOperations(
         annot.annotationName = "mattar_stamp_${stamp.id}"
         annot.contents = text
         annot.isPrinted = true
+        annot.constantOpacity = effectiveOpacity
+        annot.cosObject.setItem(COSName.CA, COSFloat(effectiveOpacity))
         annot.cosObject.setString(COS_MATTAR_STAMP_ID, stamp.id)
         annot.cosObject.setString(COS_MATTAR_STAMP_TYPE, stamp.stampType.name)
         annot.cosObject.setString(COS_MATTAR_STAMP_TEXT, text)
@@ -1921,6 +2021,8 @@ class PdfDocumentOperations(
         annot.cosObject.setItem(COS_MATTAR_STAMP_Y, COSFloat(stamp.y))
         annot.cosObject.setItem(COS_MATTAR_STAMP_W, COSFloat(w))
         annot.cosObject.setItem(COS_MATTAR_STAMP_H, COSFloat(h))
+        annot.cosObject.setItem(COS_MATTAR_OPACITY, COSFloat(effectiveOpacity))
+        stamp.colorArgb?.let { annot.cosObject.setInt(COS_MATTAR_COLOR_ARGB, it) }
         if (abs(rotDeg) > 0.01f) {
             annot.cosObject.setItem(COS_MATTAR_ROTATION_DEG, COSFloat(rotDeg))
         }
@@ -1931,6 +2033,13 @@ class PdfDocumentOperations(
         PDPageContentStream(doc, appStream).use { cs ->
             cs.saveGraphicsState()
             applyAppearanceCenterRotation(cs, w, h, rotW, rotH, rotDeg)
+            if (effectiveOpacity < 0.999f) {
+                val gState = PDExtendedGraphicsState().apply {
+                    strokingAlphaConstant = effectiveOpacity
+                    nonStrokingAlphaConstant = effectiveOpacity
+                }
+                cs.setGraphicsStateParameters(gState)
+            }
             cs.setStrokingColor(r, g, b)
             cs.setLineWidth(2.2f)
             cs.addRect(1.5f, 1.5f, (w - 3f).coerceAtLeast(4f), (h - 3f).coerceAtLeast(4f))
@@ -1970,6 +2079,556 @@ class PdfDocumentOperations(
     }
 
     // ---------------------------------------------------------------------------------------------
+    // FreeText Annotations (/Subtype /FreeText)
+    // ---------------------------------------------------------------------------------------------
+
+    private val COS_MATTAR_FREETEXT_ID = COSName.getPDFName("MattarFreeTextId")
+    private val COS_MATTAR_FREETEXT_X = COSName.getPDFName("MattarFreeTextX")
+    private val COS_MATTAR_FREETEXT_Y = COSName.getPDFName("MattarFreeTextY")
+    private val COS_MATTAR_FREETEXT_W = COSName.getPDFName("MattarFreeTextW")
+    private val COS_MATTAR_FREETEXT_H = COSName.getPDFName("MattarFreeTextH")
+    private val COS_MATTAR_FREETEXT_FONT_FAMILY = COSName.getPDFName("MattarFreeTextFontFamily")
+    private val COS_MATTAR_FREETEXT_FONT_SIZE = COSName.getPDFName("MattarFreeTextFontSize")
+    private val COS_MATTAR_FREETEXT_TEXT_COLOR = COSName.getPDFName("MattarFreeTextTextColor")
+    private val COS_MATTAR_FREETEXT_FILL_COLOR = COSName.getPDFName("MattarFreeTextFillColor")
+    private val COS_MATTAR_FREETEXT_BORDER_COLOR = COSName.getPDFName("MattarFreeTextBorderColor")
+    private val COS_MATTAR_FREETEXT_BORDER_WIDTH = COSName.getPDFName("MattarFreeTextBorderWidth")
+
+    internal data class ParsedFreeTextDa(
+        val fontFamily: String? = null,
+        val fontSize: Float? = null,
+        val textColorArgb: Int? = null,
+    )
+
+    private fun readFreeTextId(annot: PDAnnotation, pageIndex: Int, annotIdx: Int): String =
+        annot.cosObject.getString(COS_MATTAR_FREETEXT_ID)
+            ?: annot.annotationName?.removePrefix("mattar_freetext_")?.takeIf { it.isNotBlank() }
+            ?: "freetext_${pageIndex}_$annotIdx"
+
+    internal fun resolveFreeTextType1Font(fontFamily: String): Pair<PDType1Font, String> {
+        val norm = fontFamily.lowercase(Locale.US)
+        return when {
+            norm.contains("times") || norm.contains("serif") || norm == "tiro" ->
+                PDType1Font.TIMES_ROMAN to "TiRo"
+            norm.contains("cour") || norm.contains("mono") ->
+                PDType1Font.COURIER to "Cour"
+            else -> PDType1Font.HELVETICA to "Helv"
+        }
+    }
+
+    internal fun sanitizeWinAnsiText(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            when (ch) {
+                '\r' -> {
+                    if (i + 1 < raw.length && raw[i + 1] == '\n') i++
+                    sb.append('\n')
+                }
+                '\n' -> sb.append('\n')
+                '\t' -> sb.append("    ")
+                '\u2018', '\u2019' -> sb.append('\'')
+                '\u201C', '\u201D' -> sb.append('"')
+                '\u2013', '\u2014' -> sb.append('-')
+                '\u2026' -> sb.append("...")
+                '\u2022' -> sb.append('*')
+                '\u00A0' -> sb.append(' ')
+                else -> {
+                    val code = ch.code
+                    if (code in 0x20..0x7E || (code in 0xA0..0xFF && WinAnsiEncoding.INSTANCE.contains(code))) {
+                        sb.append(ch)
+                    } else if (!ch.isISOControl()) {
+                        sb.append('?')
+                    }
+                }
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    internal fun parseFreeTextDefaultAppearance(da: String?): ParsedFreeTextDa {
+        if (da.isNullOrBlank()) return ParsedFreeTextDa()
+        var fontFamily: String? = null
+        var fontSize: Float? = null
+        var textColor: Int? = null
+
+        val tfMatch = Regex("""/([A-Za-z0-9_+.\-]+)\s+([0-9]+(?:\.[0-9]+)?)\s+Tf""").find(da)
+        if (tfMatch != null) {
+            val rawFont = tfMatch.groupValues[1].lowercase(Locale.US)
+            fontFamily = when {
+                rawFont.contains("tiro") || rawFont.contains("times") || rawFont.contains("serif") -> "Times"
+                rawFont.contains("cour") || rawFont.contains("mono") -> "Courier"
+                else -> "Helvetica"
+            }
+            val parsedSize = tfMatch.groupValues[2].toFloatOrNull()
+            if (parsedSize != null && parsedSize > 0.5f) {
+                fontSize = parsedSize.coerceIn(6f, 96f)
+            }
+        }
+
+        val rgMatch = Regex("""([0-9]*\.?[0-9]+)\s+([0-9]*\.?[0-9]+)\s+([0-9]*\.?[0-9]+)\s+rg\b""").find(da)
+        if (rgMatch != null) {
+            val r = rgMatch.groupValues[1].toFloatOrNull()
+            val g = rgMatch.groupValues[2].toFloatOrNull()
+            val b = rgMatch.groupValues[3].toFloatOrNull()
+            if (r != null && g != null && b != null) {
+                textColor = (0xFF shl 24) or
+                    ((r * 255f).roundToInt().coerceIn(0, 255) shl 16) or
+                    ((g * 255f).roundToInt().coerceIn(0, 255) shl 8) or
+                    (b * 255f).roundToInt().coerceIn(0, 255)
+            }
+        } else {
+            val gMatch = Regex("""([0-9]*\.?[0-9]+)\s+g\b""").find(da)
+            val gray = gMatch?.groupValues?.get(1)?.toFloatOrNull()
+            if (gray != null) {
+                val c = (gray * 255f).roundToInt().coerceIn(0, 255)
+                textColor = (0xFF shl 24) or (c shl 16) or (c shl 8) or c
+            } else {
+                val kMatch = Regex("""([0-9]*\.?[0-9]+)\s+([0-9]*\.?[0-9]+)\s+([0-9]*\.?[0-9]+)\s+([0-9]*\.?[0-9]+)\s+k\b""").find(da)
+                if (kMatch != null) {
+                    val c = kMatch.groupValues[1].toFloatOrNull()
+                    val m = kMatch.groupValues[2].toFloatOrNull()
+                    val y = kMatch.groupValues[3].toFloatOrNull()
+                    val k = kMatch.groupValues[4].toFloatOrNull()
+                    if (c != null && m != null && y != null && k != null) {
+                        val r = ((1f - c) * (1f - k) * 255f).roundToInt().coerceIn(0, 255)
+                        val g = ((1f - m) * (1f - k) * 255f).roundToInt().coerceIn(0, 255)
+                        val b = ((1f - y) * (1f - k) * 255f).roundToInt().coerceIn(0, 255)
+                        textColor = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+            }
+        }
+        return ParsedFreeTextDa(fontFamily = fontFamily, fontSize = fontSize, textColorArgb = textColor)
+    }
+
+    private fun visualRectToPdfRect(
+        vx: Float,
+        vy: Float,
+        vw: Float,
+        vh: Float,
+        crop: PDRectangle,
+        rotation: Int,
+    ): PDRectangle {
+        val c0 = visualPointToPdfPoint(vx, vy, crop, rotation)
+        val c1 = visualPointToPdfPoint(vx + vw, vy, crop, rotation)
+        val c2 = visualPointToPdfPoint(vx + vw, vy + vh, crop, rotation)
+        val c3 = visualPointToPdfPoint(vx, vy + vh, crop, rotation)
+        val minX = minOf(c0.first, c1.first, c2.first, c3.first)
+        val maxX = maxOf(c0.first, c1.first, c2.first, c3.first)
+        val minY = minOf(c0.second, c1.second, c2.second, c3.second)
+        val maxY = maxOf(c0.second, c1.second, c2.second, c3.second)
+        return PDRectangle(minX, minY, (maxX - minX).coerceAtLeast(1f), (maxY - minY).coerceAtLeast(1f))
+    }
+
+    private fun wrapFreeTextLines(
+        text: String,
+        font: PDType1Font,
+        fontSize: Float,
+        maxWidthPt: Float,
+    ): List<String> {
+        val safeMaxW = maxWidthPt.coerceAtLeast(fontSize)
+        val out = mutableListOf<String>()
+        val paragraphs = text.split('\n')
+        for (para in paragraphs) {
+            if (para.isEmpty()) {
+                out.add("")
+                continue
+            }
+            val words = para.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) {
+                out.add("")
+                continue
+            }
+            var current = ""
+            for (word in words) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                val candW = runCatching { font.getStringWidth(candidate) / 1000f * fontSize }.getOrDefault(candidate.length * fontSize * 0.55f)
+                if (candW <= safeMaxW) {
+                    current = candidate
+                } else {
+                    if (current.isNotEmpty()) {
+                        out.add(current)
+                        current = ""
+                    }
+                    val wordW = runCatching { font.getStringWidth(word) / 1000f * fontSize }.getOrDefault(word.length * fontSize * 0.55f)
+                    if (wordW <= safeMaxW) {
+                        current = word
+                    } else {
+                        var chunk = ""
+                        for (ch in word) {
+                            val nextChunk = chunk + ch
+                            val nextW = runCatching { font.getStringWidth(nextChunk) / 1000f * fontSize }.getOrDefault(nextChunk.length * fontSize * 0.55f)
+                            if (nextW <= safeMaxW || chunk.isEmpty()) {
+                                chunk = nextChunk
+                            } else {
+                                out.add(chunk)
+                                chunk = ch.toString()
+                            }
+                        }
+                        current = chunk
+                    }
+                }
+            }
+            if (current.isNotEmpty()) {
+                out.add(current)
+            }
+        }
+        return out
+    }
+
+    private fun buildFreeTextAppearanceStream(
+        doc: PDDocument,
+        freeText: PdfFreeTextAnnotation,
+        visualW: Float,
+        visualH: Float,
+        bboxW: Float,
+        bboxH: Float,
+        rotDeg: Float,
+        pageRotation: Int,
+    ): PDAppearanceStream {
+        val effectiveOpacity = freeText.opacity.coerceIn(0.05f, 1f)
+        val (font, _) = resolveFreeTextType1Font(freeText.fontFamily)
+        val fontSize = freeText.fontSize.coerceIn(6f, 96f)
+        val borderW = freeText.borderWidth.coerceIn(0.5f, 12f)
+        val safeText = sanitizeWinAnsiText(freeText.contents)
+
+        val appStream = PDAppearanceStream(doc)
+        appStream.resources = PDResources()
+        appStream.bBox = PDRectangle(0f, 0f, bboxW, bboxH)
+        PDPageContentStream(doc, appStream).use { cs ->
+            cs.saveGraphicsState()
+            val totalVisualRotRad = Math.toRadians((pageRotation - rotDeg).toDouble())
+            if (abs(pageRotation) > 0 || abs(rotDeg) > 0.01f) {
+                cs.transform(Matrix.getTranslateInstance(bboxW / 2f, bboxH / 2f))
+                cs.transform(Matrix.getRotateInstance(totalVisualRotRad, 0f, 0f))
+                cs.transform(Matrix.getTranslateInstance(-visualW / 2f, -visualH / 2f))
+            }
+            if (effectiveOpacity < 0.999f) {
+                val gState = PDExtendedGraphicsState().apply {
+                    strokingAlphaConstant = effectiveOpacity
+                    nonStrokingAlphaConstant = effectiveOpacity
+                }
+                cs.setGraphicsStateParameters(gState)
+            }
+
+            val inset = if (freeText.borderColor != null) borderW / 2f else 0f
+            val boxW = (visualW - inset * 2f).coerceAtLeast(2f)
+            val boxH = (visualH - inset * 2f).coerceAtLeast(2f)
+
+            freeText.fillColor?.let { fc ->
+                val fr = ((fc shr 16) and 0xFF) / 255f
+                val fg = ((fc shr 8) and 0xFF) / 255f
+                val fb = (fc and 0xFF) / 255f
+                cs.setNonStrokingColor(fr, fg, fb)
+                cs.addRect(inset, inset, boxW, boxH)
+                cs.fill()
+            }
+
+            freeText.borderColor?.let { bc ->
+                val br = ((bc shr 16) and 0xFF) / 255f
+                val bg = ((bc shr 8) and 0xFF) / 255f
+                val bb = (bc and 0xFF) / 255f
+                cs.setStrokingColor(br, bg, bb)
+                cs.setLineWidth(borderW)
+                cs.addRect(inset, inset, boxW, boxH)
+                cs.stroke()
+            }
+
+            if (safeText.isNotEmpty()) {
+                val pad = (4f + if (freeText.borderColor != null) borderW else 0f).coerceAtMost(visualW * 0.25f)
+                val innerW = (visualW - pad * 2f).coerceAtLeast(fontSize)
+                val lines = wrapFreeTextLines(safeText, font, fontSize, innerW)
+                val lineHeight = fontSize * 1.25f
+                val tr = ((freeText.textColor shr 16) and 0xFF) / 255f
+                val tg = ((freeText.textColor shr 8) and 0xFF) / 255f
+                val tb = (freeText.textColor and 0xFF) / 255f
+                cs.setNonStrokingColor(tr, tg, tb)
+                var curY = visualH - pad - fontSize * 0.85f
+                for (line in lines) {
+                    if (curY < pad * 0.25f) break
+                    if (line.isNotEmpty()) {
+                        val lineW = runCatching { font.getStringWidth(line) / 1000f * fontSize }
+                            .getOrDefault(line.length * fontSize * 0.55f)
+                        val startX = when (freeText.alignment) {
+                            TextAlignment.Center -> pad + ((innerW - lineW) / 2f).coerceAtLeast(0f)
+                            TextAlignment.Right -> pad + (innerW - lineW).coerceAtLeast(0f)
+                            else -> pad
+                        }
+                        runCatching {
+                            cs.beginText()
+                            try {
+                                cs.setFont(font, fontSize)
+                                cs.newLineAtOffset(startX, curY)
+                                cs.showText(line)
+                            } finally {
+                                cs.endText()
+                            }
+                        }
+                    }
+                    curY -= lineHeight
+                }
+            }
+            cs.restoreGraphicsState()
+        }
+        return appStream
+    }
+
+    private fun buildFreeTextAnnotation(
+        doc: PDDocument,
+        page: PDPage,
+        freeText: PdfFreeTextAnnotation,
+    ): PDAnnotationMarkup {
+        val crop = page.cropBox ?: page.mediaBox
+        val rotation = ((page.rotation % 360) + 360) % 360
+        val w = freeText.width.coerceAtLeast(32f)
+        val h = freeText.height.coerceAtLeast(20f)
+        val rotDeg = normalizeAnnotationRotation(freeText.rotationDegrees)
+        val effectiveOpacity = freeText.opacity.coerceIn(0.05f, 1f)
+        val fontSize = freeText.fontSize.coerceIn(6f, 96f)
+        val borderW = freeText.borderWidth.coerceIn(0.5f, 12f)
+        val (_, pdfFontName) = resolveFreeTextType1Font(freeText.fontFamily)
+
+        val (rotVisualW, rotVisualH) = rotatedAnnotationBoundsSize(w, h, rotDeg)
+        val centerVisualX = freeText.x + w / 2f
+        val centerVisualY = freeText.y + h / 2f
+        val annotRect = visualRectToPdfRect(
+            vx = centerVisualX - rotVisualW / 2f,
+            vy = centerVisualY - rotVisualH / 2f,
+            vw = rotVisualW,
+            vh = rotVisualH,
+            crop = crop,
+            rotation = rotation,
+        )
+
+        val tr = ((freeText.textColor shr 16) and 0xFF) / 255f
+        val tg = ((freeText.textColor shr 8) and 0xFF) / 255f
+        val tb = (freeText.textColor and 0xFF) / 255f
+        val daString = String.format(Locale.US, "/%s %.2f Tf %.4f %.4f %.4f rg", pdfFontName, fontSize, tr, tg, tb)
+        val quadding = when (freeText.alignment) {
+            TextAlignment.Center -> 1
+            TextAlignment.Right -> 2
+            else -> 0
+        }
+
+        val annot = PDAnnotationMarkup()
+        annot.cosObject.setName(COSName.SUBTYPE, "FreeText")
+        annot.rectangle = annotRect
+        annot.contents = freeText.contents
+        annot.annotationName = "mattar_freetext_${freeText.id}"
+        annot.isPrinted = true
+        annot.constantOpacity = effectiveOpacity
+        annot.cosObject.setItem(COSName.CA, COSFloat(effectiveOpacity))
+        annot.cosObject.setString(COSName.DA, daString)
+        annot.cosObject.setInt(COSName.Q, quadding)
+        freeText.fillColor?.let { fc ->
+            val fr = ((fc shr 16) and 0xFF) / 255f
+            val fg = ((fc shr 8) and 0xFF) / 255f
+            val fb = (fc and 0xFF) / 255f
+            annot.color = PDColor(floatArrayOf(fr, fg, fb), PDDeviceRGB.INSTANCE)
+        }
+        annot.borderStyle = PDBorderStyleDictionary().apply {
+            width = if (freeText.borderColor != null) borderW else 0f
+        }
+
+        annot.cosObject.setString(COS_MATTAR_FREETEXT_ID, freeText.id)
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_X, COSFloat(freeText.x))
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_Y, COSFloat(freeText.y))
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_W, COSFloat(w))
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_H, COSFloat(h))
+        annot.cosObject.setString(COS_MATTAR_FREETEXT_FONT_FAMILY, freeText.fontFamily)
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_FONT_SIZE, COSFloat(fontSize))
+        annot.cosObject.setInt(COS_MATTAR_FREETEXT_TEXT_COLOR, freeText.textColor)
+        freeText.fillColor?.let { annot.cosObject.setInt(COS_MATTAR_FREETEXT_FILL_COLOR, it) }
+        freeText.borderColor?.let { annot.cosObject.setInt(COS_MATTAR_FREETEXT_BORDER_COLOR, it) }
+        annot.cosObject.setItem(COS_MATTAR_FREETEXT_BORDER_WIDTH, COSFloat(borderW))
+        annot.cosObject.setItem(COS_MATTAR_OPACITY, COSFloat(effectiveOpacity))
+        if (abs(rotDeg) > 0.01f) {
+            annot.cosObject.setItem(COS_MATTAR_ROTATION_DEG, COSFloat(rotDeg))
+        }
+
+        val appStream = buildFreeTextAppearanceStream(
+            doc = doc,
+            freeText = freeText.copy(width = w, height = h, fontSize = fontSize, borderWidth = borderW, opacity = effectiveOpacity),
+            visualW = w,
+            visualH = h,
+            bboxW = annotRect.width,
+            bboxH = annotRect.height,
+            rotDeg = rotDeg,
+            pageRotation = rotation,
+        )
+        val appDict = PDAppearanceDictionary()
+        appDict.setNormalAppearance(appStream)
+        annot.appearance = appDict
+        return annot
+    }
+
+    private fun parseFreeTextAnnotation(
+        annot: PDAnnotation,
+        pageIndex: Int,
+        annotIdx: Int,
+        crop: PDRectangle,
+        rotation: Int,
+    ): PdfFreeTextAnnotation? {
+        val hasStoredGeom = annot.cosObject.containsKey(COS_MATTAR_FREETEXT_X) &&
+            annot.cosObject.containsKey(COS_MATTAR_FREETEXT_Y) &&
+            annot.cosObject.containsKey(COS_MATTAR_FREETEXT_W) &&
+            annot.cosObject.containsKey(COS_MATTAR_FREETEXT_H)
+        val vx: Float
+        val vy: Float
+        val vw: Float
+        val vh: Float
+        if (hasStoredGeom) {
+            vx = annot.cosObject.getFloat(COS_MATTAR_FREETEXT_X)
+            vy = annot.cosObject.getFloat(COS_MATTAR_FREETEXT_Y)
+            vw = annot.cosObject.getFloat(COS_MATTAR_FREETEXT_W)
+            vh = annot.cosObject.getFloat(COS_MATTAR_FREETEXT_H)
+        } else {
+            val rect = annot.rectangle ?: return null
+            val visual = pdfRectToVisualRect(rect, crop, rotation) ?: return null
+            vx = visual.left
+            vy = visual.top
+            vw = visual.width()
+            vh = visual.height()
+        }
+        if (vx.isNaN() || vy.isNaN() || vw.isNaN() || vh.isNaN() || vw <= 1f || vh <= 1f) return null
+
+        val parsedDa = parseFreeTextDefaultAppearance(annot.cosObject.getString(COSName.DA))
+        val fontFamily = annot.cosObject.getString(COS_MATTAR_FREETEXT_FONT_FAMILY)
+            ?.takeIf { it.isNotBlank() }
+            ?: parsedDa.fontFamily
+            ?: "Helvetica"
+        val rawFontSize = if (annot.cosObject.containsKey(COS_MATTAR_FREETEXT_FONT_SIZE)) {
+            annot.cosObject.getFloat(COS_MATTAR_FREETEXT_FONT_SIZE)
+        } else {
+            parsedDa.fontSize ?: 14f
+        }
+        val fontSize = rawFontSize.takeIf { !it.isNaN() && it > 0.5f }?.coerceIn(6f, 96f) ?: 14f
+        val textColor = if (annot.cosObject.containsKey(COS_MATTAR_FREETEXT_TEXT_COLOR)) {
+            annot.cosObject.getInt(COS_MATTAR_FREETEXT_TEXT_COLOR)
+        } else {
+            parsedDa.textColorArgb ?: 0xFF1A1A1E.toInt()
+        }
+        val quadding = annot.cosObject.getInt(COSName.Q, 0)
+        val alignment = when (quadding) {
+            1 -> TextAlignment.Center
+            2 -> TextAlignment.Right
+            else -> TextAlignment.Left
+        }
+        val fillColor = if (annot.cosObject.containsKey(COS_MATTAR_FREETEXT_FILL_COLOR)) {
+            annot.cosObject.getInt(COS_MATTAR_FREETEXT_FILL_COLOR)
+        } else {
+            pdColorToArgb(annot.color)
+        }
+        val rawBorderW = if (annot.cosObject.containsKey(COS_MATTAR_FREETEXT_BORDER_WIDTH)) {
+            annot.cosObject.getFloat(COS_MATTAR_FREETEXT_BORDER_WIDTH)
+        } else {
+            (annot as? PDAnnotationMarkup)?.borderStyle?.width ?: 0f
+        }
+        val borderWidth = rawBorderW.takeIf { !it.isNaN() && it >= 0f }?.coerceIn(0f, 12f) ?: 0f
+        val borderColor = if (annot.cosObject.containsKey(COS_MATTAR_FREETEXT_BORDER_COLOR)) {
+            annot.cosObject.getInt(COS_MATTAR_FREETEXT_BORDER_COLOR)
+        } else if (borderWidth > 0.01f && !annot.cosObject.containsKey(COS_MATTAR_FREETEXT_ID)) {
+            textColor
+        } else {
+            null
+        }
+        val rawOpacity = when {
+            annot.cosObject.containsKey(COS_MATTAR_OPACITY) -> annot.cosObject.getFloat(COS_MATTAR_OPACITY)
+            annot.cosObject.containsKey(COSName.CA) -> annot.cosObject.getFloat(COSName.CA)
+            else -> 1f
+        }
+        val opacity = rawOpacity.takeIf { !it.isNaN() && it > 0f }?.coerceIn(0.05f, 1f) ?: 1f
+        val rotationDegrees = if (annot.cosObject.containsKey(COS_MATTAR_ROTATION_DEG)) {
+            normalizeAnnotationRotation(annot.cosObject.getFloat(COS_MATTAR_ROTATION_DEG))
+        } else {
+            0f
+        }
+
+        return PdfFreeTextAnnotation(
+            id = readFreeTextId(annot, pageIndex, annotIdx),
+            pageIndex = pageIndex,
+            x = vx,
+            y = vy,
+            width = vw,
+            height = vh,
+            contents = annot.contents.orEmpty(),
+            textColor = textColor,
+            fontSize = fontSize,
+            fontFamily = fontFamily,
+            alignment = alignment,
+            fillColor = fillColor,
+            borderColor = borderColor,
+            borderWidth = if (borderWidth > 0f) borderWidth else 1f,
+            opacity = opacity,
+            rotationDegrees = rotationDegrees,
+        )
+    }
+
+    fun addFreeTextAnnotation(file: File, freeText: PdfFreeTextAnnotation): Boolean {
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (freeText.pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(freeText.pageIndex)
+            val annot = buildFreeTextAnnotation(doc, page, freeText)
+            page.annotations.add(annot)
+            true
+        }
+    }
+
+    fun extractFreeTextAnnotations(file: File): List<PdfFreeTextAnnotation> {
+        return PdfBoxMemory.withDocument(file, emptyList()) { doc ->
+            extractFreeTextAnnotations(doc)
+        }
+    }
+
+    fun extractFreeTextAnnotations(doc: PDDocument): List<PdfFreeTextAnnotation> =
+        extractFreeTextAnnotations(doc, (0 until doc.numberOfPages).toSet())
+
+    fun extractFreeTextAnnotations(doc: PDDocument, pageIndices: Set<Int>): List<PdfFreeTextAnnotation> {
+        if (pageIndices.isEmpty()) return emptyList()
+        return runCatching {
+            val result = mutableListOf<PdfFreeTextAnnotation>()
+            val totalPages = doc.numberOfPages
+            for (pageIndex in pageIndices.sorted()) {
+                if (pageIndex !in 0 until totalPages) continue
+                val page = doc.getPage(pageIndex)
+                val crop = page.cropBox ?: page.mediaBox ?: continue
+                val rotation = ((page.rotation % 360) + 360) % 360
+                page.annotations.forEachIndexed { annotIdx, annot ->
+                    val subtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
+                    if (subtype != "FreeText") return@forEachIndexed
+                    parseFreeTextAnnotation(annot, pageIndex, annotIdx, crop, rotation)?.let(result::add)
+                }
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    fun updateFreeTextAnnotation(file: File, updated: PdfFreeTextAnnotation): Boolean =
+        updatePageAnnotation(
+            file = file,
+            pageIndex = updated.pageIndex,
+            matches = { pi, idx, annot ->
+                annot.cosObject.getNameAsString(COSName.SUBTYPE) == "FreeText" &&
+                    readFreeTextId(annot, pi, idx) == updated.id
+            },
+            rebuild = { doc, page -> buildFreeTextAnnotation(doc, page, updated) },
+        )
+
+    fun deleteFreeTextAnnotation(file: File, pageIndex: Int, annotationId: String): Boolean =
+        deletePageAnnotation(
+            file = file,
+            pageIndex = pageIndex,
+            matches = { pi, idx, annot ->
+                annot.cosObject.getNameAsString(COSName.SUBTYPE) == "FreeText" &&
+                    readFreeTextId(annot, pi, idx) == annotationId
+            },
+        )
+
+    // ---------------------------------------------------------------------------------------------
     // Signatures & Form Filling
     // ---------------------------------------------------------------------------------------------
 
@@ -1999,97 +2658,332 @@ class PdfDocumentOperations(
         }
     }
 
-    fun addFormMark(
+    private val COS_MATTAR_FORM_MARK_TAG = COSName.getPDFName("MattarFM")
+    private val COS_MATTAR_FORM_MARK_ID = COSName.getPDFName("MattarFormMarkId")
+    private val COS_MATTAR_FORM_MARK_TYPE = COSName.getPDFName("MattarFormMarkType")
+    private val COS_MATTAR_FORM_MARK_TEXT = COSName.getPDFName("MattarFormMarkText")
+    private val COS_MATTAR_FORM_MARK_X = COSName.getPDFName("MattarFormMarkX")
+    private val COS_MATTAR_FORM_MARK_Y = COSName.getPDFName("MattarFormMarkY")
+    private val COS_MATTAR_FORM_MARK_W = COSName.getPDFName("MattarFormMarkW")
+    private val COS_MATTAR_FORM_MARK_H = COSName.getPDFName("MattarFormMarkH")
+    private val COS_MATTAR_FORM_MARK_FONT_SIZE = COSName.getPDFName("MattarFormMarkFontSize")
+
+    private fun buildFormMarkXObject(
+        doc: PDDocument,
+        mark: PdfTrackedFormMark,
+    ): PDFormXObject {
+        val form = PDAppearanceStream(doc)
+        form.resources = PDResources()
+        val w = mark.width.coerceAtLeast(10f)
+        val h = mark.height.coerceAtLeast(10f)
+        val fontSize = mark.fontSize.coerceIn(8f, 72f)
+        form.bBox = PDRectangle(0f, 0f, w, h)
+        form.cosObject.setString(COS_MATTAR_FORM_MARK_ID, mark.id)
+        form.cosObject.setString(COS_MATTAR_FORM_MARK_TYPE, mark.markType)
+        form.cosObject.setString(COS_MATTAR_FORM_MARK_TEXT, mark.text)
+        form.cosObject.setItem(COS_MATTAR_FORM_MARK_X, COSFloat(mark.x))
+        form.cosObject.setItem(COS_MATTAR_FORM_MARK_Y, COSFloat(mark.y))
+        form.cosObject.setItem(COS_MATTAR_FORM_MARK_W, COSFloat(w))
+        form.cosObject.setItem(COS_MATTAR_FORM_MARK_H, COSFloat(h))
+        form.cosObject.setItem(COS_MATTAR_FORM_MARK_FONT_SIZE, COSFloat(fontSize))
+        form.cosObject.setInt(COS_MATTAR_COLOR_ARGB, mark.color)
+
+        val r = ((mark.color shr 16) and 0xFF) / 255f
+        val g = ((mark.color shr 8) and 0xFF) / 255f
+        val b = (mark.color and 0xFF) / 255f
+
+        PDPageContentStream(doc, form).use { cs ->
+            cs.saveGraphicsState()
+            when (mark.markType) {
+                "check" -> {
+                    val pad = 2f
+                    val drawW = (w - pad * 2f).coerceAtLeast(4f)
+                    val drawH = (h - pad * 2f).coerceAtLeast(4f)
+                    cs.setStrokingColor(r, g, b)
+                    cs.setLineWidth((fontSize * 0.15f).coerceIn(1.5f, 4.5f))
+                    cs.setLineCapStyle(1)
+                    cs.setLineJoinStyle(1)
+                    cs.moveTo(pad, pad + drawH * 0.45f)
+                    cs.lineTo(pad + drawW * 0.38f, pad)
+                    cs.lineTo(pad + drawW, pad + drawH * 0.95f)
+                    cs.stroke()
+                }
+                "cross" -> {
+                    val pad = 2f
+                    val drawW = (w - pad * 2f).coerceAtLeast(4f)
+                    val drawH = (h - pad * 2f).coerceAtLeast(4f)
+                    cs.setStrokingColor(r, g, b)
+                    cs.setLineWidth((fontSize * 0.15f).coerceIn(1.5f, 4.5f))
+                    cs.setLineCapStyle(1)
+                    cs.moveTo(pad, pad + drawH)
+                    cs.lineTo(pad + drawW, pad)
+                    cs.moveTo(pad + drawW, pad + drawH)
+                    cs.lineTo(pad, pad)
+                    cs.stroke()
+                }
+                "dot" -> {
+                    cs.setNonStrokingColor(r, g, b)
+                    val radius = (min(w, h) * 0.42f).coerceAtLeast(3f)
+                    drawEllipse(cs, w / 2f, h / 2f, radius, radius)
+                    cs.fill()
+                }
+                "circle" -> {
+                    cs.setStrokingColor(r, g, b)
+                    val strokeW = (fontSize * 0.13f).coerceIn(1.4f, 4f)
+                    cs.setLineWidth(strokeW)
+                    val rx = (w / 2f - strokeW).coerceAtLeast(3f)
+                    val ry = (h / 2f - strokeW).coerceAtLeast(3f)
+                    drawEllipse(cs, w / 2f, h / 2f, rx, ry)
+                    cs.stroke()
+                }
+                "line" -> {
+                    cs.setStrokingColor(r, g, b)
+                    cs.setLineWidth((fontSize * 0.13f).coerceIn(1.4f, 4f))
+                    cs.setLineCapStyle(1)
+                    cs.moveTo(2f, h / 2f)
+                    cs.lineTo((w - 2f).coerceAtLeast(4f), h / 2f)
+                    cs.stroke()
+                }
+                else -> {
+                    val safeText = sanitizeWinAnsiText(mark.text)
+                    runCatching {
+                        cs.setNonStrokingColor(r, g, b)
+                        cs.beginText()
+                        try {
+                            cs.setFont(PDType1Font.HELVETICA_BOLD, fontSize)
+                            cs.newLineAtOffset(4f, (h - fontSize * 0.78f) / 2f)
+                            cs.showText(safeText)
+                        } finally {
+                            cs.endText()
+                        }
+                    }
+                }
+            }
+            cs.restoreGraphicsState()
+        }
+        return form
+    }
+
+    private fun appendTrackedFormMarkToPage(
+        doc: PDDocument,
+        page: PDPage,
+        mark: PdfTrackedFormMark,
+    ) {
+        val crop = page.cropBox ?: page.mediaBox
+        val pageH = crop.height
+        val cropX = crop.lowerLeftX
+        val cropY = crop.lowerLeftY
+        val formXObject = buildFormMarkXObject(doc, mark)
+        val propsDict = COSDictionary().apply {
+            setString(COS_MATTAR_FORM_MARK_ID, mark.id)
+        }
+        val pdfX = cropX + mark.x
+        val pdfY = cropY + pageH - mark.y - mark.height
+        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+            cs.beginMarkedContent(COS_MATTAR_FORM_MARK_TAG, PDPropertyList.create(propsDict))
+            cs.saveGraphicsState()
+            cs.transform(Matrix.getTranslateInstance(pdfX, pdfY))
+            cs.drawForm(formXObject)
+            cs.restoreGraphicsState()
+            cs.endMarkedContent()
+        }
+    }
+
+    private fun stripTrackedFormMarkFromPage(
+        doc: PDDocument,
+        page: PDPage,
+        markId: String,
+    ): Boolean {
+        val resources = page.resources
+        var removedXObject = false
+        val xObjDict = resources?.cosObject?.getDictionaryObject(COSName.XOBJECT) as? COSDictionary
+        if (xObjDict != null) {
+            val matchingKeys = mutableListOf<COSName>()
+            for (name in resources.xObjectNames) {
+                val form = runCatching { resources.getXObject(name) as? PDFormXObject }.getOrNull() ?: continue
+                if (form.cosObject.getString(COS_MATTAR_FORM_MARK_ID) == markId) {
+                    matchingKeys.add(name)
+                }
+            }
+            matchingKeys.forEach { key ->
+                xObjDict.removeItem(key)
+                removedXObject = true
+            }
+        }
+
+        val parser = PDFStreamParser(page)
+        parser.parse()
+        val tokens = parser.tokens
+        val output = ArrayList<Any>(tokens.size)
+        var removedStreamBlock = false
+        var skipDepth = 0
+        var idx = 0
+        while (idx < tokens.size) {
+            val token = tokens[idx]
+            if (skipDepth > 0) {
+                if (token is Operator) {
+                    when (token.name) {
+                        "BMC", "BDC" -> skipDepth++
+                        "EMC" -> skipDepth--
+                    }
+                }
+                idx++
+                continue
+            }
+            if (token is Operator && token.name == "BDC" && output.size >= 2) {
+                val propOperand = output[output.size - 1]
+                val tagOperand = output[output.size - 2]
+                if (tagOperand is COSName && tagOperand == COS_MATTAR_FORM_MARK_TAG) {
+                    val foundId = when (propOperand) {
+                        is COSDictionary -> propOperand.getString(COS_MATTAR_FORM_MARK_ID)
+                        is COSName -> resources?.getProperties(propOperand)?.cosObject?.getString(COS_MATTAR_FORM_MARK_ID)
+                        else -> null
+                    }
+                    if (foundId == markId) {
+                        output.removeAt(output.size - 1)
+                        output.removeAt(output.size - 1)
+                        skipDepth = 1
+                        removedStreamBlock = true
+                        idx++
+                        continue
+                    }
+                }
+            }
+            output.add(token)
+            idx++
+        }
+
+        if (!removedStreamBlock && !removedXObject) return false
+
+        val newStream = PDStream(doc)
+        newStream.createOutputStream(COSName.FLATE_DECODE).use { out ->
+            ContentStreamWriter(out).writeTokens(output)
+        }
+        page.setContents(newStream)
+        return true
+    }
+
+    fun addTrackedFormMark(
         file: File,
         pageIndex: Int,
-        markType: String, // "check", "cross", "date", "text"
+        markType: String,
         text: String,
         x: Float,
         y: Float,
         fontSize: Float = 14f,
         color: Int = 0x1A1A1E,
-    ): Boolean {
-        return PdfBoxMemory.editDocument(file) { doc ->
+        widthPt: Float? = null,
+        heightPt: Float? = null,
+        markId: String = "fm_${UUID.randomUUID()}",
+    ): PdfTrackedFormMark? {
+        val (defaultW, defaultH) = computeFormMarkBoundsPt(markType, text, fontSize)
+        val mark = PdfTrackedFormMark(
+            id = markId,
+            pageIndex = pageIndex,
+            markType = markType,
+            text = text,
+            x = x,
+            y = y,
+            width = (widthPt ?: defaultW).coerceAtLeast(10f),
+            height = (heightPt ?: defaultH).coerceAtLeast(10f),
+            fontSize = fontSize.coerceIn(8f, 72f),
+            color = color,
+        )
+        val ok = PdfBoxMemory.editDocument(file) { doc ->
+            if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
             val page = doc.getPage(pageIndex)
-            val crop = page.cropBox
-            val pageH = crop.height
-            val cropX = crop.lowerLeftX
-            val cropY = crop.lowerLeftY
-
-            PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                cs.saveGraphicsState()
-                val r = ((color shr 16) and 0xFF) / 255f
-                val g = ((color shr 8) and 0xFF) / 255f
-                val b = (color and 0xFF) / 255f
-
-                when (markType) {
-                    "check" -> {
-                        cs.setStrokingColor(r, g, b)
-                        cs.setLineWidth(2.2f)
-                        cs.setLineCapStyle(1)
-                        cs.setLineJoinStyle(1)
-                        val baseX = cropX + x
-                        val baseY = cropY + pageH - y - fontSize
-                        cs.moveTo(baseX, baseY + fontSize * 0.45f)
-                        cs.lineTo(baseX + fontSize * 0.38f, baseY)
-                        cs.lineTo(baseX + fontSize * 1.0f, baseY + fontSize * 0.95f)
-                        cs.stroke()
-                    }
-                    "cross" -> {
-                        cs.setStrokingColor(r, g, b)
-                        cs.setLineWidth(2.2f)
-                        cs.setLineCapStyle(1)
-                        val baseX = cropX + x
-                        val baseY = cropY + pageH - y - fontSize
-                        cs.moveTo(baseX, baseY + fontSize)
-                        cs.lineTo(baseX + fontSize, baseY)
-                        cs.moveTo(baseX + fontSize, baseY + fontSize)
-                        cs.lineTo(baseX, baseY)
-                        cs.stroke()
-                    }
-                    "dot" -> {
-                        cs.setNonStrokingColor(r, g, b)
-                        val radius = (fontSize * 0.32f).coerceAtLeast(3f)
-                        val cx = cropX + x + radius
-                        val cy = cropY + pageH - y - radius
-                        drawEllipse(cs, cx, cy, radius, radius)
-                        cs.fill()
-                    }
-                    "circle" -> {
-                        cs.setStrokingColor(r, g, b)
-                        cs.setLineWidth(1.8f)
-                        val rx = (fontSize * 0.65f).coerceAtLeast(7f)
-                        val ry = (fontSize * 0.65f).coerceAtLeast(7f)
-                        val cx = cropX + x + rx
-                        val cy = cropY + pageH - y - ry
-                        drawEllipse(cs, cx, cy, rx, ry)
-                        cs.stroke()
-                    }
-                    "line" -> {
-                        cs.setStrokingColor(r, g, b)
-                        cs.setLineWidth(1.8f)
-                        cs.setLineCapStyle(1)
-                        val baseX = cropX + x
-                        val baseY = cropY + pageH - y
-                        val lineLen = (fontSize * 3.2f).coerceAtLeast(36f)
-                        cs.moveTo(baseX, baseY)
-                        cs.lineTo(baseX + lineLen, baseY)
-                        cs.stroke()
-                    }
-                    else -> { // date, text
-                        runCatching {
-                            cs.setNonStrokingColor(r, g, b)
-                            cs.beginText()
-                            cs.setFont(PDType1Font.HELVETICA_BOLD, fontSize)
-                            cs.newLineAtOffset(cropX + x, cropY + pageH - y - fontSize)
-                            cs.showText(text)
-                            cs.endText()
-                        }
-                    }
-                }
-                cs.restoreGraphicsState()
-            }
+            appendTrackedFormMarkToPage(doc, page, mark)
             true
+        }
+        return if (ok) mark else null
+    }
+
+    fun addFormMark(
+        file: File,
+        pageIndex: Int,
+        markType: String, // "check", "cross", "dot", "circle", "line", "date", "text"
+        text: String,
+        x: Float,
+        y: Float,
+        fontSize: Float = 14f,
+        color: Int = 0x1A1A1E,
+    ): Boolean = addTrackedFormMark(
+        file = file,
+        pageIndex = pageIndex,
+        markType = markType,
+        text = text,
+        x = x,
+        y = y,
+        fontSize = fontSize,
+        color = color,
+    ) != null
+
+    fun extractTrackedFormMarks(file: File): List<PdfTrackedFormMark> =
+        PdfBoxMemory.withDocument(file, emptyList()) { doc -> extractTrackedFormMarks(doc) }
+
+    fun extractTrackedFormMarks(doc: PDDocument): List<PdfTrackedFormMark> =
+        extractTrackedFormMarks(doc, (0 until doc.numberOfPages).toSet())
+
+    fun extractTrackedFormMarks(doc: PDDocument, pageIndices: Set<Int>): List<PdfTrackedFormMark> {
+        if (pageIndices.isEmpty()) return emptyList()
+        return runCatching {
+            val result = mutableListOf<PdfTrackedFormMark>()
+            val totalPages = doc.numberOfPages
+            for (pageIndex in pageIndices.sorted()) {
+                if (pageIndex !in 0 until totalPages) continue
+                val page = doc.getPage(pageIndex)
+                val resources = page.resources ?: continue
+                for (name in resources.xObjectNames) {
+                    val form = runCatching { resources.getXObject(name) as? PDFormXObject }.getOrNull() ?: continue
+                    val id = form.cosObject.getString(COS_MATTAR_FORM_MARK_ID) ?: continue
+                    val markType = form.cosObject.getString(COS_MATTAR_FORM_MARK_TYPE) ?: continue
+                    val text = form.cosObject.getString(COS_MATTAR_FORM_MARK_TEXT).orEmpty()
+                    val x = form.cosObject.getFloat(COS_MATTAR_FORM_MARK_X)
+                    val y = form.cosObject.getFloat(COS_MATTAR_FORM_MARK_Y)
+                    val w = form.cosObject.getFloat(COS_MATTAR_FORM_MARK_W)
+                    val h = form.cosObject.getFloat(COS_MATTAR_FORM_MARK_H)
+                    val fontSize = form.cosObject.getFloat(COS_MATTAR_FORM_MARK_FONT_SIZE).takeIf { !it.isNaN() && it > 0f } ?: 14f
+                    val color = if (form.cosObject.containsKey(COS_MATTAR_COLOR_ARGB)) {
+                        form.cosObject.getInt(COS_MATTAR_COLOR_ARGB)
+                    } else {
+                        0xFF1A1A1E.toInt()
+                    }
+                    if (x.isNaN() || y.isNaN() || w.isNaN() || h.isNaN()) continue
+                    result.add(
+                        PdfTrackedFormMark(
+                            id = id,
+                            pageIndex = pageIndex,
+                            markType = markType,
+                            text = text,
+                            x = x,
+                            y = y,
+                            width = w,
+                            height = h,
+                            fontSize = fontSize,
+                            color = color,
+                        ),
+                    )
+                }
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    fun updateTrackedFormMark(file: File, updated: PdfTrackedFormMark): Boolean {
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (updated.pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(updated.pageIndex)
+            if (!stripTrackedFormMarkFromPage(doc, page, updated.id)) return@editDocument false
+            appendTrackedFormMarkToPage(doc, page, updated)
+            true
+        }
+    }
+
+    fun deleteTrackedFormMark(file: File, pageIndex: Int, markId: String): Boolean {
+        return PdfBoxMemory.editDocument(file) { doc ->
+            if (pageIndex !in 0 until doc.numberOfPages) return@editDocument false
+            val page = doc.getPage(pageIndex)
+            stripTrackedFormMarkFromPage(doc, page, markId)
         }
     }
 
@@ -3576,17 +4470,19 @@ class PdfDocumentOperations(
             }
 
             // 2. Flatten remaining visible annotations per page into static vector content
-            doc.pages.forEach { page ->
+            doc.pages.forEachIndexed { pageIndex, page ->
                 ensureActive()
                 val allAnnotations = page.annotations.toList()
-                if (allAnnotations.isEmpty()) return@forEach
+                if (allAnnotations.isEmpty()) return@forEachIndexed
 
+                val crop = page.cropBox ?: page.mediaBox
+                val pageRotation = ((page.rotation % 360) + 360) % 360
                 val popups = mutableListOf<PDAnnotation>()
                 val retained = mutableListOf<PDAnnotation>()
                 val retainedCosObjects = mutableSetOf<COSBase>()
                 val drawTasks = mutableListOf<Pair<PDAnnotation, (PDPageContentStream) -> Boolean>>()
 
-                for (annot in allAnnotations) {
+                for ((annotIdx, annot) in allAnnotations.withIndex()) {
                     val subtype = annot.cosObject.getNameAsString(COSName.SUBTYPE)
                     if (annot is PDAnnotationPopup || subtype == PDAnnotationPopup.SUB_TYPE) {
                         popups.add(annot)
@@ -3618,6 +4514,36 @@ class PdfDocumentOperations(
                                 },
                             )
                             continue
+                        }
+                    }
+
+                    // Synthesize fallback /AP stream for third-party /FreeText annotations lacking /AP
+                    if (subtype == "FreeText" && rect != null && crop != null) {
+                        val parsed = runCatching {
+                            parseFreeTextAnnotation(annot, pageIndex, annotIdx, crop, pageRotation)
+                        }.getOrNull()
+                        if (parsed != null) {
+                            val synthStream = runCatching {
+                                buildFreeTextAppearanceStream(
+                                    doc = doc,
+                                    freeText = parsed,
+                                    visualW = parsed.width,
+                                    visualH = parsed.height,
+                                    bboxW = rect.width.coerceAtLeast(1f),
+                                    bboxH = rect.height.coerceAtLeast(1f),
+                                    rotDeg = parsed.rotationDegrees,
+                                    pageRotation = pageRotation,
+                                )
+                            }.getOrNull()
+                            val placement = synthStream?.let { computeAppearancePlacementMatrix(it, rect) }
+                            if (synthStream != null && placement != null) {
+                                drawTasks.add(
+                                    annot to { cs ->
+                                        drawAppearanceStream(cs, synthStream, placement)
+                                    },
+                                )
+                                continue
+                            }
                         }
                     }
 

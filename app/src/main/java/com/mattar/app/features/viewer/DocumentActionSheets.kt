@@ -134,6 +134,7 @@ import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.DocumentMetadata
 import com.mattar.app.model.EncryptionConfig
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
 import com.mattar.app.model.PdfShapeAnnotation
@@ -1006,6 +1007,7 @@ private enum class CommentTypeFilter(@param:StringRes val labelRes: Int) {
     Drawings(R.string.viewer_comments_filter_drawings),
     Shapes(R.string.viewer_comments_filter_shapes),
     Stamps(R.string.viewer_comments_filter_stamps),
+    FreeText(R.string.viewer_comments_filter_freetext),
 }
 
 internal sealed class CommentEntry(
@@ -1025,7 +1027,17 @@ internal sealed class CommentEntry(
 
     class Shape(val shape: PdfShapeAnnotation) : CommentEntry("shape_${shape.id}", shape.pageIndex, shape.strokeColor)
 
-    class Stamp(val stamp: PdfStampAnnotation) : CommentEntry("stamp_${stamp.id}", stamp.pageIndex, stamp.stampType.colorArgb)
+    class Stamp(val stamp: PdfStampAnnotation) : CommentEntry(
+        "stamp_${stamp.id}",
+        stamp.pageIndex,
+        stamp.colorArgb ?: stamp.stampType.colorArgb,
+    )
+
+    class FreeText(val freeText: PdfFreeTextAnnotation) : CommentEntry(
+        "freetext_${freeText.id}",
+        freeText.pageIndex,
+        freeText.textColor,
+    )
 }
 
 internal fun formatAnnotationsExport(
@@ -1036,6 +1048,7 @@ internal fun formatAnnotationsExport(
     inks: List<PdfInkAnnotation> = emptyList(),
     shapes: List<PdfShapeAnnotation> = emptyList(),
     stamps: List<PdfStampAnnotation> = emptyList(),
+    freeTexts: List<PdfFreeTextAnnotation> = emptyList(),
     format: AnnotationExportFormat = AnnotationExportFormat.MARKDOWN,
 ): String {
     val entries = buildList {
@@ -1044,6 +1057,7 @@ internal fun formatAnnotationsExport(
         inks.forEach { add(CommentEntry.Ink(it)) }
         shapes.forEach { add(CommentEntry.Shape(it)) }
         stamps.forEach { add(CommentEntry.Stamp(it)) }
+        freeTexts.forEach { add(CommentEntry.FreeText(it)) }
     }.sortedBy { it.pageIndex }
 
     val title = documentName.ifBlank { resources.getString(R.string.viewer_comments_export_default_doc) }
@@ -1113,6 +1127,7 @@ private fun exportEntryLabelAndBody(resources: Resources, entry: CommentEntry): 
     }
     is CommentEntry.Shape -> resources.getString(R.string.viewer_comments_export_label_shape) to entry.shape.type.name
     is CommentEntry.Stamp -> resources.getString(R.string.viewer_comments_export_label_stamp) to (entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label)
+    is CommentEntry.FreeText -> resources.getString(R.string.viewer_comments_export_label_freetext) to entry.freeText.contents.trim()
 }
 
 internal fun commentEntryMatchesQuery(entry: CommentEntry, query: String): Boolean {
@@ -1139,6 +1154,8 @@ internal fun commentEntryMatchesQuery(entry: CommentEntry, query: String): Boole
                 .lowercase(java.util.Locale.US)
             "stamp".contains(q) || label.contains(q)
         }
+        is CommentEntry.FreeText ->
+            "freetext free text box".contains(q) || entry.freeText.contents.lowercase(java.util.Locale.US).contains(q)
     }
 }
 
@@ -1155,15 +1172,18 @@ fun CommentsSheet(
     inks: List<PdfInkAnnotation> = emptyList(),
     shapes: List<PdfShapeAnnotation> = emptyList(),
     stamps: List<PdfStampAnnotation> = emptyList(),
+    freeTexts: List<PdfFreeTextAnnotation> = emptyList(),
     documentName: String = "",
     onJumpToInk: (PdfInkAnnotation) -> Unit = {},
     onJumpToShape: (PdfShapeAnnotation) -> Unit = {},
     onJumpToStamp: (PdfStampAnnotation) -> Unit = {},
+    onJumpToFreeText: (PdfFreeTextAnnotation) -> Unit = {},
     onEditNote: ((PdfNoteAnnotation) -> Unit)? = null,
     onEditMarkupNote: ((PdfTextMarkupAnnotation) -> Unit)? = null,
     onDeleteInk: (PdfInkAnnotation) -> Unit = {},
     onDeleteShape: (PdfShapeAnnotation) -> Unit = {},
     onDeleteStamp: (PdfStampAnnotation) -> Unit = {},
+    onDeleteFreeText: (PdfFreeTextAnnotation) -> Unit = {},
     isLoading: Boolean = false,
     onExportAnnotations: ((AnnotationExportFormat, String) -> Unit)? = null,
 ) {
@@ -1173,13 +1193,14 @@ fun CommentsSheet(
     var searchQuery by remember { mutableStateOf("") }
     var showExportDialog by remember { mutableStateOf(false) }
 
-    val allEntries = remember(notes, markups, inks, shapes, stamps) {
+    val allEntries = remember(notes, markups, inks, shapes, stamps, freeTexts) {
         buildList {
             notes.forEach { add(CommentEntry.Note(it)) }
             markups.forEach { add(CommentEntry.Markup(it)) }
             inks.forEach { add(CommentEntry.Ink(it)) }
             shapes.forEach { add(CommentEntry.Shape(it)) }
             stamps.forEach { add(CommentEntry.Stamp(it)) }
+            freeTexts.forEach { add(CommentEntry.FreeText(it)) }
         }.sortedBy { it.pageIndex }
     }
     val distinctColors = remember(allEntries) {
@@ -1196,6 +1217,7 @@ fun CommentsSheet(
                 CommentTypeFilter.Drawings -> entry is CommentEntry.Ink
                 CommentTypeFilter.Shapes -> entry is CommentEntry.Shape
                 CommentTypeFilter.Stamps -> entry is CommentEntry.Stamp
+                CommentTypeFilter.FreeText -> entry is CommentEntry.FreeText
             }
             val colorOk = colorFilter == null || (entry.colorArgb or (0xFF shl 24)) == colorFilter
             val searchOk = commentEntryMatchesQuery(entry, searchQuery)
@@ -1392,6 +1414,7 @@ fun CommentsSheet(
                             is CommentEntry.Ink -> stringResource(R.string.viewer_comments_type_drawing)
                             is CommentEntry.Shape -> stringResource(R.string.viewer_comments_type_shape)
                             is CommentEntry.Stamp -> stringResource(R.string.viewer_comments_type_stamp)
+                            is CommentEntry.FreeText -> stringResource(R.string.viewer_comments_export_label_freetext)
                         }
                         val subtitle = when (entry) {
                             is CommentEntry.Note -> entry.note.contents.ifBlank { "Empty note" }
@@ -1414,6 +1437,9 @@ fun CommentsSheet(
                                 entry.stamp.customText?.takeIf { it.isNotBlank() } ?: entry.stamp.stampType.label,
                                 entry.stamp.pageIndex + 1,
                             )
+                            is CommentEntry.FreeText -> entry.freeText.contents.ifBlank {
+                                stringResource(R.string.viewer_comments_freetext_empty_preview)
+                            }
                         }
                         val canEditNote = (entry is CommentEntry.Note && onEditNote != null) ||
                             (entry is CommentEntry.Markup && onEditMarkupNote != null)
@@ -1430,6 +1456,7 @@ fun CommentsSheet(
                                         is CommentEntry.Ink -> onJumpToInk(entry.ink)
                                         is CommentEntry.Shape -> onJumpToShape(entry.shape)
                                         is CommentEntry.Stamp -> onJumpToStamp(entry.stamp)
+                                        is CommentEntry.FreeText -> onJumpToFreeText(entry.freeText)
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1494,6 +1521,7 @@ fun CommentsSheet(
                                         is CommentEntry.Ink -> onDeleteInk(entry.ink)
                                         is CommentEntry.Shape -> onDeleteShape(entry.shape)
                                         is CommentEntry.Stamp -> onDeleteStamp(entry.stamp)
+                                        is CommentEntry.FreeText -> onDeleteFreeText(entry.freeText)
                                     }
                                 },
                                 visualSize = 36.dp,
@@ -1514,6 +1542,7 @@ fun CommentsSheet(
         val exportedInks = filteredEntries.filterIsInstance<CommentEntry.Ink>().map { it.ink }
         val exportedShapes = filteredEntries.filterIsInstance<CommentEntry.Shape>().map { it.shape }
         val exportedStamps = filteredEntries.filterIsInstance<CommentEntry.Stamp>().map { it.stamp }
+        val exportedFreeTexts = filteredEntries.filterIsInstance<CommentEntry.FreeText>().map { it.freeText }
         val resources = LocalResources.current
         MattarModalBottomSheet(
             onDismissRequest = { showExportDialog = false },
@@ -1536,6 +1565,7 @@ fun CommentsSheet(
                             inks = exportedInks,
                             shapes = exportedShapes,
                             stamps = exportedStamps,
+                            freeTexts = exportedFreeTexts,
                             format = AnnotationExportFormat.MARKDOWN,
                         )
                         onExportAnnotations(AnnotationExportFormat.MARKDOWN, formatted)
@@ -1557,6 +1587,7 @@ fun CommentsSheet(
                             inks = exportedInks,
                             shapes = exportedShapes,
                             stamps = exportedStamps,
+                            freeTexts = exportedFreeTexts,
                             format = AnnotationExportFormat.PLAIN_TEXT,
                         )
                         onExportAnnotations(AnnotationExportFormat.PLAIN_TEXT, formatted)

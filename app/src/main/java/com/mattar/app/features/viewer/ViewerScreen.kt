@@ -151,6 +151,7 @@ import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfNoteAnnotation
@@ -158,6 +159,7 @@ import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.UiText
 import com.mattar.app.model.formatBytes
@@ -183,6 +185,9 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var selectedInkId by mutableStateOf<String?>(null)
     var selectedShapeId by mutableStateOf<String?>(null)
     var selectedStampId by mutableStateOf<String?>(null)
+    var selectedFreeTextId by mutableStateOf<String?>(null)
+    var selectedFormMarkId by mutableStateOf<String?>(null)
+    var showAnnotationStylePopover by mutableStateOf(false)
     var selectedVector by mutableStateOf<PdfVectorBlock?>(null)
     var showVectorStyle by mutableStateOf(false)
     var imageCropMode by mutableStateOf(false)
@@ -266,6 +271,8 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
         selectedInkId = (selection as? ViewerAnnotationSelection.Ink)?.id
         selectedShapeId = (selection as? ViewerAnnotationSelection.Shape)?.id
         selectedStampId = (selection as? ViewerAnnotationSelection.Stamp)?.id
+        selectedFreeTextId = (selection as? ViewerAnnotationSelection.FreeText)?.id
+        showAnnotationStylePopover = false
     }
 
     fun resetDocumentScopedState() {
@@ -274,6 +281,9 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
         selectedInkId = null
         selectedShapeId = null
         selectedStampId = null
+        selectedFreeTextId = null
+        selectedFormMarkId = null
+        showAnnotationStylePopover = false
         selectedVector = null
         showVectorStyle = false
         imageCropMode = false
@@ -330,6 +340,8 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
         selectedMarkupId = null
         pendingSignatureDraft = null
         trackedSignatureImageIds = emptySet()
+        pendingFormMarkDraft = null
+        trackedFormMarkIds = emptySet()
         dismissFillFormChip = false
         dismissReadOnlyBanner = false
         pendingExportIsFallback = false
@@ -343,6 +355,8 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
     var selectedMarkupId by mutableStateOf<String?>(null)
     var pendingSignatureDraft by mutableStateOf<PendingSignatureDraft?>(null)
     var trackedSignatureImageIds by mutableStateOf<Set<String>>(emptySet())
+    var pendingFormMarkDraft by mutableStateOf<PendingFormMarkDraft?>(null)
+    var trackedFormMarkIds by mutableStateOf<Set<String>>(emptySet())
     var isSaving by mutableStateOf(false)
     var dismissFillFormChip by mutableStateOf(false)
     var dismissReadOnlyBanner by mutableStateOf(false)
@@ -406,6 +420,8 @@ internal data class PageOverlaySlice(
     val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
+    val trackedFormMarks: List<PdfTrackedFormMark> = emptyList(),
 )
 
 @Immutable
@@ -419,6 +435,8 @@ internal data class PageIndexedOverlays(
     val stampsByPage: Map<Int, List<PdfStampAnnotation>>,
     val notesByPage: Map<Int, List<PdfNoteAnnotation>>,
     val markupsByPage: Map<Int, List<PdfTextMarkupAnnotation>>,
+    val freeTextsByPage: Map<Int, List<PdfFreeTextAnnotation>> = emptyMap(),
+    val trackedFormMarksByPage: Map<Int, List<PdfTrackedFormMark>> = emptyMap(),
 ) {
     fun sliceForPage(pageIndex: Int): PageOverlaySlice = PageOverlaySlice(
         textBlocks = textBlocksByPage[pageIndex].orEmpty(),
@@ -430,6 +448,8 @@ internal data class PageIndexedOverlays(
         stampAnnotations = stampsByPage[pageIndex].orEmpty(),
         noteAnnotations = notesByPage[pageIndex].orEmpty(),
         markupAnnotations = markupsByPage[pageIndex].orEmpty(),
+        freeTextAnnotations = freeTextsByPage[pageIndex].orEmpty(),
+        trackedFormMarks = trackedFormMarksByPage[pageIndex].orEmpty(),
     )
 }
 
@@ -444,6 +464,8 @@ internal fun rememberPageIndexedOverlays(
     stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
+    trackedFormMarks: List<PdfTrackedFormMark> = emptyList(),
 ): PageIndexedOverlays {
     val textCache = remember { PageIndexCache<PdfTextBlock>() }
     val textBlocksByPage = remember(textBlocks) {
@@ -490,6 +512,16 @@ internal fun rememberPageIndexedOverlays(
         groupByPagePreservingUnchanged(markupAnnotations, markupsCache.byPage) { it.pageIndex }
             .also { markupsCache.byPage = it }
     }
+    val freeTextsCache = remember { PageIndexCache<PdfFreeTextAnnotation>() }
+    val freeTextsByPage = remember(freeTextAnnotations) {
+        groupByPagePreservingUnchanged(freeTextAnnotations, freeTextsCache.byPage) { it.pageIndex }
+            .also { freeTextsCache.byPage = it }
+    }
+    val trackedMarksCache = remember { PageIndexCache<PdfTrackedFormMark>() }
+    val trackedFormMarksByPage = remember(trackedFormMarks) {
+        groupByPagePreservingUnchanged(trackedFormMarks, trackedMarksCache.byPage) { it.pageIndex }
+            .also { trackedMarksCache.byPage = it }
+    }
     return remember(
         textBlocksByPage,
         imageBlocksByPage,
@@ -500,6 +532,8 @@ internal fun rememberPageIndexedOverlays(
         stampsByPage,
         notesByPage,
         markupsByPage,
+        freeTextsByPage,
+        trackedFormMarksByPage,
     ) {
         PageIndexedOverlays(
             textBlocksByPage = textBlocksByPage,
@@ -511,6 +545,8 @@ internal fun rememberPageIndexedOverlays(
             stampsByPage = stampsByPage,
             notesByPage = notesByPage,
             markupsByPage = markupsByPage,
+            freeTextsByPage = freeTextsByPage,
+            trackedFormMarksByPage = trackedFormMarksByPage,
         )
     }
 }
@@ -914,11 +950,40 @@ fun ViewerScreen(
         return ok
     }
 
+    suspend fun commitPendingFormMarkDraftIfPresentAwait(): Boolean {
+        val draft = uiState.pendingFormMarkDraft ?: return true
+        uiState.pendingFormMarkDraft = null
+        val newId = vm.addFormMarkAwait(
+            pageIndex = draft.pageIndex,
+            markType = draft.markType,
+            text = draft.text,
+            x = draft.xPt,
+            y = draft.yPt,
+            fontSize = draft.sizePt,
+            color = draft.colorArgb,
+        )
+        if (newId != null) {
+            uiState.trackedFormMarkIds = uiState.trackedFormMarkIds + newId
+        }
+        return true
+    }
+
+    fun commitPendingFormMarkDraftIfPresent() {
+        if (uiState.pendingFormMarkDraft != null) {
+            scope.launch {
+                saveMutex.withLock {
+                    commitPendingFormMarkDraftIfPresentAwait()
+                }
+            }
+        }
+    }
+
     suspend fun flushPendingEditsAwait(): Boolean = saveMutex.withLock {
         val formOk = flushActiveFormFieldAwait(clearSelection = true)
+        val markOk = commitPendingFormMarkDraftIfPresentAwait()
         val draftOk = commitNewTextDraftIfPresentAwait()
         val editOk = contentEditingCoordinator.finishEditing().await()
-        formOk && draftOk && editOk
+        formOk && markOk && draftOk && editOk
     }
 
     suspend fun commitAndSavePendingEditsAwait(): Boolean = saveMutex.withLock {
@@ -926,6 +991,7 @@ fun ViewerScreen(
             coordinator = contentEditingCoordinator,
             commitDraft = {
                 flushActiveFormFieldAwait(clearSelection = true) &&
+                    commitPendingFormMarkDraftIfPresentAwait() &&
                     commitNewTextDraftIfPresentAwait()
             },
             isDirty = { vm.editor.value.dirty },
@@ -1120,9 +1186,10 @@ fun ViewerScreen(
         scope.launch {
             saveMutex.withLock {
                 val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                val markOk = commitPendingFormMarkDraftIfPresentAwait()
                 val draftOk = commitNewTextDraftIfPresentAwait()
                 val editOk = contentEditingCoordinator.finishEditing().await()
-                if (formOk && draftOk && editOk) {
+                if (formOk && markOk && draftOk && editOk) {
                     applyModeTransition(
                         targetMode = targetMode,
                         preservedSelection = preservedSelection,
@@ -1133,7 +1200,9 @@ fun ViewerScreen(
     }
 
     fun requestExitEditMode() {
-        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true || hasDirtyActiveFormDraft()
+        val hasUnsavedDraft = uiState.newTextDraft?.text?.isNotBlank() == true ||
+            uiState.pendingFormMarkDraft != null ||
+            hasDirtyActiveFormDraft()
         if (vm.editor.value.dirty || contentEditingCoordinator.hasUnsavedChanges() || hasUnsavedDraft) {
             if (latestAutoSaveEnabled) {
                 scope.launch {
@@ -1141,9 +1210,10 @@ fun ViewerScreen(
                         uiState.isSaving = true
                         try {
                             val formOk = flushActiveFormFieldAwait(clearSelection = true)
+                            val markOk = commitPendingFormMarkDraftIfPresentAwait()
                             val draftOk = commitNewTextDraftIfPresentAwait()
                             val editOk = contentEditingCoordinator.finishEditing().await()
-                            val saveOk = if (formOk && draftOk && editOk) {
+                            val saveOk = if (formOk && markOk && draftOk && editOk) {
                                 if (vm.editor.value.dirty) vm.saveEditorAwait(silent = true) else true
                             } else {
                                 false
@@ -1186,6 +1256,7 @@ fun ViewerScreen(
                             coordinator = contentEditingCoordinator,
                             commitDraft = {
                                 flushActiveFormFieldAwait(clearSelection = true) &&
+                                    commitPendingFormMarkDraftIfPresentAwait() &&
                                     commitNewTextDraftIfPresentAwait()
                             },
                             isDirty = { vm.editor.value.dirty },
@@ -1447,6 +1518,8 @@ fun ViewerScreen(
             },
             commitNewTextDraftIfPresent = ::commitNewTextDraftIfPresent,
             commitNewTextDraftIfPresentAwait = ::commitNewTextDraftIfPresentAwait,
+            commitPendingFormMarkDraftIfPresent = ::commitPendingFormMarkDraftIfPresent,
+            commitPendingFormMarkDraftIfPresentAwait = ::commitPendingFormMarkDraftIfPresentAwait,
             flushActiveFormFieldAwaitImpl = ::flushActiveFormFieldAwait,
             flushPendingEditsAwait = ::flushPendingEditsAwait,
             commitAndSavePendingEditsAwait = ::commitAndSavePendingEditsAwait,
@@ -1722,6 +1795,7 @@ internal fun AnnotateToolStrip(
     shapeColor: Int,
     onSelectTool: (tool: AnnotateTool, toggleStyleIfSame: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    freeTextColor: Int = com.mattar.app.designsystem.theme.MattarEditorSwatches.Ink,
     hasCompanionTuneButton: Boolean = true,
 ) {
     val isHighlightGroup = activeTool == AnnotateTool.Highlight || activeTool == AnnotateTool.Highlighter
@@ -1810,6 +1884,14 @@ internal fun AnnotateToolStrip(
             colorDotArgb = shapeColor,
             tag = "tool_annotate_shapes",
             onClick = { onSelectTool(AnnotateTool.Shape, true) },
+        )
+        FloatingToolbarIconButton(
+            icon = MaterialSymbols.TextFields,
+            contentDescription = stringResource(R.string.viewer_tool_freetext_cd),
+            selected = activeTool == AnnotateTool.FreeText,
+            colorDotArgb = freeTextColor,
+            tag = "tool_annotate_freetext",
+            onClick = { onSelectTool(AnnotateTool.FreeText, true) },
         )
         FloatingToolbarIconButton(
             icon = MaterialSymbols.StickyNote2,
@@ -3858,14 +3940,17 @@ internal fun applyViewerModeTransitionState(
     uiState.showSplitMenu = false
     uiState.showModePicker = false
     uiState.showStylePopover = false
+    uiState.showAnnotationStylePopover = false
     uiState.selectedText = null
     uiState.selectedImage = null
     coordinator?.selectImage(null)
     uiState.imageCropMode = false
     uiState.imageCropRectPt = null
     uiState.selectAnnotation(preservedSelection)
+    uiState.selectedFormMarkId = null
     uiState.activePlacedSignature = null
     uiState.pendingSignatureDraft = null
+    uiState.pendingFormMarkDraft = null
     if (!preserveActiveFormDraft) {
         uiState.activeFormFieldName = null
         uiState.activeFormDraftText = ""

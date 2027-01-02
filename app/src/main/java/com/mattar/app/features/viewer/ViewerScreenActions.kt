@@ -14,6 +14,8 @@ internal sealed interface ViewerAnnotationSelection {
     data class Shape(override val id: String) : ViewerAnnotationSelection
 
     data class Stamp(override val id: String) : ViewerAnnotationSelection
+
+    data class FreeText(override val id: String) : ViewerAnnotationSelection
 }
 
 /**
@@ -31,6 +33,8 @@ internal class ViewerScreenActions(
     private val performOrderedSaveImpl: (exitToReadMode: Boolean, closeAfterSave: Boolean, forceSaveEvenIfClean: Boolean) -> Unit,
     val commitNewTextDraftIfPresent: () -> Unit,
     val commitNewTextDraftIfPresentAwait: suspend () -> Boolean,
+    val commitPendingFormMarkDraftIfPresent: () -> Unit = {},
+    val commitPendingFormMarkDraftIfPresentAwait: suspend () -> Boolean = { true },
     private val flushActiveFormFieldAwaitImpl: suspend (clearSelection: Boolean) -> Boolean,
     val flushPendingEditsAwait: suspend () -> Boolean,
     val commitAndSavePendingEditsAwait: suspend () -> Boolean,

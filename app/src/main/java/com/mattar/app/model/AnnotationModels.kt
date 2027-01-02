@@ -89,6 +89,7 @@ data class PdfShapeAnnotation(
     val strokeColor: Int = 0xFF2196F3.toInt(),
     val fillColor: Int? = null,
     val strokeWidth: Float = 2f,
+    val opacity: Float = 1f,
     val rotationDegrees: Float = 0f,
 )
 
@@ -120,6 +121,38 @@ data class PdfNoteAnnotation(
     val color: Int = 0xFFFFD54F.toInt(),
 )
 
+data class PdfFreeTextAnnotation(
+    val id: String,
+    val pageIndex: Int,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val contents: String = "",
+    val textColor: Int = 0xFF1A1A1E.toInt(),
+    val fontSize: Float = 14f,
+    val fontFamily: String = "Helvetica",
+    val alignment: TextAlignment = TextAlignment.Left,
+    val fillColor: Int? = null,
+    val borderColor: Int? = null,
+    val borderWidth: Float = 1f,
+    val opacity: Float = 1f,
+    val rotationDegrees: Float = 0f,
+)
+
+data class PdfTrackedFormMark(
+    val id: String,
+    val pageIndex: Int,
+    val markType: String,
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val fontSize: Float = 14f,
+    val color: Int = 0xFF1A1A1E.toInt(),
+)
+
 enum class StampType(val label: String, val colorArgb: Int) {
     APPROVED("APPROVED", 0xFF2E7D32.toInt()),
     CONFIDENTIAL("CONFIDENTIAL", 0xFFC62828.toInt()),
@@ -139,6 +172,8 @@ data class PdfStampAnnotation(
     val height: Float,
     val stampType: StampType,
     val customText: String? = null,
+    val colorArgb: Int? = null,
+    val opacity: Float = 1f,
     val rotationDegrees: Float = 0f,
 )
 

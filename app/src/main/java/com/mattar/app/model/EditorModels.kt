@@ -32,6 +32,7 @@ enum class AnnotateTool(val label: String) {
     Arrow("Arrow"),
     Line("Line"),
     Note("Note"),
+    FreeText("Text"),
     Stamp("Stamp"),
 }
 

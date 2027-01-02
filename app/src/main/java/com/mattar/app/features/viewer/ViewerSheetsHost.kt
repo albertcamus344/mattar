@@ -411,6 +411,7 @@ internal fun ViewerSheetsHost(
             inks = editor.inkAnnotations,
             shapes = editor.shapeAnnotations,
             stamps = editor.stampAnnotations,
+            freeTexts = editor.freeTextAnnotations,
             documentName = doc.name,
             isLoading = editor.isAnnotationsLoading,
             onJumpToNote = { note ->
@@ -458,6 +459,16 @@ internal fun ViewerSheetsHost(
                 }
                 vm.setAnnotateTool(AnnotateTool.Select)
             },
+            onJumpToFreeText = { freeText ->
+                jumpToPageWithHistory(freeText.pageIndex)
+                val selection = ViewerAnnotationSelection.FreeText(freeText.id)
+                if (editor.mode != EditorMode.Annotate) {
+                    enterMode(EditorMode.Annotate, preservedSelection = selection)
+                } else {
+                    uiState.selectAnnotation(selection)
+                }
+                vm.setAnnotateTool(AnnotateTool.Select)
+            },
             onEditNote = { note ->
                 uiState.showComments = false
                 uiState.editingNote = note
@@ -472,6 +483,7 @@ internal fun ViewerSheetsHost(
             onDeleteInk = { ink -> vm.deleteInkAnnotation(ink.pageIndex, ink.id) },
             onDeleteShape = { shape -> vm.deleteShapeAnnotation(shape.pageIndex, shape.id) },
             onDeleteStamp = { stamp -> vm.deleteStampAnnotation(stamp.pageIndex, stamp.id) },
+            onDeleteFreeText = { freeText -> vm.deleteFreeTextAnnotation(freeText.pageIndex, freeText.id) },
             onExportAnnotations = { format, content ->
                 scope.launch {
                     val ok = exportTextFileAndShare(

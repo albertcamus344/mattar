@@ -53,6 +53,7 @@ import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.SavedSignature
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
+import com.mattar.app.model.TextAlignment
 import com.mattar.app.model.UiText
 import com.mattar.app.model.WatermarkConfig
 import com.mattar.app.model.pageLabelText
@@ -3608,7 +3609,9 @@ class AppViewModel internal constructor(
         stampAnnotations = metadata?.stampAnnotations ?: emptyList(),
         noteAnnotations = metadata?.noteAnnotations ?: emptyList(),
         markupAnnotations = metadata?.markupAnnotations ?: emptyList(),
+        freeTextAnnotations = metadata?.freeTextAnnotations ?: emptyList(),
         formFields = metadata?.formFields ?: emptyList(),
+        trackedFormMarks = metadata?.trackedFormMarks ?: emptyList(),
         vectorBlocks = vectorBlocks,
         outlineItems = metadata?.outlineItems ?: emptyList(),
         areAnnotationsHydrated = areAnnotationsHydrated,
@@ -3702,7 +3705,9 @@ class AppViewModel internal constructor(
                             stampAnnotations = metadata.stampAnnotations,
                             noteAnnotations = metadata.noteAnnotations,
                             markupAnnotations = metadata.markupAnnotations,
+                            freeTextAnnotations = metadata.freeTextAnnotations,
                             formFields = metadata.formFields,
+                            trackedFormMarks = metadata.trackedFormMarks,
                             vectorBlocks = allVectors,
                             outlineItems = metadata.outlineItems,
                             documentMetadata = metadata.documentMetadata,
@@ -3785,7 +3790,9 @@ class AppViewModel internal constructor(
                         stampAnnotations = metadata.stampAnnotations,
                         noteAnnotations = metadata.noteAnnotations,
                         markupAnnotations = metadata.markupAnnotations,
+                        freeTextAnnotations = metadata.freeTextAnnotations,
                         formFields = metadata.formFields,
+                        trackedFormMarks = metadata.trackedFormMarks,
                         vectorBlocks = vectorBlocks,
                         outlineItems = metadata.outlineItems,
                         documentMetadata = metadata.documentMetadata,
@@ -3884,6 +3891,7 @@ class AppViewModel internal constructor(
                             stampAnnotations = loaded.stampAnnotations,
                             noteAnnotations = loaded.noteAnnotations,
                             markupAnnotations = loaded.markupAnnotations,
+                            freeTextAnnotations = loaded.freeTextAnnotations,
                             isAnnotationsLoading = false,
                             areAnnotationsHydrated = true,
                         )
@@ -4866,7 +4874,9 @@ class AppViewModel internal constructor(
             val stampAnnotations: List<PdfStampAnnotation>
             val noteAnnotations: List<PdfNoteAnnotation>
             val markupAnnotations: List<PdfTextMarkupAnnotation>
+            val freeTextAnnotations: List<com.mattar.app.model.PdfFreeTextAnnotation>
             val formFields: List<AcroFormFieldInfo>
+            val trackedFormMarks: List<com.mattar.app.model.PdfTrackedFormMark>
             val outlineItems: List<PdfOutlineItem>
             val documentMetadata: DocumentMetadata?
 
@@ -4881,7 +4891,9 @@ class AppViewModel internal constructor(
                     stampAnnotations = state.stampAnnotations
                     noteAnnotations = state.noteAnnotations
                     markupAnnotations = state.markupAnnotations
+                    freeTextAnnotations = state.freeTextAnnotations
                     formFields = state.formFields
+                    trackedFormMarks = state.trackedFormMarks
                 } else {
                     val refreshed = metadataLoader.loadPages(work, validScopedPages, pdfBoxDomains)
                     imageBlocks = if (EditorRefreshDomain.IMAGES in pdfBoxDomains) {
@@ -4914,10 +4926,20 @@ class AppViewModel internal constructor(
                     } else {
                         state.markupAnnotations
                     }
+                    freeTextAnnotations = if (EditorRefreshDomain.FREE_TEXT in pdfBoxDomains) {
+                        splicePageItems(state.freeTextAnnotations, refreshed.freeTextAnnotations, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.freeTextAnnotations
+                    }
                     formFields = if (EditorRefreshDomain.FORMS in pdfBoxDomains) {
                         splicePageItems(state.formFields, refreshed.formFields, validScopedPages) { it.pageIndex }
                     } else {
                         state.formFields
+                    }
+                    trackedFormMarks = if (EditorRefreshDomain.FORM_MARKS in pdfBoxDomains) {
+                        splicePageItems(state.trackedFormMarks, refreshed.trackedFormMarks, validScopedPages) { it.pageIndex }
+                    } else {
+                        state.trackedFormMarks
                     }
                 }
             } else {
@@ -4928,7 +4950,9 @@ class AppViewModel internal constructor(
                 stampAnnotations = metadata.stampAnnotations
                 noteAnnotations = metadata.noteAnnotations
                 markupAnnotations = metadata.markupAnnotations
+                freeTextAnnotations = metadata.freeTextAnnotations
                 formFields = metadata.formFields
+                trackedFormMarks = metadata.trackedFormMarks
                 outlineItems = metadata.outlineItems
                 documentMetadata = metadata.documentMetadata
             }
@@ -4972,7 +4996,9 @@ class AppViewModel internal constructor(
                 stampAnnotations = stampAnnotations,
                 noteAnnotations = noteAnnotations,
                 markupAnnotations = nextMarkups,
+                freeTextAnnotations = freeTextAnnotations,
                 formFields = formFields,
+                trackedFormMarks = trackedFormMarks,
                 vectorBlocks = vectorBlocks,
                 outlineItems = outlineItems,
                 documentMetadata = documentMetadata,
@@ -5075,12 +5101,52 @@ class AppViewModel internal constructor(
         _editor.value = _editor.value.copy(shapeColor = color)
     }
 
+    fun setShapeFillColor(color: Int?) {
+        _editor.value = _editor.value.copy(shapeFillColor = color)
+    }
+
     fun setShapeStrokeWidth(width: Float) {
         _editor.value = _editor.value.copy(shapeStrokeWidth = width.coerceIn(1f, 12f))
     }
 
+    fun setShapeOpacity(opacity: Float) {
+        _editor.value = _editor.value.copy(shapeOpacity = opacity.coerceIn(0.15f, 1.0f))
+    }
+
     fun setShapeType(shapeType: ShapeType) {
         _editor.value = _editor.value.copy(shapeType = shapeType, annotateTool = AnnotateTool.Shape)
+    }
+
+    fun setFreeTextColor(color: Int) {
+        _editor.value = _editor.value.copy(freeTextColor = color)
+    }
+
+    fun setFreeTextFontSize(size: Float) {
+        _editor.value = _editor.value.copy(freeTextFontSize = size.coerceIn(8f, 48f))
+    }
+
+    fun setFreeTextFontFamily(fontFamily: String) {
+        _editor.value = _editor.value.copy(freeTextFontFamily = fontFamily)
+    }
+
+    fun setFreeTextAlignment(alignment: TextAlignment) {
+        _editor.value = _editor.value.copy(freeTextAlignment = alignment)
+    }
+
+    fun setFreeTextFillColor(color: Int?) {
+        _editor.value = _editor.value.copy(freeTextFillColor = color)
+    }
+
+    fun setFreeTextBorderColor(color: Int?) {
+        _editor.value = _editor.value.copy(freeTextBorderColor = color)
+    }
+
+    fun setFreeTextBorderWidth(width: Float) {
+        _editor.value = _editor.value.copy(freeTextBorderWidth = width.coerceIn(0.5f, 8f))
+    }
+
+    fun setFreeTextOpacity(opacity: Float) {
+        _editor.value = _editor.value.copy(freeTextOpacity = opacity.coerceIn(0.15f, 1.0f))
     }
 
     fun setAnnotateTool(tool: AnnotateTool) {
@@ -5097,6 +5163,10 @@ class AppViewModel internal constructor(
 
     fun setSignMarkColor(color: Int) {
         _editor.value = _editor.value.copy(signMarkColor = color)
+    }
+
+    fun setSignMarkSize(size: Float) {
+        _editor.value = _editor.value.copy(signMarkSize = size.coerceIn(10f, 36f))
     }
 
     private fun dispatchTextMarkups(
@@ -5368,6 +5438,39 @@ class AppViewModel internal constructor(
         }
     }
 
+    fun addFreeTextAnnotation(freeText: com.mattar.app.model.PdfFreeTextAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Text note added",
+                editedPageIndex = freeText.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.FREE_TEXT),
+                silentSuccess = true,
+            ) { work -> pdfOps.addFreeTextAnnotation(work, freeText) }
+        }
+    }
+
+    fun updateFreeTextAnnotation(freeText: com.mattar.app.model.PdfFreeTextAnnotation) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Text note updated",
+                editedPageIndex = freeText.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.FREE_TEXT),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateFreeTextAnnotation(work, freeText) }
+        }
+    }
+
+    fun deleteFreeTextAnnotation(pageIndex: Int, annotationId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Text note deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.FREE_TEXT),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteFreeTextAnnotation(work, pageIndex, annotationId) }
+        }
+    }
+
     suspend fun addSignaturePlacementAwait(
         pageIndex: Int,
         bitmap: Bitmap,
@@ -5417,16 +5520,82 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun addFormMark(pageIndex: Int, markType: String, text: String, x: Float, y: Float, fontSize: Float = 14f, color: Int = 0x1A1A1E) {
+    suspend fun addFormMarkAwait(
+        pageIndex: Int,
+        markType: String,
+        text: String,
+        x: Float,
+        y: Float,
+        fontSize: Float = 14f,
+        color: Int = 0x1A1A1E,
+        widthPt: Float? = null,
+        heightPt: Float? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        var createdId: String? = null
+        val ok = mutate(
+            "Mark placed",
+            editedPageIndex = pageIndex,
+            affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+            silentSuccess = true,
+        ) { work ->
+            val created = pdfOps.addTrackedFormMark(
+                file = work,
+                pageIndex = pageIndex,
+                markType = markType,
+                text = text,
+                x = x,
+                y = y,
+                fontSize = fontSize,
+                color = color,
+                widthPt = widthPt,
+                heightPt = heightPt,
+            )
+            createdId = created?.id
+            created != null
+        }
+        if (ok) createdId else null
+    }
+
+    fun addFormMark(
+        pageIndex: Int,
+        markType: String,
+        text: String,
+        x: Float,
+        y: Float,
+        fontSize: Float = 14f,
+        color: Int = 0x1A1A1E,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             mutate(
                 "Mark placed",
                 editedPageIndex = pageIndex,
-                affectedDomains = setOf(EditorRefreshDomain.TEXT, EditorRefreshDomain.VECTORS),
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
                 silentSuccess = true,
             ) { work ->
                 pdfOps.addFormMark(work, pageIndex, markType, text, x, y, fontSize, color)
             }
+        }
+    }
+
+    fun updateTrackedFormMark(mark: com.mattar.app.model.PdfTrackedFormMark) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Mark updated",
+                editedPageIndex = mark.pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+                silentSuccess = true,
+            ) { work -> pdfOps.updateTrackedFormMark(work, mark) }
+        }
+    }
+
+    fun deleteTrackedFormMark(pageIndex: Int, markId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate(
+                "Mark deleted",
+                editedPageIndex = pageIndex,
+                affectedDomains = setOf(EditorRefreshDomain.FORM_MARKS),
+                silentSuccess = true,
+            ) { work -> pdfOps.deleteTrackedFormMark(work, pageIndex, markId) }
         }
     }
 

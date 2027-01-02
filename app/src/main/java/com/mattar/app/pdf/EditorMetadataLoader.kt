@@ -2,6 +2,7 @@ package com.mattar.app.pdf
 
 import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.DocumentMetadata
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfLinkAnnotation
@@ -10,6 +11,7 @@ import com.mattar.app.model.PdfOutlineItem
 import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.io.File
 
@@ -24,14 +26,16 @@ enum class EditorRefreshDomain {
     STAMPS,
     NOTES,
     MARKUPS,
+    FREE_TEXT,
     FORMS,
+    FORM_MARKS,
     VECTORS,
     ;
 
     companion object {
         val ALL: Set<EditorRefreshDomain> = entries.toSet()
-        val ANNOTATION_DOMAINS: Set<EditorRefreshDomain> = setOf(INK, SHAPES, STAMPS, NOTES, MARKUPS)
-        val PDFBOX_DOMAINS: Set<EditorRefreshDomain> = setOf(IMAGES, INK, SHAPES, STAMPS, NOTES, MARKUPS, FORMS)
+        val ANNOTATION_DOMAINS: Set<EditorRefreshDomain> = setOf(INK, SHAPES, STAMPS, NOTES, MARKUPS, FREE_TEXT)
+        val PDFBOX_DOMAINS: Set<EditorRefreshDomain> = setOf(IMAGES, INK, SHAPES, STAMPS, NOTES, MARKUPS, FREE_TEXT, FORMS, FORM_MARKS)
     }
 }
 
@@ -46,14 +50,16 @@ data class EditorMetadataSnapshot(
     val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
     val formFields: List<AcroFormFieldInfo> = emptyList(),
+    val trackedFormMarks: List<PdfTrackedFormMark> = emptyList(),
     val outlineItems: List<PdfOutlineItem> = emptyList(),
     val documentMetadata: DocumentMetadata = DocumentMetadata(),
     val linkAnnotations: List<PdfLinkAnnotation> = emptyList(),
 )
 
 /**
- * Lightweight snapshot of all annotation domains (notes, markups, inks, shapes, and stamps)
+ * Lightweight snapshot of all annotation domains (notes, markups, inks, shapes, stamps, and free-text)
  * loaded in a single memory-capped [PDDocument] parse without full editor hydration.
  */
 data class AnnotationMetadataSnapshot(
@@ -62,6 +68,7 @@ data class AnnotationMetadataSnapshot(
     val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
 )
 
 /**
@@ -132,6 +139,14 @@ class EditorMetadataLoader internal constructor(
     private val extractMarkupsForPages: (PDDocument, Set<Int>) -> List<PdfTextMarkupAnnotation> = { doc, pages ->
         extractMarkups(doc).filter { it.pageIndex in pages }
     },
+    private val extractFreeText: (PDDocument) -> List<PdfFreeTextAnnotation> = { emptyList() },
+    private val extractFreeTextForPages: (PDDocument, Set<Int>) -> List<PdfFreeTextAnnotation> = { doc, pages ->
+        extractFreeText(doc).filter { it.pageIndex in pages }
+    },
+    private val extractTrackedFormMarks: (PDDocument) -> List<PdfTrackedFormMark> = { emptyList() },
+    private val extractTrackedFormMarksForPages: (PDDocument, Set<Int>) -> List<PdfTrackedFormMark> = { doc, pages ->
+        extractTrackedFormMarks(doc).filter { it.pageIndex in pages }
+    },
     private val extractOutline: (PDDocument) -> List<PdfOutlineItem> = { emptyList() },
     private val extractDocumentMetadata: (PDDocument) -> DocumentMetadata = { DocumentMetadata() },
     private val extractLinks: (PDDocument) -> List<PdfLinkAnnotation> = { emptyList() },
@@ -158,6 +173,10 @@ class EditorMetadataLoader internal constructor(
         extractMarkups = { doc -> advancedEngine.extractTextMarkupAnnotations(doc) },
         extractNotesForPages = { doc, pages -> advancedEngine.extractNoteAnnotations(doc, pages) },
         extractMarkupsForPages = { doc, pages -> advancedEngine.extractTextMarkupAnnotations(doc, pages) },
+        extractFreeText = { doc -> advancedEngine.extractFreeTextAnnotations(doc) },
+        extractFreeTextForPages = { doc, pages -> advancedEngine.extractFreeTextAnnotations(doc, pages) },
+        extractTrackedFormMarks = { doc -> advancedEngine.extractTrackedFormMarks(doc) },
+        extractTrackedFormMarksForPages = { doc, pages -> advancedEngine.extractTrackedFormMarks(doc, pages) },
         extractOutline = { doc -> advancedEngine.extractOutline(doc) },
         extractDocumentMetadata = { doc -> advancedEngine.getMetadata(doc) },
         extractLinks = { doc -> advancedEngine.extractLinkAnnotations(doc) },
@@ -219,6 +238,7 @@ class EditorMetadataLoader internal constructor(
             stampAnnotations = runCatching { extractStamps(doc) }.getOrDefault(emptyList()),
             noteAnnotations = runCatching { extractNotes(doc) }.getOrDefault(emptyList()),
             markupAnnotations = runCatching { extractMarkups(doc) }.getOrDefault(emptyList()),
+            freeTextAnnotations = runCatching { extractFreeText(doc) }.getOrDefault(emptyList()),
         )
     }
 
@@ -238,7 +258,9 @@ class EditorMetadataLoader internal constructor(
             stampAnnotations = annotations.stampAnnotations,
             noteAnnotations = annotations.noteAnnotations,
             markupAnnotations = annotations.markupAnnotations,
+            freeTextAnnotations = annotations.freeTextAnnotations,
             formFields = runCatching { extractFormFields(doc) }.getOrDefault(emptyList()),
+            trackedFormMarks = runCatching { extractTrackedFormMarks(doc) }.getOrDefault(emptyList()),
             outlineItems = runCatching { extractOutline(doc) }.getOrDefault(emptyList()),
             documentMetadata = runCatching { extractDocumentMetadata(doc) }.getOrDefault(DocumentMetadata()),
             linkAnnotations = links,
@@ -304,6 +326,11 @@ class EditorMetadataLoader internal constructor(
                 } else {
                     emptyList()
                 },
+                freeTextAnnotations = if (EditorRefreshDomain.FREE_TEXT in domains) {
+                    runCatching { extractFreeTextForPages(doc, pageIndices) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                },
             )
         }
         return EditorMetadataSnapshot(
@@ -317,8 +344,14 @@ class EditorMetadataLoader internal constructor(
             stampAnnotations = annotations.stampAnnotations,
             noteAnnotations = annotations.noteAnnotations,
             markupAnnotations = annotations.markupAnnotations,
+            freeTextAnnotations = annotations.freeTextAnnotations,
             formFields = if (EditorRefreshDomain.FORMS in domains) {
                 runCatching { extractFormFieldsForPages(doc, pageIndices) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            },
+            trackedFormMarks = if (EditorRefreshDomain.FORM_MARKS in domains) {
+                runCatching { extractTrackedFormMarksForPages(doc, pageIndices) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             },

@@ -13,6 +13,7 @@ import com.mattar.app.model.AcroFormFieldInfo
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.EditTool
 import com.mattar.app.model.EditorMode
+import com.mattar.app.model.PdfFreeTextAnnotation
 import com.mattar.app.model.PdfImageBlock
 import com.mattar.app.model.PdfInkAnnotation
 import com.mattar.app.model.PdfLinkAnnotation
@@ -22,6 +23,7 @@ import com.mattar.app.model.PdfShapeAnnotation
 import com.mattar.app.model.PdfStampAnnotation
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.model.PdfTextMarkupAnnotation
+import com.mattar.app.model.PdfTrackedFormMark
 import com.mattar.app.model.PdfVectorBlock
 import com.mattar.app.model.ShapeType
 import com.mattar.app.model.SignTool
@@ -62,9 +64,12 @@ data class PdfPageContentData(
     val stampAnnotations: List<PdfStampAnnotation> = emptyList(),
     val noteAnnotations: List<PdfNoteAnnotation> = emptyList(),
     val markupAnnotations: List<PdfTextMarkupAnnotation> = emptyList(),
+    val freeTextAnnotations: List<PdfFreeTextAnnotation> = emptyList(),
+    val trackedFormMarks: List<PdfTrackedFormMark> = emptyList(),
     val vectorBlocks: List<PdfVectorBlock> = emptyList(),
     val formFields: List<AcroFormFieldInfo> = emptyList(),
     val trackedSignatureImageIds: Set<String> = emptySet(),
+    val trackedFormMarkIds: Set<String> = emptySet(),
     val searchHighlightRects: List<RectF> = emptyList(),
     val activeSearchHighlightRects: List<RectF> = emptyList(),
     val customOverlays: List<PageOverlayComposable> = emptyList(),
@@ -80,12 +85,15 @@ data class PdfPageSelectionState(
     val selectedShapeId: String? = null,
     val selectedStampId: String? = null,
     val selectedMarkupId: String? = null,
+    val selectedFreeTextId: String? = null,
+    val selectedFormMarkId: String? = null,
     val selectedVectorId: String? = null,
     val readSelectionClearNonce: Int = 0,
     val readSelectionResult: SelectiveTextSelectionResult? = null,
     val readSelectionAnchorPdf: Offset? = null,
     val pendingNotePosition: Pair<Float, Float>? = null,
     val pendingSignatureDraft: PendingSignatureDraft? = null,
+    val pendingFormMarkDraft: PendingFormMarkDraft? = null,
     val newTextDraft: NewTextDraft? = null,
     val activeFormFieldName: String? = null,
     val activeFormDraftTextProvider: () -> String = { "" },
@@ -113,7 +121,9 @@ data class PdfPageToolConfig(
     val underlineColor: Int = MattarEditorSwatches.Blue,
     val strikeoutColor: Int = MattarEditorSwatches.Red,
     val shapeColor: Int = MattarEditorSwatches.Blue,
+    val shapeFillColor: Int? = null,
     val shapeStrokeWidth: Float = 2.5f,
+    val shapeOpacity: Float = 1.0f,
 )
 
 /**
@@ -139,6 +149,12 @@ data class PdfPageCallbacks(
     val onPendingSignatureDraftChange: (PendingSignatureDraft) -> Unit = {},
     val onConfirmSignatureDraft: (PendingSignatureDraft) -> Unit = {},
     val onCancelSignatureDraft: () -> Unit = {},
+    val onPendingFormMarkDraftChange: (PendingFormMarkDraft) -> Unit = {},
+    val onConfirmFormMarkDraft: (PendingFormMarkDraft) -> Unit = {},
+    val onCancelFormMarkDraft: () -> Unit = {},
+    val onSelectFormMark: (String?) -> Unit = {},
+    val onUpdateFormMark: (PdfTrackedFormMark) -> Unit = {},
+    val onDeleteFormMark: (PdfTrackedFormMark) -> Unit = {},
     val onReadPageTap: () -> Unit = {},
     val onReadSelectionChange: ((SelectiveTextSelectionResult?, Offset?) -> Unit)? = null,
     val onReadTextCopied: (String) -> Unit = {},
@@ -175,12 +191,17 @@ data class PdfPageCallbacks(
     val onSelectStamp: (String?) -> Unit = {},
     val onUpdateStamp: (PdfStampAnnotation) -> Unit = {},
     val onDeleteStamp: (PdfStampAnnotation) -> Unit = {},
+    val onSelectFreeText: (String?) -> Unit = {},
+    val onUpdateFreeText: (PdfFreeTextAnnotation) -> Unit = {},
+    val onDeleteFreeText: (PdfFreeTextAnnotation) -> Unit = {},
+    val onOpenAnnotationStyle: () -> Unit = {},
     val onPageTap: () -> Unit = {},
     val onInkCompleted: (PdfInkAnnotation) -> Unit = {},
     val onTextMarkup: (PdfTextBlock, AnnotateTool) -> Unit = { _, _ -> },
     val onSelectiveTextMarkup: (List<SelectiveMarkupSpan>, AnnotateTool) -> Unit = { _, _ -> },
     val onDropNoteAt: (Float, Float) -> Unit = { _, _ -> },
     val onDropStampAt: (Float, Float) -> Unit = { _, _ -> },
+    val onDropFreeTextAt: (Float, Float) -> Unit = { _, _ -> },
     val onDropShapeAt: (ShapeType, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
     val onSignTapAt: (Float, Float) -> Unit = { _, _ -> },
     val onFormFieldTap: (AcroFormFieldInfo) -> Unit = {},
