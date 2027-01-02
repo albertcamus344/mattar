@@ -12,14 +12,16 @@ import com.mattar.app.features.SearchPage
 import kotlinx.coroutines.delay
 
 /** Keep one window of matches in memory, including when stepping through inline results. */
-internal class DocumentSearchState {
+internal class DocumentSearchState(
+    initialLoading: Boolean = false,
+) {
     var page by mutableStateOf(SearchPage())
         private set
     var offset by mutableIntStateOf(0)
         private set
     var activeIndex by mutableIntStateOf(0)
         private set
-    var loading by mutableStateOf(false)
+    var loading by mutableStateOf(initialLoading)
         private set
 
     private var selectLast = false
@@ -37,11 +39,13 @@ internal class DocumentSearchState {
     }
 
     private fun goTo(start: Int, last: Boolean = false) {
+        if (start == offset) return
         selectLast = last
         offset = start
         // Clear the old matches before the new offset is displayed.
         page = SearchPage()
         activeIndex = 0
+        loading = true
     }
 
     fun nextPage() {
@@ -126,7 +130,9 @@ internal fun rememberDocumentSearch(
     search: suspend (String, Boolean, Boolean, Int) -> SearchPage,
 ): DocumentSearchState {
     val normalized = query.trim()
-    val state = remember(normalized, matchCase, matchWholeWord, version, isReady) { DocumentSearchState() }
+    val state = remember(normalized, matchCase, matchWholeWord, version, isReady) {
+        DocumentSearchState(initialLoading = isReady && normalized.isNotBlank())
+    }
     LaunchedEffect(state, state.offset, isReady, hydrationRevision) {
         if (isReady && normalized.isNotBlank()) {
             state.load { offset -> search(normalized, matchCase, matchWholeWord, offset) }

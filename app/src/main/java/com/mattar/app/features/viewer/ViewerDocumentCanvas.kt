@@ -1026,22 +1026,23 @@ internal fun BoxScope.ViewerDocumentCanvas(
             }
         }
 
-        if (activeFormField != null && !activeFormField.isCheckbox && !activeFormField.isRadio && !activeFormField.isChoice) {
-            val activeIdx = orderedFormFields.indexOfFirst { it.fullyQualifiedName == activeFormField.fullyQualifiedName }
+        val activeField = activeFormField
+        if (activeField != null && shouldShowFormFieldAccessoryBar(mode = editor.mode, activeFormField = activeField)) {
+            val activeIdx = orderedFormFields.indexOfFirst { it.fullyQualifiedName == activeField.fullyQualifiedName }
             FormFieldKeyboardAccessoryBar(
-                fieldLabel = activeFormField.partialName.ifBlank { "Form field" },
+                fieldLabel = activeField.partialName.ifBlank { "Form field" },
                 currentIndex = activeIdx.coerceAtLeast(0),
                 totalFields = orderedFormFields.size,
                 canGoPrev = activeIdx > 0,
                 canGoNext = activeIdx in 0 until orderedFormFields.lastIndex,
-                isDateField = activeFormField.fieldKind == com.mattar.app.model.AcroFormFieldKind.DATE,
-                dateFormatHint = activeFormField.dateFormatHint,
+                isDateField = activeField.fieldKind == com.mattar.app.model.AcroFormFieldKind.DATE,
+                dateFormatHint = activeField.dateFormatHint,
                 onDateSelected = { formatted ->
                     uiState.activeFormDraftText = formatted
-                    vm.fillAcroFormField(activeFormField.fullyQualifiedName, formatted)
+                    vm.fillAcroFormField(activeField.fullyQualifiedName, formatted)
                 },
-                onPrev = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, -1) },
-                onNext = { commitAndAdvanceFormField(activeFormField, uiState.activeFormDraftText, 1) },
+                onPrev = { commitAndAdvanceFormField(activeField, uiState.activeFormDraftText, -1) },
+                onNext = { commitAndAdvanceFormField(activeField, uiState.activeFormDraftText, 1) },
                 onDone = {
                     keyboardController?.hide()
                     scope.launch {

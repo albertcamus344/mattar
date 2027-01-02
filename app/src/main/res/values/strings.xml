@@ -1350,6 +1350,7 @@
     <string name="viewer_menu_read_aloud">Read aloud</string>
     <string name="viewer_read_aloud_play_cd">Play read aloud</string>
     <string name="viewer_read_aloud_pause_cd">Pause read aloud</string>
+    <string name="viewer_read_aloud_loading_cd">Preparing read aloud</string>
     <string name="viewer_read_aloud_prev_cd">Previous paragraph</string>
     <string name="viewer_read_aloud_next_cd">Next paragraph</string>
     <string name="viewer_read_aloud_stop_cd">Stop read aloud</string>
@@ -1745,6 +1746,7 @@
     <string name="viewer_external_link_no_app">No app available to open this link</string>
     <string name="viewer_export_pending_edits_failed">Couldn\'t apply pending edits before exporting</string>
     <string name="viewer_print_pending_edits_failed">Couldn\'t apply pending edits before printing</string>
+    <string name="viewer_replace_pending_edits_failed">Couldn\'t apply pending edits before replacing text</string>
     <string name="viewer_print_prepare_failed">Couldn\'t prepare this PDF for printing</string>
     <string name="viewer_print_unavailable">Printing is unavailable on this device</string>
     <string name="print_error_document_unavailable">Document is unavailable for printing</string>
@@ -1753,6 +1755,8 @@
     <string name="print_default_document_name">Document.pdf</string>
     <string name="print_default_job_name">Mattar PDF</string>
     <string name="viewer_crop_save_pending_edits">Save your pending edits before cropping</string>
+    <string name="viewer_convert_save_pending_edits">Save your pending edits before converting</string>
+    <string name="viewer_protect_save_pending_edits">Save your pending edits before protecting</string>
 
     <!-- File sharing -->
     <!-- %1$s is the document display name -->

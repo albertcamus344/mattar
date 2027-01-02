@@ -4,18 +4,14 @@ import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,20 +20,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.theme.LocalReducedMotion
@@ -48,10 +39,7 @@ import com.mattar.app.features.EditorUiState
 import com.mattar.app.features.tools.ToolboxSheetHostState
 import com.mattar.app.features.viewer.viewport.ContentEditingCoordinator
 import com.mattar.app.features.viewer.viewport.InSessionTextHistory
-import com.mattar.app.features.viewer.viewport.OrderedSaveResult
-import com.mattar.app.features.viewer.viewport.PdfViewportController
 import com.mattar.app.features.viewer.viewport.TextEditSnapshot
-import com.mattar.app.features.viewer.viewport.commitPendingAndSave
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfDocument
 import com.mattar.app.model.PdfTextBlock
@@ -74,7 +62,6 @@ internal fun BoxScope.ViewerTopChrome(
     openTabs: List<DocumentTabSnapshot>,
     uiState: ViewerUiState,
     viewerToolboxHostState: ToolboxSheetHostState,
-    viewportController: PdfViewportController,
     contentEditingCoordinator: ContentEditingCoordinator,
     inlineSearch: DocumentSearchState,
     draftHistory: InSessionTextHistory,
@@ -86,14 +73,11 @@ internal fun BoxScope.ViewerTopChrome(
     hasAnyUnsavedChanges: Boolean,
     topBarVisible: Boolean,
     showDocumentTabStrip: Boolean,
-    isFormattingDocked: Boolean,
     topBarCanUndo: Boolean,
     topBarCanRedo: Boolean,
     contextualTextActions: List<ContextualMenuAction>,
     topChromeEnter: EnterTransition,
     topChromeExit: ExitTransition,
-    bottomChromeEnter: EnterTransition,
-    bottomChromeExit: ExitTransition,
     onReadAloud: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -101,18 +85,12 @@ internal fun BoxScope.ViewerTopChrome(
     val reducedMotion = LocalReducedMotion.current
     val resolvedTopEnter = MattarMotion.enter(reducedMotion, topChromeEnter)
     val resolvedTopExit = MattarMotion.exit(reducedMotion, topChromeExit)
-    val resolvedBottomEnter = MattarMotion.enter(reducedMotion, bottomChromeEnter)
-    val resolvedBottomExit = MattarMotion.exit(reducedMotion, bottomChromeExit)
-    val jumpToPage = actions.jumpToPage
     val jumpToPageWithHistory = actions.jumpToPageWithHistory
     val requestClose = actions.requestClose
     val requestCloseTab = actions.requestCloseTab
     val requestExitEditMode = actions.requestExitEditMode
 
     fun performOrderedSave(exitToReadMode: Boolean, closeAfterSave: Boolean = false, forceSaveEvenIfClean: Boolean = false) = actions.performOrderedSave(exitToReadMode, closeAfterSave, forceSaveEvenIfClean)
-    val commitNewTextDraftIfPresentAwait = actions.commitNewTextDraftIfPresentAwait
-
-    suspend fun flushActiveFormFieldAwait(clearSelection: Boolean = true): Boolean = actions.flushActiveFormFieldAwait(clearSelection)
     // Top Overlay Chrome: EditorTopBar or unified InlineViewerSearchBar (zero viewport jump on toggle)
     LaunchedEffect(doc.id) {
         uiState.dismissReadOnlyBanner = false
@@ -202,9 +180,11 @@ internal fun BoxScope.ViewerTopChrome(
                                     }
                                 }
                                 else -> {
-                                    scope.launch {
-                                        saveMutex.withLock {
-                                            vm.undoAwait()
+                                    if (!revertDirtyFormDraftIfPresent(uiState, editor.formFields)) {
+                                        scope.launch {
+                                            saveMutex.withLock {
+                                                vm.undoAwait()
+                                            }
                                         }
                                     }
                                 }
@@ -256,78 +236,66 @@ internal fun BoxScope.ViewerTopChrome(
                         onSearchClick = { uiState.showInlineSearch = !uiState.showInlineSearch },
                         onExport = {
                             scope.launch {
-                                saveMutex.withLock {
-                                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                    val draftOk = commitNewTextDraftIfPresentAwait()
-                                    val editOk = contentEditingCoordinator.finishEditing().await()
-                                    if (formOk && draftOk && editOk) {
-                                        uiState.pendingExportIsFallback = false
-                                        actions.launchExport(defaultExportFileName(doc.name))
-                                    } else {
-                                        vm.notify(UiText.StringResource(R.string.viewer_export_pending_edits_failed))
-                                    }
+                                if (actions.flushPendingEditsAwait()) {
+                                    uiState.pendingExportIsFallback = false
+                                    actions.launchExport(defaultExportFileName(doc.name))
+                                } else {
+                                    vm.notify(UiText.StringResource(R.string.viewer_export_pending_edits_failed))
                                 }
                             }
                         },
-                        onConvert = { viewerToolboxHostState.openConvert(doc) },
+                        onConvert = {
+                            scope.launch {
+                                if (actions.commitAndSavePendingEditsAwait()) {
+                                    viewerToolboxHostState.openConvert(doc)
+                                } else {
+                                    vm.notify(UiText.StringResource(R.string.viewer_convert_save_pending_edits))
+                                }
+                            }
+                        },
                         onShare = { uiState.showShareOptions = true },
                         onPrint = {
                             scope.launch {
-                                saveMutex.withLock {
-                                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                                    val draftOk = commitNewTextDraftIfPresentAwait()
-                                    val editOk = contentEditingCoordinator.finishEditing().await()
-                                    if (!formOk || !draftOk || !editOk) {
-                                        vm.notify(UiText.StringResource(R.string.viewer_print_pending_edits_failed))
-                                        return@withLock
+                                if (!actions.flushPendingEditsAwait()) {
+                                    vm.notify(UiText.StringResource(R.string.viewer_print_pending_edits_failed))
+                                    return@launch
+                                }
+                                val prepared = withContext(Dispatchers.IO) {
+                                    runCatching { vm.preparePrintFile() }.getOrNull()
+                                }
+                                if (prepared == null) {
+                                    vm.notify(UiText.StringResource(R.string.viewer_print_prepare_failed))
+                                    return@launch
+                                }
+                                val launched = runCatching { printPdfDocument(context, prepared) }.getOrDefault(false)
+                                if (!launched) {
+                                    if (prepared.isTemporary && prepared.file.exists()) {
+                                        runCatching { prepared.file.delete() }
                                     }
-                                    val prepared = withContext(Dispatchers.IO) {
-                                        runCatching { vm.preparePrintFile() }.getOrNull()
-                                    }
-                                    if (prepared == null) {
-                                        vm.notify(UiText.StringResource(R.string.viewer_print_prepare_failed))
-                                        return@withLock
-                                    }
-                                    val launched = runCatching { printPdfDocument(context, prepared) }.getOrDefault(false)
-                                    if (!launched) {
-                                        if (prepared.isTemporary && prepared.file.exists()) {
-                                            runCatching { prepared.file.delete() }
-                                        }
-                                        vm.notify(UiText.StringResource(R.string.viewer_print_unavailable))
-                                    }
+                                    vm.notify(UiText.StringResource(R.string.viewer_print_unavailable))
                                 }
                             }
                         },
                         onPages = { uiState.showPages = true },
                         onCrop = {
-                            if (!hasAnyUnsavedChanges) {
-                                viewerToolboxHostState.openCrop(doc)
-                            } else {
-                                scope.launch {
-                                    saveMutex.withLock {
-                                        val saved = commitPendingAndSave(
-                                            coordinator = contentEditingCoordinator,
-                                            commitDraft = {
-                                                flushActiveFormFieldAwait(clearSelection = true) &&
-                                                    commitNewTextDraftIfPresentAwait()
-                                            },
-                                            isDirty = { vm.editor.value.dirty },
-                                            saveDocument = {
-                                                vm.saveEditorDetailedAwait(silent = true).savedLocally
-                                            },
-                                            forceSaveEvenIfClean = false,
-                                        )
-                                        if (saved == OrderedSaveResult.Saved || saved == OrderedSaveResult.NothingToSave) {
-                                            viewerToolboxHostState.openCrop(doc)
-                                        } else {
-                                            vm.notify(UiText.StringResource(R.string.viewer_crop_save_pending_edits))
-                                        }
-                                    }
+                            scope.launch {
+                                if (actions.commitAndSavePendingEditsAwait()) {
+                                    viewerToolboxHostState.openCrop(doc)
+                                } else {
+                                    vm.notify(UiText.StringResource(R.string.viewer_crop_save_pending_edits))
                                 }
                             }
                         },
                         onWatermark = { viewerToolboxHostState.openWatermark(doc) },
-                        onProtect = { viewerToolboxHostState.openProtect(doc) },
+                        onProtect = {
+                            scope.launch {
+                                if (actions.commitAndSavePendingEditsAwait()) {
+                                    viewerToolboxHostState.openProtect(doc)
+                                } else {
+                                    vm.notify(UiText.StringResource(R.string.viewer_protect_save_pending_edits))
+                                }
+                            }
+                        },
                         onClearForm = if (editor.formFields.any { it.isMutableNonSignature }) {
                             { uiState.showClearFormConfirm = true }
                         } else {
@@ -382,7 +350,12 @@ internal fun BoxScope.ViewerTopChrome(
                     },
                     onReplaceAll = if (editor.mode != EditorMode.Read) {
                         { query, replacement, matchCase, matchWholeWord ->
-                            vm.replaceTextInDocument(query, replacement, matchCase, matchWholeWord)
+                            if (!actions.flushPendingEditsAwait()) {
+                                vm.notify(UiText.StringResource(R.string.viewer_replace_pending_edits_failed))
+                                null
+                            } else {
+                                vm.replaceTextInDocument(query, replacement, matchCase, matchWholeWord)
+                            }
                         }
                     } else {
                         null
@@ -442,9 +415,15 @@ internal fun BoxScope.ViewerTopChrome(
                     )
                     TextButton(
                         onClick = {
-                            uiState.pendingExportIsFallback = true
-                            uiState.pendingCloseAfterExport = false
-                            actions.launchExport(defaultExportFileName(doc.name))
+                            scope.launch {
+                                if (actions.flushPendingEditsAwait()) {
+                                    uiState.pendingExportIsFallback = true
+                                    uiState.pendingCloseAfterExport = false
+                                    actions.launchExport(defaultExportFileName(doc.name))
+                                } else {
+                                    vm.notify(UiText.StringResource(R.string.viewer_export_pending_edits_failed))
+                                }
+                            }
                         },
                         modifier = Modifier.testTag("viewer_readonly_save_copy"),
                     ) {
@@ -461,56 +440,6 @@ internal fun BoxScope.ViewerTopChrome(
                             contentDescription = stringResource(R.string.viewer_dismiss_read_only_notice_cd),
                             modifier = Modifier.size(16.dp),
                         )
-                    }
-                }
-            }
-        }
-    }
-
-    // Jump-back floating chip (after Outline / Bookmarks / Search / Comments navigation)
-    val jumpBackPage by viewportController.previousPageBeforeJump.collectAsStateWithLifecycle()
-    AnimatedVisibility(
-        visible = jumpBackPage != null && !isFormattingDocked && (editor.mode != EditorMode.Read || uiState.readChromeVisible),
-        enter = resolvedBottomEnter,
-        exit = resolvedBottomExit,
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .navigationBarsPadding()
-            .padding(start = 16.dp, bottom = if (editor.mode == EditorMode.Read) 84.dp else 96.dp),
-    ) {
-        val targetJumpBack = jumpBackPage
-        if (targetJumpBack != null) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clickable {
-                            viewportController.clearJumpBack()
-                            jumpToPage(targetJumpBack)
-                        }
-                        .padding(start = 12.dp, end = 0.dp)
-                        .testTag("viewer_jump_back_chip"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(MaterialSymbols.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.viewer_jump_back_to_page, targetJumpBack + 1),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    IconButton(
-                        onClick = { viewportController.clearJumpBack() },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("viewer_jump_back_dismiss"),
-                    ) {
-                        Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.common_dismiss_cd), modifier = Modifier.size(16.dp))
                     }
                 }
             }

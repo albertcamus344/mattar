@@ -260,6 +260,13 @@ internal class ViewerUiState(openOrganizerOnStart: Boolean) {
         activeFormDraftText = ""
     }
 
+    fun selectAnnotation(selection: ViewerAnnotationSelection?) {
+        selectedMarkupId = (selection as? ViewerAnnotationSelection.Markup)?.id
+        selectedInkId = (selection as? ViewerAnnotationSelection.Ink)?.id
+        selectedShapeId = (selection as? ViewerAnnotationSelection.Shape)?.id
+        selectedStampId = (selection as? ViewerAnnotationSelection.Stamp)?.id
+    }
+
     fun resetDocumentScopedState() {
         selectedText = null
         selectedImage = null
@@ -865,13 +872,13 @@ fun ViewerScreen(
 
     fun applyModeTransition(
         targetMode: EditorMode,
-        preservedMarkupId: String? = null,
+        preservedSelection: ViewerAnnotationSelection? = null,
         preserveActiveFormDraft: Boolean = false,
     ) {
         applyViewerModeTransitionState(
             uiState = uiState,
             targetMode = targetMode,
-            preservedMarkupId = preservedMarkupId,
+            preservedSelection = preservedSelection,
             coordinator = contentEditingCoordinator,
             preserveActiveFormDraft = preserveActiveFormDraft,
         )
@@ -904,6 +911,29 @@ fun ViewerScreen(
             uiState.clearActiveFormDraft()
         }
         return ok
+    }
+
+    suspend fun flushPendingEditsAwait(): Boolean = saveMutex.withLock {
+        val formOk = flushActiveFormFieldAwait(clearSelection = true)
+        val draftOk = commitNewTextDraftIfPresentAwait()
+        val editOk = contentEditingCoordinator.finishEditing().await()
+        formOk && draftOk && editOk
+    }
+
+    suspend fun commitAndSavePendingEditsAwait(): Boolean = saveMutex.withLock {
+        val saved = commitPendingAndSave(
+            coordinator = contentEditingCoordinator,
+            commitDraft = {
+                flushActiveFormFieldAwait(clearSelection = true) &&
+                    commitNewTextDraftIfPresentAwait()
+            },
+            isDirty = { vm.editor.value.dirty },
+            saveDocument = {
+                vm.saveEditorDetailedAwait(silent = true).savedLocally
+            },
+            forceSaveEvenIfClean = false,
+        )
+        saved == OrderedSaveResult.Saved || saved == OrderedSaveResult.NothingToSave
     }
 
     val latestAutoSaveEnabled by rememberUpdatedState(profile.autoSaveEnabled)
@@ -1054,12 +1084,6 @@ fun ViewerScreen(
                                 val remainingDirty = dirtyTabDocIds().ifEmpty {
                                     batchResult.failedDocErrors.keys.filter { it.isNotEmpty() }
                                 }
-                                if (vm.editor.value.mode == EditorMode.Read && activeId in remainingDirty) {
-                                    applyModeTransition(
-                                        targetMode = EditorMode.Edit,
-                                        preserveActiveFormDraft = hasDirtyActiveFormDraft(),
-                                    )
-                                }
                                 uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(remainingDirty)
                                 uiState.showUnsaved = true
                             }
@@ -1069,12 +1093,6 @@ fun ViewerScreen(
                     }
                 }
             } else {
-                if (vm.editor.value.mode == EditorMode.Read && activeId in dirtyIds) {
-                    applyModeTransition(
-                        targetMode = EditorMode.Edit,
-                        preserveActiveFormDraft = hasDirtyActiveFormDraft(),
-                    )
-                }
                 uiState.pendingUnsavedAction = PendingUnsavedAction.CloseViewer(dirtyIds)
                 uiState.showUnsaved = true
             }
@@ -1096,7 +1114,7 @@ fun ViewerScreen(
 
     fun enterMode(
         targetMode: EditorMode,
-        preservedMarkupId: String? = null,
+        preservedSelection: ViewerAnnotationSelection? = null,
     ) {
         scope.launch {
             saveMutex.withLock {
@@ -1106,7 +1124,7 @@ fun ViewerScreen(
                 if (formOk && draftOk && editOk) {
                     applyModeTransition(
                         targetMode = targetMode,
-                        preservedMarkupId = preservedMarkupId,
+                        preservedSelection = preservedSelection,
                     )
                 }
             }
@@ -1277,6 +1295,7 @@ fun ViewerScreen(
     val draftCanUndo = remember(activeNewTextDraft?.id, uiState.draftHistoryRevision) { draftHistory.canUndo }
     val draftCanRedo = remember(activeNewTextDraft?.id, uiState.draftHistoryRevision) { draftHistory.canRedo }
     val topBarCanUndo = editor.canUndo ||
+        hasDirtyFormDraft ||
         (editingBlock != null && contentSelection.canUndoInSession) ||
         (activeNewTextDraft != null && draftCanUndo)
     val topBarCanRedo = (editingBlock != null && contentSelection.canRedoInSession) ||
@@ -1428,6 +1447,8 @@ fun ViewerScreen(
             commitNewTextDraftIfPresent = ::commitNewTextDraftIfPresent,
             commitNewTextDraftIfPresentAwait = ::commitNewTextDraftIfPresentAwait,
             flushActiveFormFieldAwaitImpl = ::flushActiveFormFieldAwait,
+            flushPendingEditsAwait = ::flushPendingEditsAwait,
+            commitAndSavePendingEditsAwait = ::commitAndSavePendingEditsAwait,
             placeNewTextDraftImpl = ::placeNewTextDraft,
             dirtyTabDocIds = ::dirtyTabDocIds,
             launchImagePicker = {
@@ -1621,7 +1642,6 @@ fun ViewerScreen(
             openTabs = openTabs,
             uiState = uiState,
             viewerToolboxHostState = viewerToolboxHostState,
-            viewportController = viewportController,
             contentEditingCoordinator = contentEditingCoordinator,
             inlineSearch = inlineSearch,
             draftHistory = draftHistory,
@@ -1633,14 +1653,11 @@ fun ViewerScreen(
             hasAnyUnsavedChanges = hasAnyUnsavedChanges,
             topBarVisible = topBarVisible,
             showDocumentTabStrip = showDocumentTabStrip,
-            isFormattingDocked = isFormattingDocked,
             topBarCanUndo = topBarCanUndo,
             topBarCanRedo = topBarCanRedo,
             contextualTextActions = contextualTextActions,
             topChromeEnter = topChromeEnter,
             topChromeExit = topChromeExit,
-            bottomChromeEnter = bottomChromeEnter,
-            bottomChromeExit = bottomChromeExit,
             onReadAloud = if (editor.mode == EditorMode.Read) {
                 {
                     uiState.clearReadSelection()
@@ -1658,31 +1675,17 @@ fun ViewerScreen(
             vm = vm,
             editor = editor,
             uiState = uiState,
+            viewportController = viewportController,
             contentEditingCoordinator = contentEditingCoordinator,
             contentSelection = contentSelection,
             actions = viewerActions,
+            isFormattingDocked = isFormattingDocked,
+            readAloudState = readAloudState,
+            readAloudController = readAloudController,
             availablePopoverMaxHeight = availablePopoverMaxHeight,
             bottomChromeEnter = bottomChromeEnter,
             bottomChromeExit = bottomChromeExit,
         )
-
-        androidx.compose.animation.AnimatedVisibility(
-            visible = readAloudState.isActive && editor.mode == EditorMode.Read,
-            enter = bottomChromeEnter,
-            exit = bottomChromeExit,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 84.dp + navBarBottomPadding),
-        ) {
-            ReadAloudMiniPlayer(
-                state = readAloudState,
-                onPrevious = { readAloudController.previousParagraph() },
-                onTogglePlayPause = { readAloudController.togglePlayPause() },
-                onNext = { readAloudController.nextParagraph() },
-                onCycleSpeed = { readAloudController.cycleSpeed() },
-                onStop = { readAloudController.stop() },
-            )
-        }
     }
 
     ViewerSheetsHost(
@@ -2131,6 +2134,7 @@ internal fun EditorTopBar(
     onMetadata: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val showCleanReadBar = mode == EditorMode.Read && !dirty && !isSaving
 
     @Composable
     fun MenuActionItem(
@@ -2191,7 +2195,7 @@ internal fun EditorTopBar(
                     }
                     MattarMenuDivider()
                 }
-                if (mode != EditorMode.Read && autoSaveEnabled) {
+                if (dirty || (mode != EditorMode.Read && autoSaveEnabled)) {
                     MenuActionItem(
                         label = stringResource(R.string.common_save),
                         enabled = !isSaving && !isAutoSaving,
@@ -2204,7 +2208,7 @@ internal fun EditorTopBar(
                     )
                     MattarMenuDivider()
                 }
-                if (mode != EditorMode.Read) {
+                if (!showCleanReadBar) {
                     MenuActionItem("Find", onClick = onSearchClick)
                 }
                 MenuActionItem("Go to page", onClick = onGoToPage)
@@ -2285,7 +2289,7 @@ internal fun EditorTopBar(
                 }
                 MattarMenuDivider()
                 MenuActionItem("Convert", onClick = onConvert)
-                if (mode != EditorMode.Read) {
+                if (!showCleanReadBar) {
                     MenuActionItem("Share", onClick = onShare)
                 }
                 MenuActionItem("Print", onClick = onPrint)
@@ -2308,14 +2312,14 @@ internal fun EditorTopBar(
     ) {
         val topBarFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         AnimatedContent(
-            targetState = mode == EditorMode.Read,
+            targetState = showCleanReadBar,
             transitionSpec = {
                 fadeIn(animationSpec = topBarFadeSpec) togetherWith
                     fadeOut(animationSpec = topBarFadeSpec)
             },
             label = "editor_top_bar_transition",
-        ) { isViewMode ->
-            if (isViewMode) {
+        ) { isCleanReadBar ->
+            if (isCleanReadBar) {
                 // Default View Mode Top Bar: Back + Title + Share + Search + More
                 Row(
                     modifier = Modifier
@@ -2394,14 +2398,20 @@ internal fun EditorTopBar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     IconButton(
-                        onClick = onExitMode,
+                        onClick = if (mode == EditorMode.Read) onBack else onExitMode,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("viewer_back_button"),
                     ) {
                         Icon(
                             imageVector = MaterialSymbols.ArrowBack,
-                            contentDescription = stringResource(R.string.viewer_exit_mode_cd),
+                            contentDescription = stringResource(
+                                if (mode == EditorMode.Read) {
+                                    R.string.viewer_navigate_back_cd
+                                } else {
+                                    R.string.viewer_exit_mode_cd
+                                },
+                            ),
                             tint = scheme.onSurface,
                         )
                     }
@@ -3153,7 +3163,7 @@ internal fun InlineViewerSearchBar(
     onToggleMatchWholeWord: () -> Unit = {},
     onOpenReplace: (() -> Unit)? = null,
     applyStatusBarPadding: Boolean = false,
-    onReplaceAll: (suspend (query: String, replacement: String, matchCase: Boolean, matchWholeWord: Boolean) -> Int)? = null,
+    onReplaceAll: (suspend (query: String, replacement: String, matchCase: Boolean, matchWholeWord: Boolean) -> Int?)? = null,
     onJumpToPage: ((Int) -> Unit)? = null,
     renderThumbnail: (suspend (Int) -> Bitmap?)? = null,
     documentVersion: Int = 0,
@@ -3258,12 +3268,19 @@ internal fun InlineViewerSearchBar(
                     )
 
                     if (query.isNotBlank()) {
+                        val counterColors = resolveInlineSearchCounterColors(
+                            loading = search.loading,
+                            hasHits = hasHits,
+                            showResultsList = showResultsList,
+                            scheme = scheme,
+                        )
+                        val counterInteractive = hasHits && !search.loading
                         Surface(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .then(
-                                    if (hasHits) {
+                                    if (counterInteractive) {
                                         Modifier.clickable(
                                             role = Role.Button,
                                             onClick = { showResultsList = !showResultsList },
@@ -3274,11 +3291,7 @@ internal fun InlineViewerSearchBar(
                                 )
                                 .testTag("viewer_inline_search_counter"),
                             shape = CircleShape,
-                            color = if (hasHits) {
-                                if (showResultsList) scheme.secondaryContainer else scheme.surfaceContainerHigh
-                            } else {
-                                scheme.errorContainer
-                            },
+                            color = counterColors.containerColor,
                         ) {
                             Row(
                                 modifier = Modifier
@@ -3295,13 +3308,9 @@ internal fun InlineViewerSearchBar(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = when {
-                                        !hasHits -> scheme.onErrorContainer
-                                        showResultsList -> scheme.onSecondaryContainer
-                                        else -> scheme.onSurfaceVariant
-                                    },
+                                    color = counterColors.contentColor,
                                 )
-                                if (hasHits) {
+                                if (counterInteractive) {
                                     Icon(
                                         imageVector = if (showResultsList) {
                                             MaterialSymbols.KeyboardArrowUp
@@ -3309,7 +3318,7 @@ internal fun InlineViewerSearchBar(
                                             MaterialSymbols.KeyboardArrowDown
                                         },
                                         contentDescription = stringResource(if (showResultsList) R.string.viewer_hide_results_cd else R.string.viewer_show_results_cd),
-                                        tint = if (showResultsList) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                        tint = counterColors.contentColor,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -3569,14 +3578,14 @@ internal fun InlineViewerSearchBar(
                                     scope.launch {
                                         replacing = true
                                         val replacedCount = onReplaceAll(query, replaceText, matchCase, matchWholeWord)
-                                        replaceStatus = if (replacedCount > 0) {
-                                            resources.getQuantityString(
+                                        replaceStatus = when {
+                                            replacedCount == null -> null
+                                            replacedCount > 0 -> resources.getQuantityString(
                                                 R.plurals.viewer_replaced_occurrences,
                                                 replacedCount,
                                                 replacedCount,
                                             )
-                                        } else {
-                                            resources.getString(R.string.viewer_replace_no_match)
+                                            else -> resources.getString(R.string.viewer_replace_no_match)
                                         }
                                         replacing = false
                                     }
@@ -3854,7 +3863,7 @@ internal fun GoToPageDialog(
 internal fun applyViewerModeTransitionState(
     uiState: ViewerUiState,
     targetMode: EditorMode,
-    preservedMarkupId: String? = null,
+    preservedSelection: ViewerAnnotationSelection? = null,
     coordinator: ContentEditingCoordinator? = null,
     preserveActiveFormDraft: Boolean = false,
 ) {
@@ -3866,10 +3875,7 @@ internal fun applyViewerModeTransitionState(
     coordinator?.selectImage(null)
     uiState.imageCropMode = false
     uiState.imageCropRectPt = null
-    uiState.selectedInkId = null
-    uiState.selectedShapeId = null
-    uiState.selectedStampId = null
-    uiState.selectedMarkupId = preservedMarkupId
+    uiState.selectAnnotation(preservedSelection)
     uiState.activePlacedSignature = null
     uiState.pendingSignatureDraft = null
     if (!preserveActiveFormDraft) {
@@ -3882,6 +3888,56 @@ internal fun applyViewerModeTransitionState(
     if (targetMode == EditorMode.Annotate || targetMode == EditorMode.Edit || targetMode == EditorMode.Sign) {
         uiState.lastEditingMode = targetMode
     }
+}
+
+internal fun shouldShowFormFieldAccessoryBar(
+    mode: EditorMode,
+    activeFormField: AcroFormFieldInfo?,
+): Boolean = (mode == EditorMode.Read || mode == EditorMode.Sign) &&
+    activeFormField != null &&
+    !activeFormField.isCheckbox &&
+    !activeFormField.isRadio &&
+    !activeFormField.isChoice
+
+internal fun revertDirtyFormDraftIfPresent(
+    uiState: ViewerUiState,
+    formFields: List<AcroFormFieldInfo>,
+): Boolean {
+    val activeName = uiState.activeFormFieldName ?: return false
+    val field = formFields.firstOrNull { it.fullyQualifiedName == activeName } ?: return false
+    if (field.isCheckbox || field.isRadio || field.isChoice) return false
+    if (uiState.activeFormDraftText == field.value) return false
+    uiState.activeFormDraftText = field.value
+    return true
+}
+
+internal data class InlineSearchCounterColors(
+    val containerColor: Color,
+    val contentColor: Color,
+)
+
+internal fun resolveInlineSearchCounterColors(
+    loading: Boolean,
+    hasHits: Boolean,
+    showResultsList: Boolean,
+    scheme: androidx.compose.material3.ColorScheme,
+): InlineSearchCounterColors = when {
+    loading -> InlineSearchCounterColors(
+        containerColor = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurfaceVariant,
+    )
+    !hasHits -> InlineSearchCounterColors(
+        containerColor = scheme.errorContainer,
+        contentColor = scheme.onErrorContainer,
+    )
+    showResultsList -> InlineSearchCounterColors(
+        containerColor = scheme.secondaryContainer,
+        contentColor = scheme.onSecondaryContainer,
+    )
+    else -> InlineSearchCounterColors(
+        containerColor = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurfaceVariant,
+    )
 }
 
 internal fun shouldShowViewportScrubber(isFormattingDocked: Boolean): Boolean = !isFormattingDocked

@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,7 +21,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +45,8 @@ internal fun ReadAloudMiniPlayer(
     val scheme = MaterialTheme.colorScheme
     val speedFormatted = "${formatReadAloudSpeed(state.speechRate)}×"
     val speedCd = stringResource(R.string.viewer_read_aloud_speed_cd, speedFormatted)
+    val loadingCd = stringResource(R.string.viewer_read_aloud_loading_cd)
+    val transportEnabled = !state.isLoading
 
     Surface(
         modifier = modifier
@@ -63,22 +69,47 @@ internal fun ReadAloudMiniPlayer(
                 icon = MaterialSymbols.SkipPrevious,
                 contentDescription = stringResource(R.string.viewer_read_aloud_prev_cd),
                 selected = false,
+                enabled = transportEnabled,
                 tag = "read_aloud_prev",
                 onClick = onPrevious,
             )
-            CircularTonalToolbarButton(
-                icon = if (state.isPlaying) MaterialSymbols.Pause else MaterialSymbols.PlayArrow,
-                contentDescription = stringResource(
-                    if (state.isPlaying) R.string.viewer_read_aloud_pause_cd else R.string.viewer_read_aloud_play_cd,
-                ),
-                selected = state.isPlaying,
-                tag = "read_aloud_play_pause",
-                onClick = onTogglePlayPause,
-            )
+            if (state.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .size(FloatingToolbarItemSize)
+                        .testTag("read_aloud_play_pause")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = loadingCd
+                            disabled()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .testTag("read_aloud_loading_indicator"),
+                        strokeWidth = 2.dp,
+                        color = scheme.primary,
+                    )
+                }
+            } else {
+                CircularTonalToolbarButton(
+                    icon = if (state.isPlaying) MaterialSymbols.Pause else MaterialSymbols.PlayArrow,
+                    contentDescription = stringResource(
+                        if (state.isPlaying) R.string.viewer_read_aloud_pause_cd else R.string.viewer_read_aloud_play_cd,
+                    ),
+                    selected = state.isPlaying,
+                    enabled = transportEnabled,
+                    tag = "read_aloud_play_pause",
+                    onClick = onTogglePlayPause,
+                )
+            }
             CircularTonalToolbarButton(
                 icon = MaterialSymbols.SkipNext,
                 contentDescription = stringResource(R.string.viewer_read_aloud_next_cd),
                 selected = false,
+                enabled = transportEnabled,
                 tag = "read_aloud_next",
                 onClick = onNext,
             )

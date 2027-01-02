@@ -111,6 +111,7 @@ internal fun CircularTonalToolbarButton(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     tag: String? = null,
     destructive: Boolean = false,
     colorDotArgb: Int? = null,
@@ -126,12 +127,13 @@ internal fun CircularTonalToolbarButton(
         animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "ctb_bg_$labelSuffix",
     )
+    val baseIconColor = when {
+        destructive -> scheme.error
+        selected -> scheme.onPrimaryContainer
+        else -> scheme.onSurfaceVariant
+    }
     val iconColor by animateColorAsState(
-        targetValue = when {
-            destructive -> scheme.error
-            selected -> scheme.onPrimaryContainer
-            else -> scheme.onSurfaceVariant
-        },
+        targetValue = if (enabled) baseIconColor else baseIconColor.copy(alpha = 0.38f),
         animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "ctb_fg_$labelSuffix",
     )
@@ -146,6 +148,7 @@ internal fun CircularTonalToolbarButton(
                     selected = selected,
                     shape = CircleShape,
                     color = containerColor,
+                    enabled = enabled,
                     role = role,
                     onClick = onClick,
                 ),
@@ -178,7 +181,7 @@ internal fun CircularTonalToolbarButton(
             modifier = taggedModifier
                 .size(FloatingToolbarItemSize)
                 .clip(CircleShape)
-                .clickable(role = role, onClick = onClick),
+                .clickable(enabled = enabled, role = role, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Box(

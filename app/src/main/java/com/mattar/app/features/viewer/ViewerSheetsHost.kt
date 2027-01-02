@@ -103,9 +103,15 @@ internal fun ViewerSheetsHost(
     val keyboardController = LocalSoftwareKeyboardController.current
     val pageCount = editor.pageCount
 
-    fun enterMode(targetMode: EditorMode, preservedMarkupId: String? = null) = actions.enterMode(targetMode, preservedMarkupId)
+    fun enterMode(
+        targetMode: EditorMode,
+        preservedSelection: ViewerAnnotationSelection? = null,
+    ) = actions.enterMode(targetMode, preservedSelection)
 
-    fun applyModeTransition(targetMode: EditorMode, preservedMarkupId: String? = null) = actions.applyModeTransition(targetMode, preservedMarkupId)
+    fun applyModeTransition(
+        targetMode: EditorMode,
+        preservedSelection: ViewerAnnotationSelection? = null,
+    ) = actions.applyModeTransition(targetMode, preservedSelection)
     val jumpToPageWithHistory = actions.jumpToPageWithHistory
 
     fun performOrderedSave(exitToReadMode: Boolean, closeAfterSave: Boolean = false, forceSaveEvenIfClean: Boolean = false) = actions.performOrderedSave(exitToReadMode, closeAfterSave, forceSaveEvenIfClean)
@@ -406,36 +412,42 @@ internal fun ViewerSheetsHost(
             },
             onJumpToMarkup = { markup ->
                 jumpToPageWithHistory(markup.pageIndex)
+                val selection = ViewerAnnotationSelection.Markup(markup.id)
                 if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate, preservedMarkupId = markup.id)
-                    vm.setAnnotateTool(AnnotateTool.Select)
+                    enterMode(EditorMode.Annotate, preservedSelection = selection)
                 } else {
-                    uiState.selectedMarkupId = markup.id
-                    vm.setAnnotateTool(AnnotateTool.Select)
+                    uiState.selectAnnotation(selection)
                 }
+                vm.setAnnotateTool(AnnotateTool.Select)
             },
             onJumpToInk = { ink ->
                 jumpToPageWithHistory(ink.pageIndex)
+                val selection = ViewerAnnotationSelection.Ink(ink.id)
                 if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
+                    enterMode(EditorMode.Annotate, preservedSelection = selection)
+                } else {
+                    uiState.selectAnnotation(selection)
                 }
-                uiState.selectedInkId = ink.id
                 vm.setAnnotateTool(AnnotateTool.Select)
             },
             onJumpToShape = { shape ->
                 jumpToPageWithHistory(shape.pageIndex)
+                val selection = ViewerAnnotationSelection.Shape(shape.id)
                 if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
+                    enterMode(EditorMode.Annotate, preservedSelection = selection)
+                } else {
+                    uiState.selectAnnotation(selection)
                 }
-                uiState.selectedShapeId = shape.id
                 vm.setAnnotateTool(AnnotateTool.Select)
             },
             onJumpToStamp = { stamp ->
                 jumpToPageWithHistory(stamp.pageIndex)
+                val selection = ViewerAnnotationSelection.Stamp(stamp.id)
                 if (editor.mode != EditorMode.Annotate) {
-                    enterMode(EditorMode.Annotate)
+                    enterMode(EditorMode.Annotate, preservedSelection = selection)
+                } else {
+                    uiState.selectAnnotation(selection)
                 }
-                uiState.selectedStampId = stamp.id
                 vm.setAnnotateTool(AnnotateTool.Select)
             },
             onEditNote = { note ->
@@ -923,32 +935,27 @@ internal fun ViewerSheetsHost(
         fun launchViewerShare(flattened: Boolean) {
             uiState.showShareOptions = false
             scope.launch {
-                saveMutex.withLock {
-                    val formOk = flushActiveFormFieldAwait(clearSelection = true)
-                    val draftOk = commitNewTextDraftIfPresentAwait()
-                    val editOk = contentEditingCoordinator.finishEditing().await()
-                    if (!formOk || !draftOk || !editOk) {
-                        vm.notify(resources.getString(R.string.viewer_share_pending_edits_failed))
-                        return@withLock
-                    }
-                    val fileToShare = withContext(Dispatchers.IO) {
-                        runCatching {
-                            if (flattened) vm.shareFlattenedFile() else vm.shareFile()
-                        }.getOrNull()
-                    }
-                    if (fileToShare == null) {
-                        vm.notify(resources.getString(R.string.viewer_share_prepare_failed))
-                        return@withLock
-                    }
+                if (!actions.flushPendingEditsAwait()) {
+                    vm.notify(resources.getString(R.string.viewer_share_pending_edits_failed))
+                    return@launch
+                }
+                val fileToShare = withContext(Dispatchers.IO) {
                     runCatching {
-                        shareFile(
-                            context = context,
-                            file = fileToShare,
-                            chooserTitle = resources.getString(R.string.viewer_share_sheet_title),
-                        )
-                    }.onFailure {
-                        vm.notify(resources.getString(R.string.viewer_share_launch_failed))
-                    }
+                        if (flattened) vm.shareFlattenedFile() else vm.shareFile()
+                    }.getOrNull()
+                }
+                if (fileToShare == null) {
+                    vm.notify(resources.getString(R.string.viewer_share_prepare_failed))
+                    return@launch
+                }
+                runCatching {
+                    shareFile(
+                        context = context,
+                        file = fileToShare,
+                        chooserTitle = resources.getString(R.string.viewer_share_sheet_title),
+                    )
+                }.onFailure {
+                    vm.notify(resources.getString(R.string.viewer_share_launch_failed))
                 }
             }
         }

@@ -51,10 +51,12 @@ interface ReadAloudSpeechEngine {
 
 internal class AndroidTextToSpeechEngine(
     private val context: Context,
+    private val ttsFactory: (Context, TextToSpeech.OnInitListener) -> TextToSpeech = { appContext, onInit ->
+        TextToSpeech(appContext, onInit)
+    },
 ) : ReadAloudSpeechEngine {
     private var tts: TextToSpeech? = null
     private var initialized = false
-    private var initFailed = false
     private var listener: ReadAloudSpeechEngine.Listener? = null
 
     override fun setListener(listener: ReadAloudSpeechEngine.Listener?) {
@@ -63,62 +65,83 @@ internal class AndroidTextToSpeechEngine(
 
     override suspend fun ensureInitialized(): Boolean {
         if (initialized && tts != null) return true
-        if (initFailed) return false
         return suspendCancellableCoroutine { cont ->
             var engineRef: TextToSpeech? = null
+            var pendingSyncStatus: Int? = null
+            var finished = false
+
+            fun cleanupEngine(instance: TextToSpeech?) {
+                if (tts === instance) {
+                    tts = null
+                }
+                initialized = false
+                runCatching { instance?.stop() }
+                runCatching { instance?.shutdown() }
+            }
+
+            fun completeInit(status: Int, instance: TextToSpeech?) {
+                if (finished) return
+                finished = true
+                if (status == TextToSpeech.SUCCESS && instance != null && cont.isActive) {
+                    configureOfflineVoice(instance)
+                    instance.setOnUtteranceProgressListener(
+                        object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) = Unit
+
+                            override fun onDone(utteranceId: String?) {
+                                if (utteranceId != null) {
+                                    listener?.onUtteranceDone(utteranceId)
+                                }
+                            }
+
+                            @Deprecated("Deprecated in Android API 21")
+                            override fun onError(utteranceId: String?) {
+                                if (utteranceId != null) {
+                                    listener?.onUtteranceError(utteranceId)
+                                }
+                            }
+
+                            override fun onError(utteranceId: String?, errorCode: Int) {
+                                if (utteranceId != null) {
+                                    listener?.onUtteranceError(utteranceId)
+                                }
+                            }
+                        },
+                    )
+                    tts = instance
+                    initialized = true
+                    cont.resume(true)
+                } else {
+                    cleanupEngine(instance)
+                    if (cont.isActive) cont.resume(false)
+                }
+            }
+
             val engine = try {
-                TextToSpeech(context.applicationContext) { status ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        val instance = engineRef
-                        if (instance != null) {
-                            configureOfflineVoice(instance)
-                            instance.setOnUtteranceProgressListener(
-                                object : UtteranceProgressListener() {
-                                    override fun onStart(utteranceId: String?) = Unit
-
-                                    override fun onDone(utteranceId: String?) {
-                                        if (utteranceId != null) {
-                                            listener?.onUtteranceDone(utteranceId)
-                                        }
-                                    }
-
-                                    @Deprecated("Deprecated in Android API 21")
-                                    override fun onError(utteranceId: String?) {
-                                        if (utteranceId != null) {
-                                            listener?.onUtteranceError(utteranceId)
-                                        }
-                                    }
-
-                                    override fun onError(utteranceId: String?, errorCode: Int) {
-                                        if (utteranceId != null) {
-                                            listener?.onUtteranceError(utteranceId)
-                                        }
-                                    }
-                                },
-                            )
-                            tts = instance
-                            initialized = true
-                            if (cont.isActive) cont.resume(true)
-                        } else {
-                            initFailed = true
-                            if (cont.isActive) cont.resume(false)
-                        }
+                ttsFactory(context.applicationContext) { status ->
+                    val instance = engineRef
+                    if (instance == null) {
+                        pendingSyncStatus = status
                     } else {
-                        initFailed = true
-                        runCatching { engineRef?.shutdown() }
-                        if (cont.isActive) cont.resume(false)
+                        completeInit(status, instance)
                     }
                 }
             } catch (e: Exception) {
                 runCatching { android.util.Log.w("ReadAloudController", "TextToSpeech initialization failed", e) }
-                initFailed = true
+                finished = true
+                cleanupEngine(null)
                 if (cont.isActive) cont.resume(false)
                 null
             }
             engineRef = engine
+            val syncStatus = pendingSyncStatus
+            if (engine != null && syncStatus != null) {
+                completeInit(syncStatus, engine)
+            }
             cont.invokeOnCancellation {
                 if (!initialized) {
-                    runCatching { engine?.shutdown() }
+                    finished = true
+                    cleanupEngine(engineRef)
                 }
             }
         }
@@ -164,7 +187,6 @@ internal class AndroidTextToSpeechEngine(
         val instance = tts
         tts = null
         initialized = false
-        initFailed = false
         runCatching {
             instance?.stop()
             instance?.shutdown()

@@ -1,9 +1,14 @@
 package com.mattar.app.features.viewer
 
+import android.content.Context
+import android.speech.tts.TextToSpeech
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.model.PdfTextBlock
 import com.mattar.app.testing.assertMinTouchTarget48dp
@@ -332,5 +337,107 @@ class ReadAloudControllerTest {
         assertEquals(1, nextClicks)
         assertEquals(1, speedClicks)
         assertEquals(1, stopClicks)
+    }
+
+    @Test
+    fun readAloudMiniPlayer_loadingStateShowsSpinnerDisablesTransportAndKeepsSpeedAndStopEnabled() {
+        var prevClicks = 0
+        var playPauseClicks = 0
+        var nextClicks = 0
+        var speedClicks = 0
+        var stopClicks = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                ReadAloudMiniPlayer(
+                    state = ReadAloudUiState(
+                        isActive = true,
+                        isPlaying = false,
+                        isLoading = true,
+                        currentPageIndex = 0,
+                        pageCount = 4,
+                        paragraphIndex = 0,
+                        paragraphCount = 0,
+                        speechRate = 1.0f,
+                    ),
+                    onPrevious = { prevClicks++ },
+                    onTogglePlayPause = { playPauseClicks++ },
+                    onNext = { nextClicks++ },
+                    onCycleSpeed = { speedClicks++ },
+                    onStop = { stopClicks++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("read_aloud_loading_indicator").assertIsDisplayed()
+        composeRule.onNodeWithTag("read_aloud_prev")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .performClick()
+        composeRule.onNodeWithTag("read_aloud_play_pause")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+            .assertIsNotEnabled()
+            .performClick()
+        composeRule.onNodeWithTag("read_aloud_next")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .performClick()
+
+        composeRule.onNodeWithTag("read_aloud_speed")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+            .assertIsEnabled()
+            .performClick()
+        composeRule.onNodeWithTag("read_aloud_stop")
+            .assertIsDisplayed()
+            .assertMinTouchTarget48dp()
+            .assertIsEnabled()
+            .performClick()
+
+        assertEquals(0, prevClicks)
+        assertEquals(0, playPauseClicks)
+        assertEquals(0, nextClicks)
+        assertEquals(1, speedClicks)
+        assertEquals(1, stopClicks)
+    }
+
+    @Test
+    fun androidTtsEngine_retriesCleanlyAfterInitialInitFailure() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var attempts = 0
+        var shutdownCalls = 0
+        val engine = AndroidTextToSpeechEngine(
+            context = context,
+            ttsFactory = { ctx, listener ->
+                attempts++
+                val status = if (attempts == 1) TextToSpeech.ERROR else TextToSpeech.SUCCESS
+                object : TextToSpeech(ctx, { }) {
+                    override fun shutdown() {
+                        shutdownCalls++
+                    }
+
+                    override fun stop(): Int = TextToSpeech.SUCCESS
+                }.also {
+                    listener.onInit(status)
+                }
+            },
+        )
+
+        // First attempt fails -> returns false and cleans up the failed TextToSpeech instance.
+        assertFalse(engine.ensureInitialized())
+        assertEquals(1, attempts)
+        assertEquals(1, shutdownCalls)
+
+        // Second attempt retries cleanly instead of remaining latched in a permanent failure state.
+        assertTrue(engine.ensureInitialized())
+        assertEquals(2, attempts)
+
+        // Subsequent call reuses the initialized engine without recreating it.
+        assertTrue(engine.ensureInitialized())
+        assertEquals(2, attempts)
+
+        engine.shutdown()
+        assertEquals(2, shutdownCalls)
     }
 }

@@ -25,15 +25,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.features.SearchHit
+import com.mattar.app.features.SearchPage
 import com.mattar.app.features.viewer.viewport.PageGeometry
 import com.mattar.app.features.viewer.viewport.PageOverlayHostScopeImpl
 import com.mattar.app.features.viewer.viewport.PdfViewportCanvas
@@ -43,6 +47,7 @@ import com.mattar.app.model.PdfPageInfo
 import com.mattar.app.model.PdfTextMarkupAnnotation
 import com.mattar.app.model.TextMarkupType
 import com.mattar.app.pdf.PdfDocumentSession
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -436,28 +441,65 @@ class ViewerChromeAndSearchBarUiTest {
     }
 
     @Test
-    fun applyViewerModeTransitionState_preservesSelectedMarkupIdOnlyWhenProvided() {
+    fun applyViewerModeTransitionState_preservesAllAnnotationSelectionVariantsAtomically() {
         val uiState = ViewerUiState(openOrganizerOnStart = false).apply {
             selectedMarkupId = "old-markup"
             selectedInkId = "ink-1"
+            selectedShapeId = "shape-1"
+            selectedStampId = "stamp-1"
             readChromeVisible = false
         }
 
         applyViewerModeTransitionState(
             uiState = uiState,
             targetMode = EditorMode.Annotate,
-            preservedMarkupId = "target-markup-7",
+            preservedSelection = ViewerAnnotationSelection.Markup("target-markup-7"),
         )
         assertEquals("target-markup-7", uiState.selectedMarkupId)
         assertNull(uiState.selectedInkId)
+        assertNull(uiState.selectedShapeId)
+        assertNull(uiState.selectedStampId)
         assertEquals(EditorMode.Annotate, uiState.lastEditingMode)
         assertTrue(uiState.readChromeVisible)
+
+        applyViewerModeTransitionState(
+            uiState = uiState,
+            targetMode = EditorMode.Annotate,
+            preservedSelection = ViewerAnnotationSelection.Ink("target-ink-2"),
+        )
+        assertNull(uiState.selectedMarkupId)
+        assertEquals("target-ink-2", uiState.selectedInkId)
+        assertNull(uiState.selectedShapeId)
+        assertNull(uiState.selectedStampId)
+
+        applyViewerModeTransitionState(
+            uiState = uiState,
+            targetMode = EditorMode.Annotate,
+            preservedSelection = ViewerAnnotationSelection.Shape("target-shape-3"),
+        )
+        assertNull(uiState.selectedMarkupId)
+        assertNull(uiState.selectedInkId)
+        assertEquals("target-shape-3", uiState.selectedShapeId)
+        assertNull(uiState.selectedStampId)
+
+        applyViewerModeTransitionState(
+            uiState = uiState,
+            targetMode = EditorMode.Annotate,
+            preservedSelection = ViewerAnnotationSelection.Stamp("target-stamp-4"),
+        )
+        assertNull(uiState.selectedMarkupId)
+        assertNull(uiState.selectedInkId)
+        assertNull(uiState.selectedShapeId)
+        assertEquals("target-stamp-4", uiState.selectedStampId)
 
         applyViewerModeTransitionState(
             uiState = uiState,
             targetMode = EditorMode.Read,
         )
         assertNull(uiState.selectedMarkupId)
+        assertNull(uiState.selectedInkId)
+        assertNull(uiState.selectedShapeId)
+        assertNull(uiState.selectedStampId)
     }
 
     @Test
@@ -554,5 +596,193 @@ class ViewerChromeAndSearchBarUiTest {
         val restoredBounds = composeRule.onNodeWithTag("test_viewport_canvas").getUnclippedBoundsInRoot()
         assertEquals(initialBounds.top, restoredBounds.top)
         assertEquals(initialBounds.bottom, restoredBounds.bottom)
+    }
+
+    @Test
+    fun viewerBottomOverlayStack_stacksJumpBackReadAloudAndPrimaryRowWithoutOverlap() {
+        var readChromeVisible by mutableStateOf(true)
+        var mode by mutableStateOf(EditorMode.Read)
+        var isFormattingDocked by mutableStateOf(false)
+
+        composeRule.setContent {
+            MattarTheme {
+                Box(Modifier.size(width = 360.dp, height = 780.dp)) {
+                    ViewerBottomOverlayStack(
+                        mode = mode,
+                        readChromeVisible = readChromeVisible,
+                        isFormattingDocked = isFormattingDocked,
+                        jumpBackPage = 2,
+                        onJumpBack = {},
+                        onDismissJumpBack = {},
+                        readAloudState = ReadAloudUiState(
+                            isActive = true,
+                            isPlaying = true,
+                            currentPageIndex = 4,
+                            pageCount = 10,
+                            paragraphIndex = 0,
+                            paragraphCount = 2,
+                        ),
+                        onReadAloudPrevious = {},
+                        onReadAloudTogglePlayPause = {},
+                        onReadAloudNext = {},
+                        onReadAloudCycleSpeed = {},
+                        onReadAloudStop = {},
+                        bottomChromeEnter = fadeIn(),
+                        bottomChromeExit = fadeOut(),
+                    ) {
+                        if (mode == EditorMode.Read && readChromeVisible) {
+                            Box(Modifier.fillMaxWidth()) {
+                                EditorViewSplitButton(
+                                    primaryMode = EditorMode.Edit,
+                                    expanded = false,
+                                    onPrimaryClick = {},
+                                    onToggleMenu = {},
+                                    onDismiss = {},
+                                    onSelectMode = {},
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .testTag("test_read_primary_row"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val jumpBackBounds = composeRule.onNodeWithTag("viewer_jump_back_chip")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val readAloudBounds = composeRule.onNodeWithTag("read_aloud_mini_player")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val splitBounds = composeRule.onNodeWithTag("test_read_primary_row")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Expected jump-back chip above Read Aloud mini player (${jumpBackBounds.bottom} <= ${readAloudBounds.top})",
+            jumpBackBounds.bottom <= readAloudBounds.top,
+        )
+        assertTrue(
+            "Expected Read Aloud mini player above primary bottom row (${readAloudBounds.bottom} <= ${splitBounds.top})",
+            readAloudBounds.bottom <= splitBounds.top,
+        )
+
+        // Hiding Read chrome keeps Read Aloud mini player visible and hides jump-back chip in Read mode.
+        composeRule.runOnIdle { readChromeVisible = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("read_aloud_mini_player").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_jump_back_chip").assertDoesNotExist()
+
+        // In non-Read mode, jump-back chip stays visible when formatting bar is not docked.
+        composeRule.runOnIdle { mode = EditorMode.Annotate }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_jump_back_chip").assertIsDisplayed()
+
+        composeRule.runOnIdle { isFormattingDocked = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_jump_back_chip").assertDoesNotExist()
+    }
+
+    @Test
+    fun inlineViewerSearchBar_loadingStateUsesNeutralColorsAndDisablesCounterClick() = runTest {
+        val searchState = DocumentSearchState(initialLoading = true)
+        assertTrue(searchState.loading)
+
+        var resolvedLoadingColors: InlineSearchCounterColors? = null
+        var resolvedNoHitsColors: InlineSearchCounterColors? = null
+        var resolvedScheme: androidx.compose.material3.ColorScheme? = null
+
+        composeRule.setContent {
+            MattarTheme {
+                val scheme = MaterialTheme.colorScheme
+                resolvedScheme = scheme
+                resolvedLoadingColors = resolveInlineSearchCounterColors(
+                    loading = true,
+                    hasHits = false,
+                    showResultsList = false,
+                    scheme = scheme,
+                )
+                resolvedNoHitsColors = resolveInlineSearchCounterColors(
+                    loading = false,
+                    hasHits = false,
+                    showResultsList = false,
+                    scheme = scheme,
+                )
+                InlineViewerSearchBar(
+                    query = "invoice",
+                    matchCase = false,
+                    search = searchState,
+                    onQueryChange = {},
+                    onToggleMatchCase = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        val scheme = resolvedScheme!!
+        assertEquals(scheme.surfaceContainerHigh, resolvedLoadingColors!!.containerColor)
+        assertEquals(scheme.onSurfaceVariant, resolvedLoadingColors!!.contentColor)
+        assertEquals(scheme.errorContainer, resolvedNoHitsColors!!.containerColor)
+        assertEquals(scheme.onErrorContainer, resolvedNoHitsColors!!.contentColor)
+
+        composeRule.onNodeWithTag("viewer_inline_search_counter")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        composeRule.onNodeWithText("…").assertIsDisplayed()
+
+        // Verify nextPage()/goTo() synchronously flips loading = true when switching offset pages.
+        val pagedState = DocumentSearchState(initialLoading = false)
+        pagedState.load {
+            SearchPage(
+                hits = listOf(SearchHit(pageIndex = 0, snippet = "invoice", matchStart = 0)),
+                hasMore = true,
+            )
+        }
+        assertFalse(pagedState.loading)
+        pagedState.nextPage()
+        assertTrue(pagedState.loading)
+        assertEquals(1, pagedState.offset)
+    }
+
+    @Test
+    fun inlineViewerSearchBar_distinguishesReplaceFlushFailureFromZeroMatches() = runTest {
+        var replaceReturnValue: Int? = null
+        val searchState = DocumentSearchState(initialLoading = false)
+        searchState.load {
+            SearchPage(
+                hits = listOf(SearchHit(pageIndex = 0, snippet = "old", matchStart = 0)),
+                hasMore = false,
+            )
+        }
+
+        composeRule.setContent {
+            MattarTheme {
+                InlineViewerSearchBar(
+                    query = "old",
+                    matchCase = false,
+                    search = searchState,
+                    onQueryChange = {},
+                    onToggleMatchCase = {},
+                    onClose = {},
+                    onReplaceAll = { _, _, _, _ -> replaceReturnValue },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Replace").performClick()
+        composeRule.onNodeWithTag("viewer_inline_replace_input").performTextInput("new")
+
+        // When onReplaceAll returns null (pre-action flush failure), do NOT show "No replaceable text matched".
+        composeRule.onNodeWithTag("replace_all_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("No replaceable text matched").assertDoesNotExist()
+
+        // When onReplaceAll returns 0, show "No replaceable text matched".
+        replaceReturnValue = 0
+        composeRule.onNodeWithTag("replace_all_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("No replaceable text matched").assertIsDisplayed()
     }
 }

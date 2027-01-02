@@ -4,6 +4,18 @@ import androidx.compose.runtime.Stable
 import com.mattar.app.features.viewer.editor.TextFormattingState
 import com.mattar.app.model.EditorMode
 
+internal sealed interface ViewerAnnotationSelection {
+    val id: String
+
+    data class Markup(override val id: String) : ViewerAnnotationSelection
+
+    data class Ink(override val id: String) : ViewerAnnotationSelection
+
+    data class Shape(override val id: String) : ViewerAnnotationSelection
+
+    data class Stamp(override val id: String) : ViewerAnnotationSelection
+}
+
 /**
  * Action callbacks shared across [ViewerScreen] chrome, canvas, and sheet host composables.
  */
@@ -11,8 +23,8 @@ import com.mattar.app.model.EditorMode
 internal class ViewerScreenActions(
     val jumpToPage: (Int) -> Unit,
     val jumpToPageWithHistory: (Int) -> Unit,
-    private val enterModeImpl: (targetMode: EditorMode, preservedMarkupId: String?) -> Unit,
-    private val applyModeTransitionImpl: (targetMode: EditorMode, preservedMarkupId: String?) -> Unit,
+    private val enterModeImpl: (targetMode: EditorMode, preservedSelection: ViewerAnnotationSelection?) -> Unit,
+    private val applyModeTransitionImpl: (targetMode: EditorMode, preservedSelection: ViewerAnnotationSelection?) -> Unit,
     val requestClose: () -> Unit,
     val requestCloseTab: (String) -> Unit,
     val requestExitEditMode: () -> Unit,
@@ -20,6 +32,8 @@ internal class ViewerScreenActions(
     val commitNewTextDraftIfPresent: () -> Unit,
     val commitNewTextDraftIfPresentAwait: suspend () -> Boolean,
     private val flushActiveFormFieldAwaitImpl: suspend (clearSelection: Boolean) -> Boolean,
+    val flushPendingEditsAwait: suspend () -> Boolean,
+    val commitAndSavePendingEditsAwait: suspend () -> Boolean,
     private val placeNewTextDraftImpl: (
         pageIndex: Int,
         xPt: Float,
@@ -33,13 +47,13 @@ internal class ViewerScreenActions(
 ) {
     fun enterMode(
         targetMode: EditorMode,
-        preservedMarkupId: String? = null,
-    ) = enterModeImpl(targetMode, preservedMarkupId)
+        preservedSelection: ViewerAnnotationSelection? = null,
+    ) = enterModeImpl(targetMode, preservedSelection)
 
     fun applyModeTransition(
         targetMode: EditorMode,
-        preservedMarkupId: String? = null,
-    ) = applyModeTransitionImpl(targetMode, preservedMarkupId)
+        preservedSelection: ViewerAnnotationSelection? = null,
+    ) = applyModeTransitionImpl(targetMode, preservedSelection)
 
     fun performOrderedSave(
         exitToReadMode: Boolean,

@@ -6,32 +6,39 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.library.FilesScreen
 import com.mattar.app.features.viewer.viewport.PdfViewportCanvas
 import com.mattar.app.features.viewer.viewport.PdfViewportControllerImpl
+import com.mattar.app.model.AcroFormFieldInfo
+import com.mattar.app.model.AcroFormFieldKind
 import com.mattar.app.model.AnnotateTool
 import com.mattar.app.model.EditorMode
 import com.mattar.app.model.PdfPageInfo
 import com.mattar.app.pdf.PdfDocumentSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -282,27 +289,108 @@ class ViewerTopBarAndToolStripUiTest {
     }
 
     @Test
-    fun editorTopBar_viewModeHidesSaveButtonEvenWhenDirty() {
+    fun editorTopBar_dirtyReadModeShowsSaveUndoRedoAndMovesFindShareToOverflow() {
+        var backClicks = 0
+        var exitModeClicks = 0
+        var undoClicks = 0
+        var saveClicks = 0
+        var searchClicks = 0
+        var shareClicks = 0
         composeRule.setContent {
+            var moreExpanded by remember { mutableStateOf(false) }
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = currentDensity.density, fontScale = 1.3f),
+            ) {
+                MattarTheme {
+                    EditorTopBar(
+                        title = "Sample.pdf",
+                        mode = EditorMode.Read,
+                        dirty = true,
+                        isSaving = false,
+                        isSourceLinked = false,
+                        isSourceWritable = false,
+                        canUndo = true,
+                        canRedo = false,
+                        moreExpanded = moreExpanded,
+                        onBack = { backClicks++ },
+                        onTitleClick = {},
+                        onExitMode = { exitModeClicks++ },
+                        onSaveOnly = { saveClicks++ },
+                        onUndo = { undoClicks++ },
+                        onRedo = {},
+                        onMoreClick = { moreExpanded = true },
+                        onMoreDismiss = { moreExpanded = false },
+                        onOutlineBookmarks = {},
+                        onComments = {},
+                        onViewSettings = {},
+                        onSearchClick = { searchClicks++ },
+                        onExport = {},
+                        onConvert = {},
+                        onShare = { shareClicks++ },
+                        onPages = {},
+                        onWatermark = {},
+                        onProtect = {},
+                        onMetadata = {},
+                    )
+                }
+            }
+        }
+
+        // Dirty Read mode shows Save split button and Undo/Redo, and moves Search/Share into More overflow.
+        composeRule.onNodeWithTag("viewer_save_button").assertIsDisplayed().performClick()
+        assertEquals(1, saveClicks)
+        composeRule.onNodeWithTag("viewer_undo_button").assertIsDisplayed().performClick()
+        assertEquals(1, undoClicks)
+        composeRule.onNodeWithTag("viewer_redo_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_search_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("viewer_share_button").assertDoesNotExist()
+
+        // Leading button remains Back (onBack, not onExitMode) and fits within 360dp viewport at 1.3x font scale.
+        composeRule.onNodeWithContentDescription("Navigate back").assertIsDisplayed().performClick()
+        assertEquals(1, backClicks)
+        assertEquals(0, exitModeClicks)
+        val moreBounds = composeRule.onNodeWithTag("viewer_more_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Expected More button within 360dp at 1.3x font scale, right=${moreBounds.right}", moreBounds.right <= 360.dp)
+
+        // Overflow menu surfaces Save, Save as copy, Find, and Share.
+        composeRule.onNodeWithTag("viewer_more_button").performClick()
+        // Both the top-bar SaveSplitButton and the More overflow menu item display "Save".
+        composeRule.onAllNodesWithText("Save").assertCountEquals(2)
+        composeRule.onNodeWithText("Save as copy").assertIsDisplayed()
+        composeRule.onNodeWithText("Find").assertIsDisplayed().performClick()
+        assertEquals(1, searchClicks)
+
+        composeRule.onNodeWithTag("viewer_more_button").performClick()
+        composeRule.onNodeWithText("Share").assertIsDisplayed().performClick()
+        assertEquals(1, shareClicks)
+    }
+
+    @Test
+    fun editorTopBar_dirtyReadModeWithAutoSaveShowsStatusAndOverflowSaveActions() {
+        composeRule.setContent {
+            var moreExpanded by remember { mutableStateOf(false) }
             MattarTheme {
                 EditorTopBar(
-                    title = "Sample.pdf",
+                    title = "Form.pdf",
                     mode = EditorMode.Read,
                     dirty = true,
                     isSaving = false,
+                    autoSaveEnabled = true,
+                    isAutoSaving = true,
                     isSourceLinked = false,
                     isSourceWritable = false,
-                    canUndo = false,
+                    canUndo = true,
                     canRedo = false,
-                    moreExpanded = false,
+                    moreExpanded = moreExpanded,
                     onBack = {},
                     onTitleClick = {},
                     onExitMode = {},
                     onSaveOnly = {},
                     onUndo = {},
                     onRedo = {},
-                    onMoreClick = {},
-                    onMoreDismiss = {},
+                    onMoreClick = { moreExpanded = true },
+                    onMoreDismiss = { moreExpanded = false },
                     onOutlineBookmarks = {},
                     onComments = {},
                     onViewSettings = {},
@@ -318,8 +406,48 @@ class ViewerTopBarAndToolStripUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("viewer_autosave_status").assertIsDisplayed()
         composeRule.onNodeWithTag("viewer_save_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("viewer_search_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_undo_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("viewer_more_button").performClick()
+        composeRule.onNodeWithText("Save").assertIsDisplayed()
+        composeRule.onNodeWithText("Save as copy").assertIsDisplayed()
+    }
+
+    @Test
+    fun formDraftUndoAndAccessoryBarGuard_matchBatch51Contract() {
+        val textField = AcroFormFieldInfo(
+            fullyQualifiedName = "applicant.name",
+            partialName = "name",
+            fieldType = "Tx",
+            value = "Alice",
+            fieldKind = AcroFormFieldKind.TEXT,
+        )
+        val checkboxField = AcroFormFieldInfo(
+            fullyQualifiedName = "applicant.agree",
+            partialName = "agree",
+            fieldType = "Btn",
+            value = "Off",
+            fieldKind = AcroFormFieldKind.CHECKBOX,
+        )
+
+        // Accessory bar only shows in Read and Sign modes for text fields.
+        assertTrue(shouldShowFormFieldAccessoryBar(EditorMode.Read, textField))
+        assertTrue(shouldShowFormFieldAccessoryBar(EditorMode.Sign, textField))
+        assertFalse(shouldShowFormFieldAccessoryBar(EditorMode.Edit, textField))
+        assertFalse(shouldShowFormFieldAccessoryBar(EditorMode.Annotate, textField))
+        assertFalse(shouldShowFormFieldAccessoryBar(EditorMode.Read, checkboxField))
+        assertFalse(shouldShowFormFieldAccessoryBar(EditorMode.Read, null))
+
+        // Dirty active form draft is reverted cleanly before falling back to document undo.
+        val uiState = ViewerUiState(openOrganizerOnStart = false).apply {
+            activeFormFieldName = textField.fullyQualifiedName
+            activeFormDraftText = "Alice Updated"
+        }
+        assertTrue(revertDirtyFormDraftIfPresent(uiState, listOf(textField)))
+        assertEquals("Alice", uiState.activeFormDraftText)
+        assertFalse(revertDirtyFormDraftIfPresent(uiState, listOf(textField)))
     }
 
     @Test
