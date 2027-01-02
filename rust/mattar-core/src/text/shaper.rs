@@ -156,11 +156,7 @@ fn compute_selection_rects(
 impl ShapedTextLayout {
     /// O(1) caret & selection update without re-running line wrapping or glyph shaping.
     /// Coalesces selected glyphs sharing a baseline into one merged highlight band per line.
-    pub fn with_selection(
-        &self,
-        _caret_index: usize,
-        selection_range: Option<(usize, usize)>,
-    ) -> Self {
+    pub fn with_selection(&self, selection_range: Option<(usize, usize)>) -> Self {
         let selection_rects = compute_selection_rects(&self.glyphs, selection_range);
         Self {
             text: self.text.clone(),
@@ -202,7 +198,6 @@ impl PdfTextShaper {
     pub fn shape_frame(
         node: &TextFrameNode,
         atlas: &mut FontAtlas,
-        caret_index: usize,
         selection_range: Option<(usize, usize)>,
     ) -> ShapedTextLayout {
         if !node.has_reshaping_mutation() && !node.original_tokens.is_empty() {
@@ -218,7 +213,7 @@ impl PdfTextShaper {
             layout.source_text_shows = Arc::new(shows);
             return layout;
         }
-        Self::shape_edited_runs(node, atlas, caret_index, selection_range)
+        Self::shape_edited_runs(node, atlas, selection_range)
     }
 
     /// Untouched Passthrough Mode (Rest -> Live Edit Entry):
@@ -604,7 +599,6 @@ impl PdfTextShaper {
     fn shape_edited_runs(
         node: &TextFrameNode,
         atlas: &mut FontAtlas,
-        caret_index: usize,
         selection_range: Option<(usize, usize)>,
     ) -> ShapedTextLayout {
         let ts = &node.text_state_after;
@@ -1265,7 +1259,6 @@ impl PdfTextShaper {
         });
 
         let clip_paths = relax_single_line_clip_paths(node, &glyphs);
-        let _ = caret_index;
 
         assemble_shaped_text_layout(
             node,
@@ -2549,7 +2542,7 @@ mod tests {
         node.dirty_mask = DirtyMask::GLYPHS;
 
         assert_eq!(crate::scene::unsupported_script_in(&node.text), None);
-        let layout = PdfTextShaper::shape_frame(&node, &mut atlas, text.chars().count(), None);
+        let layout = PdfTextShaper::shape_frame(&node, &mut atlas, None);
         assert!(
             !layout.has_unsupported_glyphs(),
             "symbols should be supported via bundled fallback"
@@ -2898,7 +2891,7 @@ mod tests {
         node.runs[0].end_char = text.chars().count();
         node.dirty_mask = DirtyMask::GLYPHS;
 
-        let layout = PdfTextShaper::shape_frame(&node, &mut atlas, text.chars().count(), None);
+        let layout = PdfTextShaper::shape_frame(&node, &mut atlas, None);
 
         let a_glyph = layout
             .glyphs

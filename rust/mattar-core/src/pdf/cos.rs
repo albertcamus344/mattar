@@ -10,7 +10,7 @@ use flate2::{Decompress, FlushDecompress, Status};
 
 use crate::{PdfError, PdfResult};
 
-/// PDF Cross-Reference entry locating an indirect object inside a zero-copy `ByteSource`.
+/// PDF Cross-Reference entry locating an indirect object inside a `ByteSource`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum XRefEntry {
     /// Uncompressed indirect object at exact byte offset in the PDF file.
@@ -465,7 +465,7 @@ struct StructTreeMeta {
     parent_tree_cache: RwLock<ParentTreeCache>,
 }
 
-/// Per-page structure-map slot stored in lock-free `OnceLock` cells.
+/// Per-page structure-map slot cached in a `OnceLock` cell (blocking on first initialization).
 enum PageStructMapSlot {
     Resolved(Option<HashMap<i32, McidStructHint>>),
     Fallback,
@@ -894,7 +894,11 @@ impl PdfDocumentReader {
         self.lazy_xref_repair_count.fetch_add(1, Ordering::Relaxed);
         let mut xref_guard = self.xref.write().unwrap_or_else(|e| e.into_inner());
         let mut dummy_trailer = BTreeMap::new();
-        let _ = scan_indirect_objects_heuristic(pdf, &mut xref_guard, &mut dummy_trailer, true);
+        if let Err(_err) =
+            scan_indirect_objects_heuristic(pdf, &mut xref_guard, &mut dummy_trailer, true)
+        {
+            // Heuristic repair is best-effort for malformed PDFs; keep any entries already present.
+        }
     }
 
     /// Resolves an indirect reference (`N G R`) or returns a direct `CosValue` clone.
@@ -913,7 +917,7 @@ impl PdfDocumentReader {
         }
     }
 
-    /// Reads and parses indirect object `obj_num` from the zero-copy PDF byte slice.
+    /// Reads and parses indirect object `obj_num` from the PDF byte slice into an owned `CosValue`.
     pub fn read_object(&self, pdf: &[u8], obj_num: u32) -> Option<CosValue> {
         let mut entry = self
             .xref
@@ -1794,7 +1798,7 @@ impl PdfDocumentReader {
 
     /// Borrowed lookup for cached Tagged PDF structure hints on `page_index`.
     /// Resolves only the requested page via `/StructParents` + `/ParentTree` when available,
-    /// caching per-page results in lock-free `OnceLock` slots and falling back to the cached
+    /// caching per-page results in `OnceLock` slots (blocking on first initialization) and falling back to the cached
     /// full `/StructTreeRoot /K` walk only when `/StructParents`, `/ParentTree`, or `/P` links
     /// are missing or malformed.
     pub fn page_mcid_structure_map_ref(
@@ -2058,8 +2062,10 @@ impl PdfDocumentReader {
                 local_paths.get(&elem_obj_num).cloned().or_else(|| {
                     meta.parent_tree_cache
                         .read()
-                        .ok()
-                        .and_then(|c| c.paths.get(&elem_obj_num).cloned())
+                        .unwrap_or_else(|e| e.into_inner())
+                        .paths
+                        .get(&elem_obj_num)
+                        .cloned()
                 }) {
                 cached_path
             } else {
@@ -2074,8 +2080,10 @@ impl PdfDocumentReader {
                             local_paths.get(&cur_obj).cloned().or_else(|| {
                                 meta.parent_tree_cache
                                     .read()
-                                    .ok()
-                                    .and_then(|c| c.paths.get(&cur_obj).cloned())
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .paths
+                                    .get(&cur_obj)
+                                    .cloned()
                             })
                     {
                         base_path = Some(existing_path);
@@ -2090,8 +2098,10 @@ impl PdfDocumentReader {
                     let cached_node = local_nodes.get(&cur_obj).cloned().or_else(|| {
                         meta.parent_tree_cache
                             .read()
-                            .ok()
-                            .and_then(|c| c.nodes.get(&cur_obj).cloned())
+                            .unwrap_or_else(|e| e.into_inner())
+                            .nodes
+                            .get(&cur_obj)
+                            .cloned()
                     });
 
                     let parent_obj = if let Some(cached) = cached_node {
@@ -2115,8 +2125,11 @@ impl PdfDocumentReader {
                             raw_tag,
                             kids,
                         });
-                        let inserted_shared = if let Ok(mut cache) = meta.parent_tree_cache.write()
-                        {
+                        let inserted_shared = {
+                            let mut cache = meta
+                                .parent_tree_cache
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
                             if cache.nodes.len() < MAX_PARENT_TREE_CACHE_NODES
                                 || cache.nodes.contains_key(&cur_obj)
                             {
@@ -2128,8 +2141,6 @@ impl PdfDocumentReader {
                             } else {
                                 false
                             }
-                        } else {
-                            false
                         };
                         if !inserted_shared {
                             local_nodes.insert(cur_obj, node);
@@ -2151,7 +2162,11 @@ impl PdfDocumentReader {
                     path_buf.extend_from_slice(bp);
                 }
                 let mut resolved_path: Option<Arc<[u32]>> = None;
-                if let Ok(mut cache) = meta.parent_tree_cache.write() {
+                {
+                    let mut cache = meta
+                        .parent_tree_cache
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner());
                     for &obj_num in chain_bottom_up.iter().rev() {
                         path_buf.push(obj_num);
                         let arc_path: Arc<[u32]> = if let Some(existing) = cache.paths.get(&obj_num)
@@ -2168,13 +2183,6 @@ impl PdfDocumentReader {
                         };
                         resolved_path = Some(arc_path);
                     }
-                } else {
-                    for &obj_num in chain_bottom_up.iter().rev() {
-                        path_buf.push(obj_num);
-                        let p: Arc<[u32]> = Arc::from(path_buf.as_slice());
-                        local_paths.entry(obj_num).or_insert_with(|| Arc::clone(&p));
-                        resolved_path = Some(p);
-                    }
                 }
                 resolved_path?
             };
@@ -2188,11 +2196,14 @@ impl PdfDocumentReader {
             let (block_obj, block_tag) = {
                 let mut cur_block_obj: Option<u32> = None;
                 let mut cur_tag: &str = "Document";
-                let cache_guard = meta.parent_tree_cache.read().ok();
+                let cache_guard = meta
+                    .parent_tree_cache
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner());
                 for &node_obj in full_path.iter() {
                     let node = cache_guard
-                        .as_ref()
-                        .and_then(|c| c.nodes.get(&node_obj))
+                        .nodes
+                        .get(&node_obj)
                         .or_else(|| local_nodes.get(&node_obj))?;
                     let raw = node.raw_tag.as_deref().unwrap_or(cur_tag);
                     let mapped = meta.role_map.get(raw).map(String::as_str).unwrap_or(raw);
@@ -2262,11 +2273,14 @@ impl PdfDocumentReader {
         // Gather paths for unique page blocks in a single read-lock acquisition.
         let mut block_paths: Vec<(u32, Arc<[u32]>)> = Vec::with_capacity(unique_block_objs.len());
         {
-            let cache_guard = meta.parent_tree_cache.read().ok();
+            let cache_guard = meta
+                .parent_tree_cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
             for b_obj in unique_block_objs {
                 let path = cache_guard
-                    .as_ref()
-                    .and_then(|c| c.paths.get(&b_obj))
+                    .paths
+                    .get(&b_obj)
                     .or_else(|| local_paths.get(&b_obj))
                     .cloned()?;
                 block_paths.push((b_obj, path));
@@ -2295,8 +2309,10 @@ impl PdfDocumentReader {
             let pos_map = if let Some(cached) = local_child_pos.get(parent).cloned().or_else(|| {
                 meta.parent_tree_cache
                     .read()
-                    .ok()
-                    .and_then(|c| c.child_pos.get(parent).cloned())
+                    .unwrap_or_else(|e| e.into_inner())
+                    .child_pos
+                    .get(parent)
+                    .cloned()
             }) {
                 cached
             } else {
@@ -2305,8 +2321,10 @@ impl PdfDocumentReader {
                     Some(p_obj) => local_nodes.get(p_obj).cloned().or_else(|| {
                         meta.parent_tree_cache
                             .read()
-                            .ok()
-                            .and_then(|c| c.nodes.get(p_obj).cloned())
+                            .unwrap_or_else(|e| e.into_inner())
+                            .nodes
+                            .get(p_obj)
+                            .cloned()
                     }),
                 };
                 let kids_opt = match parent {
@@ -2322,7 +2340,11 @@ impl PdfDocumentReader {
                     index_k_children(self, pdf, k_val, &mut m, &mut next_pos, 0);
                 }
                 let arc_m = Arc::new(m);
-                let inserted_shared = if let Ok(mut cache) = meta.parent_tree_cache.write() {
+                let inserted_shared = {
+                    let mut cache = meta
+                        .parent_tree_cache
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner());
                     if cache.child_pos.len() < MAX_PARENT_TREE_CACHE_CHILD_MAPS
                         || cache.child_pos.contains_key(parent)
                     {
@@ -2334,8 +2356,6 @@ impl PdfDocumentReader {
                     } else {
                         false
                     }
-                } else {
-                    false
                 };
                 if !inserted_shared {
                     local_child_pos.insert(*parent, Arc::clone(&arc_m));
@@ -2618,9 +2638,7 @@ pub struct McidStructHint {
     pub tag: String,
 }
 
-// -------------------------------------------------------------------------------------------------
 // Zero-copy PDF Lexer & XRef Parsing Helpers
-// -------------------------------------------------------------------------------------------------
 
 const MAX_COS_DEPTH: usize = 128;
 const MAX_PAGE_TREE_DEPTH: usize = 128;

@@ -155,7 +155,7 @@ struct Type3CharProcStore {
 impl std::fmt::Debug for Type3CharProcStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let entry_count = self.lazy.as_ref().map(|l| l.entries.len());
-        let cached_count = self.cache.read().map(|c| c.len()).unwrap_or(0);
+        let cached_count = self.cache.read().unwrap_or_else(|e| e.into_inner()).len();
         f.debug_struct("Type3CharProcStore")
             .field("lazy_entries", &entry_count)
             .field("cached_glyphs", &cached_count)
@@ -190,7 +190,10 @@ impl Type3CharProcStore {
         if let Some(lazy) = &self.lazy {
             lazy.entries.is_empty()
         } else {
-            self.cache.read().map(|c| c.is_empty()).unwrap_or(true)
+            self.cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
         }
     }
 
@@ -200,14 +203,17 @@ impl Type3CharProcStore {
         } else {
             self.cache
                 .read()
-                .map(|c| c.contains_key(glyph_name))
-                .unwrap_or(false)
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(glyph_name)
         }
     }
 
     fn get_or_decode(&self, glyph_name: &str) -> Option<ParsedType3Proc> {
-        if let Ok(cache) = self.cache.read()
-            && let Some(cached) = cache.get(glyph_name)
+        if let Some(cached) = self
+            .cache
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(glyph_name)
         {
             return Some(cached.clone());
         }
@@ -225,13 +231,11 @@ impl Type3CharProcStore {
             })
             .map(|proc_bytes| parse_type3_char_proc(&proc_bytes))
             .unwrap_or(ParsedType3Proc::Empty);
-        if let Ok(mut cache) = self.cache.write() {
-            let entry = cache
-                .entry(glyph_name.to_string())
-                .or_insert_with(|| parsed.clone());
-            return Some(entry.clone());
-        }
-        Some(parsed)
+        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        let entry = cache
+            .entry(glyph_name.to_string())
+            .or_insert_with(|| parsed);
+        Some(entry.clone())
     }
 
     #[cfg(test)]
@@ -239,21 +243,21 @@ impl Type3CharProcStore {
         if let Some(lazy) = &self.lazy {
             lazy.entries.len()
         } else {
-            self.cache.read().map(|c| c.len()).unwrap_or(0)
+            self.cache.read().unwrap_or_else(|e| e.into_inner()).len()
         }
     }
 
     #[cfg(test)]
     fn decoded_count(&self) -> usize {
-        self.cache.read().map(|c| c.len()).unwrap_or(0)
+        self.cache.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     #[cfg(test)]
     fn is_cached(&self, glyph_name: &str) -> bool {
         self.cache
             .read()
-            .map(|c| c.contains_key(glyph_name))
-            .unwrap_or(false)
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(glyph_name)
     }
 }
 
@@ -549,10 +553,17 @@ impl<'a> UnicodeCmapMatchLookup<'a> {
         let matched = self
             .handle
             .compute_unicode_cmap_match(self.sfnt_cache, raw_code, ch);
-        if let Ok(mut guard) = self.handle.unicode_cmap_match_cache.write() {
-            guard.insert(key, matched);
-        }
-        self.read_guard = self.handle.unicode_cmap_match_cache.read().ok();
+        self.handle
+            .unicode_cmap_match_cache
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, matched);
+        self.read_guard = Some(
+            self.handle
+                .unicode_cmap_match_cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
         matched
     }
 }
@@ -2375,7 +2386,11 @@ impl PdfFontHandle {
     /// multiple characters in a styled run under a single read lock.
     pub(crate) fn unicode_cmap_match_lookup(&self) -> Option<UnicodeCmapMatchLookup<'_>> {
         let sfnt_cache = self.cached_sfnt()?;
-        let read_guard = self.unicode_cmap_match_cache.read().ok();
+        let read_guard = Some(
+            self.unicode_cmap_match_cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
         Some(UnicodeCmapMatchLookup {
             handle: self,
             sfnt_cache,

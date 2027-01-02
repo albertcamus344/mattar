@@ -202,7 +202,7 @@ fn shaper_blocks_supplementary_and_missing_glyphs_without_u16_truncation_or_repl
             run.end_char = unsupported_text.chars().count();
         }
 
-        let shaped = PdfTextShaper::shape_frame(&node, &mut atlas, 0, None);
+        let shaped = PdfTextShaper::shape_frame(&node, &mut atlas, None);
         assert!(
             shaped.has_unsupported_glyphs(),
             "shaped layout must flag unsupported glyphs for '{unsupported_text}'"

@@ -293,7 +293,7 @@ pub fn remove_border_fingers(
 
     // Clamped illuminant normalization: separate chromatic white-balance from gentle
     // exposure normalization so warm tungsten / yellowed paper does not over-boost blue
-    // and push b_wb above g_wb on fair (Fitzpatrick I) or cool-dark (Fitzpatrick VI) skin.
+    // and push b_wb above g_wb on light or cool-dark skin tones.
     let luma_scale = (232.0 / paper_y.max(110.0)).clamp(0.95, 1.35);
     let wb_r = (paper_y / paper_r.max(85.0)).clamp(0.86, 1.12);
     let wb_g = (paper_y / paper_g.max(85.0)).clamp(0.86, 1.12);
@@ -327,7 +327,7 @@ pub fn remove_border_fingers(
 
                 // Reject pixels nearly identical to the clean paper tone, and require a
                 // meaningful red-shifted chromaticity separation from paper so neutral and
-                // warm paper shadows stay excluded while fair Fitzpatrick I skin passes.
+                // warm paper shadows stay excluded while light skin tones pass.
                 let dr = rf - paper_r;
                 let dg = gf - paper_g;
                 let db = bf - paper_b;
@@ -1279,8 +1279,8 @@ fn compute_interior_luma_std(
     }
 }
 
-/// High-precision luminance-adaptive skin classifier covering Fitzpatrick I–VI while rejecting
-/// neutral/warm paper shadows, beige margins, and desaturated wood tones.
+/// Heuristic RGB/YCbCr skin-tone threshold classifier spanning light to dark skin tones while
+/// rejecting neutral/warm paper shadows, beige margins, and desaturated wood tones.
 #[inline]
 fn is_skin_tone_strict(r: u8, g: u8, b: u8) -> bool {
     let rf = r as f32;

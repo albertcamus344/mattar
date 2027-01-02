@@ -14,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -93,7 +94,6 @@ import com.mattar.app.R
 import com.mattar.app.designsystem.components.MaterialSymbols
 import com.mattar.app.designsystem.components.MattarDropdownMenu
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarDarkSurfaceTheme
@@ -440,7 +440,7 @@ internal fun CameraScannerViewfinderScreen(
                                     role = Role.Button
                                     contentDescription = closeScannerCd
                                 }
-                                .springClick(role = Role.Button, onClick = onRequestClose),
+                                .clickable(role = Role.Button, onClick = onRequestClose),
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(
@@ -476,7 +476,7 @@ internal fun CameraScannerViewfinderScreen(
                                         contentDescription = scanModeCd
                                         stateDescription = scanModeStateDesc
                                     }
-                                    .springClick(role = Role.Switch) {
+                                    .clickable(role = Role.Switch) {
                                         state.batchMode = !state.batchMode
                                     },
                                 contentAlignment = Alignment.Center,
@@ -529,7 +529,7 @@ internal fun CameraScannerViewfinderScreen(
                                         contentDescription = flashModeCd
                                         stateDescription = flashStateLabel
                                     }
-                                    .springClick(role = Role.Button) {
+                                    .clickable(role = Role.Button) {
                                         state.flashMode = when (state.flashMode) {
                                             ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
                                             ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF
@@ -571,7 +571,7 @@ internal fun CameraScannerViewfinderScreen(
                                             role = Role.Button
                                             contentDescription = moreCameraOptionsCd
                                         }
-                                        .springClick(role = Role.Button) { showViewfinderMoreMenu = true },
+                                        .clickable(role = Role.Button) { showViewfinderMoreMenu = true },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Surface(
@@ -841,7 +841,7 @@ internal fun CameraScannerViewfinderScreen(
                                     selected = isSelected
                                     contentDescription = label
                                 }
-                                .springClick(role = Role.RadioButton) {
+                                .clickable(role = Role.RadioButton) {
                                     if (state.captureMode != mode) {
                                         state.clearPendingIdCardFront(recycleBitmaps = true)
                                         state.captureMode = mode
@@ -912,7 +912,7 @@ internal fun CameraScannerViewfinderScreen(
                             role = Role.Button
                             contentDescription = importPhotosCd
                         }
-                        .springClick(
+                        .clickable(
                             enabled = importEnabled,
                             role = Role.Button,
                         ) {
@@ -982,7 +982,7 @@ internal fun CameraScannerViewfinderScreen(
                             role = Role.Button
                             contentDescription = reviewPagesCd
                         }
-                        .springClick(role = Role.Button) {
+                        .clickable(role = Role.Button) {
                             state.selectedPageIndex = state.pages.lastIndex
                             state.reviewMode = true
                         },
@@ -1019,7 +1019,7 @@ internal fun CameraScannerViewfinderScreen(
                             role = Role.Button
                             contentDescription = reviewPageCd
                         }
-                        .springClick(role = Role.Button) {
+                        .clickable(role = Role.Button) {
                             state.selectedPageIndex = idx
                             state.reviewMode = true
                         },

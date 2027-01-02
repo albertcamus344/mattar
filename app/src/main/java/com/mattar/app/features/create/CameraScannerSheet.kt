@@ -38,6 +38,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,7 +157,6 @@ import com.mattar.app.designsystem.components.dragReorderContainer
 import com.mattar.app.designsystem.components.dragReorderItem
 import com.mattar.app.designsystem.components.predictiveBackTransform
 import com.mattar.app.designsystem.components.rememberLazyListDragReorderState
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarMotion
@@ -1858,6 +1858,9 @@ internal fun shouldShowAlreadyFlatSubtitle(
     dewarpStatus: DewarpStatus,
 ): Boolean = flattenPage && dewarpStatus == DewarpStatus.ALREADY_FLAT
 
+/** Minimum auto-crop detection confidence required to show the "Auto-cropped" status badge. */
+internal const val AUTO_CROP_BADGE_MIN_CONFIDENCE: Float = 0.40f
+
 @androidx.annotation.StringRes
 internal fun buildScanStatusBadgeLabel(
     page: ScannedPageItem,
@@ -1867,7 +1870,7 @@ internal fun buildScanStatusBadgeLabel(
     return when {
         page.cleanPage || (page.flattenPage && dewarpStatus == DewarpStatus.APPLIED) || (page.removeFingers && fingersDetected) ->
             R.string.scanner_status_badge_enhanced
-        page.autoCropConfidence >= 0.40f -> R.string.scanner_status_badge_auto_cropped
+        page.autoCropConfidence >= AUTO_CROP_BADGE_MIN_CONFIDENCE -> R.string.scanner_status_badge_auto_cropped
         else -> null
     }
 }
@@ -2220,7 +2223,7 @@ internal fun ScanPreviewTopHud(
                     contentDescription = compareOriginalCd
                     stateDescription = compareStateDesc
                 }
-                .springClick(role = Role.Switch, onClick = onToggleCompare),
+                .clickable(role = Role.Switch, onClick = onToggleCompare),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -2993,7 +2996,7 @@ internal fun ScanToolButton(
                 this.selected = selected
                 stateDescription = toolBadgeStateDesc
             }
-            .springClick(role = Role.Tab, onClick = onClick),
+            .clickable(role = Role.Tab, onClick = onClick),
         shape = MaterialTheme.shapes.medium,
         color = containerColor,
     ) {

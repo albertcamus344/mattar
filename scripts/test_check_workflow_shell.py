@@ -145,10 +145,68 @@ jobs:
             self.assertEqual(file_count, 2)
             self.assertEqual(step_count, 2)
 
+    def test_validates_sha_pinning_and_local_actions(self) -> None:
+        wf = """\
+name: CI
+jobs:
+  reusable_ok:
+    uses: ./.github/workflows/other.yml
+  reusable_bad:
+    uses: org/repo/.github/workflows/other.yml@v2
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-rust
+      - name: Unpinned step
+        uses: actions/setup-java@v4
+"""
+        entries = checker.extract_uses_entries("ci.yml", wf)
+        self.assertEqual(len(entries), 5)
+        errors: list[str] = []
+        for entry in entries:
+            errors.extend(checker.check_uses_entry(entry))
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("org/repo/.github/workflows/other.yml@v2" in e for e in errors))
+        self.assertTrue(any("actions/setup-java@v4" in e for e in errors))
+
+    def test_validates_taiki_e_install_action_fallback_none(self) -> None:
+        sha = "72c3ce8c13229c05980c8b8d810f42bc12148908"
+        wf = f"""\
+name: CI
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Good install-action
+        uses: taiki-e/install-action@{sha}
+        with:
+          tool: wasm-pack@0.15.2
+          fallback: none
+      - name: Missing fallback
+        uses: taiki-e/install-action@{sha}
+        with:
+          tool: wasm-pack@0.15.2
+      - name: Wrong fallback
+        uses: taiki-e/install-action@{sha}
+        with:
+          tool: wasm-pack@0.15.2
+          fallback: cargo-binstall
+"""
+        entries = checker.extract_uses_entries("ci.yml", wf)
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(checker.check_uses_entry(entries[0]), [])
+        err1 = checker.check_uses_entry(entries[1])
+        self.assertEqual(len(err1), 1, err1)
+        self.assertIn("fallback: none", err1[0])
+        err2 = checker.check_uses_entry(entries[2])
+        self.assertEqual(len(err2), 1, err2)
+        self.assertIn("fallback: none", err2[0])
+
     def test_repo_workflows_and_actions_pass(self) -> None:
         errors, file_count, step_count = checker.check_workflow_files()
         self.assertEqual(errors, [], "\n".join(errors))
-        self.assertGreaterEqual(file_count, 3)
+        self.assertGreaterEqual(file_count, 5)
         self.assertGreaterEqual(step_count, 20)
 
 

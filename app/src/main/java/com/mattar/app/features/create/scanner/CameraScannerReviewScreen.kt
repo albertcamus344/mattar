@@ -102,7 +102,6 @@ import com.mattar.app.designsystem.components.MattarSelectableMenuItem
 import com.mattar.app.designsystem.components.MattarSwitchRow
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.create.DewarpStatus
@@ -758,12 +757,9 @@ internal fun CameraScannerReviewScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .springClick(enabled = !state.isSavingPdf) {
-                                    exitStudioToCamera()
-                                },
+                            onClick = { exitStudioToCamera() },
+                            enabled = !state.isSavingPdf,
+                            modifier = Modifier.size(48.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = CircleShape,
                         ) {
@@ -1958,7 +1954,7 @@ internal fun FilmstripActionDock(
                         role = Role.Button
                         contentDescription = scanAnotherPageCd
                     }
-                    .springClick(role = Role.Button, onClick = onAddPage),
+                    .clickable(role = Role.Button, onClick = onAddPage),
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
@@ -1998,7 +1994,7 @@ internal fun FilmstripActionDock(
                             role = Role.Button
                             contentDescription = retakePageCd
                         }
-                        .springClick(role = Role.Button, onClick = onRetakePage),
+                        .clickable(role = Role.Button, onClick = onRetakePage),
                     shape = MaterialTheme.shapes.small,
                     color = Color.Transparent,
                 ) {
@@ -2037,7 +2033,7 @@ internal fun FilmstripActionDock(
                             role = Role.Button
                             contentDescription = deletePageCd
                         }
-                        .springClick(role = Role.Button, onClick = onDeletePage),
+                        .clickable(role = Role.Button, onClick = onDeletePage),
                     shape = MaterialTheme.shapes.small,
                     color = Color.Transparent,
                 ) {

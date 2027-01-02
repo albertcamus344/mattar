@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -314,17 +314,16 @@ fun LoadingOverlay(
         enter = MattarMotion.enter(reducedMotion, fadeIn(animationSpec = motion.fastEffectsSpec())),
         exit = MattarMotion.exit(reducedMotion, fadeOut(animationSpec = motion.fastEffectsSpec())),
     ) {
+        val interactionSource = remember { MutableInteractionSource() }
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.88f))
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent().changes.forEach { it.consume() }
-                        }
-                    }
-                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {},
+                )
                 .semantics(mergeDescendants = true) {
                     isTraversalGroup = true
                     liveRegion = LiveRegionMode.Polite
@@ -339,11 +338,11 @@ fun LoadingOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 MorphingLoader(
-                    size = 104.dp,
+                    size = 48.dp,
                     primaryColor = MaterialTheme.colorScheme.primary,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                 )
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
                     text = status,
                     style = MaterialTheme.typography.headlineSmall,

@@ -5668,7 +5668,7 @@ fn fallback_glyph_shaping_respects_unbold_and_unitalic_run_flags() {
     tf.runs[0].is_bold = false;
     tf.runs[0].is_italic = false;
     let layout =
-        crate::text::shaper::PdfTextShaper::shape_frame(&tf, &mut session.font_atlas, 0, None);
+        crate::text::shaper::PdfTextShaper::shape_frame(&tf, &mut session.font_atlas, None);
     let omega_glyph = layout
         .glyphs
         .iter()
@@ -6779,8 +6779,7 @@ fn partial_line_redaction_strips_only_covered_characters_and_preserves_enclosing
     assert_eq!(tf.text, "Public SECRET Keep");
 
     // Shape the frame to find the exact visual bounds of "SECRET" (chars 7..13).
-    let layout =
-        PdfTextShaper::shape_frame(&tf, &mut session.font_atlas, tf.text.chars().count(), None);
+    let layout = PdfTextShaper::shape_frame(&tf, &mut session.font_atlas, None);
     let secret_glyphs: Vec<_> = layout
         .glyphs
         .iter()
@@ -6864,7 +6863,6 @@ fn redaction_preserves_adjacent_filled_objects_and_shaded_row_backdrops() {
     let pdf = build_page_with_resources(content.as_bytes(), &[], "", "/Font << /F1 5 0 R >>");
     let mut session = PdfSession::open(Arc::new(pdf), None).expect("open");
     let tf = session.list_text_nodes(0).expect("list").remove(0);
-    let caret = tf.text.chars().count();
     let frame = session
         .ensure_page_scene(0)
         .unwrap()
@@ -6872,7 +6870,7 @@ fn redaction_preserves_adjacent_filled_objects_and_shaded_row_backdrops() {
         .unwrap()
         .clone();
     let mut atlas = crate::text::font::FontAtlas::new(None);
-    let layout = crate::text::shaper::PdfTextShaper::shape_frame(&frame, &mut atlas, caret, None);
+    let layout = crate::text::shaper::PdfTextShaper::shape_frame(&frame, &mut atlas, None);
     let secret_start = tf.text.find("SECRET").unwrap();
     let secret_end = secret_start + "SECRET".len();
     let secret_glyphs: Vec<_> = layout
@@ -7414,7 +7412,7 @@ fn center_and_right_aligned_resize_tracks_frame_bounds_and_anchor_math() {
     // Baseline: unedited node stays pinned to original PDF x=200.
     let initial_scene = session.ensure_page_scene(0).expect("scene");
     let initial_tf = initial_scene.find_text_node(&node_id).expect("tf");
-    let initial_layout = PdfTextShaper::shape_frame(initial_tf, &mut session.font_atlas, 0, None);
+    let initial_layout = PdfTextShaper::shape_frame(initial_tf, &mut session.font_atlas, None);
     let initial_left = initial_layout
         .glyphs
         .iter()

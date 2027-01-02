@@ -187,44 +187,6 @@ fun PredictiveBackContainer(
 }
 
 /**
- * Spring-physics press scale modifier for smooth, tactile interaction feedback.
- * Places [clickable] BEFORE [graphicsLayer] so the Material pressed/ripple indicator fills 100% of
- * any container background placed before this modifier with zero edge gaps.
- */
-fun Modifier.springClick(
-    enabled: Boolean = true,
-    pressedScale: Float = 0.965f,
-    role: Role? = null,
-    onClickLabel: String? = null,
-    onClick: () -> Unit,
-): Modifier = composed {
-    val reducedMotion = LocalReducedMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val base = this.clickable(
-        interactionSource = interactionSource,
-        indication = androidx.compose.foundation.LocalIndication.current,
-        enabled = enabled,
-        onClickLabel = onClickLabel,
-        role = role,
-        onClick = onClick,
-    )
-    if (reducedMotion) {
-        base
-    } else {
-        val isPressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
-            targetValue = if (isPressed && enabled) pressedScale else 1f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-            label = "mattar_spring_scale",
-        )
-        base.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-    }
-}
-
-/**
  * Container-aware spring press modifier: wraps [graphicsLayer] OUTSIDE [clip], [background],
  * optional [border], and [clickable] so the entire button scales uniformly and the tonal pressed
  * indicator expands to the full rounded container edge without gaps.
@@ -506,18 +468,15 @@ fun MattarTopAppBar(
 
                             if (onSearchClick != null) {
                                 val searchCd = stringResource(R.string.open_search_cd)
-                                Box(
+                                IconButton(
+                                    onClick = onSearchClick,
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(CircleShape)
-                                        .springClick(role = Role.Button, onClick = onSearchClick)
-                                        .semantics { contentDescription = searchCd }
                                         .testTag("global_search_button"),
-                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = MaterialSymbols.Search,
-                                        contentDescription = null,
+                                        contentDescription = searchCd,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(24.dp),
                                     )
@@ -526,20 +485,15 @@ fun MattarTopAppBar(
 
                             if (onProfileClick != null) {
                                 val settingsCd = stringResource(R.string.open_settings_cd)
-                                Box(
+                                IconButton(
+                                    onClick = onProfileClick,
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(CircleShape)
-                                        .springClick(role = Role.Button, onClick = onProfileClick)
-                                        .semantics {
-                                            contentDescription = settingsCd
-                                        }
                                         .testTag("profile_settings_button"),
-                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = MaterialSymbols.Settings,
-                                        contentDescription = null,
+                                        contentDescription = settingsCd,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(24.dp),
                                     )

@@ -80,6 +80,46 @@ def _is_optional_str(value) -> bool:
     return value is None or isinstance(value, str)
 
 
+def dig(obj: object, *path: object, default: object = None) -> object:
+    """Safely traverse nested dicts by key sequence.
+
+    Accepts either variadic keys ``dig(obj, "a", "b")`` or a single tuple/list
+    key path ``dig(obj, ("a", "b"))``.
+    """
+    keys = path[0] if len(path) == 1 and isinstance(path[0], (tuple, list)) else path
+    cur = obj
+    for key in keys:
+        if isinstance(cur, dict) and key in cur:
+            cur = cur[key]
+        else:
+            return default
+    return cur
+
+
+def md_table(headers: list[object], rows: list[list[object]]) -> str:
+    """Render a GitHub-flavored Markdown table from header and row sequences."""
+    lines = [
+        "| " + " | ".join(str(h) for h in headers) + " |",
+        "|" + "|".join("---" for _ in headers) + "|",
+    ]
+    for row in rows:
+        lines.append("| " + " | ".join(str(c) for c in row) + " |")
+    return "\n".join(lines)
+
+
+def load_json_object(path: Path, label: str) -> dict:
+    """Read a JSON object from ``path``, exiting with a clear error message on failure."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SystemExit(f"ERROR: cannot read {label} ({path}): {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"ERROR: invalid JSON in {label} ({path}): {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"ERROR: {label} must be a JSON object: {path}")
+    return data
+
+
 def _validate_op(op, where: str) -> str | None:
     if not isinstance(op, dict):
         return f"{where} must be an object"

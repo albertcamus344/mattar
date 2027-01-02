@@ -17,6 +17,16 @@ import json
 import sys
 from pathlib import Path
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from corpus_benchmark_common import (  # noqa: E402
+    dig,
+    load_json_object as _load_json,
+    md_table as _md_table,
+)
+
 CORRECTNESS_HIGHER_IS_BETTER = (
     ("Open OK", ("overall_funnel", "open_ok")),
     ("Pages OK", ("overall_funnel", "pages_ok")),
@@ -76,16 +86,6 @@ PERF_SIZE_METRICS = (
 )
 
 
-def dig(obj: object, path: tuple[str, ...]):
-    cur = obj
-    for key in path:
-        if isinstance(cur, dict) and key in cur:
-            cur = cur[key]
-        else:
-            return None
-    return cur
-
-
 def _is_num(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -102,28 +102,6 @@ def _pct_delta(base: float, cand: float) -> float | None:
     if base == 0:
         return None if cand == 0 else float("inf")
     return 100.0 * (cand - base) / base
-
-
-def _load_json(path: Path, label: str) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise SystemExit(f"ERROR: cannot read {label} ({path}): {exc}") from exc
-    except json.JSONDecodeError as exc:
-        raise SystemExit(f"ERROR: invalid JSON in {label} ({path}): {exc}") from exc
-    if not isinstance(data, dict):
-        raise SystemExit(f"ERROR: {label} must be a JSON object: {path}")
-    return data
-
-
-def _md_table(headers: list[str], rows: list[list[str]]) -> str:
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "|" + "|".join("---" for _ in headers) + "|",
-    ]
-    for row in rows:
-        lines.append("| " + " | ".join(row) + " |")
-    return "\n".join(lines)
 
 
 def _check_perf_group(

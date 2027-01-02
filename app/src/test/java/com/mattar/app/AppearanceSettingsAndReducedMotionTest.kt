@@ -4,12 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,11 +26,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import com.mattar.app.designsystem.components.MattarProgressBar
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.MorphingLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
-import com.mattar.app.designsystem.components.springClick
+import com.mattar.app.designsystem.components.springContainerClick
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.settings.ProfileSettingsSheet
 import com.mattar.app.model.AccentPalette
@@ -119,7 +122,11 @@ class AppearanceSettingsAndReducedMotionTest {
                         Box(
                             modifier = Modifier
                                 .testTag("reduced_motion_spring_target")
-                                .springClick(onClick = { clickCount++ }),
+                                .springContainerClick(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.Transparent,
+                                    onClick = { clickCount++ },
+                                ),
                         ) {
                             Text("Tap Action")
                         }

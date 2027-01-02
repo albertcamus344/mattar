@@ -6,9 +6,7 @@ use mattar_core::pdf::cos::PdfDocumentReader;
 use mattar_core::scene::*;
 use mattar_core::*;
 
-// ============================================================================
 // Local MTRD v2 binary decoder
-// ============================================================================
 
 #[derive(Debug, Clone)]
 struct MtrdGlyph {
@@ -298,9 +296,7 @@ fn decode_mtrd(bytes: &[u8]) -> MtrdDecoded {
     decode_mtrd_result(bytes).expect("MTRD v2 decode failed")
 }
 
-// ============================================================================
 // Synthetic PDF Builders & Structural Inspection Helpers
-// ============================================================================
 
 #[path = "support/pdf_builder.rs"]
 mod pdf_builder;
@@ -617,9 +613,7 @@ fn count_operator_occurrences(stream: &str, needle: &str) -> usize {
     stream.match_indices(needle).count()
 }
 
-// ============================================================================
 // Feature coverage
-// ============================================================================
 
 /// Switch existing Helvetica node to "Inter" -> reopen verifies
 /// `MattarInter_*` resource key, `/Subtype /Type0`, `/FontFile2`, `/ToUnicode`, non-empty text.
@@ -1911,9 +1905,7 @@ fn add_text_node_obstructed_triggers_layout_collision_cleanly() {
     }
 }
 
-// ============================================================================
 // Boundary and corner cases
-// ============================================================================
 
 /// Unknown/empty `font_family` (`""`, `"ComicPapyrusXyz"`) gracefully falls back without panic.
 #[test]
@@ -3182,9 +3174,7 @@ fn failed_add_text_leaves_prior_nodes_and_save_uncorrupted() {
     );
 }
 
-// ============================================================================
 // Cross-feature combinations
-// ============================================================================
 
 /// Switch `font_family` to `"Inter"` + `char_spacing_pt` + `leading_pt` ->
 /// triggers collision-gated sibling reflow -> `TextNodeSummary`/`Detail` reflect all updated fields across reopen.
@@ -3567,9 +3557,7 @@ fn underlay_3tr_omits_highlight_decoration_and_edited_vector() {
     );
 }
 
-// ============================================================================
 // Real-world document scenarios
-// ============================================================================
 
 /// Open a synthetic third-party PDF
 /// containing geometric underlines/strikethroughs, vector signature boxes, and shaded callout cards;
@@ -3840,9 +3828,7 @@ fn stroke_only_hollow_rect_hit_test_is_perimeter_only() {
     );
 }
 
-// ============================================================================
 // Multi-page editing: "Starter Document.pdf" (Pages 1-3)
-// ============================================================================
 // Reproduces the DocumentStore.createSamplePdf() geometry (A4, x=48..col_right~547) directly in
 // Rust so narrow-wrap collision checks and pure rotation can be exercised
 // without depending on the Android sample-PDF fixture or PDFBox coordinates.
@@ -4102,7 +4088,7 @@ fn build_starter_pdf() -> Vec<u8> {
 fn starter_pdf_all_edits_survive_save_and_reopen() {
     let pdf = build_starter_pdf();
 
-    // --- 1. p0_text_12 must span the full column width, not be narrowed to its line width ---
+    // 1. p0_text_12 must span the full column width, not be narrowed to its line width
     {
         let mut session = open_starter(&pdf);
         let (summaries, details) = page1_nodes(&mut session);
@@ -4124,7 +4110,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
         );
     }
 
-    // --- 2. Every edit on p0_text_12 succeeds and survives save + reopen ---
+    // 2. Every edit on p0_text_12 succeeds and survives save + reopen
     type SessionEditCase<'a> = (
         &'a str,
         Box<dyn Fn(&mut PdfSession, &str) -> PdfResult<MutationFrame>>,
@@ -4304,7 +4290,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
         }
     }
 
-    // --- 3. rotate_node preserves line breaks and leaves neighbor flow_dy_pt unchanged ---
+    // 3. rotate_node preserves line breaks and leaves neighbor flow_dy_pt unchanged
     {
         let mut session = open_starter(&pdf);
         let (summaries, details) = page1_nodes(&mut session);
@@ -4397,7 +4383,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
         );
     }
 
-    // --- 4. Edits on the other Page 1 blocks, Page 2, and Page 3 all survive save + reopen ---
+    // 4. Edits on the other Page 1 blocks, Page 2, and Page 3 all survive save + reopen
     let other_blocks: Vec<(usize, &str)> = vec![
         (0, "Mattar"),                                     // header
         (0, "NATIVE PDF CONTENT"),                         // subtitle with middle dot
@@ -4434,7 +4420,7 @@ fn starter_pdf_all_edits_survive_save_and_reopen() {
         );
     }
 
-    // --- 5. Explicit resize_text_box_width to a narrow width still wraps at that width ---
+    // 5. Explicit resize_text_box_width to a narrow width still wraps at that width
     {
         let mut session = open_starter(&pdf);
         let (summaries, details) = page1_nodes(&mut session);

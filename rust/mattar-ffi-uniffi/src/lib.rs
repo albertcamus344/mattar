@@ -457,7 +457,9 @@ impl MattarDocumentHandle {
         }
         // SAFETY: The mapping is strictly read-only, zero-length files are rejected above,
         // and Mattar writes edits via atomic temp-file replacement (`Files.move`) rather than
-        // mutating an open mapped file in place, so the mapped inode remains immutable until closed.
+        // mutating an open mapped file in place. However, external processes modifying or
+        // truncating the underlying file while mapped remains undefined behavior (SIGBUS or
+        // torn reads) under POSIX mmap semantics.
         let mmap = unsafe { Mmap::map(&file) }.map_err(|err| FfiPdfError::Internal {
             msg: format!("Failed to memory-map PDF file '{path}': {err}"),
         })?;
@@ -960,15 +962,22 @@ impl MattarDocumentHandle {
         })
     }
 
-    pub fn undo(&self) -> Option<FfiMutationFrame> {
-        self.session.lock().ok()?.undo().map(Into::into)
+    pub fn undo(&self) -> Result<Option<FfiMutationFrame>, FfiPdfError> {
+        let mut session = self.session.lock().map_err(|_| FfiPdfError::Internal {
+            msg: "Session mutex poisoned".to_string(),
+        })?;
+        Ok(session.undo().map(Into::into))
     }
 
-    pub fn check_text_edit_fidelity(&self, page_index: i32, node_id: String) -> Option<String> {
-        self.session
-            .lock()
-            .ok()?
-            .check_text_edit_fidelity(page_index.max(0) as usize, &node_id)
+    pub fn check_text_edit_fidelity(
+        &self,
+        page_index: i32,
+        node_id: String,
+    ) -> Result<Option<String>, FfiPdfError> {
+        let session = self.session.lock().map_err(|_| FfiPdfError::Internal {
+            msg: "Session mutex poisoned".to_string(),
+        })?;
+        Ok(session.check_text_edit_fidelity(page_index.max(0) as usize, &node_id))
     }
 
     pub fn compile_preview_page(&self, page_index: i32) -> Result<FfiPagePreview, FfiPdfError> {

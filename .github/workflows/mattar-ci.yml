@@ -26,6 +26,11 @@ on:
         type: boolean
         required: false
         default: false
+      skip-unsigned-release-verify:
+        description: 'Skip the unsigned release APK/AAB verification job when the caller builds and verifies signed release artifacts'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: mattar-ci-${{ github.workflow }}-${{ github.ref }}
@@ -44,121 +49,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify GitHub Actions are pinned to full commit SHAs
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          unpinned=0
-          for wf in .github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml .github/actions/*/action.yaml; do
-            line_no=0
-            while IFS= read -r line || [ -n "$line" ]; do
-              line_no=$((line_no + 1))
-              if [[ "$line" =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.+)$ ]]; then
-                ref="${BASH_REMATCH[2]}"
-                ref="${ref%%#*}"
-                ref="$(printf '%s' "$ref" | sed -E "s/^[[:space:]'\"]+//; s/[[:space:]'\"]+$//")"
-                if [[ "$ref" == ./* ]]; then
-                  continue
-                fi
-                if [[ ! "$ref" =~ ^[^@[:space:]]+@[0-9a-f]{40}$ ]]; then
-                  echo "::error file=${wf},line=${line_no}::Unpinned GitHub Action reference: ${ref} (must use a 40-character commit SHA)" >&2
-                  unpinned=1
-                fi
-              fi
-            done < "$wf"
-          done
-          if [ "$unpinned" -ne 0 ]; then
-            exit 1
-          fi
-      - name: Verify taiki-e/install-action disables fallback
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib
-          import re
-          import sys
-
-          files = []
-          for base, patterns in (
-              (pathlib.Path(".github/workflows"), ("*.yml", "*.yaml")),
-              (pathlib.Path(".github/actions"), ("*/action.yml", "*/action.yaml")),
-          ):
-              if base.is_dir():
-                  for pat in patterns:
-                      files.extend(sorted(base.glob(pat)))
-
-          list_item_re = re.compile(r"^(\s*)(-\s+)(.*)$")
-          kv_re = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):\s*(.*)$")
-
-          failures = 0
-          for path in files:
-              lines = path.read_text(encoding="utf-8").splitlines()
-              n = len(lines)
-              i = 0
-              while i < n:
-                  m = list_item_re.match(lines[i])
-                  if not m:
-                      i += 1
-                      continue
-                  dash_indent = len(m.group(1))
-                  step_indent = dash_indent + len(m.group(2))
-                  # Collect all lines belonging to this list item.
-                  j = i + 1
-                  while j < n:
-                      stripped = lines[j].lstrip(" ")
-                      if stripped and not stripped.startswith("#"):
-                          if len(lines[j]) - len(stripped) <= dash_indent:
-                              break
-                      j += 1
-
-                  # Inspect step keys (handling both `- uses:` and indented `uses:`).
-                  uses_line = None
-                  in_with = False
-                  has_fallback_none = False
-                  for k in range(i, j):
-                      if k == i:
-                          kv = kv_re.match(" " * step_indent + m.group(3))
-                      else:
-                          raw = lines[k]
-                          stripped = raw.lstrip(" ")
-                          if not stripped or stripped.startswith("#"):
-                              continue
-                          indent = len(raw) - len(stripped)
-                          if in_with:
-                              if indent <= step_indent:
-                                  in_with = False
-                              else:
-                                  wkv = kv_re.match(raw)
-                                  if wkv and wkv.group(2) == "fallback":
-                                      val = wkv.group(3).split("#", 1)[0].strip().strip("'\"")
-                                      if val == "none":
-                                          has_fallback_none = True
-                                  continue
-                          if indent != step_indent:
-                              continue
-                          kv = kv_re.match(raw)
-
-                      if not kv:
-                          continue
-                      key, rest = kv.group(2), kv.group(3)
-                      if key == "uses":
-                          ref = rest.split("#", 1)[0].strip().strip("'\"")
-                          if ref == "taiki-e/install-action" or ref.startswith("taiki-e/install-action@"):
-                              uses_line = k + 1
-                      elif key == "with":
-                          in_with = True
-
-                  if uses_line is not None and not has_fallback_none:
-                      print(
-                          f"::error file={path},line={uses_line}::taiki-e/install-action must explicitly set 'fallback: none' under 'with:'",
-                          file=sys.stderr,
-                      )
-                      failures += 1
-                  i = j
-
-          if failures:
-              sys.exit(1)
-          PY
       - name: Verify Gradle wrapper SHA-256 checksum is pinned
         run: |
           set -euo pipefail
@@ -226,7 +116,7 @@ jobs:
         run: python3 scripts/check_android_strings.py
       - name: Check Kotlin/Rust code-safety & offline-privacy guardrails
         run: python3 scripts/check_code_guardrails.py
-      - name: Check GitHub Actions workflow inline shell syntax
+      - name: Validate GitHub Actions workflows (SHA pinning, install-action fallback, shell syntax)
         run: python3 scripts/check_workflow_shell.py
       - name: Check shell script syntax
         run: bash -n .githooks/pre-commit rust/scripts/*.sh
@@ -238,10 +128,6 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      # Keep aligned with pdfium-render's pinned pdfium_7543 API bindings in rust/mattar-core/Cargo.toml
-      PDFIUM_URL: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-linux-x64.tgz
-      PDFIUM_SHA256: 9329a3c4b19b3c8d0a93af5440f44be84e4bd879a204e47b1a7a160e96809da4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -249,37 +135,9 @@ jobs:
       - name: Set up Rust toolchain and cache
         uses: ./.github/actions/setup-rust
         with:
-          components: clippy
           cache-shared-key: rust-visual-rendering
-      - name: Run Clippy lint
-        run: |
-          cargo clippy --manifest-path rust/Cargo.toml -p mattar-ffi-uniffi --no-deps --locked -- -D warnings
-          cargo clippy --manifest-path rust/Cargo.toml -p mattar-core --no-deps --locked -- \
-            -D clippy::manual_rem_euclid \
-            -D clippy::manual_div_ceil \
-            -D clippy::manual_is_multiple_of \
-            -D clippy::manual_range_contains \
-            -D clippy::unnecessary_map_or \
-            -D clippy::unnecessary_unwrap \
-            -D clippy::excessive_precision \
-            -D clippy::chunks_exact_to_as_chunks
-      - name: Cache prebuilt Linux libpdfium.so
-        id: pdfium-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: pdfium
-          key: pdfium-${{ runner.os }}-chromium-7543-${{ env.PDFIUM_SHA256 }}
-      - name: Download prebuilt Linux libpdfium.so
-        if: steps.pdfium-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p pdfium
-          archive="$(mktemp --suffix=.tgz)"
-          trap 'rm -f "$archive"' EXIT
-          curl -fsSL "$PDFIUM_URL" -o "$archive"
-          printf '%s  %s\n' "$PDFIUM_SHA256" "$archive" | sha256sum -c -
-          tar -xzf "$archive" -C pdfium
-          test -f pdfium/lib/libpdfium.so
+      - name: Set up prebuilt Linux libpdfium.so
+        uses: ./.github/actions/setup-pdfium
       - name: Run mattar-core unit, corpus, and visual rendering tests
         env:
           MATTAR_PDFIUM_LIB: ${{ github.workspace }}/pdfium/lib/libpdfium.so
@@ -316,9 +174,6 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       BENCH_OUT_DIR: rust/target/corpus-bench
-      # Keep aligned with pdfium-render's pinned pdfium_7543 API bindings in rust/mattar-core/Cargo.toml
-      PDFIUM_URL: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-linux-x64.tgz
-      PDFIUM_SHA256: 9329a3c4b19b3c8d0a93af5440f44be84e4bd879a204e47b1a7a160e96809da4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -399,23 +254,8 @@ jobs:
         with:
           path: corpus-local/curated
           key: curated-corpus-${{ hashFiles('rust/corpus/manifest.jsonl') }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Cache prebuilt Linux libpdfium.so
-        id: pdfium-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: pdfium
-          key: pdfium-${{ runner.os }}-chromium-7543-${{ env.PDFIUM_SHA256 }}
-      - name: Download prebuilt Linux libpdfium.so
-        if: steps.pdfium-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p pdfium
-          archive="$(mktemp --suffix=.tgz)"
-          trap 'rm -f "$archive"' EXIT
-          curl -fsSL "$PDFIUM_URL" -o "$archive"
-          printf '%s  %s\n' "$PDFIUM_SHA256" "$archive" | sha256sum -c -
-          tar -xzf "$archive" -C pdfium
-          test -f pdfium/lib/libpdfium.so
+      - name: Set up prebuilt Linux libpdfium.so
+        uses: ./.github/actions/setup-pdfium
       - name: Set up Rust toolchain and cache
         uses: ./.github/actions/setup-rust
         with:
@@ -499,8 +339,6 @@ jobs:
           cache-shared-key: android-ndk-and-unit-tests
       - name: Install cargo-ndk
         uses: ./.github/actions/install-cargo-ndk
-      - name: Verify cargo-ndk version
-        run: cargo ndk --version
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
@@ -664,6 +502,7 @@ jobs:
   android-release-verify:
     name: Android Release APK & AAB 16KB Alignment Verify
     needs: android-native-and-debug-apks
+    if: ${{ !inputs.skip-unsigned-release-verify }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

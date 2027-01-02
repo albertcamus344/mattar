@@ -23,3 +23,6 @@ mattar-core = { path = "../mattar-core" }
 memmap2 = "0.9"
 uniffi = { version = "0.28" }
 thiserror.workspace = true
+
+[lints]
+workspace = true

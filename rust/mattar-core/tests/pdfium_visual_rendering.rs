@@ -1046,9 +1046,7 @@ fn evaluate_document(
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
 
-    // -------------------------------------------------------------------------
     // GATE A: Enter-Edit Identity (Original vs. Underlay + Live MTRD v2 Vector)
-    // -------------------------------------------------------------------------
     let promo_frame = session
         .promote_node(page_index, &target_id)
         .unwrap_or_else(|e| panic!("promote_node failed on {name}: {e}"));
@@ -1091,9 +1089,7 @@ fn evaluate_document(
         &promo_frame.display_list_bytes,
     );
 
-    // -------------------------------------------------------------------------
     // GATE B: Forced-Splice Round-Trip Identity (Original vs. Forced-Splice PDFium)
-    // -------------------------------------------------------------------------
     let forced_pdf = session
         .compile_save_force_splice(SaveMode::Incremental)
         .unwrap_or_else(|e| panic!("compile_save_force_splice failed on {name}: {e}"));
@@ -1117,9 +1113,7 @@ fn evaluate_document(
     );
     let forced_outside_px = count_outside_pixels(&orig_img, &forced_img, line_excl_px, 12);
 
-    // -------------------------------------------------------------------------
     // GATE C: Edited Live-vs-Committed Parity (Underlay + Live Edited vs. Saved PDFium)
-    // -------------------------------------------------------------------------
     let edited_text = custom_edit
         .map(|f| f(&target.text))
         .unwrap_or_else(|| make_word_edit(&target.text));

@@ -6277,8 +6277,8 @@ fn decode_image_stream_pixels(
     }
 }
 
-/// Returns true only when an Image XObject (and its optional `/SMask`) can be safely decoded,
-/// pixel-masked, and re-encoded within strict memory/codec limits without risking leakage.
+/// Returns true when an Image XObject (and its optional `/SMask`) passes metadata parsing and
+/// stream pixel decoding under the codec/memory limits.
 pub(crate) fn image_xobject_supports_partial_redaction(
     reader: &PdfDocumentReader,
     pdf: &[u8],
@@ -11119,7 +11119,7 @@ mod tests {
             })
             .expect("text frame");
         let mut base_layout =
-            crate::text::shaper::PdfTextShaper::shape_frame(text_node, &mut atlas, 0, None);
+            crate::text::shaper::PdfTextShaper::shape_frame(text_node, &mut atlas, None);
         assert!(!base_layout.glyphs.is_empty());
 
         // Branch 1: per-run highlight_rects

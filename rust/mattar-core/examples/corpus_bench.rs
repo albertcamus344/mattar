@@ -31,9 +31,7 @@ const MAX_CANDIDATES: usize = 40;
 const MAX_CANDIDATES_PER_PAGE: usize = 4;
 const MAX_CANDIDATE_ATTEMPTS: usize = 10;
 
-// ---------------------------------------------------------------------------
 // Minimal JSON writer (avoids changing Cargo.toml/lock for serde_json)
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
 enum Json {
@@ -100,9 +98,7 @@ impl Json {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Timing / error helpers
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
 struct Op {
@@ -193,9 +189,7 @@ fn finish_op<T>(start: Instant, res: Result<T, PdfError>) -> (Op, Option<T>) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // PDFium rendering / comparison
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct Rendered {
@@ -486,9 +480,7 @@ fn pdfium_validate(
     }
 }
 
-// ---------------------------------------------------------------------------
 // Reopen validation (mattar parser)
-// ---------------------------------------------------------------------------
 
 fn validate_reopen(
     saved_bytes: &[u8],
@@ -572,9 +564,7 @@ fn validate_reopen(
     }
 }
 
-// ---------------------------------------------------------------------------
 // Worker
-// ---------------------------------------------------------------------------
 
 fn bind_pdfium() -> (Option<Pdfium>, bool, String) {
     match env::var("MATTAR_PDFIUM_LIB") {
@@ -933,7 +923,7 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
     }
     let scan_ms = scan_t0.elapsed().as_secs_f64() * 1000.0;
 
-    // ---- Baseline saves (no edits; scenes already parsed) ----
+    // Baseline saves (no edits; scenes already parsed)
     let page0_render_spec = page_dims.get(&0).map(|(w, h)| {
         let (w_px, h_px) = render_dims(*w, *h);
         (0usize, w_px, h_px)
@@ -993,7 +983,7 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
             .collect(),
     );
 
-    // ---- Edit existing text path ----
+    // Edit existing text path
     let mut edit_session_opt: Option<PdfSession> = None;
     let mut edit_success: Option<EditSuccess> = None;
     let mut edit_fields: Vec<(String, Json)> = Vec::new();
@@ -1279,7 +1269,7 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
         }
     }
 
-    // ---- Add text path (on page 0 if it parsed) ----
+    // Add text path (on page 0 if it parsed)
     let mut add_fields: Vec<(String, Json)> = Vec::new();
     if let Some(dims) = page_dims.get(&0).copied() {
         add_fields.push(("attempted".into(), Json::Bool(true)));
@@ -1402,7 +1392,7 @@ fn run_worker(path: &str, source: &str, max_pages_env: usize) -> Json {
         ));
     }
 
-    // ---- Redact path ----
+    // Redact path
     let mut redact_fields: Vec<(String, Json)> = Vec::new();
     if let Some(cand) = candidates.first() {
         let mut redact_session = session.fork_for_edit();

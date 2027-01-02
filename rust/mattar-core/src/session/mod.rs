@@ -37,7 +37,7 @@ pub enum PdfError {
 
 pub type PdfResult<T> = Result<T, PdfError>;
 
-/// Platform-agnostic zero-copy byte source (backed by `mmap` on mobile/desktop, `Arc<[u8]>` on WASM).
+/// Platform-agnostic byte source (backed by `mmap` on mobile/desktop, owned `Arc<[u8]>` or `Vec<u8>` in memory).
 pub trait ByteSource: Send + Sync {
     fn len(&self) -> usize;
     fn is_empty(&self) -> bool {
@@ -391,7 +391,7 @@ fn collect_group_text_node_ids(group: &GroupNode, out: &mut Vec<String>) {
     }
 }
 
-/// Portable editing session owning the zero-copy PDF reader, retained per-page scene graphs,
+/// Portable editing session owning the PDF reader, retained per-page scene graphs,
 /// font atlas, delta-synced outline tracker, and persistent O(1) undo/redo history.
 pub struct PdfSession {
     source: Arc<dyn ByteSource>,
@@ -424,7 +424,6 @@ struct TextMutationCommit {
     history_key: String,
     before_scene: Arc<PageScene>,
     next_scene: PageScene,
-    caret_index: usize,
     dirty_mask: u32,
     was_promoted: bool,
     timestamp_ms: u64,
@@ -767,11 +766,9 @@ impl PdfSession {
             .find_text_node(node_id)
             .ok_or_else(|| PdfError::NodeNotFound(node_id.to_string()))?;
 
-        let caret_end = text_node.text.chars().count();
         let shaped = Arc::new(PdfTextShaper::shape_frame(
             text_node,
             &mut self.font_atlas,
-            caret_end,
             None,
         ));
 
@@ -835,10 +832,6 @@ impl PdfSession {
         self.ensure_editable_text_node(page_index, node_id)?;
         let was_promoted = current_scene.promoted_node_ids.contains(node_id);
         let next_scene = transform(&current_scene)?;
-        let caret = next_scene
-            .find_text_node(node_id)
-            .map(|n| n.text.chars().count())
-            .unwrap_or(0);
         self.finalize_text_mutation(
             node_id,
             mode,
@@ -847,7 +840,6 @@ impl PdfSession {
                 history_key: format!("{node_id}:{history_suffix}"),
                 before_scene: current_scene,
                 next_scene,
-                caret_index: caret,
                 dirty_mask,
                 was_promoted,
                 timestamp_ms,
@@ -938,14 +930,14 @@ impl PdfSession {
         &mut self,
         page_index: usize,
         node_id: &str,
-        caret_index: usize,
+        _caret_index: usize,
         selection_range: Option<(usize, usize)>,
     ) -> PdfResult<MutationFrame> {
         let layout = self
             .layouts
             .get(node_id)
             .ok_or_else(|| PdfError::NodeNotFound(node_id.to_string()))?;
-        let updated = Arc::new(layout.with_selection(caret_index, selection_range));
+        let updated = Arc::new(layout.with_selection(selection_range));
         self.layouts
             .insert(node_id.to_string(), Arc::clone(&updated));
         self.revision += 1;
@@ -973,7 +965,6 @@ impl PdfSession {
             history_key,
             before_scene,
             mut next_scene,
-            caret_index,
             dirty_mask,
             was_promoted,
             timestamp_ms,
@@ -989,7 +980,6 @@ impl PdfSession {
             Arc::new(PdfTextShaper::shape_frame(
                 text_node,
                 &mut self.font_atlas,
-                caret_index,
                 selection_range,
             ))
         };
@@ -1113,7 +1103,6 @@ impl PdfSession {
                 history_key: node_id.to_string(),
                 before_scene: current_scene,
                 next_scene,
-                caret_index,
                 dirty_mask: DirtyMask::LAYOUT | DirtyMask::SELECTION,
                 was_promoted,
                 timestamp_ms,
@@ -1306,7 +1295,6 @@ impl PdfSession {
                 history_key: format!("{node_id}:add"),
                 before_scene: current_scene,
                 next_scene,
-                caret_index: char_count,
                 dirty_mask: DirtyMask::LAYOUT | DirtyMask::APPEARANCE,
                 was_promoted: false,
                 timestamp_ms: req.timestamp_ms,
@@ -1377,7 +1365,6 @@ impl PdfSession {
                 history_key: format!("{node_id}:style"),
                 before_scene: current_scene,
                 next_scene,
-                caret_index: end_char,
                 dirty_mask,
                 was_promoted,
                 timestamp_ms,
@@ -1491,12 +1478,8 @@ impl PdfSession {
                 Some(SceneNode::TextFrame(tf))
                     if is_primary || tf.has_content_or_box_mutation() =>
                 {
-                    let shaped = Arc::new(PdfTextShaper::shape_frame(
-                        tf,
-                        &mut self.font_atlas,
-                        tf.text.chars().count(),
-                        None,
-                    ));
+                    let shaped =
+                        Arc::new(PdfTextShaper::shape_frame(tf, &mut self.font_atlas, None));
                     self.layouts
                         .insert(affected_id.clone(), Arc::clone(&shaped));
                     if is_primary {
@@ -1561,10 +1544,6 @@ impl PdfSession {
         let next_scene =
             current_scene.with_transformed_node(node_id, dx_pt, dy_pt, scale_x, scale_y)?;
         if is_pure_text_width_reflow {
-            let caret = next_scene
-                .find_text_node(node_id)
-                .map(|n| n.text.chars().count())
-                .unwrap_or(0);
             return self.finalize_text_mutation(
                 node_id,
                 TextFinalizationMode::Shaped {
@@ -1575,7 +1554,6 @@ impl PdfSession {
                     history_key: format!("{node_id}:width"),
                     before_scene: current_scene,
                     next_scene,
-                    caret_index: caret,
                     dirty_mask: DirtyMask::LAYOUT | DirtyMask::TRANSFORM,
                     was_promoted,
                     timestamp_ms,
@@ -1711,8 +1689,7 @@ impl PdfSession {
         let mut space_advances: HashMap<String, f32> = HashMap::new();
         for node_id in &candidate_ids {
             if let Some(tf) = current_scene.find_text_node(node_id) {
-                let caret = tf.text.chars().count();
-                let layout = PdfTextShaper::shape_frame(tf, &mut self.font_atlas, caret, None);
+                let layout = PdfTextShaper::shape_frame(tf, &mut self.font_atlas, None);
                 let mut boxes = Vec::with_capacity(layout.glyphs.len());
                 let mut space_adv: Option<f32> = None;
                 for g in layout.glyphs.iter() {
@@ -1762,13 +1739,8 @@ impl PdfSession {
         for node_id in &candidate_ids {
             match next.find_text_node(node_id) {
                 Some(tf) if tf.has_content_or_box_mutation() => {
-                    let caret = tf.text.chars().count();
-                    let layout = Arc::new(PdfTextShaper::shape_frame(
-                        tf,
-                        &mut self.font_atlas,
-                        caret,
-                        None,
-                    ));
+                    let layout =
+                        Arc::new(PdfTextShaper::shape_frame(tf, &mut self.font_atlas, None));
                     self.layouts.insert(node_id.clone(), layout);
                 }
                 None => {
@@ -2069,13 +2041,7 @@ impl PdfSession {
             else {
                 continue;
             };
-            let caret = node.text.chars().count();
-            let layout = Arc::new(PdfTextShaper::shape_frame(
-                node,
-                &mut self.font_atlas,
-                caret,
-                None,
-            ));
+            let layout = Arc::new(PdfTextShaper::shape_frame(node, &mut self.font_atlas, None));
             self.layouts.insert(node_id, layout);
         }
     }

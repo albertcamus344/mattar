@@ -2313,7 +2313,14 @@ impl PageScene {
     /// Rotates a `TextFrameNode` around its visual center by `delta_degrees` counter-clockwise.
     pub fn with_rotated_node(&self, node_id: &str, delta_degrees: f32) -> PdfResult<Self> {
         let mut updated = false;
+        let mut matrix_err: Option<PdfError> = None;
         let new_root = Self::update_text_frame_in_group(&self.root, node_id, &mut updated, |tf| {
+            let Some(inv_ctm) = invert_pdf_matrix(tf.ctm_before) else {
+                matrix_err = Some(PdfError::InvalidPdf(format!(
+                    "Cannot rotate text node '{node_id}' with singular CTM"
+                )));
+                return None;
+            };
             let mut n = tf.clone();
             let rad = delta_degrees.to_radians();
             let (sin_a, cos_a) = rad.sin_cos();
@@ -2348,7 +2355,6 @@ impl PageScene {
                 f: cy_pdf,
             };
             let pivot_rot = to_origin.concat(rot_m).concat(back);
-            let inv_ctm = invert_pdf_matrix(n.ctm_before).unwrap_or_default();
             n.text_matrix_before = n
                 .text_matrix_before
                 .concat(n.ctm_before)
@@ -2371,6 +2377,9 @@ impl PageScene {
             n.dirty_mask |= DirtyMask::TRANSFORM | DirtyMask::LAYOUT;
             Some(n)
         });
+        if let Some(err) = matrix_err {
+            return Err(err);
+        }
         if !updated {
             return Err(PdfError::NodeNotFound(node_id.to_string()));
         }
@@ -4771,12 +4780,8 @@ mod tests {
             .expect("node")
             .clone();
         let mut atlas = crate::text::font::FontAtlas::new(None);
-        let orig_layout = crate::text::shaper::PdfTextShaper::shape_frame(
-            &orig_node,
-            &mut atlas,
-            orig_node.text.chars().count(),
-            None,
-        );
+        let orig_layout =
+            crate::text::shaper::PdfTextShaper::shape_frame(&orig_node, &mut atlas, None);
         let word_bounds = |layout: &crate::text::shaper::ShapedTextLayout, needle: &str| {
             let start = orig_node.text.find(needle).expect("needle");
             let end = start + needle.len();
@@ -4844,12 +4849,8 @@ mod tests {
         assert!(!updated_node.text.contains("AAA"));
         assert!(!updated_node.text.contains("BBB"));
 
-        let updated_layout = crate::text::shaper::PdfTextShaper::shape_frame(
-            &updated_node,
-            &mut atlas,
-            updated_node.text.chars().count(),
-            None,
-        );
+        let updated_layout =
+            crate::text::shaper::PdfTextShaper::shape_frame(&updated_node, &mut atlas, None);
         let three_start = updated_node.text.find("Three").expect("Three");
         let new_three_left = updated_layout
             .glyphs
@@ -5142,5 +5143,60 @@ mod tests {
         assert!((n2.bounds_pt.right - grown.right).abs() < 1e-3);
         assert!((n2.bounds_pt.top - (grown.top + 10.0)).abs() < 1e-3);
         assert!((n2.bounds_pt.bottom - (grown.bottom + 10.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn with_rotated_node_returns_error_for_singular_ctm() {
+        let mut node = test_text_frame(
+            "singular_ctm",
+            "Singular CTM text",
+            PdfRect {
+                left: 72.0,
+                top: 72.0,
+                right: 220.0,
+                bottom: 96.0,
+            },
+        );
+        node.ctm_before = PdfMatrix {
+            a: 0.0,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            e: 0.0,
+            f: 0.0,
+        };
+        let scene = PageScene {
+            page_index: 0,
+            width_pt: 612.0,
+            height_pt: 792.0,
+            revision: 0,
+            root: GroupNode {
+                id: "page_0_root".to_string(),
+                bounds_pt: PdfRect {
+                    left: 0.0,
+                    top: 0.0,
+                    right: 612.0,
+                    bottom: 792.0,
+                },
+                transform: PdfMatrix::default(),
+                mcid: None,
+                form_meta: None,
+                children: vec![Arc::new(SceneNode::TextFrame(Box::new(node)))],
+            },
+            promoted_node_ids: HashSet::new(),
+            removed_spans: Vec::new(),
+            obstacles: Arc::new(Vec::new()),
+            columns: Arc::new(Vec::new()),
+            page_font_keys: Arc::new(Vec::new()),
+            form_font_keys: Arc::new(HashMap::new()),
+        };
+
+        let err = scene
+            .with_rotated_node("singular_ctm", 15.0)
+            .expect_err("singular ctm_before must return PdfError");
+        assert!(
+            matches!(err, PdfError::InvalidPdf(ref msg) if msg.contains("singular CTM")),
+            "expected PdfError::InvalidPdf mentioning singular CTM, got {err:?}"
+        );
     }
 }

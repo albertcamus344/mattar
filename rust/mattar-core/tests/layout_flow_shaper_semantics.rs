@@ -78,9 +78,7 @@ fn collect_all_scene_text_frames<'a>(group: &'a GroupNode, out: &mut Vec<&'a Tex
     }
 }
 
-// =============================================================================
 // 1. Rotated pages (/Rotate 90, 180, 270) visual orientation unification
-// =============================================================================
 
 #[test]
 fn rotated_pages_detect_columns_merge_paragraphs_and_report_visual_rotation() {
@@ -219,7 +217,7 @@ fn rotated_pages_detect_columns_merge_paragraphs_and_report_visual_rotation() {
         let side_tf = scene.find_text_node(&sideways.id).unwrap();
         let mut atlas = mattar_core::text::font::FontAtlas::new(None);
         let left_len = left_tf.text.chars().count();
-        let left_layout = PdfTextShaper::shape_frame(left_tf, &mut atlas, 0, Some((0, left_len)));
+        let left_layout = PdfTextShaper::shape_frame(left_tf, &mut atlas, Some((0, left_len)));
         assert!(
             left_layout
                 .glyphs
@@ -234,7 +232,7 @@ fn rotated_pages_detect_columns_merge_paragraphs_and_report_visual_rotation() {
         );
 
         let side_len = side_tf.text.chars().count();
-        let side_layout = PdfTextShaper::shape_frame(side_tf, &mut atlas, 0, Some((0, side_len)));
+        let side_layout = PdfTextShaper::shape_frame(side_tf, &mut atlas, Some((0, side_len)));
         assert!(
             side_layout
                 .glyphs
@@ -250,9 +248,7 @@ fn rotated_pages_detect_columns_merge_paragraphs_and_report_visual_rotation() {
     }
 }
 
-// =============================================================================
 // 2. List-marker classification and contextual paragraph gating
-// =============================================================================
 
 #[test]
 fn wrapped_prose_lines_starting_with_numbers_or_leading_period_stay_merged() {
@@ -372,9 +368,7 @@ fn dotted_section_heading_splits_when_corroborated_by_short_prev_line_or_bold_st
     );
 }
 
-// =============================================================================
 // 3. Remove Tw word spacing from editable text runs
-// =============================================================================
 
 #[test]
 fn tw_justified_paragraph_coalesces_runs_reflows_realigns_and_saves_cleanly() {
@@ -484,9 +478,7 @@ fn tw_justified_paragraph_coalesces_runs_reflows_realigns_and_saves_cleanly() {
     );
 }
 
-// =============================================================================
 // 4. Filter invisible 3 Tr OCR text frames with shared visibility predicate
-// =============================================================================
 
 #[test]
 fn invisible_ocr_3_tr_frames_are_excluded_from_editing_and_collision_but_preserved_in_extraction() {

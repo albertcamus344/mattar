@@ -20,6 +20,16 @@ read-fonts = { version = "0.44", default-features = false, features = ["agl"] }
 unicode-linebreak = "0.1"
 thiserror = "2.0"
 
+[workspace.lints.clippy]
+manual_rem_euclid = "deny"
+manual_div_ceil = "deny"
+manual_is_multiple_of = "deny"
+manual_range_contains = "deny"
+unnecessary_map_or = "deny"
+unnecessary_unwrap = "deny"
+excessive_precision = "deny"
+chunks_exact_to_as_chunks = "deny"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

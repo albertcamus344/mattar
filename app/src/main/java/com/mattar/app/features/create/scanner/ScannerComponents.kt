@@ -10,6 +10,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -83,7 +84,6 @@ import androidx.compose.ui.unit.dp
 import com.mattar.app.R
 import com.mattar.app.designsystem.components.DelayedIndicator
 import com.mattar.app.designsystem.components.MiniLoader
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import kotlinx.coroutines.CancellationException
@@ -738,7 +738,7 @@ fun AutoScanModeButton(
                 role = Role.Switch
                 stateDescription = autoScanStateDesc
             }
-            .springClick(
+            .clickable(
                 role = Role.Switch,
                 onClickLabel = autoScanClickLabel,
                 onClick = onClick,
@@ -854,7 +854,7 @@ fun ShutterButton(
                 role = Role.Button
                 stateDescription = shutterStateDesc
             }
-            .springClick(
+            .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 onClickLabel = capturePageCd,

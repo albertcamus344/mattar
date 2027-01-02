@@ -77,6 +77,7 @@ jobs:
     with:
       skip-corpus-benchmark: true
       run-apple-xcframework-package: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      skip-unsigned-release-verify: true
 
   build-and-verify-release:
     name: Build, Sign & Verify Release Artifacts
@@ -98,40 +99,22 @@ jobs:
       - name: Verify Java version
         run: java -version
 
-      - name: Set up Rust toolchain and cache
-        uses: ./.github/actions/setup-rust
-        with:
-          targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          cache-shared-key: android-ndk-and-unit-tests
-
-      - name: Install cargo-ndk
-        uses: ./.github/actions/install-cargo-ndk
-
-      - name: Verify cargo-ndk version
-        run: cargo ndk --version
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
-      - name: Cross-compile libmattar_ffi.so (16KB aligned) and generate UniFFI Kotlin
+      - name: Download verified Android native outputs from CI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-native-outputs
+          path: .
+
+      - name: Verify restored Android native outputs
         run: |
           set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$ANDROID_HOME" ] || [ ! -d "$ANDROID_HOME" ]; then
-            echo "::error::ANDROID_HOME/ANDROID_SDK_ROOT is not set to a valid directory." >&2
-            exit 1
-          fi
-          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
-            export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
-          fi
-          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
-            echo "::error::Could not locate an installed Android NDK under $ANDROID_HOME/ndk." >&2
-            exit 1
-          fi
-          bash rust/scripts/build_android.sh
           ls -la app/src/main/jniLibs/*/libmattar_ffi.so
+          find app/src/main/java/uniffi -type f -name '*.kt' | grep -q .
 
       - name: Decode release signing keystore
         env:

@@ -133,7 +133,6 @@ import com.mattar.app.designsystem.components.MattarOutlinedTextField
 import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.predictiveBackTransform
-import com.mattar.app.designsystem.components.springClick
 import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.SaveEditorResult
@@ -2645,6 +2644,7 @@ internal fun EditorViewSplitButton(
         ) {
             // Leading Primary Segment
             Surface(
+                onClick = onPrimaryClick,
                 modifier = Modifier
                     .height(56.dp)
                     .testTag("viewer_edit_split_primary"),
@@ -2659,7 +2659,6 @@ internal fun EditorViewSplitButton(
                 Row(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .springClick(onClick = onPrimaryClick)
                         .padding(start = 20.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2679,6 +2678,7 @@ internal fun EditorViewSplitButton(
 
             // Trailing Chevron Segment (morphs into full circle & rotates 180° when expanded)
             Surface(
+                onClick = onToggleMenu,
                 modifier = Modifier
                     .height(56.dp)
                     .width(50.dp)
@@ -2692,9 +2692,7 @@ internal fun EditorViewSplitButton(
                 shadowElevation = 6.dp,
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .springClick(onClick = onToggleMenu),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -2817,7 +2815,7 @@ internal fun EditorModeMenuButton(
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .springClick(role = Role.DropdownList, onClick = onToggle)
+                    .clickable(role = Role.DropdownList, onClick = onToggle)
                     .padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
