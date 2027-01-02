@@ -717,6 +717,7 @@ fun MattarApp(
                                             searchIndexSyncState = searchIndexSyncState,
                                             onOpenSearch = { vm.store.scheduleLibraryIndexSync() },
                                             onRetrySearchIndex = { vm.store.scheduleLibraryIndexSync() },
+                                            onOpenDocument = { doc -> openDocument(doc) },
                                             onOpenDocumentAtPage = { doc, pageIndex ->
                                                 openDocument(doc, initialPage = pageIndex)
                                             },

@@ -986,6 +986,9 @@
     <string name="search_indexing_library_subtitle">Results will appear automatically as indexing finishes.</string>
     <string name="search_partial_word_hint">No exact word matches inside PDF pages.</string>
     <string name="search_partial_word_action">Search partial words</string>
+    <!-- %1$d is 1-based page number of a PDF page text match -->
+    <string name="search_match_page_label">Page %1$d</string>
+    <string name="search_min_chars_hint">Type at least 2 characters to search inside PDF pages.</string>
     <!-- %1$s is the user search query -->
     <string name="search_no_matches_for">No matches for \"%1$s\"</string>
     <string name="search_clear">Clear search</string>
@@ -1114,6 +1117,13 @@
     <string name="trash_delete_forever_title">Delete forever?</string>
     <!-- %1$s is document name -->
     <string name="trash_delete_forever_body">%1$s will be permanently deleted and cannot be restored.</string>
+    <!-- Number of selected trashed documents to permanently delete -->
+    <plurals name="trash_delete_forever_batch_body">
+        <item quantity="one">%1$d file will be permanently deleted and cannot be restored.</item>
+        <item quantity="other">%1$d files will be permanently deleted and cannot be restored.</item>
+    </plurals>
+    <string name="trash_restore_selected_cd">Restore selected documents</string>
+    <string name="trash_delete_forever_selected_cd">Delete selected documents forever</string>
     <!-- Number of days remaining before automatic deletion from Trash -->
     <plurals name="trash_days_remaining">
         <item quantity="one">%1$d day left</item>

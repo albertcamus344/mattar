@@ -200,4 +200,40 @@ class HomeScreenRecompositionTest {
         assertEquals(1, openPdfClicks)
         assertEquals(1, scanClicks)
     }
+
+    @Test
+    fun homeScreen_selectionReconcilesWhenSelectedDocumentsAreRemoved() {
+        var docs by mutableStateOf(sampleDocs(4))
+
+        composeRule.setContent {
+            MattarTheme(darkTheme = false) {
+                HomeScreen(
+                    documents = docs,
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Select two documents
+        composeRule.onNodeWithText("Document 4").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Document 3").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+
+        // Remove Document 4 -> count reconciles to 1
+        docs = docs.filterNot { it.id == "doc_4" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+
+        // Remove Document 3 -> selection mode auto-exits
+        docs = docs.filterNot { it.id == "doc_3" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertDoesNotExist()
+        composeRule.onNodeWithText("Mattar").assertIsDisplayed()
+    }
 }

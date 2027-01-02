@@ -28,11 +28,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +79,6 @@ fun DocumentPickerDialog(
     emptyMessage: String? = null,
 ) {
     val selected = remember { mutableStateOf(setOf<String>()) }
-    var activeCategory by remember { mutableStateOf<DocumentBrowseTabKey>(DocumentBrowseTabKey.All) }
     var sortField by remember { mutableStateOf(DocumentSortField.DATE) }
     var sortAscending by remember { mutableStateOf(false) }
     var isGridView by remember { mutableStateOf(false) }
@@ -146,31 +144,16 @@ fun DocumentPickerDialog(
         buildDocumentBrowseTabs(documents)
     }
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabItems.size })
+    val browsePagerState = rememberDocumentBrowsePagerState(tabItems = tabItems)
+    val activeCategory = browsePagerState.selectedTabKey
+    val pagerState = browsePagerState.pagerState
     val scrollElevationState = rememberDocumentPagerScrollElevationState(pagerState)
-    val pickerPagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val gridStatesByTab = remember { mutableMapOf<String, LazyGridState>() }
 
-    LaunchedEffect(pagerState.currentPage, tabItems) {
-        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: DocumentBrowseTabKey.All
-        if (activeCategory != currentKey) {
-            activeCategory = currentKey
-        }
-    }
-    LaunchedEffect(activeCategory, tabItems, reducedMotion) {
-        val targetIndex = tabItems.indexOfFirst { it.first == activeCategory }
-        if (targetIndex >= 0 && targetIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            if (reducedMotion) {
-                pagerState.scrollToPage(targetIndex)
-            } else {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = pickerPagerScrollSpec,
-                )
-                if (pagerState.currentPageOffsetFraction != 0f) {
-                    pagerState.scrollToPage(targetIndex)
-                }
-            }
-        }
+    LaunchedEffect(tabItems) {
+        val liveTabKeys = tabItems.mapTo(mutableSetOf()) { it.first.toStorageKey() }
+        gridStatesByTab.keys.retainAll(liveTabKeys)
+        scrollElevationState.prunePages(tabItems.size)
     }
 
     val trimmedQuery = searchQuery.trim()
@@ -352,7 +335,8 @@ fun DocumentPickerDialog(
                                 selectedTabKey = activeCategory,
                                 pagerState = pagerState,
                                 tabTestTagPrefix = "picker_tab",
-                                onSelectTab = { activeCategory = it },
+                                onSelectTab = { browsePagerState.selectTab(it) },
+                                scrollPagerOnTabClick = false,
                             )
 
                             // 3. Sort (Left) & M3 Grouped View Toggle (Right) matching FilesScreen
@@ -379,9 +363,11 @@ fun DocumentPickerDialog(
                                     .fillMaxWidth()
                                     .weight(1f),
                                 verticalAlignment = Alignment.Top,
-                                key = { page -> tabItems[page].first.toStorageKey() },
+                                key = { page -> tabItems.getOrNull(page)?.first?.toStorageKey() ?: page },
                             ) { pageIndex ->
-                                val pageTabKey = tabItems[pageIndex].first
+                                val pageTabKey = tabItems.getOrNull(pageIndex)?.first ?: return@HorizontalPager
+                                val pageStorageKey = pageTabKey.toStorageKey()
+                                val gridState = gridStatesByTab.getOrPut(pageStorageKey) { LazyGridState() }
                                 val pageDocs = remember(documents, pageTabKey, sortField, sortAscending, trimmedQuery) {
                                     filterAndSortDocuments(
                                         documents = documents,
@@ -391,6 +377,11 @@ fun DocumentPickerDialog(
                                         searchQuery = trimmedQuery,
                                     )
                                 }
+                                TrackDocumentGridScrollElevation(
+                                    pageIndex = pageIndex,
+                                    gridState = gridState,
+                                    scrollElevationState = scrollElevationState,
+                                )
                                 AnimatedContent(
                                     targetState = isGridView,
                                     transitionSpec = {
@@ -399,12 +390,6 @@ fun DocumentPickerDialog(
                                     },
                                     label = "picker_view_mode_transition",
                                 ) { gridMode ->
-                                    val gridState = rememberLazyGridState()
-                                    TrackDocumentGridScrollElevation(
-                                        pageIndex = pageIndex,
-                                        gridState = gridState,
-                                        scrollElevationState = scrollElevationState,
-                                    )
                                     val openExternalPdf: (() -> Unit)? = if (onImportExternalUris != null) {
                                         { externalLauncher.launch(arrayOf("application/pdf")) }
                                     } else {

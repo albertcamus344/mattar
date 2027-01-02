@@ -228,6 +228,10 @@ fun HomeScreen(
         allSorted.filter { it.isFavorite }
     }
     val visible = if (filter == DocumentBrowseTabKey.Starred) starredSorted else allSorted
+    val liveVisibleIds = remember(visible) { visible.mapTo(mutableSetOf()) { it.id } }
+    LaunchedEffect(liveVisibleIds) {
+        selectionState.retainOnly(liveVisibleIds)
+    }
 
     DocumentPagerBackHandler(
         pagerState = pagerState,

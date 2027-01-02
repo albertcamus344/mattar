@@ -440,4 +440,161 @@ class SearchPickerAndShareSheetUiTest {
         composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longLocked)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(formatSharedPdfPreviewLabel(context, longPages)).assertIsDisplayed()
     }
+
+    @Test
+    fun globalSearchSheet_recentAndDocumentsUseOnOpenDocument_andPageMatchesUsePageCallback() {
+        val doc = sampleDoc(id = "doc-1", name = "Budget.pdf")
+        val openedDocuments = mutableListOf<String>()
+        val openedAtPageWithQuery = mutableListOf<Triple<String, Int, String>>()
+
+        composeRule.setContent {
+            MattarTheme {
+                GlobalSearchSheet(
+                    documents = listOf(doc),
+                    onSearchDeepContent = { query ->
+                        if (query == "budget") {
+                            listOf(DeepSearchHit(doc, pageIndex = 0, snippet = "Budget overview page one"))
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    onOpenDocument = { openedDoc -> openedDocuments += openedDoc.id },
+                    onOpenDocumentAtPage = { _, _ -> },
+                    onOpenDocumentAtPageWithQuery = { openedDoc, pageIndex, q ->
+                        openedAtPageWithQuery += Triple(openedDoc.id, pageIndex, q)
+                    },
+                    onLaunchTool = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Tapping a Recent document row invokes onOpenDocument (resuming last-read page)
+        composeRule.onNodeWithText("Budget").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("doc-1"), openedDocuments)
+        assertEquals(emptyList<Triple<String, Int, String>>(), openedAtPageWithQuery)
+
+        // 2. Typing a query shows both matching Documents row and Page Matches row (pageIndex = 0)
+        composeRule.onNodeWithTag("global_search_input").performTextInput("budget")
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithText("Budget overview page one").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Tapping Page Matches row calls onOpenDocumentAtPageWithQuery with pageIndex = 0
+        composeRule.onNodeWithText("Budget overview page one").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(Triple("doc-1", 0, "budget")), openedAtPageWithQuery)
+    }
+
+    @Test
+    fun globalSearchSheet_reconcilesLiveDeepHitsOnRenameAndDelete_andUsesLocalizedPageLabel() {
+        val doc1 = sampleDoc(id = "doc-1", name = "Budget.pdf")
+        val doc2 = sampleDoc(id = "doc-2", name = "Receipt.pdf")
+        var liveDocs by mutableStateOf(listOf(doc1, doc2))
+        var deepSearchCount = 0
+        var lastOpenedDocName: String? = null
+
+        composeRule.setContent {
+            MattarTheme {
+                GlobalSearchSheet(
+                    documents = liveDocs,
+                    onSearchDeepContent = { query ->
+                        deepSearchCount++
+                        if (query == "revenue") {
+                            listOf(
+                                DeepSearchHit(doc1, pageIndex = 0, snippet = "First revenue summary"),
+                                DeepSearchHit(doc2, pageIndex = 2, snippet = "Third page receipt revenue"),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    onOpenDocumentAtPage = { openedDoc, _ -> lastOpenedDocName = openedDoc.name },
+                    onLaunchTool = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("global_search_input").performTextInput("revenue")
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithText("Matches inside PDF pages (2)").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        assertEquals(1, deepSearchCount)
+
+        // Localized "Page %1$d" labels are shown instead of bare numbers
+        composeRule.onNodeWithText("Page 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Page 3").assertIsDisplayed()
+        composeRule.onNodeWithText("1").assertDoesNotExist()
+        composeRule.onNodeWithText("3").assertDoesNotExist()
+
+        // Rename doc1 and delete doc2 without incrementing searchIndexRevision or re-querying SQLite
+        Snapshot.withMutableSnapshot {
+            liveDocs = listOf(doc1.copy(name = "AnnualBudget.pdf"))
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("Live reconciliation should not re-query SQLite", 1, deepSearchCount)
+        composeRule.onNodeWithText("Matches inside PDF pages (1)").assertIsDisplayed()
+        composeRule.onNodeWithText("AnnualBudget").assertIsDisplayed()
+        composeRule.onNodeWithText("Third page receipt revenue").assertDoesNotExist()
+
+        // Clicking the reconciled hit passes the live renamed document snapshot
+        composeRule.onNodeWithText("First revenue summary").performClick()
+        composeRule.waitForIdle()
+        assertEquals("AnnualBudget.pdf", lastOpenedDocName)
+
+        // Deleting the last matching document transitions cleanly to zero-results empty state
+        Snapshot.withMutableSnapshot {
+            liveDocs = emptyList()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_search_empty_state").assertIsDisplayed()
+    }
+
+    @Test
+    fun globalSearchSheet_oneCharQueryShowsInlineHintWithMatchesAndInEmptyState() {
+        val doc = sampleDoc(id = "doc-1", name = "Budget.pdf")
+        var deepSearchCount = 0
+
+        composeRule.setContent {
+            MattarTheme {
+                GlobalSearchSheet(
+                    documents = listOf(doc),
+                    onSearchDeepContent = {
+                        deepSearchCount++
+                        emptyList()
+                    },
+                    onOpenDocumentAtPage = { _, _ -> },
+                    onLaunchTool = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1-char query that matches filename/tools still shows inline hint
+        composeRule.onNodeWithTag("global_search_input").performTextInput("b")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Budget").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_search_min_chars_hint").assertIsDisplayed()
+        composeRule.onNodeWithText("Type at least 2 characters to search inside PDF pages.").assertIsDisplayed()
+        assertEquals(0, deepSearchCount)
+
+        // 1-char query with zero matches shows inline hint inside zero-results empty state
+        composeRule.onNodeWithTag("global_search_input").performTextReplacement("q")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_search_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_search_min_chars_hint").assertIsDisplayed()
+        assertEquals(0, deepSearchCount)
+    }
 }

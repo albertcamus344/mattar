@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,9 +46,12 @@ import com.mattar.app.designsystem.components.DocumentGridCard
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentRow
+import com.mattar.app.designsystem.components.DocumentSelectionState
 import com.mattar.app.designsystem.components.DocumentSortViewBar
 import com.mattar.app.designsystem.components.EmptyDocuments
 import com.mattar.app.designsystem.components.TrackDocumentGridScrollElevation
+import com.mattar.app.designsystem.components.TrackDocumentListScrollElevation
+import com.mattar.app.designsystem.components.rememberDocumentBrowsePagerState
 import com.mattar.app.designsystem.components.rememberDocumentPagerScrollElevationState
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.home.HomeScreen
@@ -62,6 +68,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp")
@@ -732,5 +739,177 @@ class DocumentBrowsingGridAndChromeTest {
 
         assertTrue("Light theme selected contrast < 4.5:1 ($lightRatio)", lightRatio >= 4.5)
         assertTrue("Dark theme selected contrast < 4.5:1 ($darkRatio)", darkRatio >= 4.5)
+    }
+
+    @Test
+    fun documentBrowsePagerState_folderReTapIsNoOp_andReconcilesTabInsertAndRemoval() {
+        var tabs by mutableStateOf(
+            listOf(
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Folder("Work") to "Work",
+                DocumentBrowseTabKey.Trash to "Trash",
+            ),
+        )
+        var selectionClears = 0
+        var observedTab: DocumentBrowseTabKey = DocumentBrowseTabKey.All
+        var observedPage = 0
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                val browsePagerState = rememberDocumentBrowsePagerState(
+                    tabItems = tabs,
+                    onSelectionClearedOnTabChange = { selectionClears++ },
+                )
+                observedTab = browsePagerState.selectedTabKey
+                observedPage = browsePagerState.pagerState.currentPage
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    DocumentBrowseTabBar(
+                        tabItems = tabs,
+                        selectedTabKey = browsePagerState.selectedTabKey,
+                        pagerState = browsePagerState.pagerState,
+                        tabTestTagPrefix = "browse_tab",
+                        onSelectTab = { browsePagerState.selectTab(it) },
+                        scrollPagerOnTabClick = false,
+                    )
+                    HorizontalPager(
+                        state = browsePagerState.pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        key = { page -> tabs.getOrNull(page)?.first?.toStorageKey() ?: page },
+                    ) { page ->
+                        Text("Page ${tabs.getOrNull(page)?.second.orEmpty()}")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Tap Work folder tab
+        composeRule.onNodeWithTag("browse_tab_work").performClick()
+        composeRule.waitForIdle()
+        assertEquals(DocumentBrowseTabKey.Folder("Work"), observedTab)
+        assertEquals(1, observedPage)
+        assertEquals(1, selectionClears)
+
+        // Re-tapping active Work folder tab is a no-op (does not jump to All or clear selection)
+        composeRule.onNodeWithTag("browse_tab_work").performClick()
+        composeRule.waitForIdle()
+        assertEquals(DocumentBrowseTabKey.Folder("Work"), observedTab)
+        assertEquals(1, observedPage)
+        assertEquals(1, selectionClears)
+
+        // Inserting Alpha folder before Work snaps pager to Work's new index (2) without clearing selection
+        Snapshot.withMutableSnapshot {
+            tabs = listOf(
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Folder("Alpha") to "Alpha",
+                DocumentBrowseTabKey.Folder("Work") to "Work",
+                DocumentBrowseTabKey.Trash to "Trash",
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(DocumentBrowseTabKey.Folder("Work"), observedTab)
+        assertEquals(2, observedPage)
+        assertEquals(1, selectionClears)
+
+        // Removing Work folder falls back to All (index 0) and invokes selection-clear callback
+        Snapshot.withMutableSnapshot {
+            tabs = listOf(
+                DocumentBrowseTabKey.All to "All",
+                DocumentBrowseTabKey.Folder("Alpha") to "Alpha",
+                DocumentBrowseTabKey.Trash to "Trash",
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(DocumentBrowseTabKey.All, observedTab)
+        assertEquals(0, observedPage)
+        assertEquals(2, selectionClears)
+    }
+
+    @Test
+    fun documentPickerDialog_folderReTapIsNoOp() {
+        val docs = listOf(
+            sampleDoc(id = "w1", name = "WorkPlan.pdf", folderName = "Work"),
+            sampleDoc(id = "a1", name = "General.pdf"),
+        )
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                DocumentPickerDialog(
+                    documents = docs,
+                    title = "Select PDF",
+                    multiSelect = false,
+                    onDismiss = {},
+                    onConfirm = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("picker_tab_work").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("picker_tab_work").assertIsSelected()
+
+        // Re-tapping Work stays on Work
+        composeRule.onNodeWithTag("picker_tab_work").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("picker_tab_work").assertIsSelected()
+    }
+
+    @Test
+    fun trackDocumentListScrollElevation_andPrunePages_tracksLazyListScroll() {
+        var observedScrolled = false
+        var pageCount by mutableStateOf(2)
+
+        composeRule.setContent {
+            MattarTheme {
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+                val scrollElevation = rememberDocumentPagerScrollElevationState(pagerState)
+                observedScrolled = scrollElevation.isCurrentPageScrolled
+
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { pageIndex ->
+                    val listState = rememberLazyListState()
+                    TrackDocumentListScrollElevation(
+                        pageIndex = pageIndex,
+                        listState = listState,
+                        scrollElevationState = scrollElevation,
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("tracked_list_$pageIndex"),
+                    ) {
+                        lazyColumnItems((0 until 25).toList()) { idx ->
+                            Text("Row $idx", modifier = Modifier.height(64.dp))
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertFalse(observedScrolled)
+
+        composeRule.onNodeWithTag("tracked_list_0").performScrollToIndex(8)
+        composeRule.waitForIdle()
+        assertTrue(observedScrolled)
+    }
+
+    @Test
+    fun documentSelectionState_retainOnlyPrunesDeletedIdsAndAutoExitsWhenEmpty() {
+        val state = DocumentSelectionState()
+        state.select("doc-1")
+        state.select("doc-2")
+        assertTrue(state.isSelectMode)
+        assertEquals(2, state.selectedCount)
+
+        state.retainOnly(setOf("doc-2", "doc-3"))
+        assertTrue(state.isSelectMode)
+        assertEquals(1, state.selectedCount)
+        assertTrue(state.isSelected("doc-2"))
+        assertFalse(state.isSelected("doc-1"))
+
+        state.retainOnly(setOf("doc-3"))
+        assertFalse(state.isSelectMode)
+        assertEquals(0, state.selectedCount)
     }
 }

@@ -1,5 +1,6 @@
 package com.mattar.app.features.library
 
+import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -8,7 +9,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,10 +36,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.test.core.app.ApplicationProvider
 import com.mattar.app.designsystem.components.ContextualTopBar
 import com.mattar.app.designsystem.components.DocumentGridCard
 import com.mattar.app.designsystem.theme.MattarTheme
+import com.mattar.app.features.AppViewModel
+import com.mattar.app.model.DocumentBrowseTabKey
+import com.mattar.app.model.PageTemplate
 import com.mattar.app.model.PdfDocument
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -533,5 +544,115 @@ class FilesScreenUiTest {
         composeRule.onNodeWithContentDescription("Select all documents").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+    }
+
+    @Test
+    fun filesScreen_folderReTapIsNoOp_andSelectionReconcilesWhenDocsRemoved() {
+        val doc1 = sampleDoc("d1", "TaxReturn.pdf").copy(folderName = "Taxes")
+        val doc2 = sampleDoc("d2", "W2Form.pdf").copy(folderName = "Taxes")
+        var docs by mutableStateOf(listOf(doc1, doc2))
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                FilesScreen(
+                    documents = docs,
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Tap Taxes tab, then re-tap Taxes -> remains on Taxes (no-op)
+        composeRule.onNodeWithTag("files_tab_taxes").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("files_tab_taxes").assertIsSelected()
+        composeRule.onNodeWithTag("files_tab_taxes").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("files_tab_taxes").assertIsSelected()
+
+        // Select both docs
+        composeRule.onNodeWithText("TaxReturn").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("W2Form").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+
+        // Removing one selected doc reconciles count to 1
+        Snapshot.withMutableSnapshot {
+            docs = listOf(doc2)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+
+        // Removing the last selected doc auto-exits selection mode
+        Snapshot.withMutableSnapshot {
+            docs = emptyList()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertDoesNotExist()
+        composeRule.onNodeWithText("Files").assertIsDisplayed()
+    }
+
+    @Test
+    fun filesScreen_trashTab_supportsBatchSelectRestoreAndDeleteForeverConfirmation() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        val trashDoc1 = vm.store.createTemplateDocument(name = "TrashedOne", template = PageTemplate.BLANK)!!
+        val trashDoc2 = vm.store.createTemplateDocument(name = "TrashedTwo", template = PageTemplate.BLANK)!!
+        vm.store.moveToTrash(listOf(trashDoc1.id, trashDoc2.id))
+        vm.refresh()
+        val permanentlyDeletedIds = mutableListOf<String>()
+
+        composeRule.setContent {
+            MattarTheme(reduceMotion = true) {
+                FilesScreen(
+                    documents = emptyList(),
+                    vm = vm,
+                    initialTabKey = DocumentBrowseTabKey.Trash,
+                    onOpenDocument = {},
+                    onToggleFavorite = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                    onPermanentlyDelete = { doc -> permanentlyDeletedIds += doc.id },
+                    onPermanentlyDeleteBatch = { docs -> permanentlyDeletedIds += docs.map { it.id } },
+                )
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithText("TrashedOne").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Long-press trashed row enters Trash contextual selection mode
+        composeRule.onNodeWithText("TrashedOne").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithTag("trash_select_all_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("trash_restore_selected_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("trash_delete_forever_selected_button").assertIsDisplayed()
+        // Merge, Share, Move to folder are NOT exposed on trashed items
+        composeRule.onNodeWithContentDescription("Share selected documents").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Merge selected PDFs").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Move selected files to folder").assertDoesNotExist()
+
+        // Select All selects both trashed items
+        composeRule.onNodeWithTag("trash_select_all_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+
+        // Delete forever shows localized plural confirmation dialog and invokes batch delete
+        composeRule.onNodeWithTag("trash_delete_forever_selected_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 files will be permanently deleted and cannot be restored.").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_delete_forever_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(setOf(trashDoc1.id, trashDoc2.id), permanentlyDeletedIds.toSet())
+        composeRule.onNodeWithText("2 selected").assertDoesNotExist()
     }
 }

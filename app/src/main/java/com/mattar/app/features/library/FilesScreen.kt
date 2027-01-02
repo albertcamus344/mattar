@@ -17,13 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +62,7 @@ import com.mattar.app.designsystem.components.DocumentGridCardSkeleton
 import com.mattar.app.designsystem.components.DocumentGridDefaults
 import com.mattar.app.designsystem.components.DocumentOpenFab
 import com.mattar.app.designsystem.components.DocumentPagerBackHandler
+import com.mattar.app.designsystem.components.DocumentPagerScrollElevationState
 import com.mattar.app.designsystem.components.DocumentPanel
 import com.mattar.app.designsystem.components.DocumentPickerDialog
 import com.mattar.app.designsystem.components.DocumentRow
@@ -75,7 +76,9 @@ import com.mattar.app.designsystem.components.MattarAlertDialog
 import com.mattar.app.designsystem.components.MattarDestructiveDialogButton
 import com.mattar.app.designsystem.components.MattarTopAppBar
 import com.mattar.app.designsystem.components.TrackDocumentGridScrollElevation
+import com.mattar.app.designsystem.components.TrackDocumentListScrollElevation
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
+import com.mattar.app.designsystem.components.rememberDocumentBrowsePagerState
 import com.mattar.app.designsystem.components.rememberDocumentPagerScrollElevationState
 import com.mattar.app.designsystem.components.rememberDocumentSelectionState
 import com.mattar.app.designsystem.theme.LocalReducedMotion
@@ -121,14 +124,6 @@ fun FilesScreen(
     toolboxHostState: ToolboxSheetHostState? = null,
 ) {
     val context = LocalContext.current
-    var filterStorageKey by rememberSaveable(initialTabKey?.toStorageKey()) {
-        mutableStateOf((initialTabKey ?: DocumentBrowseTabKey.All).toStorageKey())
-    }
-    val filter = DocumentBrowseTabKey.fromStorageKey(filterStorageKey)
-
-    fun setFilter(tabKey: DocumentBrowseTabKey) {
-        filterStorageKey = tabKey.toStorageKey()
-    }
     var localGrid by remember { mutableStateOf(false) }
     val grid = if (vm != null) {
         val state by vm.prefsStore.filesGridView.collectAsStateWithLifecycle()
@@ -204,65 +199,35 @@ fun FilesScreen(
         }
     }
 
-    val initialPageIndex = remember(initialTabKey, tabItems) {
-        if (initialTabKey != null) {
-            tabItems.indexOfFirst { it.first == initialTabKey }.coerceAtLeast(0)
-        } else {
-            0
-        }
-    }
-    val pagerState = rememberPagerState(initialPage = initialPageIndex, pageCount = { tabItems.size })
-
-    LaunchedEffect(initialTabKey, tabItems) {
-        if (initialTabKey != null) {
-            setFilter(initialTabKey)
-            val targetIdx = tabItems.indexOfFirst { it.first == initialTabKey }
-            if (targetIdx >= 0 && pagerState.currentPage != targetIdx) {
-                pagerState.scrollToPage(targetIdx)
-            }
-            onConsumedInitialTab()
-        }
-    }
-    val scrollElevationState = rememberDocumentPagerScrollElevationState(pagerState)
-
     // Multi-select batch mode
     val selectionState = rememberDocumentSelectionState()
     val isSelectMode = selectionState.isSelectMode
+
+    val browsePagerState = rememberDocumentBrowsePagerState(
+        tabItems = tabItems,
+        initialTabKey = initialTabKey,
+        onConsumedInitialTab = onConsumedInitialTab,
+        onSelectionClearedOnTabChange = selectionState::clear,
+    )
+    val filter = browsePagerState.selectedTabKey
+    val pagerState = browsePagerState.pagerState
+    val scrollElevationState = rememberDocumentPagerScrollElevationState(pagerState)
+    val gridStatesByTab = remember { mutableMapOf<String, LazyGridState>() }
+    val trashListState = rememberLazyListState()
+
+    LaunchedEffect(tabItems) {
+        val liveTabKeys = tabItems.mapTo(mutableSetOf()) { it.first.toStorageKey() }
+        gridStatesByTab.keys.retainAll(liveTabKeys)
+        scrollElevationState.prunePages(tabItems.size)
+    }
 
     DocumentPagerBackHandler(
         pagerState = pagerState,
         isSelectMode = isSelectMode,
     )
 
-    // Sync filter when user swipes HorizontalPager, and clear selection on tab switch
-    LaunchedEffect(pagerState.currentPage, tabItems) {
-        val currentKey = tabItems.getOrNull(pagerState.currentPage)?.first ?: DocumentBrowseTabKey.All
-        if (filter != currentKey) {
-            setFilter(currentKey)
-            selectionState.clear()
-        }
-    }
-
-    // Sync HorizontalPager when filter changes externally
     val reducedMotion = LocalReducedMotion.current
-    val filesPagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val filesFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    LaunchedEffect(filter, tabItems, reducedMotion) {
-        val targetIndex = tabItems.indexOfFirst { it.first == filter }
-        if (targetIndex >= 0 && targetIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            if (reducedMotion) {
-                pagerState.scrollToPage(targetIndex)
-            } else {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = filesPagerScrollSpec,
-                )
-                if (pagerState.currentPageOffsetFraction != 0f) {
-                    pagerState.scrollToPage(targetIndex)
-                }
-            }
-        }
-    }
 
     // Dialog / Sheet states
     var showFullFilePicker by remember { mutableStateOf(false) }
@@ -271,7 +236,7 @@ fun FilesScreen(
     var moveToFolderTargets by remember { mutableStateOf<List<PdfDocument>?>(null) }
     var showManageFolders by remember { mutableStateOf(false) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
-    var pendingDeleteForeverDoc by remember { mutableStateOf<PdfDocument?>(null) }
+    var pendingDeleteForeverDocs by remember { mutableStateOf<List<PdfDocument>>(emptyList()) }
     val documentRowActions = remember(
         onOpenDocument,
         onToggleFavorite,
@@ -318,6 +283,19 @@ fun FilesScreen(
     }
 
     val isTrashTab = filter == DocumentBrowseTabKey.Trash
+    val visibleSelectableDocs = remember(isTrashTab, trashedDocuments, documents, filter, sortField, sortAscending) {
+        if (isTrashTab) {
+            trashedDocuments
+        } else {
+            filterAndSortDocuments(documents, filter, sortField, sortAscending)
+        }
+    }
+    val liveVisibleIds = remember(visibleSelectableDocs) {
+        visibleSelectableDocs.mapTo(mutableSetOf()) { it.id }
+    }
+    LaunchedEffect(liveVisibleIds) {
+        selectionState.retainOnly(liveVisibleIds)
+    }
     val shouldShowFab = !isSelectMode && !isTrashTab
     val launchImport = remember(deviceFilePickerLauncher) {
         {
@@ -349,52 +327,118 @@ fun FilesScreen(
                 .statusBarsPadding(),
         ) {
             if (isSelectMode) {
-                val visible = remember(documents, filter, sortField, sortAscending) {
-                    filterAndSortDocuments(documents, filter, sortField, sortAscending)
-                }
-                val selectedDocs = remember(documents, selectionState.selectedIds) {
-                    selectionState.selectedDocuments(documents)
-                }
-                ContextualTopBar(
-                    selectedCount = selectionState.selectedCount,
-                    totalCount = visible.size,
-                    onClearSelection = selectionState::clear,
-                    onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
-                    onMergeSelected = {
-                        if (selectedDocs.size >= 2) {
-                            resolvedToolboxHostState.openMerge(selectedDocs)
-                            selectionState.clear()
+                if (isTrashTab) {
+                    val selectedTrashedDocs = remember(trashedDocuments, selectionState.selectedIds) {
+                        selectionState.selectedDocuments(trashedDocuments)
+                    }
+                    ContextualTopBar(
+                        selectedCount = selectionState.selectedCount,
+                        onClearSelection = selectionState::clear,
+                    ) {
+                        IconButton(
+                            onClick = { selectionState.toggleAll(trashedDocuments.map { it.id }) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("trash_select_all_button"),
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.SelectAll,
+                                contentDescription = stringResource(
+                                    if (selectionState.selectedCount == trashedDocuments.size && trashedDocuments.isNotEmpty()) {
+                                        R.string.chrome_deselect_all_documents_cd
+                                    } else {
+                                        R.string.chrome_select_all_documents_cd
+                                    },
+                                ),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
                         }
-                    },
-                    onShareSelected = {
-                        if (selectedDocs.isEmpty()) return@ContextualTopBar
-                        shareMultiplePdfs(context, selectedDocs)
-                        selectionState.clear()
-                    },
-                    onMoveSelected = if (vm != null) {
-                        {
-                            if (selectedDocs.isNotEmpty()) {
-                                moveToFolderTargets = selectedDocs
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    onDeleteSelected = {
-                        if (selectedDocs.isNotEmpty()) {
-                            selectionState.clear()
-                            if (vm != null) {
-                                if (selectedDocs.size == 1) {
-                                    vm.moveToTrash(selectedDocs.first())
-                                } else {
-                                    vm.moveToTrashBatch(selectedDocs)
+                        IconButton(
+                            onClick = {
+                                if (selectedTrashedDocs.isNotEmpty()) {
+                                    selectionState.clear()
+                                    if (vm != null) {
+                                        if (selectedTrashedDocs.size == 1) {
+                                            vm.restoreFromTrash(selectedTrashedDocs.first())
+                                        } else {
+                                            vm.restoreFromTrashBatch(selectedTrashedDocs)
+                                        }
+                                    }
                                 }
-                            } else {
-                                selectedDocs.forEach(onDelete)
-                            }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("trash_restore_selected_button"),
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Undo,
+                                contentDescription = stringResource(R.string.trash_restore_selected_cd),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
                         }
-                    },
-                )
+                        IconButton(
+                            onClick = {
+                                if (selectedTrashedDocs.isNotEmpty()) {
+                                    pendingDeleteForeverDocs = selectedTrashedDocs
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("trash_delete_forever_selected_button"),
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Delete,
+                                contentDescription = stringResource(R.string.trash_delete_forever_selected_cd),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                } else {
+                    val visible = visibleSelectableDocs
+                    val selectedDocs = remember(visible, selectionState.selectedIds) {
+                        selectionState.selectedDocuments(visible)
+                    }
+                    ContextualTopBar(
+                        selectedCount = selectionState.selectedCount,
+                        totalCount = visible.size,
+                        onClearSelection = selectionState::clear,
+                        onSelectAll = { selectionState.toggleAll(visible.map { it.id }) },
+                        onMergeSelected = {
+                            if (selectedDocs.size >= 2) {
+                                resolvedToolboxHostState.openMerge(selectedDocs)
+                                selectionState.clear()
+                            }
+                        },
+                        onShareSelected = {
+                            if (selectedDocs.isEmpty()) return@ContextualTopBar
+                            shareMultiplePdfs(context, selectedDocs)
+                            selectionState.clear()
+                        },
+                        onMoveSelected = if (vm != null) {
+                            {
+                                if (selectedDocs.isNotEmpty()) {
+                                    moveToFolderTargets = selectedDocs
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        onDeleteSelected = {
+                            if (selectedDocs.isNotEmpty()) {
+                                selectionState.clear()
+                                if (vm != null) {
+                                    if (selectedDocs.size == 1) {
+                                        vm.moveToTrash(selectedDocs.first())
+                                    } else {
+                                        vm.moveToTrashBatch(selectedDocs)
+                                    }
+                                } else {
+                                    selectedDocs.forEach(onDelete)
+                                }
+                            }
+                        },
+                    )
+                }
             } else {
                 MattarTopAppBar(
                     title = stringResource(R.string.files_screen_title),
@@ -411,7 +455,8 @@ fun FilesScreen(
                     selectedTabKey = filter,
                     pagerState = pagerState,
                     tabTestTagPrefix = "files_tab",
-                    onSelectTab = ::setFilter,
+                    onSelectTab = { browsePagerState.selectTab(it) },
+                    scrollPagerOnTabClick = false,
                     trailingAction = if (vm != null) {
                         {
                             AccessibleIconAction(
@@ -453,21 +498,35 @@ fun FilesScreen(
                         .fillMaxWidth()
                         .weight(1f),
                     verticalAlignment = Alignment.Top,
-                    key = { page -> tabItems[page].first.toStorageKey() },
+                    key = { page -> tabItems.getOrNull(page)?.first?.toStorageKey() ?: page },
                 ) { pageIndex ->
-                    val pageTabKey = tabItems[pageIndex].first
+                    val pageTabKey = tabItems.getOrNull(pageIndex)?.first ?: return@HorizontalPager
                     if (pageTabKey == DocumentBrowseTabKey.Trash) {
                         FilesTrashTabContent(
                             trashedDocuments = trashedDocuments,
+                            listState = trashListState,
+                            pageIndex = pageIndex,
+                            scrollElevationState = scrollElevationState,
+                            isSelectMode = isSelectMode && isTrashTab,
+                            isSelected = selectionState::isSelected,
+                            onToggleSelect = selectionState::toggle,
+                            onLongPressSelect = selectionState::select,
                             onRestore = { doc -> vm?.restoreFromTrash(doc) },
-                            onDeleteForever = { doc -> pendingDeleteForeverDoc = doc },
+                            onDeleteForever = { doc -> pendingDeleteForeverDocs = listOf(doc) },
                             onEmptyTrash = { showEmptyTrashConfirm = true },
                         )
                         return@HorizontalPager
                     }
+                    val pageStorageKey = pageTabKey.toStorageKey()
+                    val gridState = gridStatesByTab.getOrPut(pageStorageKey) { LazyGridState() }
                     val pageDocs = remember(documents, pageTabKey, sortField, sortAscending) {
                         filterAndSortDocuments(documents, pageTabKey, sortField, sortAscending)
                     }
+                    TrackDocumentGridScrollElevation(
+                        pageIndex = pageIndex,
+                        gridState = gridState,
+                        scrollElevationState = scrollElevationState,
+                    )
                     AnimatedContent(
                         targetState = grid,
                         transitionSpec = {
@@ -475,12 +534,6 @@ fun FilesScreen(
                         },
                         label = "files_view_mode_transition",
                     ) { isGrid ->
-                        val gridState = rememberLazyGridState()
-                        TrackDocumentGridScrollElevation(
-                            pageIndex = pageIndex,
-                            gridState = gridState,
-                            scrollElevationState = scrollElevationState,
-                        )
                         LazyVerticalGrid(
                             state = gridState,
                             columns = if (isGrid) DocumentGridDefaults.Columns else GridCells.Fixed(1),
@@ -528,7 +581,7 @@ fun FilesScreen(
                                             subtitle = stringResource(R.string.files_empty_folder_subtitle),
                                             icon = MaterialSymbols.Folder,
                                             actionLabel = stringResource(R.string.files_empty_back_to_all),
-                                            onAction = { setFilter(DocumentBrowseTabKey.All) },
+                                            onAction = { browsePagerState.selectTab(DocumentBrowseTabKey.All) },
                                         )
                                     }
                                 }
@@ -635,14 +688,17 @@ fun FilesScreen(
             onRenameFolder = { oldName, newName ->
                 val ok = vm.renameFolder(oldName, newName)
                 if (ok && filter == DocumentBrowseTabKey.Folder(oldName)) {
-                    setFilter(DocumentBrowseTabKey.Folder(newName.trim()))
+                    browsePagerState.selectTab(
+                        DocumentBrowseTabKey.Folder(newName.trim()),
+                        clearSelection = false,
+                    )
                 }
                 ok
             },
             onDeleteFolder = { name ->
                 vm.deleteFolder(name, emitRootSnackbar = false)
                 if (filter == DocumentBrowseTabKey.Folder(name)) {
-                    setFilter(DocumentBrowseTabKey.All)
+                    browsePagerState.selectTab(DocumentBrowseTabKey.All)
                 }
             },
             onUndoDeleteFolder = { vm.undoLastFolderDelete() },
@@ -689,10 +745,10 @@ fun FilesScreen(
         )
     }
 
-    val deleteForeverDoc = pendingDeleteForeverDoc
-    if (deleteForeverDoc != null && vm != null) {
+    if (pendingDeleteForeverDocs.isNotEmpty()) {
+        val deleteTargets = pendingDeleteForeverDocs
         MattarAlertDialog(
-            onDismissRequest = { pendingDeleteForeverDoc = null },
+            onDismissRequest = { pendingDeleteForeverDocs = emptyList() },
             paneTitle = stringResource(R.string.trash_delete_forever_title),
             title = {
                 Text(
@@ -703,7 +759,15 @@ fun FilesScreen(
             },
             text = {
                 Text(
-                    text = stringResource(R.string.trash_delete_forever_body, deleteForeverDoc.name),
+                    text = if (deleteTargets.size == 1) {
+                        stringResource(R.string.trash_delete_forever_body, deleteTargets.first().name)
+                    } else {
+                        pluralStringResource(
+                            R.plurals.trash_delete_forever_batch_body,
+                            deleteTargets.size,
+                            deleteTargets.size,
+                        )
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
@@ -711,15 +775,19 @@ fun FilesScreen(
                 MattarDestructiveDialogButton(
                     label = stringResource(R.string.trash_delete_forever),
                     onClick = {
-                        val target = deleteForeverDoc
-                        pendingDeleteForeverDoc = null
-                        vm.permanentlyDeleteDocument(target)
+                        pendingDeleteForeverDocs = emptyList()
+                        selectionState.clear()
+                        if (deleteTargets.size == 1) {
+                            onPermanentlyDelete(deleteTargets.first())
+                        } else {
+                            onPermanentlyDeleteBatch(deleteTargets)
+                        }
                     },
                     modifier = Modifier.testTag("confirm_delete_forever_button"),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteForeverDoc = null }) {
+                TextButton(onClick = { pendingDeleteForeverDocs = emptyList() }) {
                     Text(stringResource(R.string.common_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -739,6 +807,13 @@ fun FilesScreen(
 @Composable
 private fun FilesTrashTabContent(
     trashedDocuments: List<PdfDocument>,
+    listState: LazyListState,
+    pageIndex: Int,
+    scrollElevationState: DocumentPagerScrollElevationState,
+    isSelectMode: Boolean,
+    isSelected: (String) -> Boolean,
+    onToggleSelect: (String) -> Unit,
+    onLongPressSelect: (String) -> Unit,
     onRestore: (PdfDocument) -> Unit,
     onDeleteForever: (PdfDocument) -> Unit,
     onEmptyTrash: () -> Unit,
@@ -804,15 +879,27 @@ private fun FilesTrashTabContent(
         }
 
         if (trashedDocuments.isEmpty()) {
+            LaunchedEffect(pageIndex, scrollElevationState) {
+                scrollElevationState.setPageScrolled(pageIndex, false)
+            }
             EmptyDocuments(
                 title = stringResource(R.string.trash_empty_title),
                 subtitle = stringResource(R.string.trash_empty_subtitle),
                 icon = MaterialSymbols.Delete,
             )
         } else {
+            TrackDocumentListScrollElevation(
+                pageIndex = pageIndex,
+                listState = listState,
+                scrollElevationState = scrollElevationState,
+            )
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .alwaysVerticalStretchOverscroll {
+                        listState.canScrollForward || listState.canScrollBackward
+                    }
                     .testTag("files_trash_list"),
                 contentPadding = PaddingValues(bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -830,6 +917,10 @@ private fun FilesTrashTabContent(
                         doc = doc,
                         onOpen = null,
                         showDivider = true,
+                        isSelectMode = isSelectMode,
+                        isSelected = isSelected(doc.id),
+                        onToggleSelect = { onToggleSelect(doc.id) },
+                        onLongPressSelect = { onLongPressSelect(doc.id) },
                         subtitleOverride = "${formatBytes(doc.sizeBytes)} · $expiryText",
                         trailingActions = {
                             TextButton(

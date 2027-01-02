@@ -3,6 +3,7 @@ package com.mattar.app.designsystem.components
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -28,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,7 +39,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +59,8 @@ import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.model.DocumentBrowseTabKey
 import com.mattar.app.model.PdfDocument
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -90,6 +99,14 @@ class DocumentSelectionState {
 
     fun clear() {
         selectedIds = emptySet()
+    }
+
+    fun retainOnly(liveIds: Set<String>) {
+        if (selectedIds.isEmpty()) return
+        val filtered = selectedIds.intersect(liveIds)
+        if (filtered.size != selectedIds.size) {
+            selectedIds = filtered
+        }
     }
 
     fun selectedDocuments(documents: List<PdfDocument>): List<PdfDocument> =
@@ -131,6 +148,11 @@ class DocumentPagerScrollElevationState(
     fun setPageScrolled(pageIndex: Int, isScrolled: Boolean) {
         pageScrolledMap[pageIndex] = isScrolled
     }
+
+    fun prunePages(pageCount: Int) {
+        val staleKeys = pageScrolledMap.keys.filter { it < 0 || it >= pageCount }
+        staleKeys.forEach { pageScrolledMap.remove(it) }
+    }
 }
 
 @Composable
@@ -154,6 +176,217 @@ fun TrackDocumentGridScrollElevation(
     LaunchedEffect(pageIndex, scrolled, scrollElevationState) {
         scrollElevationState.setPageScrolled(pageIndex, scrolled)
     }
+}
+
+@Composable
+fun TrackDocumentListScrollElevation(
+    pageIndex: Int,
+    listState: LazyListState,
+    scrollElevationState: DocumentPagerScrollElevationState,
+) {
+    val scrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8
+        }
+    }
+    LaunchedEffect(pageIndex, scrolled, scrollElevationState) {
+        scrollElevationState.setPageScrolled(pageIndex, scrolled)
+    }
+}
+
+/**
+ * Shared state holder coordinating a dynamic [DocumentBrowseTabKey] tab strip and its [PagerState].
+ *
+ * Separates programmatic tab taps from user swipes so intermediate pages during multi-tab jumps
+ * never flicker tab indicators or secondary chrome, and reconciles [tabItems] additions, reorders,
+ * and removals cleanly.
+ */
+@Stable
+class DocumentBrowsePagerState internal constructor(
+    val pagerState: PagerState,
+    private val selectedStorageKeyState: MutableState<String>,
+    private val coroutineScope: CoroutineScope,
+    initialTabItems: List<Pair<DocumentBrowseTabKey, String>>,
+    initialReducedMotion: Boolean,
+    initialPagerScrollSpec: AnimationSpec<Float>,
+    initialOnSelectionClearedOnTabChange: () -> Unit,
+) {
+    internal var tabItems: List<Pair<DocumentBrowseTabKey, String>> = initialTabItems
+    internal var reducedMotion: Boolean = initialReducedMotion
+    internal var pagerScrollSpec: AnimationSpec<Float> = initialPagerScrollSpec
+    internal var onSelectionClearedOnTabChange: () -> Unit = initialOnSelectionClearedOnTabChange
+
+    private var programmaticTargetPage: Int? = null
+    private var programmaticScrollJob: Job? = null
+
+    val selectedTabKey: DocumentBrowseTabKey
+        get() = DocumentBrowseTabKey.fromStorageKey(selectedStorageKeyState.value)
+
+    fun selectTab(
+        tabKey: DocumentBrowseTabKey,
+        clearSelection: Boolean = true,
+    ) {
+        if (tabKey == selectedTabKey) return
+        selectedStorageKeyState.value = tabKey.toStorageKey()
+        if (clearSelection) {
+            onSelectionClearedOnTabChange()
+        }
+        val targetIndex = tabItems.indexOfFirst { it.first == tabKey }
+        if (targetIndex < 0) {
+            programmaticScrollJob?.cancel()
+            programmaticScrollJob = null
+            programmaticTargetPage = null
+            return
+        }
+        programmaticTargetPage = targetIndex
+        programmaticScrollJob?.cancel()
+        programmaticScrollJob = coroutineScope.launch {
+            try {
+                if (reducedMotion) {
+                    pagerState.scrollToPage(targetIndex)
+                } else {
+                    pagerState.animateScrollToPage(
+                        page = targetIndex,
+                        animationSpec = pagerScrollSpec,
+                    )
+                    if (pagerState.currentPageOffsetFraction != 0f) {
+                        pagerState.scrollToPage(targetIndex)
+                    }
+                }
+            } finally {
+                if (programmaticTargetPage == targetIndex) {
+                    programmaticTargetPage = null
+                }
+            }
+        }
+    }
+
+    internal suspend fun reconcileTabItems(updatedTabItems: List<Pair<DocumentBrowseTabKey, String>>) {
+        tabItems = updatedTabItems
+        val currentKey = selectedTabKey
+        val newIndex = updatedTabItems.indexOfFirst { it.first == currentKey }
+        if (newIndex >= 0) {
+            if (programmaticTargetPage == null && pagerState.currentPage != newIndex) {
+                programmaticTargetPage = newIndex
+                try {
+                    pagerState.scrollToPage(newIndex)
+                } finally {
+                    if (programmaticTargetPage == newIndex) {
+                        programmaticTargetPage = null
+                    }
+                }
+            }
+        } else {
+            programmaticScrollJob?.cancel()
+            programmaticScrollJob = null
+            programmaticTargetPage = 0
+            selectedStorageKeyState.value = DocumentBrowseTabKey.All.toStorageKey()
+            onSelectionClearedOnTabChange()
+            try {
+                if (pagerState.currentPage != 0 && updatedTabItems.isNotEmpty()) {
+                    pagerState.scrollToPage(0)
+                }
+            } finally {
+                if (programmaticTargetPage == 0) {
+                    programmaticTargetPage = null
+                }
+            }
+        }
+    }
+
+    internal suspend fun applyInitialTabKey(
+        initialTabKey: DocumentBrowseTabKey,
+        updatedTabItems: List<Pair<DocumentBrowseTabKey, String>>,
+    ) {
+        tabItems = updatedTabItems
+        val targetIndex = updatedTabItems.indexOfFirst { it.first == initialTabKey }.coerceAtLeast(0)
+        val resolvedKey = updatedTabItems.getOrNull(targetIndex)?.first ?: DocumentBrowseTabKey.All
+        selectedStorageKeyState.value = resolvedKey.toStorageKey()
+        programmaticScrollJob?.cancel()
+        programmaticScrollJob = null
+        programmaticTargetPage = targetIndex
+        try {
+            if (pagerState.currentPage != targetIndex && updatedTabItems.isNotEmpty()) {
+                pagerState.scrollToPage(targetIndex)
+            }
+        } finally {
+            if (programmaticTargetPage == targetIndex) {
+                programmaticTargetPage = null
+            }
+        }
+    }
+
+    internal fun onSettledPageChanged(settledPage: Int) {
+        val target = programmaticTargetPage
+        if (target != null) {
+            if (settledPage == target) {
+                programmaticTargetPage = null
+            }
+            return
+        }
+        val settledKey = tabItems.getOrNull(settledPage)?.first ?: DocumentBrowseTabKey.All
+        if (selectedTabKey != settledKey) {
+            selectedStorageKeyState.value = settledKey.toStorageKey()
+            onSelectionClearedOnTabChange()
+        }
+    }
+}
+
+@Composable
+fun rememberDocumentBrowsePagerState(
+    tabItems: List<Pair<DocumentBrowseTabKey, String>>,
+    initialTabKey: DocumentBrowseTabKey? = null,
+    onConsumedInitialTab: (() -> Unit)? = null,
+    onSelectionClearedOnTabChange: () -> Unit = {},
+): DocumentBrowsePagerState {
+    val selectedStorageKeyState = rememberSaveable {
+        mutableStateOf((initialTabKey ?: DocumentBrowseTabKey.All).toStorageKey())
+    }
+    val effectiveInitialKey = initialTabKey ?: DocumentBrowseTabKey.fromStorageKey(selectedStorageKeyState.value)
+    val initialPage = remember(effectiveInitialKey, tabItems) {
+        tabItems.indexOfFirst { it.first == effectiveInitialKey }.coerceAtLeast(0)
+    }
+    val latestTabItems by rememberUpdatedState(tabItems)
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { latestTabItems.size })
+    val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
+    val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+
+    val state = remember(pagerState, selectedStorageKeyState, coroutineScope) {
+        DocumentBrowsePagerState(
+            pagerState = pagerState,
+            selectedStorageKeyState = selectedStorageKeyState,
+            coroutineScope = coroutineScope,
+            initialTabItems = tabItems,
+            initialReducedMotion = reducedMotion,
+            initialPagerScrollSpec = pagerScrollSpec,
+            initialOnSelectionClearedOnTabChange = onSelectionClearedOnTabChange,
+        )
+    }
+    state.tabItems = tabItems
+    state.reducedMotion = reducedMotion
+    state.pagerScrollSpec = pagerScrollSpec
+    state.onSelectionClearedOnTabChange = onSelectionClearedOnTabChange
+
+    LaunchedEffect(initialTabKey, tabItems, state) {
+        if (initialTabKey != null) {
+            state.applyInitialTabKey(initialTabKey, tabItems)
+            onConsumedInitialTab?.invoke()
+        }
+    }
+
+    LaunchedEffect(tabItems, state) {
+        state.reconcileTabItems(tabItems)
+    }
+
+    LaunchedEffect(pagerState, state) {
+        snapshotFlow { pagerState.settledPage }
+            .collect { settled ->
+                state.onSettledPageChanged(settled)
+            }
+    }
+
+    return state
 }
 
 @Composable
@@ -196,6 +429,7 @@ fun DocumentBrowseTabBar(
     onSelectTab: (DocumentBrowseTabKey) -> Unit,
     modifier: Modifier = Modifier,
     animationLabelPrefix: String = tabTestTagPrefix,
+    scrollPagerOnTabClick: Boolean = true,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
@@ -205,8 +439,9 @@ fun DocumentBrowseTabBar(
     val tabBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-    LaunchedEffect(pagerState.currentPage, tabItems) {
-        val bounds = tabBounds[pagerState.currentPage]
+    val selectedTabIndex = tabItems.indexOfFirst { it.first == selectedTabKey }.coerceAtLeast(0)
+    LaunchedEffect(selectedTabIndex, tabItems) {
+        val bounds = tabBounds[selectedTabIndex]
         if (bounds != null) {
             val targetScroll = (bounds.first - 64f).coerceAtLeast(0f).toInt()
             runSuspendCatching {
@@ -219,7 +454,6 @@ fun DocumentBrowseTabBar(
         }
     }
 
-    val selectedTabIndex = tabItems.indexOfFirst { it.first == selectedTabKey }.coerceAtLeast(0)
     val activeTabBounds = tabBounds[selectedTabIndex]
     val tabIndicatorOffset by animateDpAsState(
         targetValue = with(density) { ((activeTabBounds?.first ?: 0f) + 14.dp.toPx()).toDp() },
@@ -273,23 +507,20 @@ fun DocumentBrowseTabBar(
                                     selected = isSelected,
                                     role = Role.Tab,
                                     onClick = {
-                                        val nextKey = if (isSelected && key is DocumentBrowseTabKey.Folder) {
-                                            DocumentBrowseTabKey.All
-                                        } else {
-                                            key
-                                        }
-                                        val nextIdx = if (nextKey == DocumentBrowseTabKey.All) 0 else index
-                                        onSelectTab(nextKey)
-                                        coroutineScope.launch {
-                                            if (reducedMotion) {
-                                                pagerState.scrollToPage(nextIdx)
-                                            } else {
-                                                pagerState.animateScrollToPage(
-                                                    page = nextIdx,
-                                                    animationSpec = pagerScrollSpec,
-                                                )
-                                                if (pagerState.currentPageOffsetFraction != 0f) {
-                                                    pagerState.scrollToPage(nextIdx)
+                                        if (isSelected) return@selectable
+                                        onSelectTab(key)
+                                        if (scrollPagerOnTabClick) {
+                                            coroutineScope.launch {
+                                                if (reducedMotion) {
+                                                    pagerState.scrollToPage(index)
+                                                } else {
+                                                    pagerState.animateScrollToPage(
+                                                        page = index,
+                                                        animationSpec = pagerScrollSpec,
+                                                    )
+                                                    if (pagerState.currentPageOffsetFraction != 0f) {
+                                                        pagerState.scrollToPage(index)
+                                                    }
                                                 }
                                             }
                                         }

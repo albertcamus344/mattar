@@ -141,6 +141,7 @@ fun GlobalSearchSheet(
     documents: List<PdfDocument>,
     onSearchDeepContent: suspend (String) -> List<DeepSearchHit>,
     onOpenDocumentAtPage: (PdfDocument, Int) -> Unit,
+    onOpenDocument: (PdfDocument) -> Unit = { doc -> onOpenDocumentAtPage(doc, -1) },
     onOpenDocumentAtPageWithQuery: ((PdfDocument, Int, String) -> Unit)? = null,
     onLaunchTool: (String) -> Unit,
     onToggleFavorite: (PdfDocument) -> Unit = {},
@@ -176,7 +177,7 @@ fun GlobalSearchSheet(
     var renameTarget by remember { mutableStateOf<PdfDocument?>(null) }
     val documentRowActions = remember(
         onDismiss,
-        onOpenDocumentAtPage,
+        onOpenDocument,
         onToggleFavorite,
         onDuplicate,
         onDelete,
@@ -190,7 +191,7 @@ fun GlobalSearchSheet(
         DocumentRowActions(
             onOpen = { doc ->
                 onDismiss()
-                onOpenDocumentAtPage(doc, 0)
+                onOpenDocument(doc)
             },
             onToggleFavorite = onToggleFavorite,
             onDuplicate = onDuplicate,
@@ -244,6 +245,16 @@ fun GlobalSearchSheet(
             isScanningContent = false
             searchError = null
             isPendingScan = nextTrimmed.length >= 2
+        }
+    }
+
+    val liveDocsById = remember(documents) {
+        documents.associateBy { it.id }
+    }
+    val visibleDeepHits = remember(deepHits, liveDocsById) {
+        deepHits.mapNotNull { hit ->
+            val liveDoc = liveDocsById[hit.document.id] ?: return@mapNotNull null
+            if (liveDoc === hit.document) hit else hit.copy(document = liveDoc)
         }
     }
 
@@ -302,7 +313,7 @@ fun GlobalSearchSheet(
             delay(REVISION_REFRESH_COALESCE_MS)
         }
         val isExplicitSubmit = submittedQuery == activeQuery
-        val isBackgroundRefresh = !isExplicitSubmit && (deepHits.isNotEmpty() || isRevisionOnlyRefresh)
+        val isBackgroundRefresh = !isExplicitSubmit && (visibleDeepHits.isNotEmpty() || isRevisionOnlyRefresh)
         isPendingScan = false
         if (!isBackgroundRefresh) {
             isScanningContent = true
@@ -492,7 +503,19 @@ fun GlobalSearchSheet(
                             }
                         }
                     }
-                } else if (trimmed.length >= 2 && isIndexingLibrary && deepHits.isEmpty()) {
+                } else if (trimmed.length == 1 && (matchingDocs.isNotEmpty() || matchingTools.isNotEmpty())) {
+                    item(key = "search_min_chars_hint") {
+                        Text(
+                            text = stringResource(R.string.search_min_chars_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                .testTag("global_search_min_chars_hint"),
+                        )
+                    }
+                } else if (trimmed.length >= 2 && isIndexingLibrary && visibleDeepHits.isEmpty()) {
                     item(key = "search_hits_indexing") {
                         Surface(
                             modifier = Modifier
@@ -537,10 +560,10 @@ fun GlobalSearchSheet(
                             }
                         }
                     }
-                } else if (deepHits.isNotEmpty()) {
+                } else if (visibleDeepHits.isNotEmpty()) {
                     item(key = "search_hits_header") {
                         com.mattar.app.designsystem.components.SectionHeader(
-                            title = stringResource(R.string.search_page_matches_count, deepHits.size),
+                            title = stringResource(R.string.search_page_matches_count, visibleDeepHits.size),
                             grouped = true,
                             topPadding = 14.dp,
                             bottomPadding = 6.dp,
@@ -548,13 +571,14 @@ fun GlobalSearchSheet(
                         )
                     }
                     itemsIndexed(
-                        items = deepHits,
+                        items = visibleDeepHits,
                         key = { idx, hit -> "search_hit_${hit.document.id}_${hit.pageIndex}_$idx" },
                     ) { idx, hit ->
-                        val itemShape = segmentedGroupItemShape(index = idx, count = deepHits.size)
+                        val itemShape = segmentedGroupItemShape(index = idx, count = visibleDeepHits.size)
+                        val pageLabel = stringResource(R.string.search_match_page_label, hit.pageIndex + 1)
                         MattarSegmentedCard(
                             index = idx,
-                            count = deepHits.size,
+                            count = visibleDeepHits.size,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         ) {
                             Row(
@@ -574,6 +598,7 @@ fun GlobalSearchSheet(
                                             }
                                         },
                                     )
+                                    .semantics(mergeDescendants = true) {}
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -601,7 +626,7 @@ fun GlobalSearchSheet(
                                             modifier = Modifier.weight(1f),
                                         )
                                         Text(
-                                            "${hit.pageIndex + 1}",
+                                            pageLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = scheme.primary,
@@ -713,7 +738,7 @@ fun GlobalSearchSheet(
                     searchError == null &&
                     !isIndexingLibrary &&
                     matchingDocs.isEmpty() &&
-                    deepHits.isEmpty() &&
+                    visibleDeepHits.isEmpty() &&
                     matchingTools.isEmpty()
                 ) {
                     item(key = "search_empty_state") {
@@ -746,6 +771,15 @@ fun GlobalSearchSheet(
                                 color = scheme.onSurface,
                                 textAlign = TextAlign.Center,
                             )
+                            if (trimmed.length == 1) {
+                                Text(
+                                    text = stringResource(R.string.search_min_chars_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("global_search_min_chars_hint"),
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             FilledTonalButton(
                                 onClick = { updateQuery("") },
