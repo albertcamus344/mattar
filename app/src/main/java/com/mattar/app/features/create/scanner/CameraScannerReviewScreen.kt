@@ -104,6 +104,7 @@ import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.PredictiveBackContainer
 import com.mattar.app.designsystem.theme.LocalMattarExtendedColors
 import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.create.DewarpStatus
 import com.mattar.app.features.create.PendingCaptureUserOverrides
 import com.mattar.app.features.create.SCANNER_PREVIEW_RAW_MAX_LONG_EDGE
@@ -1457,8 +1458,13 @@ internal fun CameraScannerReviewScreen(
                                 shape = MaterialTheme.shapes.large,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                             ) {
+                                val toolPanelReducedMotion = LocalReducedMotion.current
+                                val toolPanelFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                                 AnimatedContent(
                                     targetState = state.activeTool,
+                                    transitionSpec = {
+                                        MattarMotion.fadeContentTransform(toolPanelReducedMotion, toolPanelFadeSpec)
+                                    },
                                     label = "scanToolPanel",
                                 ) { tool ->
                                     when (tool) {

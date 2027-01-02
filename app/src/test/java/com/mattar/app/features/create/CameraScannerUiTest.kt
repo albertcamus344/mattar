@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -2189,6 +2190,78 @@ class CameraScannerUiTest {
                 "Vertical dock must stack Retake above Delete (${retakeBounds.bottom} <= ${deleteBounds.top})",
                 retakeBounds.bottom <= deleteBounds.top,
             )
+        } finally {
+            dummyBmp.recycle()
+        }
+    }
+
+    @Test
+    fun scanFilmstrip_exposesCustomAccessibilityReorderActionsAndCallsOnSwapPage() {
+        val dummyBmp = Bitmap.createBitmap(40, 60, Bitmap.Config.ARGB_8888)
+        try {
+            var pages by mutableStateOf(
+                listOf(
+                    ScannedPageItem(rawBitmap = dummyBmp),
+                    ScannedPageItem(rawBitmap = dummyBmp),
+                    ScannedPageItem(rawBitmap = dummyBmp),
+                ),
+            )
+            val swaps = mutableListOf<Pair<Int, Int>>()
+
+            composeRule.setContent {
+                MattarTheme(themeMode = "dark") {
+                    ScanFilmstrip(
+                        pages = pages,
+                        currentIdx = 0,
+                        onSelectPage = {},
+                        onSwapPage = { from, to -> swaps.add(from to to) },
+                        onAddPage = {},
+                        onDeletePage = {},
+                        onRetakePage = {},
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            val page1Actions = composeRule.onNodeWithContentDescription("Page 1")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                .map { it.label }
+            assertFalse(page1Actions.contains("Move earlier"))
+            assertTrue(page1Actions.contains("Move later"))
+
+            val page2Actions = composeRule.onNodeWithContentDescription("Page 2")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                .map { it.label }
+            assertTrue(page2Actions.contains("Move earlier"))
+            assertTrue(page2Actions.contains("Move later"))
+
+            val page3Actions = composeRule.onNodeWithContentDescription("Page 3")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                .map { it.label }
+            assertTrue(page3Actions.contains("Move earlier"))
+            assertFalse(page3Actions.contains("Move later"))
+
+            val moveLaterPage1 = composeRule.onNodeWithContentDescription("Page 1")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                .first { it.label == "Move later" }
+            val moveEarlierPage3 = composeRule.onNodeWithContentDescription("Page 3")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                .first { it.label == "Move earlier" }
+            composeRule.runOnUiThread {
+                moveLaterPage1.action()
+                moveEarlierPage3.action()
+            }
+            composeRule.runOnIdle {
+                assertEquals(listOf(0 to 1, 2 to 1), swaps)
+            }
+
+            // Single page should not advertise reorder custom actions
+            composeRule.runOnUiThread {
+                pages = pages.take(1)
+            }
+            composeRule.waitForIdle()
+            val singlePageNode = composeRule.onNodeWithContentDescription("Page 1").fetchSemanticsNode()
+            assertFalse(SemanticsActions.CustomActions in singlePageNode.config)
         } finally {
             dummyBmp.recycle()
         }

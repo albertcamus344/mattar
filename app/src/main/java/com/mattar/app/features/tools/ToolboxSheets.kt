@@ -88,8 +88,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -470,20 +472,26 @@ internal fun MergeOrderToolboxSheetContent(
         }
 
         val mergeListState = rememberLazyListState()
+
+        fun moveMergeItem(from: Int, to: Int) {
+            if (from !in ordered.indices || to !in ordered.indices || from == to) return
+            val moved = ordered.removeAt(from)
+            ordered.add(to, moved)
+            if (from in savedDocIds.indices && to in 0..savedDocIds.size) {
+                val movedId = savedDocIds.removeAt(from)
+                savedDocIds.add(to.coerceAtMost(savedDocIds.size), movedId)
+            }
+        }
+
         val mergeDragState = rememberLazyListDragReorderState(
             listState = mergeListState,
             itemKeys = { ordered.map { it.uid } },
-            onMove = { from, to ->
-                val moved = ordered.removeAt(from)
-                ordered.add(to, moved)
-                if (from in savedDocIds.indices && to in 0..savedDocIds.size) {
-                    val movedId = savedDocIds.removeAt(from)
-                    savedDocIds.add(to.coerceAtMost(savedDocIds.size), movedId)
-                }
-            },
+            onMove = ::moveMergeItem,
             isVertical = true,
             enabled = !isSubmitting,
         )
+        val moveUpLabel = stringResource(R.string.action_move_up)
+        val moveDownLabel = stringResource(R.string.action_move_down)
 
         LazyColumn(
             state = mergeListState,
@@ -497,6 +505,26 @@ internal fun MergeOrderToolboxSheetContent(
             itemsIndexed(ordered, key = { _, entry -> entry.uid }) { index, entry ->
                 val doc = entry.doc
                 val isDragging = mergeDragState.isDragging(entry.uid)
+                val reorderActions = remember(index, ordered.lastIndex, isSubmitting, moveUpLabel, moveDownLabel) {
+                    buildList {
+                        if (!isSubmitting && index > 0) {
+                            add(
+                                CustomAccessibilityAction(label = moveUpLabel) {
+                                    moveMergeItem(index, index - 1)
+                                    true
+                                },
+                            )
+                        }
+                        if (!isSubmitting && index < ordered.lastIndex) {
+                            add(
+                                CustomAccessibilityAction(label = moveDownLabel) {
+                                    moveMergeItem(index, index + 1)
+                                    true
+                                },
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -515,6 +543,11 @@ internal fun MergeOrderToolboxSheetContent(
                                 MaterialTheme.colorScheme.surfaceContainerLow
                             },
                         )
+                        .semantics {
+                            if (reorderActions.isNotEmpty()) {
+                                customActions = reorderActions
+                            }
+                        }
                         .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2238,25 +2271,30 @@ internal fun ImagePdfToolboxSheetContent(
         }
     }
 
+    fun movePickedImage(from: Int, to: Int) {
+        if (from !in pickedEntries.indices || to !in pickedEntries.indices || from == to) return
+        val moved = pickedEntries.removeAt(from)
+        pickedEntries.add(to, moved)
+        if (from in savedUris.indices && to in 0..savedUris.size) {
+            val movedUri = savedUris.removeAt(from)
+            savedUris.add(to.coerceAtMost(savedUris.size), movedUri)
+        }
+        if (from in savedRotations.indices && to in 0..savedRotations.size) {
+            val movedRot = savedRotations.removeAt(from)
+            savedRotations.add(to.coerceAtMost(savedRotations.size), movedRot)
+        }
+    }
+
     val stripState = rememberLazyListState()
     val stripDragState = rememberLazyListDragReorderState(
         listState = stripState,
         itemKeys = { pickedEntries.map { it.uid } },
-        onMove = { from, to ->
-            val moved = pickedEntries.removeAt(from)
-            pickedEntries.add(to, moved)
-            if (from in savedUris.indices && to in 0..savedUris.size) {
-                val movedUri = savedUris.removeAt(from)
-                savedUris.add(to.coerceAtMost(savedUris.size), movedUri)
-            }
-            if (from in savedRotations.indices && to in 0..savedRotations.size) {
-                val movedRot = savedRotations.removeAt(from)
-                savedRotations.add(to.coerceAtMost(savedRotations.size), movedRot)
-            }
-        },
+        onMove = ::movePickedImage,
         isVertical = false,
         enabled = !isSubmitting,
     )
+    val moveEarlierLabel = stringResource(R.string.editor_move_earlier)
+    val moveLaterLabel = stringResource(R.string.editor_move_later)
 
     MattarActionSheetContent(
         title = stringResource(R.string.tools_images_title),
@@ -2364,6 +2402,26 @@ internal fun ImagePdfToolboxSheetContent(
                             .crossfade(false)
                             .build()
                     }
+                    val reorderActions = remember(index, pickedEntries.lastIndex, isSubmitting, moveEarlierLabel, moveLaterLabel) {
+                        buildList {
+                            if (!isSubmitting && index > 0) {
+                                add(
+                                    CustomAccessibilityAction(label = moveEarlierLabel) {
+                                        movePickedImage(index, index - 1)
+                                        true
+                                    },
+                                )
+                            }
+                            if (!isSubmitting && index < pickedEntries.lastIndex) {
+                                add(
+                                    CustomAccessibilityAction(label = moveLaterLabel) {
+                                        movePickedImage(index, index + 1)
+                                        true
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .width(104.dp)
@@ -2383,7 +2441,12 @@ internal fun ImagePdfToolboxSheetContent(
                                 } else {
                                     Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape)
                                 },
-                            ),
+                            )
+                            .semantics {
+                                if (reorderActions.isNotEmpty()) {
+                                    customActions = reorderActions
+                                }
+                            },
                     ) {
                         AsyncImage(
                             model = thumbRequest,

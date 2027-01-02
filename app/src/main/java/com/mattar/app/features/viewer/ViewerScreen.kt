@@ -10,6 +10,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -134,6 +136,7 @@ import com.mattar.app.designsystem.components.MiniLoader
 import com.mattar.app.designsystem.components.alwaysVerticalStretchOverscroll
 import com.mattar.app.designsystem.components.predictiveBackTransform
 import com.mattar.app.designsystem.theme.LocalReducedMotion
+import com.mattar.app.designsystem.theme.MattarMotion
 import com.mattar.app.features.AppViewModel
 import com.mattar.app.features.SaveEditorResult
 import com.mattar.app.features.tools.rememberToolboxSheetHostState
@@ -2379,12 +2382,12 @@ internal fun EditorTopBar(
         tonalElevation = 0.dp,
         shadowElevation = 2.dp,
     ) {
+        val reducedMotion = LocalReducedMotion.current
         val topBarFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         AnimatedContent(
             targetState = showCleanReadBar,
             transitionSpec = {
-                fadeIn(animationSpec = topBarFadeSpec) togetherWith
-                    fadeOut(animationSpec = topBarFadeSpec)
+                MattarMotion.fadeContentTransform(reducedMotion, topBarFadeSpec)
             },
             label = "editor_top_bar_transition",
         ) { isCleanReadBar ->
@@ -2776,11 +2779,15 @@ internal fun EditorModeMenuButton(
                 AnimatedContent(
                     targetState = currentMode,
                     transitionSpec = {
-                        (
-                            fadeIn(animationSpec = modeIconFade) +
-                                scaleIn(initialScale = 0.82f, animationSpec = modeIconScale)
-                        ) togetherWith
-                            fadeOut(animationSpec = modeIconFade)
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (
+                                fadeIn(animationSpec = modeIconFade) +
+                                    scaleIn(initialScale = 0.82f, animationSpec = modeIconScale)
+                            ) togetherWith
+                                fadeOut(animationSpec = modeIconFade)
+                        }
                     },
                     label = "mode_picker_icon",
                 ) { mode ->

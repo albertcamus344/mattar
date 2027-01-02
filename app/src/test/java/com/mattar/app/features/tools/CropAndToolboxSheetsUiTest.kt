@@ -794,4 +794,36 @@ class CropAndToolboxSheetsUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Strong", substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun documentPickerDialog_reducedMotionTransitionsSearchAndViewModeCleanly() {
+        val doc = sampleDoc.copy(id = "picker-doc-1", name = "Quarterly_Report.pdf")
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    com.mattar.app.designsystem.components.DocumentPickerDialog(
+                        documents = listOf(doc),
+                        title = "Select PDF",
+                        multiSelect = false,
+                        onDismiss = {},
+                        onConfirm = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("picker_search_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("picker_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("picker_search_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("picker_search_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("picker_view_grid_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("picker_view_list_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Quarterly_Report", substring = true).assertIsDisplayed()
+    }
 }

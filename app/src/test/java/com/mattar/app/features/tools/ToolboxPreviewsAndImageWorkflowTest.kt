@@ -5,10 +5,15 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,6 +34,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -275,7 +281,79 @@ class ToolboxPreviewsAndImageWorkflowTest {
         composeRule.onNodeWithContentDescription("Close Images").assertIsEnabled()
         composeRule.onNodeWithText("Could not create PDF from selected images.").assertIsDisplayed()
         composeRule.onNodeWithText("2 images selected · Add more").assertIsDisplayed().assertIsEnabled()
-        assertTrue(!dismissed)
+        assertEquals(true, !dismissed)
+    }
+
+    @Test
+    fun imagePdfSheet_supportsCustomAccessibilityReorderActionsSyncingRotationsAndDisablesWhileSubmitting() {
+        val uri1 = Uri.parse("content://media/photo/1")
+        val uri2 = Uri.parse("content://media/photo/2")
+        val uri3 = Uri.parse("content://media/photo/3")
+        var isSubmitting by mutableStateOf(false)
+        var capturedUris: List<Uri>? = null
+        var capturedRotations: List<Int>? = null
+
+        composeRule.setContent {
+            MattarTheme(darkTheme = true) {
+                ImagePdfToolboxSheetContent(
+                    initialUris = listOf(uri1, uri2, uri3),
+                    onDismiss = {},
+                    isSubmitting = isSubmitting,
+                    dismissOnSubmit = false,
+                    onCreatePdfFromImages = { _, _, _, _ -> },
+                    onCreatePdfFromImagesConfigured = { uris, _, _, _, rotations, _, _ ->
+                        capturedUris = uris
+                        capturedRotations = rotations
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun thumbMatcher(slotOneBased: Int) =
+            hasParent(hasTestTag("image_pdf_thumbnail_strip")) and
+                hasAnyDescendant(hasContentDescription("Selected image $slotOneBased"))
+
+        // Rotate image 1 by 90 degrees so we can verify rotations stay synced with URIs on reorder
+        composeRule.onNodeWithContentDescription("Rotate image 1 90 degrees clockwise").performClick()
+        composeRule.waitForIdle()
+
+        val firstActions = composeRule.onNode(thumbMatcher(1))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertFalse(firstActions.contains("Move earlier"))
+        assertTrue(firstActions.contains("Move later"))
+
+        val middleActions = composeRule.onNode(thumbMatcher(2))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertTrue(middleActions.contains("Move earlier"))
+        assertTrue(middleActions.contains("Move later"))
+
+        val lastActions = composeRule.onNode(thumbMatcher(3))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertTrue(lastActions.contains("Move earlier"))
+        assertFalse(lastActions.contains("Move later"))
+
+        // Move image 1 later -> order becomes [uri2 (0°), uri1 (90°), uri3 (0°)]
+        val moveLaterFirst = composeRule.onNode(thumbMatcher(1))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .first { it.label == "Move later" }
+        composeRule.runOnUiThread { moveLaterFirst.action() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Create PDF (3 pages)").performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(uri2, uri1, uri3), capturedUris)
+            assertEquals(listOf(0, 90, 0), capturedRotations)
+        }
+
+        // Submitting removes custom reorder actions
+        isSubmitting = true
+        composeRule.waitForIdle()
+        assertFalse(SemanticsActions.CustomActions in composeRule.onNode(thumbMatcher(1)).fetchSemanticsNode().config)
+        assertFalse(SemanticsActions.CustomActions in composeRule.onNode(thumbMatcher(2)).fetchSemanticsNode().config)
     }
 
     @Test

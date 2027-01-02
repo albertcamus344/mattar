@@ -3,12 +3,16 @@ package com.mattar.app.features.tools
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +27,8 @@ import com.mattar.app.pipelines.OcrDocumentResult
 import com.mattar.app.pipelines.OcrPageResult
 import com.mattar.app.testing.MattarA11yTestHost
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -388,5 +394,64 @@ class ToolboxSubmitGuardsAndLayoutTest {
             .assertIsDisplayed()
             .performClick()
         assertEquals(true, cancelled)
+    }
+
+    @Test
+    fun mergeSheet_supportsCustomAccessibilityReorderActionsAndDisablesWhileSubmitting() {
+        val doc1 = sampleDoc.copy(id = "doc-1", name = "First.pdf")
+        val doc2 = sampleDoc.copy(id = "doc-2", name = "Second.pdf")
+        val doc3 = sampleDoc.copy(id = "doc-3", name = "Third.pdf")
+        var isSubmitting by mutableStateOf(false)
+        var mergedIds by mutableStateOf<List<String>>(emptyList())
+
+        composeRule.setContent {
+            MattarTheme {
+                MergeOrderToolboxSheetContent(
+                    initialDocs = listOf(doc1, doc2, doc3),
+                    onDismiss = {},
+                    onConfirmMerge = { docs, _ -> mergedIds = docs.map { it.id } },
+                    isSubmitting = isSubmitting,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun rowMatcher(docId: String) =
+            hasParent(hasTestTag("merge_queue_list")) and hasAnyDescendant(hasTestTag("merge_item_thumbnail_$docId"))
+
+        val doc1Actions = composeRule.onNode(rowMatcher("doc-1"))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertFalse(doc1Actions.contains("Move up"))
+        assertTrue(doc1Actions.contains("Move down"))
+
+        val doc2Actions = composeRule.onNode(rowMatcher("doc-2"))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertTrue(doc2Actions.contains("Move up"))
+        assertTrue(doc2Actions.contains("Move down"))
+
+        val doc3Actions = composeRule.onNode(rowMatcher("doc-3"))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .map { it.label }
+        assertTrue(doc3Actions.contains("Move up"))
+        assertFalse(doc3Actions.contains("Move down"))
+
+        val moveDownDoc1 = composeRule.onNode(rowMatcher("doc-1"))
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .first { it.label == "Move down" }
+        composeRule.runOnUiThread { moveDownDoc1.action() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Combine 3 files", substring = true).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("doc-2", "doc-1", "doc-3"), mergedIds)
+        }
+
+        // Submitting removes custom reorder actions so assistive tech cannot mutate queue mid-flight
+        isSubmitting = true
+        composeRule.waitForIdle()
+        assertFalse(SemanticsActions.CustomActions in composeRule.onNode(rowMatcher("doc-2")).fetchSemanticsNode().config)
+        assertFalse(SemanticsActions.CustomActions in composeRule.onNode(rowMatcher("doc-1")).fetchSemanticsNode().config)
     }
 }

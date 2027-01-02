@@ -4,9 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -266,8 +263,7 @@ fun DocumentPickerDialog(
                             AnimatedContent(
                                 targetState = isSearchActive,
                                 transitionSpec = {
-                                    fadeIn(animationSpec = pickerFadeSpec) togetherWith
-                                        fadeOut(animationSpec = pickerFadeSpec)
+                                    MattarMotion.fadeContentTransform(reducedMotion, pickerFadeSpec)
                                 },
                                 label = "picker_topbar_search",
                             ) { searching ->
@@ -385,8 +381,7 @@ fun DocumentPickerDialog(
                                 AnimatedContent(
                                     targetState = isGridView,
                                     transitionSpec = {
-                                        fadeIn(animationSpec = pickerFadeSpec) togetherWith
-                                            fadeOut(animationSpec = pickerFadeSpec)
+                                        MattarMotion.fadeContentTransform(reducedMotion, pickerFadeSpec)
                                     },
                                     label = "picker_view_mode_transition",
                                 ) { gridMode ->

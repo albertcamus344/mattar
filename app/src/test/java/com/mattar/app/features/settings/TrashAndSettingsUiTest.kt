@@ -6,8 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -249,12 +252,25 @@ class TrashAndSettingsUiTest {
         composeRule.onNodeWithText("Done").performClick()
         composeRule.waitForIdle()
 
-        // Auto-save switch has no redundant subtitle
+        // Auto-save switch displays accurate subtitle explaining background & exit saving
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_auto_save_switch"))
         composeRule.onNodeWithText("Auto-save edits").assertIsDisplayed()
-        composeRule.onNodeWithText("Automatically save edits when closing a document").assertDoesNotExist()
+        composeRule.onNodeWithText("Save edits automatically in the background and on exit").assertIsDisplayed()
 
-        // About section exposes Report a bug, Offline help, and working Changelog
+        // About section exposes app row aligned with Help, Changelog, and Report a bug
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_app"))
+        composeRule.onNodeWithTag("settings_about_app").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_help"))
+        val appTitleLeft = composeRule.onNode(
+            hasText("Mattar") and hasAnyAncestor(hasTestTag("settings_about_app")),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot().left
+        val helpTitleLeft = composeRule.onNode(
+            hasText("Offline help & quick guide") and hasAnyAncestor(hasTestTag("settings_about_help")),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot().left
+        assertEquals(helpTitleLeft, appTitleLeft)
+
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_report_bug"))
         composeRule.onNodeWithTag("settings_about_report_bug").assertIsDisplayed()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings_about_changelog"))

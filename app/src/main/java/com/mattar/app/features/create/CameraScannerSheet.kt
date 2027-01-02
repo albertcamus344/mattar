@@ -112,9 +112,11 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -2301,6 +2303,8 @@ internal fun ScanFilmstrip(
     }
 
     val containerDragModifier = Modifier.dragReorderContainer(dragState)
+    val moveEarlierLabel = stringResource(R.string.editor_move_earlier)
+    val moveLaterLabel = stringResource(R.string.editor_move_later)
 
     val renderThumbItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int, ScannedPageItem) -> Unit = { idx, item ->
         val isSel = idx == currentIdx
@@ -2311,6 +2315,26 @@ internal fun ScanFilmstrip(
             label = "filmstripDragScale",
         )
         val thumbPageCd = stringResource(R.string.scanner_page_cd, idx + 1)
+        val reorderActions = remember(idx, pages.lastIndex, moveEarlierLabel, moveLaterLabel, onSwapPage) {
+            buildList {
+                if (idx > 0) {
+                    add(
+                        CustomAccessibilityAction(label = moveEarlierLabel) {
+                            onSwapPage(idx, idx - 1)
+                            true
+                        },
+                    )
+                }
+                if (idx < pages.lastIndex) {
+                    add(
+                        CustomAccessibilityAction(label = moveLaterLabel) {
+                            onSwapPage(idx, idx + 1)
+                            true
+                        },
+                    )
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .size(width = 48.dp, height = 62.dp)
@@ -2340,6 +2364,9 @@ internal fun ScanFilmstrip(
                 )
                 .semantics(mergeDescendants = true) {
                     contentDescription = thumbPageCd
+                    if (reorderActions.isNotEmpty()) {
+                        customActions = reorderActions
+                    }
                 }
                 .selectable(
                     selected = isSel,

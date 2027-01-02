@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.mattar.app.designsystem.theme.LocalReducedMotion
 import com.mattar.app.designsystem.theme.MattarTheme
 import com.mattar.app.features.library.FilesScreen
 import com.mattar.app.features.viewer.viewport.PdfViewportCanvas
@@ -503,5 +504,63 @@ class ViewerTopBarAndToolStripUiTest {
         assertTrue("Expected expanded strip width > 200.dp for 5 tools, was $stripWidth", stripWidth > 200.dp)
         assertTrue("Expected expanded strip width <= 260.dp, was $stripWidth", stripWidth <= 260.dp)
         composeRule.onNodeWithTag("tool_annotate_stamp").assertIsDisplayed()
+    }
+
+    @Test
+    fun editorTopBarAndModeMenuButton_composeCleanlyWithReducedMotionEnabled() {
+        var mode by mutableStateOf(EditorMode.Read)
+
+        composeRule.setContent {
+            MattarTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    androidx.compose.foundation.layout.Column {
+                        EditorTopBar(
+                            title = "Sample.pdf",
+                            mode = mode,
+                            dirty = false,
+                            isSaving = false,
+                            isSourceLinked = false,
+                            isSourceWritable = false,
+                            canUndo = false,
+                            canRedo = false,
+                            moreExpanded = false,
+                            onBack = {},
+                            onTitleClick = {},
+                            onExitMode = { mode = EditorMode.Read },
+                            onSaveOnly = {},
+                            onUndo = {},
+                            onRedo = {},
+                            onMoreClick = {},
+                            onMoreDismiss = {},
+                            onOutlineBookmarks = {},
+                            onComments = {},
+                            onViewSettings = {},
+                            onSearchClick = {},
+                            onExport = {},
+                            onConvert = {},
+                            onShare = {},
+                            onPages = {},
+                            onWatermark = {},
+                            onProtect = {},
+                            onMetadata = {},
+                        )
+                        EditorModeMenuButton(
+                            currentMode = mode,
+                            expanded = false,
+                            onToggle = {},
+                            onDismiss = {},
+                            onSelectMode = { mode = it },
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_search_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer_mode_switcher").assertIsDisplayed()
+
+        mode = EditorMode.Edit
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer_mode_switcher").assertIsDisplayed()
     }
 }

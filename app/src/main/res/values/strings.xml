@@ -211,6 +211,7 @@
     <string name="settings_layout_mixed">Mixed</string>
     <string name="settings_default_opening_mode_title">Default opening mode</string>
     <string name="settings_auto_save_title">Auto-save edits</string>
+    <string name="settings_auto_save_subtitle">Save edits automatically in the background and on exit</string>
     <string name="settings_saved_signatures_title">Saved signatures</string>
     <string name="settings_saved_signatures_none">None saved</string>
     <!-- Number of saved signatures shown as a subtitle (e.g., "1 saved", "3 saved") -->

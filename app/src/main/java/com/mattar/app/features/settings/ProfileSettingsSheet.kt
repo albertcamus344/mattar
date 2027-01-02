@@ -413,6 +413,7 @@ fun ProfileSettingsSheet(
                     { itemShape ->
                         MattarSwitchRow(
                             title = stringResource(R.string.settings_auto_save_title),
+                            subtitle = stringResource(R.string.settings_auto_save_subtitle),
                             checked = profile.autoSaveEnabled,
                             onCheckedChange = { enabled ->
                                 onUpdateProfile { it.copy(autoSaveEnabled = enabled) }
@@ -534,11 +535,12 @@ fun ProfileSettingsSheet(
                 val aboutItems = listOf<@Composable (Shape) -> Unit>(
                     { itemShape ->
                         SettingsRowCard(
-                            icon = null,
+                            icon = MaterialSymbols.PictureAsPdf,
                             title = stringResource(R.string.app_name),
                             subtitle = null,
                             trailingText = stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME),
                             shape = itemShape,
+                            testTag = "settings_about_app",
                             onClick = null,
                         )
                     },
